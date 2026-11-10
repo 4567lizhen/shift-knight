@@ -1,0 +1,42 @@
+# Shift Knight — 工程规矩
+
+GitHub Game Off 2026 参赛作品（主题 SHIFT，**截止 2026-12-01 13:37 PST = 16:37 美东**）。
+2D 俯视角类幸存者动作游戏：骑士永远向前跑，玩家只控制方向，**Shift 是唯一的功能键：长按升档、短按降档**。
+
+## 分工
+- **Jacky**：提想法、试玩、给修改意见、拍板。手感、节奏、美术和音乐方向由他定。
+- **AI**：全部代码、素材生成与处理、整合、验证。选技术只看成熟度、可靠度、画面上限和性能，**不考虑 Jacky 会不会用**。
+
+## 技术栈（2026-11-10 定）
+- Phaser **3.90.0** + TypeScript 5.9 + Vite 7，静态网页，发布到 itch 网页版。
+- 规则层（换挡、热量、过热、升级、刷怪）写成纯 TypeScript 放 `src/rules/`，不 import Phaser，用 Vitest 测。
+- 数值只放 `src/data/`，代码不写死数字。
+- 出图：`python ~/.claude/scripts/codex-image.py`（Codex 内置 image_gen）。失败不许静默改走 OpenAI API，先问 Jacky。
+- 音乐 / 音效 / 英文旁白：ElevenLabs（Creator 档）。钥匙只从 Windows 用户环境变量 `ELEVENLABS_API_KEY` 读，**不打印、不写盘、不进仓库**。
+- 音频处理：ffmpeg 9.0.2（winget `Gyan.FFmpeg`）。
+
+## 三个会话，各管各的目录
+| 会话 | 只写这些地方 |
+|---|---|
+| 主线（设计 + 代码 + 整合） | `src/`、`tests/`、`index.html`、`package.json`、`docs/`、`CLAUDE.md`、git 提交 |
+| 美术 | `tools/art/`、`public/assets/art/`、`public/assets/manifest.art.json`、`raw/art/`、`review/美术样张/`、`docs/记录/美术.md` |
+| 音频 | `tools/audio/`、`public/assets/audio/`、`public/assets/manifest.audio.json`、`raw/audio/`、`review/音频样张/`、`docs/记录/音频.md` |
+
+- 美术和音频会话**不提交、不切分支、不改别人的目录**；规范要改就写进自己的记录文件，由主线合并。
+- 素材怎么接进游戏见 `docs/规范/资产交接.md`。代码按编号加载，缺素材自动画占位块。
+
+## 规范（动手前先读）
+- `docs/规范/设计规范.md` — 玩法与数值
+- `docs/规范/美术规范.md` — 风格圣经
+- `docs/规范/音频规范.md`
+- `docs/规范/资产交接.md`
+
+## 比赛硬约束
+- 游戏必须在比赛期间新做（11/1 起），农场增量等旧项目的代码和素材不能搬。
+- GitHub 公开仓库（建仓库前先问 Jacky），截止前推完代码，再到 itch 比赛页单独提交。
+- AI 用途要在提交时披露：代码、图片、音乐、音效、旁白都是 AI 辅助。
+- 授权：代码许可证待 Jacky 定；**美术和音频一律「保留所有权利」**，不随代码开源（ElevenLabs 条款禁止把输出做成供他人再用的素材库）。
+
+## 验证
+- 改规则层就跑 `npm test`；改玩法就在浏览器里实际跑一局再说「好了」。
+- 没验证过的东西明确写「没验证」，数值没试玩过的标「假设」。

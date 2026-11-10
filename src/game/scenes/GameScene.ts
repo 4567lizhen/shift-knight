@@ -18,6 +18,7 @@ import { AUDIO, displayScale, originOf } from '../assets';
 import { AudioBus } from '../audioBus';
 import { Controls } from '../controls';
 import { FeelDirector } from '../feel';
+import { settings } from '../settings';
 import { MusicEngine } from '../music';
 import { SLASH_SFX, VO } from '../../data/audio';
 
@@ -297,6 +298,11 @@ export class GameScene extends Phaser.Scene {
     this.music.apply({ gear: this.drive.gear, heatFrac: this.drive.heatFrac, locked: this.drive.locked, timeScale: this.feel.timeScale, ducked: false });
   }
 
+  /** 全屏闪光（设置里可以关） */
+  private flash(ms: number, r: number, g: number, b: number): void {
+    if (settings().flashes) this.cameras.main.flash(ms, r, g, b);
+  }
+
   /** 暂停、升级弹窗时压低音乐（HUD 也会调） */
   setDucked(on: boolean): void {
     this.music.apply({ gear: this.drive.gear, heatFrac: this.drive.heatFrac, locked: this.drive.locked, timeScale: 1, ducked: on });
@@ -398,7 +404,7 @@ export class GameScene extends Phaser.Scene {
     this.feel.bigTrauma(FEEL.trauma.overheat);
     this.feel.hitstop('overheat');
     this.feel.slowmo('overheat');
-    this.cameras.main.flash(90, 255, 230, 200);
+    this.flash(90, 255, 230, 200);
     this.audio.sfx('sfx_overheat_boom');
     this.audio.sfx(VO.overheat);
     this.announce('OVERHEAT!', COLORS.heat1, 48);
@@ -410,7 +416,7 @@ export class GameScene extends Phaser.Scene {
     this.iframes = PLAYER.iframesSec;
     this.feel.bigTrauma(FEEL.trauma.playerHurt);
     this.feel.hitstop('playerHurt', true);
-    this.cameras.main.flash(60, 255, 60, 60);
+    this.flash(60, 255, 60, 60);
     this.audio.sfx('sfx_player_hurt');
     if (this.hp <= 0) this.endRun(false);
   }
@@ -663,7 +669,7 @@ export class GameScene extends Phaser.Scene {
       this.feel.bigTrauma(FEEL.trauma.bossDeath);
       this.feel.hitstop('bossDeath');
       this.feel.slowmo('bossDeath');
-      this.cameras.main.flash(160, 255, 255, 255);
+      this.flash(160, 255, 255, 255);
       this.time.delayedCall(900, () => this.endRun(true));
       return;
     }

@@ -18,7 +18,10 @@ export class BootScene extends Phaser.Scene {
     const n = queueAssets(this);
     const go = () => {
       finalizeAssets(this);
-      this.scene.start('game');
+      // 带调试参数时跳过主菜单直接开局
+      const p = new URLSearchParams(window.location.search);
+      const debug = ['t', 'stress', 'god', 'gear5', 'seed', 'play'].some((k) => p.has(k));
+      this.scene.start(debug ? 'game' : 'menu');
     };
     if (n === 0) {
       go();

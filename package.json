@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
+    "pack": "npm run build && powershell -NoProfile -Command \"New-Item -ItemType Directory -Force builds | Out-Null; Compress-Archive -Path dist/* -DestinationPath builds/shift-knight-web.zip -Force\" && python -I tools/zipcheck.py builds/shift-knight-web.zip",
     "test": "vitest run"
   },
   "dependencies": {

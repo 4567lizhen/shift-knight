@@ -3,6 +3,7 @@ import { FEEL } from '../data/feel';
 import { ARENA, WORLD } from '../data/balance';
 import { COLORS } from '../data/placeholders';
 import { Hitstop, SlowMo, TraumaShake } from '../rules/feel';
+import { settings } from './settings';
 
 type HitstopKind = keyof typeof FEEL.hitstop;
 
@@ -173,8 +174,9 @@ export class FeelDirector {
     this.camX += (tx - this.camX) * k;
     this.camY += (ty - this.camY) * k;
     const o = this.shake.update(realDt);
-    cam.centerOn(this.camX + o.x, this.camY + o.y);
-    cam.setRotation(o.angle);
+    const m = settings().shake;
+    cam.centerOn(this.camX + o.x * m, this.camY + o.y * m);
+    cam.setRotation(o.angle * m);
     const wantZoom = 1 - FEEL.speed.zoomPerGear * (gear - 1);
     cam.setZoom(Phaser.Math.Linear(cam.zoom, wantZoom, 1 - Math.exp(-realDt * 3)));
   }

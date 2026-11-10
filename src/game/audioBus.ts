@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { AUDIO } from './assets';
+import { settings } from './settings';
 
 /**
  * 音效统一出口。编号没登记就静音（灰盒阶段大部分都没有）。
@@ -27,7 +28,7 @@ export class AudioBus {
     const key = entry.keys[Math.floor(Math.random() * entry.keys.length)];
     if (!this.scene.cache.audio.exists(key)) return;
     const detune = (opts.detune ?? 0) + (Math.random() * 2 - 1) * 85; // ≈ ±5%
-    const snd = this.scene.sound.add(key, { volume: (entry.volume ?? 1) * (opts.volume ?? 1), detune });
+    const snd = this.scene.sound.add(key, { volume: (entry.volume ?? 1) * (opts.volume ?? 1) * settings().sfx, detune });
     this.playing.set(id, (this.playing.get(id) ?? 0) + 1);
     this.total++;
     snd.once('complete', () => {
@@ -42,7 +43,7 @@ export class AudioBus {
     const entry = AUDIO.get(id);
     if (!entry || !this.scene.cache.audio.exists(entry.keys[0])) return;
     this.music?.stop();
-    this.music = this.scene.sound.add(entry.keys[0], { loop: true, volume: entry.volume ?? 0.7 });
+    this.music = this.scene.sound.add(entry.keys[0], { loop: true, volume: (entry.volume ?? 0.7) * settings().music });
     this.music.play();
   }
 

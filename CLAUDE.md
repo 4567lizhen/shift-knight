@@ -18,7 +18,7 @@ GitHub Game Off 2026 参赛作品（主题 SHIFT，**截止 2026-12-01 13:37 PST
 ## 三个会话，各管各的目录
 | 会话 | 只写这些地方 |
 |---|---|
-| 主线（设计 + 代码 + 整合） | `src/`、`tests/`、`index.html`、`package.json`、`docs/`、`CLAUDE.md`、git 提交 |
+| 主线（设计 + 代码 + 整合） | `src/`、`tests/`、`index.html`、`package.json`、`tools/` 根目录的脚本、`docs/`、`CLAUDE.md`、git 提交 |
 | 美术 | `tools/art/`、`public/assets/art/`、`public/assets/manifest.art.json`、`raw/art/`、`review/美术样张/`、`docs/记录/美术.md` |
 | 音频 | `tools/audio/`、`public/assets/audio/`、`public/assets/manifest.audio.json`、`raw/audio/`、`review/音频样张/`、`docs/记录/音频.md` |
 
@@ -36,6 +36,12 @@ GitHub Game Off 2026 参赛作品（主题 SHIFT，**截止 2026-12-01 13:37 PST
 - GitHub 公开仓库（建仓库前先问 Jacky），截止前推完代码，再到 itch 比赛页单独提交。
 - AI 用途要在提交时披露：代码、图片、音乐、音效、旁白都是 AI 辅助。
 - 授权：代码许可证待 Jacky 定；**美术和音频一律「保留所有权利」**，不随代码开源（ElevenLabs 条款禁止把输出做成供他人再用的素材库）。
+
+## 常用命令
+- `npm run dev`：开发服务器 http://localhost:5173 ；URL 调试参数：`?god` 无敌、`?t=530` 跳到第 530 秒、`?stress=500` 开局刷 500 只、`?gear5` 解锁 5 档、`?seed=1` 固定随机；带任何调试参数都会跳过主菜单。
+- `npm test`：规则层测试。
+- `npm run pack`：打 itch 网页版 zip 到 `builds/shift-knight-web.zip`，并检查 index.html 在根目录、路径是正斜杠。
+- 浏览器面板在后台时页面不刷新：开发版控制台里用 `__SK.run(秒)` 手动推进游戏来测。
 
 ## 验证
 - 改规则层就跑 `npm test`；改玩法就在浏览器里实际跑一局再说「好了」。

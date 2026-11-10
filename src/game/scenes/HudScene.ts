@@ -3,6 +3,8 @@ import { GEARS, HEAT } from '../../data/balance';
 import { COLORS } from '../../data/placeholders';
 import type { UpgradeChoice } from '../../rules/upgrades';
 import type { GameScene, RunSummary } from './GameScene';
+import { SettingsPanel } from '../settingsPanel';
+import { applyAudioSettings } from '../audioSettings';
 
 const FONT = 'Arial Black, Impact, Arial';
 const ROUTE_COLOR: Record<string, number> = { gearbox: 0xe8a93a, cooler: 0x5fb8ff, blast: 0xff4a1c, base: 0x9aa3ae };
@@ -27,6 +29,7 @@ export class HudScene extends Phaser.Scene {
   private cursor = 0;
   private overlay: Phaser.GameObjects.Container | null = null;
   private paused = false;
+  private panel: SettingsPanel | null = null;
   private endShown = false;
   private padPrev = { left: false, right: false, a: false, start: false };
   private lastGear = 1;
@@ -42,6 +45,7 @@ export class HudScene extends Phaser.Scene {
     this.choices = [];
     this.overlay = null;
     this.paused = false;
+    this.panel = null;
     this.endShown = false;
     this.g = this.add.graphics();
     const { width } = this.scale;
@@ -73,6 +77,7 @@ export class HudScene extends Phaser.Scene {
     kb.on('keydown-ESC', () => this.togglePause());
     kb.on('keydown-P', () => this.togglePause());
     kb.on('keydown-R', () => { if (this.endShown || this.paused) this.restart(); });
+    kb.on('keydown-M', () => { if (this.endShown || this.paused) this.toMenu(); });
     kb.on('keydown-ONE', () => this.pick(0));
     kb.on('keydown-TWO', () => this.pick(1));
     kb.on('keydown-THREE', () => this.pick(2));
@@ -258,13 +263,16 @@ export class HudScene extends Phaser.Scene {
       this.game_.setDucked(true);
       this.scene.pause('game');
       const dim = this.add.rectangle(0, 0, width, height, 0x000000, 0.6).setOrigin(0);
-      const t = this.add.text(width / 2, height / 2 - 30, 'PAUSED', this.style(64, COLORS.comicYellow)).setOrigin(0.5);
-      const h = this.add.text(width / 2, height / 2 + 40, 'ESC resume   ·   R restart', this.style(20, 0xffffff)).setOrigin(0.5);
+      const t = this.add.text(width / 2, 120, 'PAUSED', this.style(64, COLORS.comicYellow)).setOrigin(0.5);
+      const h = this.add.text(width / 2, 190, 'ESC resume   ·   R restart   ·   M main menu', this.style(20, 0xffffff)).setOrigin(0.5);
       this.overlay = this.add.container(0, 0, [dim, t, h]);
+      this.panel = new SettingsPanel(this, width / 2, 240, () => applyAudioSettings(this.game));
     } else {
       this.paused = false;
       this.overlay?.destroy();
       this.overlay = null;
+      this.panel?.destroy();
+      this.panel = null;
       this.scene.resume('game');
     }
   }
@@ -284,9 +292,14 @@ export class HudScene extends Phaser.Scene {
       `OVERHEATS  ${s.overheats}`,
     ];
     const body = this.add.text(width / 2, 340, lines.join('\n'), { ...this.style(26, 0xffffff), align: 'center', lineSpacing: 8 }).setOrigin(0.5, 0);
-    const hint = this.add.text(width / 2, height - 90, 'R / CLICK / (A) TO PLAY AGAIN', this.style(22, COLORS.energy)).setOrigin(0.5);
+    const hint = this.add.text(width / 2, height - 90, 'R / CLICK / (A) TO PLAY AGAIN   ·   M MAIN MENU', this.style(22, COLORS.energy)).setOrigin(0.5);
     this.overlay = this.add.container(0, 0, [dim, title, body, hint]);
     dim.setInteractive().on('pointerdown', () => this.restart());
+  }
+
+  private toMenu(): void {
+    this.scene.stop('game');
+    this.scene.start('menu');
   }
 
   private restart(): void {

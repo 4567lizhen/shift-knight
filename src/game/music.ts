@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { MUSIC } from '../data/audio';
 import { AUDIO } from './assets';
+import { settings } from './settings';
 
 export interface MusicState {
   gear: number;
@@ -32,6 +33,7 @@ export class MusicEngine {
   private bpm = 0;
   private firstBeat = 0;
   private hasStems = false;
+  private baseVolume = 0.7;
 
   constructor(private readonly scene: Phaser.Scene) {}
 
@@ -57,7 +59,8 @@ export class MusicEngine {
 
     this.ctx = ctx;
     this.master = ctx.createGain();
-    this.master.gain.value = entry.volume ?? 0.7;
+    this.baseVolume = entry.volume ?? 0.7;
+    this.master.gain.value = this.baseVolume * settings().music;
     this.filter = ctx.createBiquadFilter();
     this.filter.type = 'lowpass';
     this.filter.Q.value = 0.8;
@@ -126,6 +129,7 @@ export class MusicEngine {
     const wet = !s.locked && s.heatFrac >= MUSIC.distortFrom ? MUSIC.distortWet * ((s.heatFrac - MUSIC.distortFrom) / (1 - MUSIC.distortFrom)) : 0;
     set(this.wetGain.gain, wet);
     set(this.dryGain.gain, 1 - wet * 0.5);
+    set(this.master.gain, this.baseVolume * settings().music);
   }
 
   /** 当前在第几拍（小数），没有音乐时返回 null。用于场景物件跟鼓点弹动。 */

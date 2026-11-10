@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { BootScene } from './game/scenes/BootScene';
 import { GameScene } from './game/scenes/GameScene';
 import { HudScene } from './game/scenes/HudScene';
+import { MenuScene } from './game/scenes/MenuScene';
 
 const game = new Phaser.Game({
   type: Phaser.WEBGL,
@@ -13,7 +14,7 @@ const game = new Phaser.Game({
   input: { gamepad: true },
   render: { antialias: true, roundPixels: false, powerPreference: 'high-performance' },
   fps: { target: 60 },
-  scene: [BootScene, GameScene, HudScene],
+  scene: [BootScene, MenuScene, GameScene, HudScene],
 });
 
 // 调试接口：开发服务器下可以在控制台用 __SK.game / __SK.scene() 检查状态，

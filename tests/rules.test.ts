@@ -1,0 +1,217 @@
+import { describe, expect, it } from 'vitest';
+import { GEARS, HEAT } from '../src/data/balance';
+import { Drivetrain } from '../src/rules/drivetrain';
+import { ShiftInput } from '../src/rules/shiftInput';
+import { baseStats, type PlayerStats } from '../src/rules/stats';
+import { inSector, steer, wrapAngle, DEG } from '../src/rules/geometry';
+import { Progression, Combo } from '../src/rules/progression';
+import { UpgradeBook, UPGRADES } from '../src/rules/upgrades';
+import { Rng } from '../src/rules/rng';
+import { SpatialGrid } from '../src/rules/spatialGrid';
+import { SpawnDirector } from '../src/rules/spawn';
+
+function run(dt: Drivetrain, seconds: number, step = 1 / 60) {
+  const events = [];
+  for (let t = 0; t < seconds; t += step) events.push(...dt.update(step));
+  return events;
+}
+
+describe('ShiftInput：长按升档、短按降档', () => {
+  const si = () => new ShiftInput(() => 0.25);
+
+  it('短按松手 = 降档', () => {
+    const s = si();
+    s.press(0);
+    expect(s.update(0.1)).toBeNull();
+    expect(s.release(0.15)).toBe('down');
+  });
+
+  it('按住到阈值立刻升档，不等松手；松手不再触发降档', () => {
+    const s = si();
+    s.press(0);
+    expect(s.update(0.24)).toBeNull();
+    expect(s.update(0.25)).toBe('up');
+    expect(s.update(1.0)).toBeNull(); // 一次按住只升一档
+    expect(s.release(1.2)).toBeNull();
+  });
+
+  it('系统连发的重复按下不会重置计时', () => {
+    const s = si();
+    s.press(0);
+    s.press(0.2);
+    expect(s.update(0.26)).toBe('up');
+  });
+
+  it('cancel 后松手什么都不做', () => {
+    const s = si();
+    s.press(0);
+    s.cancel();
+    expect(s.release(0.05)).toBeNull();
+  });
+});
+
+describe('Drivetrain：热量只看档位', () => {
+  const make = (patch: Partial<PlayerStats> = {}) => {
+    const stats = { ...baseStats(), ...patch };
+    return new Drivetrain(() => stats);
+  };
+
+  it('1 档散热，热量不低于 0', () => {
+    const d = make();
+    run(d, 2);
+    expect(d.heat).toBe(0);
+  });
+
+  it('按档位每秒升温', () => {
+    const d = make();
+    d.shiftUp(); // 2 档
+    run(d, 2);
+    expect(d.heat).toBeCloseTo(GEARS[1].heatPerSec * 2, 0);
+  });
+
+  it('基础最高 4 档，升到顶后再升失败', () => {
+    const d = make();
+    expect(d.shiftUp() && d.shiftUp() && d.shiftUp()).toBe(true);
+    expect(d.gear).toBe(4);
+    expect(d.shiftUp()).toBe(false);
+  });
+
+  it('解锁 5 档后可以升到 5', () => {
+    const d = make({ maxGear: 5 });
+    for (let i = 0; i < 4; i++) d.shiftUp();
+    expect(d.gear).toBe(5);
+  });
+
+  it('过热：报出过热时的档位，强制 1 档并锁档，降到 0 才解锁', () => {
+    const d = make();
+    d.shiftUp(); d.shiftUp(); d.shiftUp(); // 4 档，+20/s
+    const events = run(d, HEAT.max / GEARS[3].heatPerSec + 0.1);
+    const over = events.find((e) => e.type === 'overheat');
+    expect(over).toEqual({ type: 'overheat', gear: 4 });
+    expect(d.gear).toBe(1);
+    expect(d.locked).toBe(true);
+    expect(d.shiftUp()).toBe(false);
+    expect(d.shiftDown()).toBe(false);
+    const after = run(d, HEAT.max / HEAT.lockedCoolPerSec + 0.2);
+    expect(after.some((e) => e.type === 'unlocked')).toBe(true);
+    expect(d.locked).toBe(false);
+    expect(d.shiftUp()).toBe(true);
+  });
+
+  it('散热器升级让升温变慢、锁档变短', () => {
+    const slow = make({ heatMul: 0.8 });
+    slow.shiftUp();
+    run(slow, 2);
+    expect(slow.heat).toBeCloseTo(GEARS[1].heatPerSec * 0.8 * 2, 0);
+  });
+
+  it('85% 热量时发出警报，过热后关掉警报', () => {
+    const d = make();
+    d.shiftUp(); d.shiftUp(); d.shiftUp();
+    const events = run(d, 6);
+    const warns = events.filter((e) => e.type === 'warn');
+    expect(warns[0]).toEqual({ type: 'warn', on: true });
+    expect(warns[warns.length - 1]).toEqual({ type: 'warn', on: false });
+  });
+});
+
+describe('geometry', () => {
+  it('wrapAngle 折到 [-π, π)', () => {
+    expect(Math.abs(wrapAngle(3 * Math.PI))).toBeCloseTo(Math.PI);
+    expect(wrapAngle(2.5 * Math.PI)).toBeCloseTo(Math.PI / 2);
+    expect(wrapAngle(-Math.PI / 2)).toBeCloseTo(-Math.PI / 2);
+  });
+
+  it('steer 不超过最大转向速度，走近路', () => {
+    const h = steer(0, Math.PI / 2, 90 * DEG, 0.5);
+    expect(h).toBeCloseTo(45 * DEG);
+    const back = steer(170 * DEG, -170 * DEG, 90 * DEG, 0.1); // 跨越 ±180 走 20° 的近路
+    expect(back).toBeCloseTo(179 * DEG, 3);
+  });
+
+  it('inSector：扇形内外', () => {
+    expect(inSector(50, 0, 0, 0, 0, 0, 100, 45 * DEG)).toBe(true);
+    expect(inSector(0, 50, 0, 0, 0, 0, 100, 45 * DEG)).toBe(false);
+    expect(inSector(150, 0, 0, 0, 0, 0, 100, 45 * DEG)).toBe(false);
+    expect(inSector(105, 0, 10, 0, 0, 0, 100, 45 * DEG)).toBe(true); // 目标半径算进去
+  });
+});
+
+describe('Progression / Combo', () => {
+  it('能量满了升级，溢出的保留，一次可以连升', () => {
+    const p = new Progression();
+    expect(p.add(4)).toBe(0);
+    expect(p.add(1)).toBe(1);
+    expect(p.level).toBe(2);
+    expect(p.add(9 + 13)).toBe(2);
+    expect(p.level).toBe(4);
+  });
+
+  it('连击窗口内累加，到里程碑报数，断了归零', () => {
+    const c = new Combo(2.5);
+    let hit: number | null = null;
+    for (let i = 0; i < 10; i++) hit = c.kill();
+    expect(hit).toBe(10);
+    c.update(3);
+    expect(c.count).toBe(0);
+  });
+});
+
+describe('UpgradeBook', () => {
+  it('三选一不重复，满级的不再出现', () => {
+    const book = new UpgradeBook();
+    const stats = baseStats();
+    const rng = new Rng(1);
+    for (let i = 0; i < 3; i++) book.take('gearbox', stats);
+    expect(stats.maxGear).toBe(5);
+    expect(stats.upshiftDash).toBe(true);
+    for (let i = 0; i < 50; i++) {
+      const picks = book.roll(rng);
+      expect(new Set(picks.map((p) => p.id)).size).toBe(picks.length);
+      expect(picks.some((p) => p.id === 'gearbox')).toBe(false);
+    }
+  });
+
+  it('全部满级后没有选项', () => {
+    const book = new UpgradeBook();
+    const stats = baseStats();
+    for (const u of UPGRADES) for (let i = 0; i < u.levels.length; i++) book.take(u.id, stats);
+    expect(book.roll(new Rng(2))).toEqual([]);
+  });
+});
+
+describe('SpatialGrid', () => {
+  it('nearest 找到真正最近的，和暴力结果一致', () => {
+    const rng = new Rng(7);
+    const grid = new SpatialGrid<{ x: number; y: number; r: number }>(2000, 2000, 128);
+    const items = Array.from({ length: 400 }, () => ({ x: rng.range(0, 2000), y: rng.range(0, 2000), r: rng.range(8, 40) }));
+    items.forEach((it) => grid.insert(it));
+    for (let k = 0; k < 50; k++) {
+      const x = rng.range(0, 2000);
+      const y = rng.range(0, 2000);
+      const brute = items.reduce((b, it) => (Math.hypot(it.x - x, it.y - y) - it.r < Math.hypot(b.x - x, b.y - y) - b.r ? it : b));
+      expect(grid.nearest(x, y, 5000)).toBe(brute);
+    }
+  });
+
+  it('超出 maxR 返回 null', () => {
+    const grid = new SpatialGrid<{ x: number; y: number; r: number }>(1000, 1000, 128);
+    grid.insert({ x: 900, y: 900, r: 10 });
+    expect(grid.nearest(0, 0, 300)).toBeNull();
+  });
+});
+
+describe('SpawnDirector', () => {
+  it('开局只刷齿轮鼠，后期解锁更多种类，刷怪速度随时间上升', () => {
+    const d = new SpawnDirector();
+    expect(d.available(0)).toEqual(['cog_rat']);
+    expect(d.available(400).length).toBe(5);
+    expect(d.rate(300)).toBeGreaterThan(d.rate(0));
+  });
+
+  it('到上限不再刷普通怪', () => {
+    const d = new SpawnDirector();
+    const out = d.update(10, 5, 400, new Rng(3));
+    expect(out.filter((o) => !o.elite).length).toBe(0);
+  });
+});

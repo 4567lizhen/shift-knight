@@ -1,0 +1,157 @@
+// 全部数值的唯一来源。标「假设」的都还没试玩过（见 docs/规范/设计规范.md）。
+
+export type AttackKind = 'slash' | 'sweep' | 'combo' | 'thrust';
+
+export interface AttackSpec {
+  kind: AttackKind;
+  /** 判定扇形半径 px */
+  radius: number;
+  /** 扇形张角（度） */
+  arcDeg: number;
+  damage: number;
+  /** 两次出手间隔 s */
+  interval: number;
+  /** 一次出手打几下（连斩 = 2） */
+  hits: number;
+  /** 前方额外冲击波（5 档） */
+  wave: boolean;
+}
+
+export interface GearSpec {
+  /** 前进速度 px/s */
+  speed: number;
+  /** 最大转向角速度 °/s */
+  turnDegPerSec: number;
+  /** 每秒热量变化，负数 = 散热 */
+  heatPerSec: number;
+  attack: AttackSpec;
+}
+
+/** 下标 0 = 1 档。第 5 档要靠升级解锁。 */
+export const GEARS: readonly GearSpec[] = [
+  { speed: 150, turnDegPerSec: 330, heatPerSec: -18, attack: { kind: 'slash', radius: 95, arcDeg: 90, damage: 10, interval: 0.55, hits: 1, wave: false } },
+  { speed: 210, turnDegPerSec: 280, heatPerSec: 5, attack: { kind: 'sweep', radius: 115, arcDeg: 150, damage: 12, interval: 0.5, hits: 1, wave: false } },
+  { speed: 280, turnDegPerSec: 220, heatPerSec: 11, attack: { kind: 'combo', radius: 125, arcDeg: 120, damage: 14, interval: 0.45, hits: 2, wave: false } },
+  { speed: 360, turnDegPerSec: 160, heatPerSec: 20, attack: { kind: 'thrust', radius: 220, arcDeg: 35, damage: 22, interval: 0.4, hits: 1, wave: false } },
+  { speed: 440, turnDegPerSec: 120, heatPerSec: 32, attack: { kind: 'thrust', radius: 240, arcDeg: 35, damage: 28, interval: 0.35, hits: 1, wave: true } },
+];
+
+export const BASE_MAX_GEAR = 4;
+
+export const SHIFT = {
+  /** 长按多久算升档 s（假设） */
+  holdThresholdSec: 0.25,
+  /** 升档瞬间速度加成 */
+  upshiftBoost: 0.3,
+  upshiftBoostSec: 0.2,
+  /** 变速箱 2 级：升档冲刺 */
+  dashBoost: 1.0,
+  dashSec: 0.3,
+  dashDamage: 30,
+  dashRadius: 40,
+};
+
+export const HEAT = {
+  max: 100,
+  warnAt: 85,
+  /** 过热锁档时每秒降温 */
+  lockedCoolPerSec: 25,
+};
+
+export const OVERHEAT = {
+  radius: 230,
+  damagePerGear: 30,
+  /** 自伤 = 最大生命 × 这个比例 */
+  selfDamageFrac: 0.2,
+  knockback: 420,
+  burnSec: 3,
+  burnDps: 20,
+  burnRadiusFrac: 0.6,
+};
+
+export const PLAYER = {
+  maxHp: 100,
+  iframesSec: 0.6,
+  radius: 22,
+  pickupRadius: 70,
+  orbMagnetSpeed: 560,
+  /** 连击断开时间 s */
+  comboWindowSec: 2.5,
+};
+
+export const WORLD = {
+  width: 3200,
+  height: 3200,
+  /** 网格分区格子边长 px */
+  gridCell: 128,
+};
+
+export type EnemyId = 'cog_rat' | 'rivet_goblin' | 'steel_bat' | 'iron_boar' | 'mortar_beetle';
+export type EnemyMove = 'chase' | 'wobble' | 'orbit' | 'charger' | 'ranged';
+
+export interface EnemySpec {
+  hp: number;
+  speed: number;
+  radius: number;
+  contactDamage: number;
+  move: EnemyMove;
+  /** 掉落能量 */
+  energy: number;
+  /** 第几秒开始出现 */
+  appearAt: number;
+  /** 刷怪权重 */
+  weight: number;
+}
+
+export const ENEMIES: Record<EnemyId, EnemySpec> = {
+  cog_rat: { hp: 8, speed: 130, radius: 14, contactDamage: 5, move: 'chase', energy: 1, appearAt: 0, weight: 10 },
+  rivet_goblin: { hp: 25, speed: 95, radius: 22, contactDamage: 8, move: 'wobble', energy: 2, appearAt: 60, weight: 6 },
+  steel_bat: { hp: 12, speed: 170, radius: 14, contactDamage: 6, move: 'orbit', energy: 1, appearAt: 150, weight: 5 },
+  iron_boar: { hp: 70, speed: 80, radius: 32, contactDamage: 15, move: 'charger', energy: 5, appearAt: 240, weight: 2 },
+  mortar_beetle: { hp: 90, speed: 50, radius: 32, contactDamage: 6, move: 'ranged', energy: 6, appearAt: 360, weight: 1.5 },
+};
+
+export const CHARGER = { triggerRange: 380, aimSec: 0.6, chargeSpeed: 420, chargeSec: 0.9, recoverSec: 0.6 };
+export const RANGED = { keepDistance: 320, fireEverySec: 3, telegraphSec: 1.0, blastRadius: 60, blastDamage: 12 };
+
+export const ELITE = { scale: 1.6, hpMul: 5, energyMul: 8, everySec: 60 };
+
+export const SPAWN = {
+  maxAlive: 400,
+  /** 每秒刷怪数 = base + perMinute × 分钟数，封顶 max */
+  baseRate: 1.4,
+  perMinute: 1.8,
+  maxRate: 18,
+  /** 刷在镜头外这么远的一圈 */
+  ringPadding: 80,
+};
+
+export const BOSS = {
+  appearAt: 540,
+  hp: 3000,
+  radius: 90,
+  speed: 70,
+  phase2Speed: 110,
+  contactDamage: 20,
+  coneEverySec: 5,
+  coneTelegraphSec: 0.8,
+  coneRadius: 320,
+  coneArcDeg: 70,
+  coneDamage: 18,
+  summonEverySec: 10,
+  summonCount: 12,
+  chargeEverySec: 6,
+  chargeTelegraphSec: 0.9,
+  chargeSpeed: 520,
+  chargeSec: 1.0,
+};
+
+export const LEVELING = {
+  first: 5,
+  step: 4,
+};
+
+/** 一局总长（秒），超过 BOSS 出现时间后由 BOSS 战决定结束 */
+export const RUN = {
+  bossAt: BOSS.appearAt,
+};

@@ -1,0 +1,165 @@
+import Phaser from 'phaser';
+import { PLACEHOLDERS, COLORS, type PlaceholderSpec } from '../data/placeholders';
+
+export interface ArtEntry {
+  id: string;
+  type: 'image' | 'spritesheet' | 'atlas';
+  path: string;
+  frameWidth?: number;
+  frameHeight?: number;
+  frames?: number;
+  fps?: number;
+  displayHeight?: number;
+  origin?: [number, number];
+  status?: string;
+}
+
+export interface AudioEntry {
+  id: string;
+  type: 'music' | 'sfx' | 'voice';
+  files?: string[];
+  variants?: string[];
+  bpm?: number;
+  firstBeatMs?: number;
+  loopStartMs?: number;
+  loopEndMs?: number;
+  volume?: number;
+  status?: string;
+}
+
+interface Manifest<T> {
+  version: number;
+  assets: T[];
+}
+
+/** 已登记素材的显示信息，场景按编号查 */
+export const ART = new Map<string, ArtEntry>();
+export const AUDIO = new Map<string, AudioEntry & { keys: string[] }>();
+
+const withExt = (p: string) => (/\.(ogg|m4a|mp3|wav)$/i.test(p) ? [p] : [`${p}.ogg`, `${p}.m4a`]);
+
+/** 第一阶段：读两份 manifest */
+export function preloadManifests(scene: Phaser.Scene): void {
+  scene.load.json('manifest.art', 'assets/manifest.art.json');
+  scene.load.json('manifest.audio', 'assets/manifest.audio.json');
+}
+
+/** 第二阶段：按 manifest 排队加载素材。返回排了多少个。 */
+export function queueAssets(scene: Phaser.Scene): number {
+  let n = 0;
+  const art = scene.cache.json.get('manifest.art') as Manifest<ArtEntry> | undefined;
+  for (const a of art?.assets ?? []) {
+    const url = `assets/${a.path}`;
+    if (a.type === 'spritesheet' && a.frameWidth && a.frameHeight) {
+      scene.load.spritesheet(a.id, url, { frameWidth: a.frameWidth, frameHeight: a.frameHeight });
+    } else if (a.type === 'atlas') {
+      scene.load.atlas(a.id, url, url.replace(/\.png$/i, '.json'));
+    } else {
+      scene.load.image(a.id, url);
+    }
+    ART.set(a.id, a);
+    n++;
+  }
+  const audio = scene.cache.json.get('manifest.audio') as Manifest<AudioEntry> | undefined;
+  for (const a of audio?.assets ?? []) {
+    const keys: string[] = [];
+    const sources = a.variants ?? (a.files ? [a.files[0].replace(/\.(ogg|m4a|mp3|wav)$/i, '')] : []);
+    sources.forEach((p, i) => {
+      const key = sources.length > 1 ? `${a.id}#${i}` : a.id;
+      const urls = a.files && sources.length === 1 ? a.files.map((f) => `assets/${f}`) : withExt(p).map((f) => `assets/${f}`);
+      scene.load.audio(key, urls);
+      keys.push(key);
+      n++;
+    });
+    AUDIO.set(a.id, { ...a, keys });
+  }
+  return n;
+}
+
+/** 给缺素材的编号画占位贴图，并为精灵条建动画 */
+export function finalizeAssets(scene: Phaser.Scene): void {
+  for (const [id, spec] of Object.entries(PLACEHOLDERS)) {
+    if (!scene.textures.exists(id)) makePlaceholder(scene, id, spec);
+  }
+  for (const a of ART.values()) {
+    if (a.type === 'spritesheet' && scene.textures.exists(a.id) && (a.frames ?? 0) > 1) {
+      scene.anims.create({
+        key: `${a.id}:loop`,
+        frames: scene.anims.generateFrameNumbers(a.id, { start: 0, end: (a.frames ?? 1) - 1 }),
+        frameRate: a.fps ?? 10,
+        repeat: -1,
+      });
+    }
+  }
+  // 通用小贴图
+  if (!scene.textures.exists('px')) {
+    const g = scene.make.graphics({ x: 0, y: 0 }, false);
+    g.fillStyle(0xffffff, 1).fillRect(0, 0, 4, 4);
+    g.generateTexture('px', 4, 4);
+    g.destroy();
+  }
+  if (!scene.textures.exists('spark')) {
+    const g = scene.make.graphics({ x: 0, y: 0 }, false);
+    g.fillStyle(0xffffff, 1).fillCircle(6, 6, 6);
+    g.generateTexture('spark', 12, 12);
+    g.destroy();
+  }
+}
+
+function makePlaceholder(scene: Phaser.Scene, id: string, spec: PlaceholderSpec): void {
+  const s = spec.size;
+  const pad = 4;
+  const g = scene.make.graphics({ x: 0, y: 0 }, false);
+  const c = s / 2 + pad;
+  g.lineStyle(3, COLORS.outline, 1);
+  g.fillStyle(spec.color, 1);
+  if (id === 'tile_ground_stone') {
+    // 石板地：两色棋盘 + 缝
+    g.fillStyle(0x4a4535, 1).fillRect(0, 0, s, s);
+    g.fillStyle(0x524c3b, 1).fillRect(0, 0, s / 2, s / 2).fillRect(s / 2, s / 2, s / 2, s / 2);
+    g.lineStyle(2, 0x3a3529, 1).strokeRect(1, 1, s - 2, s - 2);
+    g.generateTexture(id, s, s);
+    g.destroy();
+    return;
+  }
+  switch (spec.shape) {
+    case 'circle':
+      g.fillCircle(c, c, s / 2).strokeCircle(c, c, s / 2);
+      break;
+    case 'rect':
+      g.fillRect(pad, pad + s * 0.1, s, s * 0.8).strokeRect(pad, pad + s * 0.1, s, s * 0.8);
+      break;
+    case 'diamond': {
+      const pts = [new Phaser.Math.Vector2(c, pad), new Phaser.Math.Vector2(c + s / 2, c), new Phaser.Math.Vector2(c, c + s / 2), new Phaser.Math.Vector2(c - s / 2, c)];
+      g.fillPoints(pts, true).strokePoints(pts, true);
+      break;
+    }
+    case 'tri': {
+      const pts = [new Phaser.Math.Vector2(c + s / 2, c), new Phaser.Math.Vector2(c - s / 2, c - s / 2), new Phaser.Math.Vector2(c - s / 2, c + s / 2)];
+      g.fillPoints(pts, true).strokePoints(pts, true);
+      break;
+    }
+  }
+  if (id === 'knight') {
+    // 动力核心（白色，由代码按热量着色）——占位里只画个白点
+    g.fillStyle(0xffffff, 1).fillCircle(c, c, s * 0.18);
+  }
+  if (id.startsWith('enemy_') || id.startsWith('boss_')) {
+    // 改造发光眼
+    g.fillStyle(COLORS.toxic, 1).fillCircle(c + s * 0.18, c - s * 0.12, Math.max(2, s * 0.08));
+  }
+  g.generateTexture(id, s + pad * 2, s + pad * 2);
+  g.destroy();
+}
+
+/** 素材显示尺寸：有 displayHeight 就按它缩放，占位贴图本来就是显示尺寸 */
+export function displayScale(scene: Phaser.Scene, id: string): number {
+  const a = ART.get(id);
+  if (!a?.displayHeight) return 1;
+  const h = a.frameHeight ?? scene.textures.get(id).getSourceImage().height;
+  return a.displayHeight / h;
+}
+
+export function originOf(id: string): [number, number] {
+  return ART.get(id)?.origin ?? [0.5, 0.5];
+}

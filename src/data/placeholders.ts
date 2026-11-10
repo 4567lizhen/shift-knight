@@ -1,0 +1,42 @@
+// 素材还没到时画的占位块。颜色遵守美术规范的颜色编码：
+// 青色只给能量，洋红只给敌人攻击，橙红白只给热量。
+export interface PlaceholderSpec {
+  shape: 'circle' | 'rect' | 'diamond' | 'tri';
+  color: number;
+  /** 显示尺寸 px（直径或边长） */
+  size: number;
+}
+
+export const PLACEHOLDERS: Record<string, PlaceholderSpec> = {
+  knight: { shape: 'circle', color: 0xe8a93a, size: 44 },
+  enemy_cog_rat: { shape: 'circle', color: 0x9aa3ae, size: 28 },
+  enemy_rivet_goblin: { shape: 'rect', color: 0x6b7280, size: 44 },
+  enemy_steel_bat: { shape: 'diamond', color: 0xb8c0cc, size: 30 },
+  enemy_iron_boar: { shape: 'rect', color: 0x5a6170, size: 64 },
+  enemy_mortar_beetle: { shape: 'circle', color: 0x4d5562, size: 66 },
+  boss_malvex: { shape: 'circle', color: 0x3a3f4a, size: 180 },
+  orb: { shape: 'diamond', color: 0x2ef2d0, size: 14 },
+  tile_ground_stone: { shape: 'rect', color: 0x4a4535, size: 128 },
+};
+
+/** 敌人编号 → 贴图编号 */
+export const ENEMY_TEXTURE: Record<string, string> = {
+  cog_rat: 'enemy_cog_rat',
+  rivet_goblin: 'enemy_rivet_goblin',
+  steel_bat: 'enemy_steel_bat',
+  iron_boar: 'enemy_iron_boar',
+  mortar_beetle: 'enemy_mortar_beetle',
+};
+
+export const COLORS = {
+  outline: 0x1a1420,
+  heat0: 0xffb238,
+  heat1: 0xff4a1c,
+  heat2: 0xffffff,
+  energy: 0x2ef2d0,
+  danger: 0xff3daa,
+  toxic: 0x7cff4f,
+  comicYellow: 0xffd23f,
+  comicRed: 0xe63946,
+  knight: 0xe8a93a,
+};

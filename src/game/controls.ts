@@ -1,0 +1,103 @@
+import Phaser from 'phaser';
+import { ShiftInput, type ShiftCommand } from '../rules/shiftInput';
+
+type Source = 'mouse' | 'keys' | 'pad';
+
+/** 手柄上当 Shift 用的键：A（0）和右肩键 RB（5） */
+const PAD_SHIFT_BUTTONS = new Set([0, 5]);
+
+/**
+ * 转向 + 唯一功能键。鼠标、WASD / 方向键、手柄左摇杆同时可用，最后动过的说了算。
+ */
+export class Controls {
+  source: Source = 'keys';
+  readonly shift: ShiftInput;
+  private readonly keys: Record<'w' | 'a' | 's' | 'd' | 'up' | 'down' | 'left' | 'right', Phaser.Input.Keyboard.Key>;
+  private pendingCommands: ShiftCommand[] = [];
+  enabled = true;
+
+  constructor(private readonly scene: Phaser.Scene, holdThreshold: () => number) {
+    this.shift = new ShiftInput(holdThreshold);
+    const kb = scene.input.keyboard!;
+    this.keys = kb.addKeys({
+      w: 'W', a: 'A', s: 'S', d: 'D',
+      up: 'UP', down: 'DOWN', left: 'LEFT', right: 'RIGHT',
+    }) as Controls['keys'];
+
+    kb.on('keydown-SHIFT', () => this.press());
+    kb.on('keyup-SHIFT', () => this.release());
+    scene.input.on('pointermove', () => { this.source = 'mouse'; });
+    scene.input.gamepad?.on('down', (_pad: Phaser.Input.Gamepad.Gamepad, button: Phaser.Input.Gamepad.Button) => {
+      if (PAD_SHIFT_BUTTONS.has(button.index)) this.press();
+    });
+    scene.input.gamepad?.on('up', (_pad: Phaser.Input.Gamepad.Gamepad, button: Phaser.Input.Gamepad.Button) => {
+      if (PAD_SHIFT_BUTTONS.has(button.index)) this.release();
+    });
+  }
+
+  private now(): number {
+    return this.scene.time.now / 1000;
+  }
+
+  private press(): void {
+    if (!this.enabled) return;
+    this.shift.press(this.now());
+  }
+
+  private release(): void {
+    if (!this.enabled) {
+      this.shift.cancel();
+      return;
+    }
+    const c = this.shift.release(this.now());
+    if (c) this.pendingCommands.push(c);
+  }
+
+  /** 每帧取出换挡指令 */
+  pollShift(): ShiftCommand[] {
+    const c = this.enabled ? this.shift.update(this.now()) : null;
+    if (c) this.pendingCommands.push(c);
+    const out = this.pendingCommands;
+    this.pendingCommands = [];
+    return out;
+  }
+
+  holdProgress(): number {
+    return this.shift.progress(this.now());
+  }
+
+  /** 返回想要的朝向（弧度），没有输入返回 null（保持当前朝向） */
+  targetAngle(knightX: number, knightY: number): number | null {
+    const k = this.keys;
+    const kx = (k.d.isDown || k.right.isDown ? 1 : 0) - (k.a.isDown || k.left.isDown ? 1 : 0);
+    const ky = (k.s.isDown || k.down.isDown ? 1 : 0) - (k.w.isDown || k.up.isDown ? 1 : 0);
+    if (kx !== 0 || ky !== 0) this.source = 'keys';
+
+    const pad = this.scene.input.gamepad?.pad1;
+    if (pad) {
+      const sx = pad.leftStick.x;
+      const sy = pad.leftStick.y;
+      if (Math.hypot(sx, sy) > 0.35) {
+        this.source = 'pad';
+        return Math.atan2(sy, sx);
+      }
+    }
+
+    if (this.source === 'keys') {
+      return kx !== 0 || ky !== 0 ? Math.atan2(ky, kx) : null;
+    }
+    if (this.source === 'mouse') {
+      const p = this.scene.input.activePointer;
+      const wp = this.scene.cameras.main.getWorldPoint(p.x, p.y);
+      const dx = wp.x - knightX;
+      const dy = wp.y - knightY;
+      return Math.hypot(dx, dy) > 24 ? Math.atan2(dy, dx) : null;
+    }
+    return null;
+  }
+
+  cancelHold(): void {
+    this.shift.cancel();
+    this.pendingCommands = [];
+  }
+}

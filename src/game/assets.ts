@@ -23,6 +23,8 @@ export interface AudioEntry {
   firstBeatMs?: number;
   loopStartMs?: number;
   loopEndMs?: number;
+  /** 分轨：名字 → 不带后缀的路径。加载后的音频键是 `${id}:${名字}` */
+  stems?: Record<string, string>;
   volume?: number;
   status?: string;
 }
@@ -71,6 +73,10 @@ export function queueAssets(scene: Phaser.Scene): number {
       keys.push(key);
       n++;
     });
+    for (const [name, p] of Object.entries(a.stems ?? {})) {
+      scene.load.audio(`${a.id}:${name}`, withExt(p).map((f) => `assets/${f}`));
+      n++;
+    }
     AUDIO.set(a.id, { ...a, keys });
   }
   return n;

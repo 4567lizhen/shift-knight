@@ -255,6 +255,7 @@ export class HudScene extends Phaser.Scene {
     if (!this.paused) {
       this.paused = true;
       this.game_.controls.cancelHold();
+      this.game_.setDucked(true);
       this.scene.pause('game');
       const dim = this.add.rectangle(0, 0, width, height, 0x000000, 0.6).setOrigin(0);
       const t = this.add.text(width / 2, height / 2 - 30, 'PAUSED', this.style(64, COLORS.comicYellow)).setOrigin(0.5);

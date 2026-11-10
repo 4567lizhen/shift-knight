@@ -14,10 +14,12 @@ import { SpawnDirector } from '../../rules/spawn';
 import { baseStats, type PlayerStats } from '../../rules/stats';
 import { UpgradeBook, type UpgradeChoice } from '../../rules/upgrades';
 import { FEEL } from '../../data/feel';
-import { displayScale, originOf } from '../assets';
+import { AUDIO, displayScale, originOf } from '../assets';
 import { AudioBus } from '../audioBus';
 import { Controls } from '../controls';
 import { FeelDirector } from '../feel';
+import { MusicEngine } from '../music';
+import { SLASH_SFX, VO } from '../../data/audio';
 
 type MoveState = 'walk' | 'aim' | 'charge' | 'recover';
 
@@ -165,6 +167,7 @@ export class GameScene extends Phaser.Scene {
   private realDt = 1 / 60;
   controls!: Controls;
   audio!: AudioBus;
+  music!: MusicEngine;
 
   // —— 计时与统计 ——
   elapsed = 0;
@@ -242,7 +245,8 @@ export class GameScene extends Phaser.Scene {
 
     this.controls = new Controls(this, () => this.stats.holdThresholdSec);
     this.audio = new AudioBus(this);
-    this.audio.playMusic('music_main');
+    this.music = new MusicEngine(this);
+    if (!this.music.start('music_main')) this.audio.playMusic('music_main');
 
     if (DEBUG.stress > 0) {
       for (let i = 0; i < DEBUG.stress; i++) {
@@ -254,7 +258,10 @@ export class GameScene extends Phaser.Scene {
 
     this.scene.stop('hud');
     this.scene.launch('hud');
-    this.events.once('shutdown', () => this.audio.stopMusic());
+    this.events.once('shutdown', () => {
+      this.audio.stopMusic();
+      this.music.stop();
+    });
   }
 
   // ———————————————————————————— 主循环 ————————————————————————————
@@ -287,6 +294,12 @@ export class GameScene extends Phaser.Scene {
     this.feel.motion(dt, this.knight, this.drive.gear, this.heading, this.heatColor());
     this.feel.camera(realDt, this.kx, this.ky, this.heading, this.drive.gear);
     this.feel.drawMarks(realDt);
+    this.music.apply({ gear: this.drive.gear, heatFrac: this.drive.heatFrac, locked: this.drive.locked, timeScale: this.feel.timeScale, ducked: false });
+  }
+
+  /** 暂停、升级弹窗时压低音乐（HUD 也会调） */
+  setDucked(on: boolean): void {
+    this.music.apply({ gear: this.drive.gear, heatFrac: this.drive.heatFrac, locked: this.drive.locked, timeScale: 1, ducked: on });
   }
 
   private heatColor(): number {
@@ -354,7 +367,10 @@ export class GameScene extends Phaser.Scene {
       this.dashT = SHIFT.dashSec;
       this.dashId++;
     }
-    if (this.drive.gear === this.stats.maxGear) this.announce('TOP GEAR!', COLORS.comicYellow, 40);
+    if (this.drive.gear === this.stats.maxGear) {
+      this.announce('TOP GEAR!', COLORS.comicYellow, 40);
+      this.audio.sfx(VO.topGear);
+    }
   }
 
   private overheat(gear: number): void {
@@ -384,6 +400,7 @@ export class GameScene extends Phaser.Scene {
     this.feel.slowmo('overheat');
     this.cameras.main.flash(90, 255, 230, 200);
     this.audio.sfx('sfx_overheat_boom');
+    this.audio.sfx(VO.overheat);
     this.announce('OVERHEAT!', COLORS.heat1, 48);
   }
 
@@ -637,7 +654,7 @@ export class GameScene extends Phaser.Scene {
     const milestone = this.combo.kill();
     if (milestone) {
       this.announce(`${milestone} COMBO!`, COLORS.comicYellow, 44);
-      this.audio.sfx(`vo_combo_${milestone}`);
+      this.audio.sfx(VO.combo(milestone));
     }
     this.audio.sfx(e.r > 28 ? 'sfx_kill_big' : 'sfx_kill_small');
     if (e.kind === 'boss') {
@@ -723,7 +740,7 @@ export class GameScene extends Phaser.Scene {
     // 不显示判定范围，只画一道刀光（弯月形拖影），半径取判定的 0.75，看起来是「挥过去」而不是「一块区域」
     this.addFx({ kind: 'smear', x: this.kx, y: this.ky, dir, r: reach * 0.75, half: Math.min(half, 75 * DEG), life: 0.11, color: 0xffffff, len: atk.kind === 'thrust' ? 1 : 0 });
     if (atk.wave) this.addFx({ kind: 'smear', x: this.kx, y: this.ky, dir, r: waveReach * 0.8, half: 10 * DEG, life: 0.14, color: COLORS.heat0, len: 1 });
-    this.audio.sfx(`sfx_slash_${atk.kind}`);
+    this.audio.sfx(SLASH_SFX[atk.kind]);
     // 一次挥刀不管打中几只，只播一声命中，打中越多越响
     if (hits > 0) this.audio.sfx('sfx_hit', { volume: Math.min(1.4, 0.8 + hits * 0.05) });
   }
@@ -814,6 +831,7 @@ export class GameScene extends Phaser.Scene {
     this.controls.cancelHold();
     this.controls.enabled = false;
     this.audio.sfx('sfx_levelup');
+    this.setDucked(true);
     this.scene.pause();
     this.events.emit('levelup', choices satisfies UpgradeChoice[]);
   }
@@ -846,6 +864,7 @@ export class GameScene extends Phaser.Scene {
       g.warnT = Math.max(g.warnT, 2.0);
       this.announce('BOSS INCOMING!', COLORS.danger, 52);
       this.audio.sfx('sfx_boss_intro');
+      this.audio.sfx(VO.bossIncoming);
     }
     if (!this.bossSpawned) {
       const queued = this.gates.reduce((n, g) => n + g.queue.length, 0);
@@ -875,7 +894,7 @@ export class GameScene extends Phaser.Scene {
       e.enterDir = g.gate.angle + Math.PI;
       if (o.id === 'boss') {
         this.boss = { e, phase2: false, mode: 'chase', modeT: 0, aimDir: 0, coneT: BOSS.coneEverySec, summonT: BOSS.summonEverySec, chargeT: BOSS.chargeEverySec };
-        this.audio.playMusic('music_boss');
+        if (AUDIO.has('music_boss')) this.music.start('music_boss');
         this.events.emit('boss', e);
       }
     }
@@ -965,11 +984,12 @@ export class GameScene extends Phaser.Scene {
     this.ended = true;
     this.controls.enabled = false;
     this.audio.stopMusic();
+    this.music.stop();
     if (!victory) {
       this.knight.setTint(0x555555);
-      this.audio.sfx('vo_knight_down');
+      this.audio.sfx(VO.knightDown);
     } else {
-      this.audio.sfx('vo_victory');
+      this.audio.sfx(VO.victory);
     }
     const summary: RunSummary = { victory, time: this.elapsed, kills: this.kills, level: this.progression.level, maxCombo: this.maxCombo, overheats: this.overheats };
     this.events.emit('end', summary);
@@ -995,7 +1015,9 @@ export class GameScene extends Phaser.Scene {
     for (const s of this.gates) {
       if (s.glow <= 0) continue;
       const a = s.gate.angle;
-      const pulse = 0.5 + 0.5 * Math.sin(this.elapsed * 14);
+      // 跟着鼓点闪：每拍开头最亮；没有音乐时退回固定频率
+      const beat = this.music.beat();
+      const pulse = beat !== null ? 1 - (beat % 1) : 0.5 + 0.5 * Math.sin(this.elapsed * 14);
       const gx = WORLD.cx + Math.cos(a) * (ARENA.radius + ARENA.wallThickness * 0.5);
       const gy = WORLD.cy + Math.sin(a) * (ARENA.radius + ARENA.wallThickness * 0.5);
       gg.fillStyle(s.queue[0]?.id === 'boss' ? COLORS.danger : COLORS.toxic, 0.18 * s.glow + 0.12 * pulse * s.glow);

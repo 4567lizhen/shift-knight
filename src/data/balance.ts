@@ -79,9 +79,33 @@ export const PLAYER = {
   comboWindowSec: 2.5,
 };
 
+/** 圆形竞技场：怪物只能从出入口进来（假设） */
+export const ARENA = {
+  /** 场地内圈半径 px（墙的内侧） */
+  radius: 1400,
+  /** 墙厚 */
+  wallThickness: 70,
+  /** 出入口数量，均匀分布，第 0 个在正上方（BOSS 从这里进） */
+  gates: 6,
+  /** 出入口宽度 px */
+  gateWidth: 150,
+  /** 怪在墙外多远的地方生成，再走进来 */
+  spawnOutside: 160,
+  /** 同一个出入口连续放怪的间隔 s */
+  gateReleaseSec: 0.12,
+  /** 出入口亮起预警多久后开始放怪 s */
+  gateWarnSec: 0.6,
+  /** 离玩家这么近的出入口尽量不用 */
+  avoidNearPlayer: 380,
+};
+
+const WORLD_SIZE = (ARENA.radius + ARENA.wallThickness + ARENA.spawnOutside + 200) * 2;
+
 export const WORLD = {
-  width: 3200,
-  height: 3200,
+  width: WORLD_SIZE,
+  height: WORLD_SIZE,
+  cx: WORLD_SIZE / 2,
+  cy: WORLD_SIZE / 2,
   /** 网格分区格子边长 px */
   gridCell: 128,
 };

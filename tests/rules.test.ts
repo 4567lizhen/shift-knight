@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { GEARS, HEAT } from '../src/data/balance';
+import { ARENA, GEARS, HEAT } from '../src/data/balance';
+import { clampToCircle, gateSpawnPoint, makeGates, pickGate } from '../src/rules/arena';
 import { Drivetrain } from '../src/rules/drivetrain';
 import { ShiftInput } from '../src/rules/shiftInput';
 import { baseStats, type PlayerStats } from '../src/rules/stats';
@@ -198,6 +199,37 @@ describe('SpatialGrid', () => {
     const grid = new SpatialGrid<{ x: number; y: number; r: number }>(1000, 1000, 128);
     grid.insert({ x: 900, y: 900, r: 10 });
     expect(grid.nearest(0, 0, 300)).toBeNull();
+  });
+});
+
+describe('arena：圆形场地与出入口', () => {
+  it('出入口均匀分布，第 0 个在正上方', () => {
+    const gates = makeGates(0, 0, 6, 1000);
+    expect(gates).toHaveLength(6);
+    expect(gates[0].x).toBeCloseTo(0);
+    expect(gates[0].y).toBeCloseTo(-1000);
+  });
+
+  it('圆外的点被拉回圆内，圆内的不动', () => {
+    expect(clampToCircle(10, 0, 5, 0, 0, 100)).toEqual({ x: 10, y: 0, hit: false });
+    const c = clampToCircle(200, 0, 5, 0, 0, 100);
+    expect(c.hit).toBe(true);
+    expect(c.x).toBeCloseTo(95);
+  });
+
+  it('选出入口时避开离玩家太近的', () => {
+    const gates = makeGates(0, 0, 6, ARENA.radius);
+    const rng = new Rng(9);
+    for (let i = 0; i < 100; i++) {
+      const g = pickGate(gates, gates[0].x, gates[0].y + 50, rng);
+      expect(g.index).not.toBe(0);
+    }
+  });
+
+  it('出生点在墙外', () => {
+    const g = makeGates(0, 0)[2];
+    const p = gateSpawnPoint(g, 0, 0, 0);
+    expect(Math.hypot(p.x, p.y)).toBeGreaterThan(ARENA.radius + ARENA.wallThickness);
   });
 });
 

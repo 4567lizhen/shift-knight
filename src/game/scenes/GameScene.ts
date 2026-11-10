@@ -1,11 +1,12 @@
 import Phaser from 'phaser';
 import {
-  BOSS, CHARGER, ELITE, ENEMIES, GEARS, OVERHEAT, PLAYER, RANGED, SHIFT, SPAWN, WORLD,
+  ARENA, BOSS, CHARGER, ELITE, ENEMIES, GEARS, OVERHEAT, PLAYER, RANGED, SHIFT, WORLD,
   type AttackSpec, type EnemyId, type EnemySpec,
 } from '../../data/balance';
 import { COLORS, ENEMY_TEXTURE } from '../../data/placeholders';
+import { clampToCircle, gateSpawnPoint, makeGates, pickGate, type Gate } from '../../rules/arena';
 import { Drivetrain } from '../../rules/drivetrain';
-import { DEG, clampToRect, inSector, steer } from '../../rules/geometry';
+import { DEG, inSector, steer } from '../../rules/geometry';
 import { Combo, Progression } from '../../rules/progression';
 import { Rng } from '../../rules/rng';
 import { SpatialGrid } from '../../rules/spatialGrid';
@@ -42,10 +43,22 @@ interface Enemy {
   flashT: number;
   dashHit: number;
   baseScale: number;
+  /** 正在从出入口走进场地（这段时间不受圆形墙限制） */
+  entering: boolean;
+  enterDir: number;
+}
+
+interface GateState {
+  gate: Gate;
+  queue: { id: EnemyId | 'boss'; elite: boolean }[];
+  warnT: number;
+  releaseT: number;
+  /** 0..1，出入口发光强度（画面用） */
+  glow: number;
 }
 
 interface Fx {
-  kind: 'arc' | 'ring' | 'line' | 'disc';
+  kind: 'arc' | 'ring' | 'line' | 'disc' | 'smear';
   x: number;
   y: number;
   dir: number;
@@ -138,6 +151,8 @@ export class GameScene extends Phaser.Scene {
   private fx: Fx[] = [];
   private hazards: Hazard[] = [];
   private boss: BossBrain | null = null;
+  private gates: GateState[] = [];
+  private wallG!: Phaser.GameObjects.Graphics;
   private groundG!: Phaser.GameObjects.Graphics;
   private fxG!: Phaser.GameObjects.Graphics;
   private sparks!: Phaser.GameObjects.Particles.ParticleEmitter;
@@ -191,17 +206,23 @@ export class GameScene extends Phaser.Scene {
     this.boostT = 0;
     this.dashT = 0;
     this.hp = this.stats.maxHp;
-    this.kx = WORLD.width / 2;
-    this.ky = WORLD.height / 2;
-    this.heading = 0;
+    this.kx = WORLD.cx;
+    this.ky = WORLD.cy;
+    this.heading = -Math.PI / 2;
+    this.gates = makeGates(WORLD.cx, WORLD.cy).map((gate) => ({ gate, queue: [], warnT: 0, releaseT: 0, glow: 0 }));
 
-    this.add.tileSprite(0, 0, WORLD.width, WORLD.height, 'tile_ground_stone')
+    // 场外：暗色碎石地；场内：石板地（圆形遮罩）
+    this.add.rectangle(0, 0, WORLD.width, WORLD.height, 0x1b1915).setOrigin(0).setDepth(-12);
+    const floor = this.add.tileSprite(0, 0, WORLD.width, WORLD.height, 'tile_ground_stone')
       .setOrigin(0, 0)
       .setTileScale(displayScale(this, 'tile_ground_stone'))
       .setDepth(-10);
+    const maskShape = this.make.graphics({ x: 0, y: 0 }, false);
+    maskShape.fillStyle(0xffffff).fillCircle(WORLD.cx, WORLD.cy, ARENA.radius + 4);
+    floor.setMask(maskShape.createGeometryMask());
     this.groundG = this.add.graphics().setDepth(-5);
-    const border = this.add.graphics().setDepth(-4);
-    border.lineStyle(10, COLORS.outline, 1).strokeRect(0, 0, WORLD.width, WORLD.height);
+    this.wallG = this.add.graphics().setDepth(12);
+    this.drawWalls(this.add.graphics().setDepth(-11), this.wallG);
 
     const kTex = this.textures.exists('knight_run') ? 'knight_run' : 'knight';
     this.knight = this.add.sprite(this.kx, this.ky, kTex).setDepth(10);
@@ -294,7 +315,7 @@ export class GameScene extends Phaser.Scene {
     }
     const nx = this.kx + Math.cos(this.heading) * speed * dt;
     const ny = this.ky + Math.sin(this.heading) * speed * dt;
-    const c = clampToRect(nx, ny, PLAYER.radius, WORLD.width, WORLD.height);
+    const c = clampToCircle(nx, ny, PLAYER.radius, WORLD.cx, WORLD.cy, ARENA.radius);
     this.kx = c.x;
     this.ky = c.y;
 
@@ -384,6 +405,7 @@ export class GameScene extends Phaser.Scene {
       e = {
         x, y, r: 10, kind: id, spec: null, sprite, hp: 1, maxHp: 1, active: true, elite, speed: 0, contact: 0, energy: 0,
         kvx: 0, kvy: 0, state: 'walk', stateT: 0, dir: 0, phase: 0, fireT: 0, flashT: 0, dashHit: -1, baseScale: 1,
+        entering: false, enterDir: 0,
       };
       this.enemies.push(e);
     }
@@ -407,6 +429,8 @@ export class GameScene extends Phaser.Scene {
     e.fireT = RANGED.fireEverySec * this.rng.range(0.4, 1);
     e.flashT = 0;
     e.dashHit = -1;
+    e.entering = false;
+    e.enterDir = 0;
     e.sprite.setTexture(tex).setVisible(true).setActive(true).clearTint();
     e.baseScale = displayScale(this, tex) * scaleMul;
     e.sprite.setScale(e.baseScale).setOrigin(...originOf(tex)).setPosition(x, y).setDepth(id === 'boss' ? 8 : 5);
@@ -421,6 +445,10 @@ export class GameScene extends Phaser.Scene {
     const t = this.elapsed;
     for (const e of this.active) {
       if (!e.active || e.kind === 'boss') continue;
+      if (e.entering) {
+        this.moveEntering(e, dt);
+        continue;
+      }
       const spec = e.spec!;
       const dx = kx - e.x;
       const dy = ky - e.y;
@@ -511,9 +539,11 @@ export class GameScene extends Phaser.Scene {
         e.x += (dx / d) * push;
         e.y += (dy / d) * push;
       });
-      const c = clampToRect(e.x, e.y, e.r, WORLD.width, WORLD.height);
-      e.x = c.x;
-      e.y = c.y;
+      if (!e.entering) {
+        const c = clampToCircle(e.x, e.y, e.r, WORLD.cx, WORLD.cy, ARENA.radius);
+        e.x = c.x;
+        e.y = c.y;
+      }
     }
 
     // 接触伤害 + 冲刺伤害 + 精灵同步
@@ -620,8 +650,9 @@ export class GameScene extends Phaser.Scene {
       this.hitEnemy(e, dmg, dir, 170);
       hits++;
     }
-    this.addFx({ kind: 'arc', x: this.kx, y: this.ky, dir, r: reach, half, life: 0.16, color: 0xffffff });
-    if (atk.wave) this.addFx({ kind: 'arc', x: this.kx, y: this.ky, dir, r: waveReach, half: 12 * DEG, life: 0.2, color: COLORS.heat0 });
+    // 不显示判定范围，只画一道刀光（弯月形拖影），半径取判定的 0.75，看起来是「挥过去」而不是「一块区域」
+    this.addFx({ kind: 'smear', x: this.kx, y: this.ky, dir, r: reach * 0.75, half: Math.min(half, 75 * DEG), life: 0.11, color: 0xffffff, len: atk.kind === 'thrust' ? 1 : 0 });
+    if (atk.wave) this.addFx({ kind: 'smear', x: this.kx, y: this.ky, dir, r: waveReach * 0.8, half: 10 * DEG, life: 0.14, color: COLORS.heat0, len: 1 });
     this.audio.sfx(`sfx_slash_${atk.kind}`);
     if (hits > 0) {
       this.audio.sfx('sfx_hit');
@@ -741,50 +772,63 @@ export class GameScene extends Phaser.Scene {
 
   private updateSpawning(dt: number): void {
     if (!this.bossSpawned && this.elapsed >= BOSS.appearAt) {
-      this.spawnBoss();
-      return;
+      this.bossSpawned = true;
+      const g = this.gates[0];
+      g.queue.unshift({ id: 'boss', elite: false });
+      g.warnT = Math.max(g.warnT, 2.0);
+      this.announce('BOSS INCOMING!', COLORS.danger, 52);
+      this.audio.sfx('sfx_boss_intro');
     }
-    if (this.bossSpawned) return;
-    const orders = this.director.update(this.elapsed, dt, this.active.length, this.rng);
-    for (const o of orders) {
-      const p = this.ringPoint();
-      this.spawnEnemy(o.id, o.elite, p.x, p.y);
+    if (!this.bossSpawned) {
+      const queued = this.gates.reduce((n, g) => n + g.queue.length, 0);
+      const orders = this.director.update(this.elapsed, dt, this.active.length + queued, this.rng);
+      for (const o of orders) {
+        const g = this.gates[pickGate(this.gates.map((s) => s.gate), this.kx, this.ky, this.rng).index];
+        if (g.queue.length === 0 && g.releaseT <= 0) g.warnT = ARENA.gateWarnSec;
+        g.queue.push(o);
+      }
+    }
+    // 出入口：先亮起预警，再一个个放怪进场
+    for (const g of this.gates) {
+      g.glow = Math.max(0, g.glow - dt * 1.5);
+      if (g.queue.length === 0) continue;
+      g.glow = 1;
+      if (g.warnT > 0) {
+        g.warnT -= dt;
+        continue;
+      }
+      g.releaseT -= dt;
+      if (g.releaseT > 0) continue;
+      g.releaseT = ARENA.gateReleaseSec;
+      const o = g.queue.shift()!;
+      const p = gateSpawnPoint(g.gate, WORLD.cx, WORLD.cy, this.rng.range(-1, 1) * ARENA.gateWidth * 0.3);
+      const e = this.spawnEnemy(o.id, o.elite, p.x, p.y);
+      e.entering = true;
+      e.enterDir = g.gate.angle + Math.PI;
+      if (o.id === 'boss') {
+        this.boss = { e, phase2: false, mode: 'chase', modeT: 0, aimDir: 0, coneT: BOSS.coneEverySec, summonT: BOSS.summonEverySec, chargeT: BOSS.chargeEverySec };
+        this.audio.playMusic('music_boss');
+        this.events.emit('boss', e);
+      }
     }
   }
 
-  private ringPoint(): { x: number; y: number } {
-    const cam = this.cameras.main;
-    const halfW = cam.width / cam.zoom / 2;
-    const halfH = cam.height / cam.zoom / 2;
-    const r = Math.hypot(halfW, halfH) + SPAWN.ringPadding;
-    for (let i = 0; i < 6; i++) {
-      const a = this.rng.range(0, Math.PI * 2);
-      const x = this.kx + Math.cos(a) * r;
-      const y = this.ky + Math.sin(a) * r;
-      if (x > 40 && y > 40 && x < WORLD.width - 40 && y < WORLD.height - 40) return { x, y };
-    }
-    const a = this.rng.range(0, Math.PI * 2);
-    return {
-      x: Phaser.Math.Clamp(this.kx + Math.cos(a) * r, 40, WORLD.width - 40),
-      y: Phaser.Math.Clamp(this.ky + Math.sin(a) * r, 40, WORLD.height - 40),
-    };
-  }
-
-  private spawnBoss(): void {
-    this.bossSpawned = true;
-    const p = this.ringPoint();
-    const e = this.spawnEnemy('boss', false, p.x, p.y);
-    this.boss = { e, phase2: false, mode: 'chase', modeT: 0, aimDir: 0, coneT: BOSS.coneEverySec, summonT: BOSS.summonEverySec, chargeT: BOSS.chargeEverySec };
-    this.announce('BOSS INCOMING!', COLORS.danger, 52);
-    this.audio.sfx('sfx_boss_intro');
-    this.audio.playMusic('music_boss');
-    this.events.emit('boss', e);
+  /** 从出入口沿直线走进场地，进到墙内一段距离后转为正常行为 */
+  private moveEntering(e: Enemy, dt: number): void {
+    const s = Math.max(90, e.speed);
+    e.x += Math.cos(e.enterDir) * s * dt;
+    e.y += Math.sin(e.enterDir) * s * dt;
+    if (Math.hypot(e.x - WORLD.cx, e.y - WORLD.cy) < ARENA.radius - e.r - 24) e.entering = false;
   }
 
   private updateBoss(dt: number): void {
     const b = this.boss!;
     const e = b.e;
     if (!e.active) return;
+    if (e.entering) {
+      this.moveEntering(e, dt);
+      return;
+    }
     if (!b.phase2 && e.hp <= e.maxHp * 0.5) {
       b.phase2 = true;
       e.speed = BOSS.phase2Speed;
@@ -841,7 +885,7 @@ export class GameScene extends Phaser.Scene {
         if (b.modeT <= 0) b.mode = 'chase';
         break;
     }
-    const c = clampToRect(e.x, e.y, e.r, WORLD.width, WORLD.height);
+    const c = clampToCircle(e.x, e.y, e.r, WORLD.cx, WORLD.cy, ARENA.radius);
     e.x = c.x;
     e.y = c.y;
   }
@@ -878,6 +922,17 @@ export class GameScene extends Phaser.Scene {
     const gg = this.groundG;
     g.clear();
     gg.clear();
+
+    // 出入口亮起：毒绿色 = 有怪要进来
+    for (const s of this.gates) {
+      if (s.glow <= 0) continue;
+      const a = s.gate.angle;
+      const pulse = 0.5 + 0.5 * Math.sin(this.elapsed * 14);
+      const gx = WORLD.cx + Math.cos(a) * (ARENA.radius + ARENA.wallThickness * 0.5);
+      const gy = WORLD.cy + Math.sin(a) * (ARENA.radius + ARENA.wallThickness * 0.5);
+      gg.fillStyle(s.queue[0]?.id === 'boss' ? COLORS.danger : COLORS.toxic, 0.18 * s.glow + 0.12 * pulse * s.glow);
+      gg.fillCircle(gx, gy, ARENA.gateWidth * 0.75);
+    }
 
     // 地面预警（洋红 = 危险）
     for (const h of this.hazards) {
@@ -952,6 +1007,77 @@ export class GameScene extends Phaser.Scene {
       if (f.kind === 'arc') this.sector(g, f.x, f.y, f.dir, f.r, f.half, f.color, 0.55 * p);
       else if (f.kind === 'ring') g.lineStyle(10 * p + 2, f.color, p).strokeCircle(f.x, f.y, f.r * (1.15 - 0.3 * p));
       else if (f.kind === 'disc') g.fillStyle(f.color, 0.6 * p).fillCircle(f.x, f.y, f.r);
+      else if (f.kind === 'smear') this.smear(g, f, p);
+    }
+  }
+
+  /** 刀光：一道弯月形拖影，中间最粗、两端收尖，随时间变细变淡；len=1 为突刺（直线型） */
+  private smear(g: Phaser.GameObjects.Graphics, f: Fx, p: number): void {
+    const steps = 14;
+    const outer: Phaser.Math.Vector2[] = [];
+    const inner: Phaser.Math.Vector2[] = [];
+    const sweep = 1 - p; // 0 → 1：刀光从起点扫到终点
+    const a0 = f.dir - f.half;
+    const span = f.half * 2;
+    const maxW = f.len === 1 ? f.r * 0.12 : f.r * 0.32;
+    for (let i = 0; i <= steps; i++) {
+      const u = i / steps;
+      const a = a0 + span * Math.min(1, u * (0.35 + sweep * 1.2));
+      const w = Math.sin(u * Math.PI) * maxW * (0.4 + 0.6 * p);
+      if (f.len === 1) {
+        // 突刺：沿方向的细长楔形
+        const along = f.r * (0.25 + 0.75 * u);
+        const nx = Math.cos(f.dir + Math.PI / 2);
+        const ny = Math.sin(f.dir + Math.PI / 2);
+        const bx = f.x + Math.cos(f.dir) * along;
+        const by = f.y + Math.sin(f.dir) * along;
+        outer.push(new Phaser.Math.Vector2(bx + nx * w * 0.5, by + ny * w * 0.5));
+        inner.push(new Phaser.Math.Vector2(bx - nx * w * 0.5, by - ny * w * 0.5));
+      } else {
+        outer.push(new Phaser.Math.Vector2(f.x + Math.cos(a) * f.r, f.y + Math.sin(a) * f.r));
+        inner.push(new Phaser.Math.Vector2(f.x + Math.cos(a) * (f.r - w), f.y + Math.sin(a) * (f.r - w)));
+      }
+    }
+    const pts = outer.concat(inner.reverse());
+    g.fillStyle(COLORS.outline, 0.5 * p).fillPoints(pts.map((v) => new Phaser.Math.Vector2(v.x + 3, v.y + 3)), true);
+    g.fillStyle(f.color, Math.min(1, 1.4 * p)).fillPoints(pts, true);
+  }
+
+  /** 圆形围墙 + 出入口（灰盒：几何图形；美术到位后换成墙段和门的精灵） */
+  private drawWalls(under: Phaser.GameObjects.Graphics, wall: Phaser.GameObjects.Graphics): void {
+    const { cx, cy } = WORLD;
+    const R = ARENA.radius;
+    const T = ARENA.wallThickness;
+    const halfGap = ARENA.gateWidth / 2 / R;
+    // 出入口外的通道地面
+    for (const s of this.gates) {
+      const a = s.gate.angle;
+      const len = T + ARENA.spawnOutside + 120;
+      const x0 = cx + Math.cos(a) * (R - 10);
+      const y0 = cy + Math.sin(a) * (R - 10);
+      under.lineStyle(ARENA.gateWidth, 0x3a3529, 1).lineBetween(x0, y0, x0 + Math.cos(a) * len, y0 + Math.sin(a) * len);
+    }
+    // 墙段
+    const n = this.gates.length;
+    for (let i = 0; i < n; i++) {
+      const a0 = this.gates[i].gate.angle + halfGap;
+      const a1 = this.gates[(i + 1) % n].gate.angle - halfGap + (i === n - 1 ? Math.PI * 2 : 0);
+      wall.lineStyle(T + 8, COLORS.outline, 1);
+      wall.beginPath().arc(cx, cy, R + T / 2, a0, a1, false).strokePath();
+      wall.lineStyle(T, 0x6a6452, 1);
+      wall.beginPath().arc(cx, cy, R + T / 2, a0, a1, false).strokePath();
+      wall.lineStyle(6, 0x8a8370, 1);
+      wall.beginPath().arc(cx, cy, R + 6, a0, a1, false).strokePath();
+    }
+    // 门柱
+    for (const s of this.gates) {
+      for (const sign of [-1, 1]) {
+        const a = s.gate.angle + sign * halfGap;
+        const px = cx + Math.cos(a) * (R + T / 2);
+        const py = cy + Math.sin(a) * (R + T / 2);
+        wall.fillStyle(0x4d483b, 1).fillCircle(px, py, T * 0.62);
+        wall.lineStyle(5, COLORS.outline, 1).strokeCircle(px, py, T * 0.62);
+      }
     }
   }
 

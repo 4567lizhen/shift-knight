@@ -1,0 +1,97 @@
+// 打击感参数。依据：docs/调研/打击感.md（Eiserloh GDC 2016、Vlambeer、格斗游戏卡帧统计、樱井政博）。
+// 标了「惯例」的是行业常见值，不是查到的数据；全部要靠试玩调。帧数按 60fps 换算成秒。
+
+const F = 1 / 60;
+
+export const FEEL = {
+  shake: {
+    /** 最大平移 px（1280×720 下；调研给的 480×270 下 8px 换算过来约 20px） */
+    maxOffset: 20,
+    /** 最大旋转：约 2.5° */
+    maxAngle: 2.5 * (Math.PI / 180),
+    frequency: 20,
+    decayPerSec: 1.2,
+    /** 每帧普通事件累计的 trauma 上限，防止上百只怪同时挨打把屏幕震满 */
+    perFrameCap: 0.15,
+  },
+  trauma: {
+    hit: 0.03,
+    kill: 0.06,
+    eliteKill: 0.3,
+    playerHurt: 0.35,
+    upshift: 0.12,
+    overheat: 0.85,
+    bossHit: 0.05,
+    bossDeath: 1,
+  },
+  /** 方向性推镜 px */
+  kick: {
+    strike: 5,
+    upshift: 14,
+    overheat: 0,
+  },
+  hitstop: {
+    /** 普通命中：2 帧，150ms 冷却内不重复 */
+    hit: 2 * F,
+    kill: 3 * F,
+    eliteKill: 7 * F,
+    bossHit: 3 * F,
+    overheat: 12 * F,
+    playerHurt: 4 * F,
+    bossDeath: 18 * F,
+    /** 普通命中 / 击杀卡帧的冷却。实测 0.15 时割草约 1/3 的帧在卡，太碎，改 0.4 */
+    cooldown: 0.4,
+  },
+  slowmo: {
+    /** 0.3 秒内杀够这么多只触发慢动作 */
+    multiKillCount: 10,
+    multiKillWindow: 0.3,
+    multiKill: { factor: 0.3, duration: 0.3 },
+    eliteKill: { factor: 0.4, duration: 0.2 },
+    overheat: { factor: 0.3, duration: 0.4 },
+    bossDeath: { factor: 0.15, duration: 1.2 },
+    /** 两次慢动作之间至少隔这么久，免得玩家麻木 */
+    cooldown: 2.5,
+  },
+  target: {
+    /** 闪白 2 帧 */
+    flash: 2 * F,
+    /** 挤压：x 1.25 / y 0.8，100ms 弹回 */
+    squashX: 1.25,
+    squashY: 0.8,
+    squashSec: 0.1,
+    /** 卡帧期间受击方横向抖动幅度 px（樱井：受击方抖得比攻击方多，逐渐衰减） */
+    jitter: 4,
+    /** 击退初速度 px/s；按 e^-8t 衰减，总位移约为它的 1/8 */
+    knockback: 90,
+  },
+  particles: {
+    /** 每帧新粒子预算 */
+    perFrameBudget: 60,
+    hitSparks: [4, 7] as [number, number],
+    deathDebris: [6, 10] as [number, number],
+    eliteDebris: 24,
+    overheatSparks: 70,
+  },
+  hitmark: {
+    life: 4 * F,
+    /** 一次挥刀最多画几个命中星 */
+    maxPerStrike: 6,
+  },
+  decals: {
+    /** 残骸贴图的分辨率比例（0.5 = 半分辨率，省显存） */
+    scale: 0.5,
+  },
+  speed: {
+    /** 3 档起出残影 */
+    afterimageFromGear: 3,
+    afterimageEvery: 3 * F,
+    afterimageLife: 0.18,
+    afterimageAlpha: 0.45,
+    /** 镜头前置：每档 px */
+    lookAheadPerGear: 34,
+    /** 档位越高镜头越远：最高档缩到 0.9 */
+    zoomPerGear: 0.025,
+    dustEvery: 5 * F,
+  },
+};

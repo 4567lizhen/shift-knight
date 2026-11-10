@@ -29,6 +29,8 @@ export class HudScene extends Phaser.Scene {
   private paused = false;
   private endShown = false;
   private padPrev = { left: false, right: false, a: false, start: false };
+  private lastGear = 1;
+  private gearPop = 0;
 
   constructor() {
     super('hud');
@@ -120,19 +122,28 @@ export class HudScene extends Phaser.Scene {
     const x0 = width / 2 - totalW / 2;
     const y0 = height - 112;
     const hold = gm.controls.holdProgress();
+    // 换档时当前档位格弹一下
+    if (gm.drive.gear !== this.lastGear) {
+      this.lastGear = gm.drive.gear;
+      this.gearPop = 0.18;
+    }
+    this.gearPop = Math.max(0, this.gearPop - this.game.loop.delta / 1000);
     for (let i = 0; i < gearN; i++) {
-      const x = x0 + i * (box + gap);
       const gear = i + 1;
       const current = gear === gm.drive.gear;
+      const grow = current ? Math.sin((this.gearPop / 0.18) * Math.PI) * 12 : 0;
+      const x = x0 + i * (box + gap) - grow / 2;
+      const yb = y0 - grow / 2;
+      const bs = box + grow;
       const avail = gear <= maxGear;
       const fill = !avail ? 0x2a2630 : current ? (gm.drive.locked ? 0x444444 : COLORS.knight) : 0x3a3540;
-      g.fillStyle(fill, avail ? 1 : 0.5).fillRoundedRect(x, y0, box, box, 8);
-      g.lineStyle(current ? 4 : 2, COLORS.outline, 1).strokeRoundedRect(x, y0, box, box, 8);
+      g.fillStyle(fill, avail ? 1 : 0.5).fillRoundedRect(x, yb, bs, bs, 8);
+      g.lineStyle(current ? 4 : 2, COLORS.outline, 1).strokeRoundedRect(x, yb, bs, bs, 8);
       // 按住 Shift 时，下一档的蓄力进度
       if (hold > 0 && gear === gm.drive.gear + 1 && avail && !gm.drive.locked) {
         g.fillStyle(COLORS.comicYellow, 0.75).fillRect(x + 4, y0 + box - 4 - (box - 8) * hold, box - 8, (box - 8) * hold);
       }
-      this.gearTexts[i].setPosition(x + box / 2, y0 + box / 2).setAlpha(avail ? 1 : 0.35).setColor(current ? '#1a1420' : '#ffffff');
+      this.gearTexts[i].setPosition(x + bs / 2, yb + bs / 2).setScale(bs / box).setAlpha(avail ? 1 : 0.35).setColor(current ? '#1a1420' : '#ffffff');
     }
 
     // 热量条

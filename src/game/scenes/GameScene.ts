@@ -13,9 +13,11 @@ import { SpatialGrid } from '../../rules/spatialGrid';
 import { SpawnDirector } from '../../rules/spawn';
 import { baseStats, type PlayerStats } from '../../rules/stats';
 import { UpgradeBook, type UpgradeChoice } from '../../rules/upgrades';
+import { FEEL } from '../../data/feel';
 import { displayScale, originOf } from '../assets';
 import { AudioBus } from '../audioBus';
 import { Controls } from '../controls';
+import { FeelDirector } from '../feel';
 
 type MoveState = 'walk' | 'aim' | 'charge' | 'recover';
 
@@ -46,6 +48,10 @@ interface Enemy {
   /** 正在从出入口走进场地（这段时间不受圆形墙限制） */
   entering: boolean;
   enterDir: number;
+  /** 受击挤压剩余时间（真实秒） */
+  squashT: number;
+  /** 卡帧期间受击抖动剩余时间（真实秒） */
+  jitterT: number;
 }
 
 interface GateState {
@@ -155,7 +161,8 @@ export class GameScene extends Phaser.Scene {
   private wallG!: Phaser.GameObjects.Graphics;
   private groundG!: Phaser.GameObjects.Graphics;
   private fxG!: Phaser.GameObjects.Graphics;
-  private sparks!: Phaser.GameObjects.Particles.ParticleEmitter;
+  private feel!: FeelDirector;
+  private realDt = 1 / 60;
   controls!: Controls;
   audio!: AudioBus;
 
@@ -166,7 +173,6 @@ export class GameScene extends Phaser.Scene {
   overheats = 0;
   private attackT = 0;
   private pendingHits: { t: number; dir: number; atk: AttackSpec; reach: number }[] = [];
-  private hitstop = 0;
   private orbStreak = 0;
   private orbStreakT = 0;
   private pendingLevels = 0;
@@ -231,17 +237,8 @@ export class GameScene extends Phaser.Scene {
     if (this.anims.exists(`${kTex}:loop`)) this.knight.play(`${kTex}:loop`);
 
     this.fxG = this.add.graphics().setDepth(20);
-    this.sparks = this.add.particles(0, 0, 'spark', {
-      emitting: false,
-      speed: { min: 90, max: 300 },
-      lifespan: { min: 200, max: 420 },
-      scale: { start: 0.9, end: 0 },
-      alpha: { start: 1, end: 0.2 },
-    }).setDepth(25);
-
-    const cam = this.cameras.main;
-    cam.setBounds(0, 0, WORLD.width, WORLD.height);
-    cam.startFollow(this.knight, true, 0.14, 0.14);
+    this.feel = new FeelDirector(this, this.kx, this.ky);
+    this.cameras.main.centerOn(this.kx, this.ky).setZoom(1).setRotation(0);
 
     this.controls = new Controls(this, () => this.stats.holdThresholdSec);
     this.audio = new AudioBus(this);
@@ -263,12 +260,17 @@ export class GameScene extends Phaser.Scene {
   // ———————————————————————————— 主循环 ————————————————————————————
 
   override update(_time: number, deltaMs: number): void {
-    if (this.ended) return;
-    let dt = Math.min(deltaMs / 1000, 1 / 20);
-    if (this.hitstop > 0) {
-      this.hitstop -= dt;
-      dt *= 0.08;
+    const realDt = Math.min(deltaMs / 1000, 1 / 20);
+    this.realDt = realDt;
+    this.controls.tick(realDt);
+    if (this.ended) {
+      // 结算后镜头和残留特效继续动（BOSS 死亡的慢动作要播完）
+      this.feel.frame(realDt);
+      this.feel.camera(realDt, this.kx, this.ky, this.heading, 1);
+      this.feel.drawMarks(realDt);
+      return;
     }
+    const dt = this.feel.frame(realDt);
     this.elapsed += dt;
 
     this.updateKnight(dt);
@@ -282,6 +284,18 @@ export class GameScene extends Phaser.Scene {
     this.combo.update(dt);
     this.maxCombo = Math.max(this.maxCombo, this.combo.count);
     this.draw(dt);
+    this.feel.motion(dt, this.knight, this.drive.gear, this.heading, this.heatColor());
+    this.feel.camera(realDt, this.kx, this.ky, this.heading, this.drive.gear);
+    this.feel.drawMarks(realDt);
+  }
+
+  private heatColor(): number {
+    const heat = this.drive.heatFrac;
+    const C = Phaser.Display.Color;
+    const c = heat < 0.5
+      ? C.Interpolate.ColorWithColor(C.ValueToColor(COLORS.heat0), C.ValueToColor(COLORS.heat1), 100, heat * 200)
+      : C.Interpolate.ColorWithColor(C.ValueToColor(COLORS.heat1), C.ValueToColor(COLORS.heat2), 100, (heat - 0.5) * 200);
+    return C.GetColor(c.r, c.g, c.b);
   }
 
   // ———————————————————————————— 骑士 ————————————————————————————
@@ -325,18 +339,17 @@ export class GameScene extends Phaser.Scene {
     this.knight.setPosition(this.kx, this.ky);
     this.knight.setFlipX(Math.cos(this.heading) < 0);
     this.knight.setAlpha(this.iframes > 0 && Math.floor(this.iframes * 20) % 2 === 0 ? 0.45 : 1);
-
-    // 档位越高镜头拉得越远，速度感更强
-    const cam = this.cameras.main;
-    const wantZoom = 1 - 0.035 * (this.drive.gear - 1);
-    cam.setZoom(Phaser.Math.Linear(cam.zoom, wantZoom, Math.min(1, dt * 3)));
   }
 
   private onUpshift(): void {
     if (!this.drive.shiftUp()) return;
     this.boostT = SHIFT.upshiftBoostSec;
     this.audio.sfx('sfx_upshift', { detune: (this.drive.gear - 2) * 120 });
-    this.cameras.main.shake(90, 0.0025);
+    // 换挡：镜头往后一踢（像被推了一下）+ 尾部喷火花 + 一圈冲击环
+    this.feel.trauma(FEEL.trauma.upshift);
+    this.feel.kick(this.heading + Math.PI, FEEL.kick.upshift);
+    this.feel.burst(this.kx - Math.cos(this.heading) * 20, this.ky - Math.sin(this.heading) * 20, 10 + this.drive.gear * 4, [0xffffff, COLORS.heat0, COLORS.heat1]);
+    this.addFx({ kind: 'ring', x: this.kx, y: this.ky, r: 46 + this.drive.gear * 8, life: 0.22, color: COLORS.heat0 });
     if (this.stats.upshiftDash) {
       this.dashT = SHIFT.dashSec;
       this.dashId++;
@@ -363,12 +376,13 @@ export class GameScene extends Phaser.Scene {
       this.hazards.push({ kind: 'burn', x: this.kx, y: this.ky, r: radius * OVERHEAT.burnRadiusFrac, t: OVERHEAT.burnSec, life: OVERHEAT.burnSec, damage: OVERHEAT.burnDps });
     }
     this.addFx({ kind: 'ring', x: this.kx, y: this.ky, r: radius, life: 0.45, color: COLORS.heat1 });
+    this.addFx({ kind: 'ring', x: this.kx, y: this.ky, r: radius * 0.6, life: 0.3, color: COLORS.heat2 });
     this.addFx({ kind: 'disc', x: this.kx, y: this.ky, r: radius * 0.7, life: 0.25, color: COLORS.heat2 });
-    this.sparks.setParticleTint(COLORS.heat0);
-    this.sparks.explode(60, this.kx, this.ky);
-    this.cameras.main.shake(320, 0.014);
+    this.feel.burst(this.kx, this.ky, FEEL.particles.overheatSparks, [0xffffff, COLORS.heat0, COLORS.heat1]);
+    this.feel.bigTrauma(FEEL.trauma.overheat);
+    this.feel.hitstop('overheat');
+    this.feel.slowmo('overheat');
     this.cameras.main.flash(90, 255, 230, 200);
-    this.hitstop = 0.08;
     this.audio.sfx('sfx_overheat_boom');
     this.announce('OVERHEAT!', COLORS.heat1, 48);
   }
@@ -377,7 +391,9 @@ export class GameScene extends Phaser.Scene {
     if (this.iframes > 0 || this.ended || DEBUG.god) return;
     this.hp -= amount;
     this.iframes = PLAYER.iframesSec;
-    this.cameras.main.shake(120, 0.006);
+    this.feel.bigTrauma(FEEL.trauma.playerHurt);
+    this.feel.hitstop('playerHurt', true);
+    this.cameras.main.flash(60, 255, 60, 60);
     this.audio.sfx('sfx_player_hurt');
     if (this.hp <= 0) this.endRun(false);
   }
@@ -405,7 +421,7 @@ export class GameScene extends Phaser.Scene {
       e = {
         x, y, r: 10, kind: id, spec: null, sprite, hp: 1, maxHp: 1, active: true, elite, speed: 0, contact: 0, energy: 0,
         kvx: 0, kvy: 0, state: 'walk', stateT: 0, dir: 0, phase: 0, fireT: 0, flashT: 0, dashHit: -1, baseScale: 1,
-        entering: false, enterDir: 0,
+        entering: false, enterDir: 0, squashT: 0, jitterT: 0,
       };
       this.enemies.push(e);
     }
@@ -431,6 +447,8 @@ export class GameScene extends Phaser.Scene {
     e.dashHit = -1;
     e.entering = false;
     e.enterDir = 0;
+    e.squashT = 0;
+    e.jitterT = 0;
     e.sprite.setTexture(tex).setVisible(true).setActive(true).clearTint();
     e.baseScale = displayScale(this, tex) * scaleMul;
     e.sprite.setScale(e.baseScale).setOrigin(...originOf(tex)).setPosition(x, y).setDepth(id === 'boss' ? 8 : 5);
@@ -561,32 +579,58 @@ export class GameScene extends Phaser.Scene {
         }
       }
       if (!e.active) continue;
-      e.sprite.setPosition(e.x, e.y);
+      // 卡帧期间受击方横向抖动（樱井：受击方抖得比攻击方多，逐渐衰减）
+      let jx = 0;
+      if (e.jitterT > 0) {
+        e.jitterT -= this.realDt;
+        const amp = FEEL.target.jitter * Math.max(0, e.jitterT / FEEL.hitstop.kill);
+        jx = (Math.floor(this.elapsed * 1000 + e.jitterT * 1000) % 2 === 0 ? 1 : -1) * amp;
+      }
+      e.sprite.setPosition(e.x + jx, e.y);
       e.sprite.setFlipX(this.kx < e.x);
+      // 闪白用世界时间：卡帧期间一直白着，恢复后再白 2 帧
       if (e.flashT > 0) {
         e.flashT -= dt;
         if (e.flashT <= 0) e.sprite.clearTint();
       }
-      // 走动弹跳（素材到位前的「动感」占位）
-      const bob = e.kind === 'boss' ? 0 : Math.abs(Math.sin(this.elapsed * 10 + e.phase)) * 0.08;
-      e.sprite.setScale(e.baseScale * (1 + bob * 0.5), e.baseScale * (1 - bob * 0.3));
+      // 受击挤压，弹回原样；没挨打时是走动弹跳（素材到位前的「动感」占位）
+      let sx = 1;
+      let sy = 1;
+      if (e.squashT > 0) {
+        e.squashT -= dt;
+        const p = Math.max(0, e.squashT / FEEL.target.squashSec);
+        sx = 1 + (FEEL.target.squashX - 1) * p;
+        sy = 1 + (FEEL.target.squashY - 1) * p;
+      } else if (e.kind !== 'boss') {
+        const bob = Math.abs(Math.sin(this.elapsed * 10 + e.phase)) * 0.08;
+        sx = 1 + bob * 0.5;
+        sy = 1 - bob * 0.3;
+      }
+      e.sprite.setScale(e.baseScale * sx, e.baseScale * sy);
     }
   }
 
-  private hitEnemy(e: Enemy, dmg: number, dir: number, knock: number): void {
-    if (!e.active) return;
+  /** 命中一个敌人。返回是否打死。 */
+  private hitEnemy(e: Enemy, dmg: number, dir: number, knock: number = FEEL.target.knockback): boolean {
+    if (!e.active) return false;
     e.hp -= dmg;
-    e.flashT = 0.06;
+    e.flashT = FEEL.target.flash;
+    e.squashT = FEEL.target.squashSec;
+    e.jitterT = FEEL.hitstop.kill;
     e.sprite.setTintFill(0xffffff);
     if (e.kind !== 'boss') {
       const k = e.elite ? knock * 0.3 : knock;
       e.kvx += Math.cos(dir) * k;
       e.kvy += Math.sin(dir) * k;
     }
-    if (e.hp <= 0) this.killEnemy(e);
+    if (e.hp <= 0) {
+      this.killEnemy(e, dir);
+      return true;
+    }
+    return false;
   }
 
-  private killEnemy(e: Enemy): void {
+  private killEnemy(e: Enemy, dir = Math.atan2(e.y - this.ky, e.x - this.kx)): void {
     e.active = false;
     e.sprite.setVisible(false).setActive(false).stop();
     this.kills++;
@@ -595,14 +639,26 @@ export class GameScene extends Phaser.Scene {
       this.announce(`${milestone} COMBO!`, COLORS.comicYellow, 44);
       this.audio.sfx(`vo_combo_${milestone}`);
     }
-    this.sparks.setParticleTint(e.kind === 'boss' ? COLORS.heat0 : COLORS.toxic);
-    this.sparks.explode(e.kind === 'boss' ? 80 : e.elite ? 24 : 8, e.x, e.y);
     this.audio.sfx(e.r > 28 ? 'sfx_kill_big' : 'sfx_kill_small');
     if (e.kind === 'boss') {
-      this.cameras.main.shake(600, 0.02);
+      this.feel.burst(e.x, e.y, 120, [0xffffff, COLORS.heat0, COLORS.toxic]);
+      this.feel.death(e.x, e.y, e.r, dir, true);
+      this.feel.bigTrauma(FEEL.trauma.bossDeath);
+      this.feel.hitstop('bossDeath');
+      this.feel.slowmo('bossDeath');
+      this.cameras.main.flash(160, 255, 255, 255);
       this.time.delayedCall(900, () => this.endRun(true));
       return;
     }
+    this.feel.death(e.x, e.y, e.r, dir, e.elite);
+    if (e.elite) {
+      this.feel.bigTrauma(FEEL.trauma.eliteKill);
+      this.feel.hitstop('eliteKill', true);
+      this.feel.slowmo('eliteKill');
+    } else {
+      this.feel.trauma(FEEL.trauma.kill);
+    }
+    if (this.feel.noteKill()) this.announce('MULTI KILL!', COLORS.comicYellow, 38);
     // 掉能量：小于 5 拆成多颗小球，大于等于 5 掉一颗大球
     const big = e.energy >= 5;
     const count = big ? 1 : e.energy;
@@ -646,18 +702,30 @@ export class GameScene extends Phaser.Scene {
       if (inSector(e.x, e.y, e.r, this.kx, this.ky, dir, reach, half)) victims.push(e);
       else if (atk.wave && inSector(e.x, e.y, e.r, this.kx, this.ky, dir, waveReach, 12 * DEG)) victims.push(e);
     });
+    // 先打近的：命中星和火花有上限，留给离骑士最近的几只
+    victims.sort((a, b) => (a.x - this.kx) ** 2 + (a.y - this.ky) ** 2 - ((b.x - this.kx) ** 2 + (b.y - this.ky) ** 2));
+    let killed = 0;
+    let bossHit = false;
     for (const e of victims) {
-      this.hitEnemy(e, dmg, dir, 170);
+      const hx = e.x - Math.cos(dir) * e.r * 0.5;
+      const hy = e.y - Math.sin(dir) * e.r * 0.5;
+      if (hits < FEEL.hitmark.maxPerStrike) this.feel.hitmark(hx, hy, e.kind === 'boss' ? 34 : 18);
+      this.feel.hitSparks(hx, hy, dir, hits === 0);
+      if (e.kind === 'boss') bossHit = true;
+      if (this.hitEnemy(e, dmg, dir)) killed++;
       hits++;
+    }
+    if (hits > 0) {
+      this.feel.trauma(bossHit ? FEEL.trauma.bossHit : FEEL.trauma.hit);
+      this.feel.kick(dir, FEEL.kick.strike);
+      this.feel.hitstop(killed > 0 ? 'kill' : bossHit ? 'bossHit' : 'hit');
     }
     // 不显示判定范围，只画一道刀光（弯月形拖影），半径取判定的 0.75，看起来是「挥过去」而不是「一块区域」
     this.addFx({ kind: 'smear', x: this.kx, y: this.ky, dir, r: reach * 0.75, half: Math.min(half, 75 * DEG), life: 0.11, color: 0xffffff, len: atk.kind === 'thrust' ? 1 : 0 });
     if (atk.wave) this.addFx({ kind: 'smear', x: this.kx, y: this.ky, dir, r: waveReach * 0.8, half: 10 * DEG, life: 0.14, color: COLORS.heat0, len: 1 });
     this.audio.sfx(`sfx_slash_${atk.kind}`);
-    if (hits > 0) {
-      this.audio.sfx('sfx_hit');
-      this.hitstop = Math.max(this.hitstop, 0.035);
-    }
+    // 一次挥刀不管打中几只，只播一声命中，打中越多越响
+    if (hits > 0) this.audio.sfx('sfx_hit', { volume: Math.min(1.4, 0.8 + hits * 0.05) });
   }
 
   // ———————————————————————————— 地面危险 ————————————————————————————

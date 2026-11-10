@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ARENA, GEARS, HEAT } from '../src/data/balance';
 import { clampToCircle, gateSpawnPoint, makeGates, pickGate } from '../src/rules/arena';
+import { Hitstop, SlowMo, TraumaShake, smoothNoise } from '../src/rules/feel';
 import { Drivetrain } from '../src/rules/drivetrain';
 import { ShiftInput } from '../src/rules/shiftInput';
 import { baseStats, type PlayerStats } from '../src/rules/stats';
@@ -230,6 +231,50 @@ describe('arena：圆形场地与出入口', () => {
     const g = makeGates(0, 0)[2];
     const p = gateSpawnPoint(g, 0, 0, 0);
     expect(Math.hypot(p.x, p.y)).toBeGreaterThan(ARENA.radius + ARENA.wallThickness);
+  });
+});
+
+describe('feel：震屏 / 顿帧 / 慢动作', () => {
+  it('smoothNoise 在 -1..1 且连续', () => {
+    let prev = smoothNoise(0, 1);
+    for (let t = 0.01; t < 20; t += 0.01) {
+      const v = smoothNoise(t, 1);
+      expect(Math.abs(v)).toBeLessThanOrEqual(1);
+      expect(Math.abs(v - prev)).toBeLessThan(0.1);
+      prev = v;
+    }
+  });
+
+  it('trauma 封顶 1、按秒衰减，强度是平方', () => {
+    const s = new TraumaShake({ maxOffset: 20, maxAngle: 0.05, frequency: 25, decayPerSec: 1 });
+    s.add(0.7);
+    s.add(0.7);
+    expect(s.trauma).toBe(1);
+    s.update(0.5);
+    expect(s.trauma).toBeCloseTo(0.5);
+    for (let i = 0; i < 60; i++) s.update(1 / 60);
+    expect(s.trauma).toBe(0);
+    const o = s.update(1 / 60);
+    expect(Math.abs(o.x)).toBeLessThan(0.5);
+  });
+
+  it('顿帧取最大值不叠加，期间世界几乎不动', () => {
+    const h = new Hitstop();
+    h.request(0.05);
+    h.request(0.03);
+    let world = 0;
+    for (let i = 0; i < 3; i++) world += h.scale(1 / 60);
+    expect(world).toBeCloseTo(0, 3);
+    expect(h.active).toBe(false);
+    expect(h.scale(1 / 60)).toBeCloseTo(1 / 60);
+  });
+
+  it('慢动作结束后回到正常速度', () => {
+    const m = new SlowMo();
+    m.trigger(0.2, 1);
+    expect(m.scale(0.1)).toBeCloseTo(0.02);
+    for (let i = 0; i < 20; i++) m.scale(0.1);
+    expect(m.scale(0.1)).toBeCloseTo(0.1);
   });
 });
 

@@ -35,8 +35,15 @@ export class Controls {
     });
   }
 
+  /** 输入自己的真实时钟：由场景每帧用真实 dt 推进，不受卡帧 / 慢动作影响（否则慢动作期间长按升档会变慢） */
+  private clock = 0;
+
+  tick(realDt: number): void {
+    this.clock += realDt;
+  }
+
   private now(): number {
-    return this.scene.time.now / 1000;
+    return this.clock;
   }
 
   private press(): void {

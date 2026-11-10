@@ -1,0 +1,321 @@
+import Phaser from 'phaser';
+import { FEEL } from '../data/feel';
+import { ARENA, WORLD } from '../data/balance';
+import { COLORS } from '../data/placeholders';
+import { Hitstop, SlowMo, TraumaShake } from '../rules/feel';
+
+type HitstopKind = keyof typeof FEEL.hitstop;
+
+interface HitMark {
+  x: number;
+  y: number;
+  t: number;
+  rot: number;
+  size: number;
+}
+
+/**
+ * 打击感总控：全局时间（卡帧 / 慢动作）、镜头（跟随 + 前置 + 缩放 + trauma 震屏）、
+ * 粒子（带每帧预算）、命中星、残影、地面残骸（盖章到 RenderTexture，几乎零开销）。
+ */
+export class FeelDirector {
+  private readonly shake = new TraumaShake(FEEL.shake);
+  private readonly stop = new Hitstop();
+  private readonly slow = new SlowMo();
+  private frameTrauma = 0;
+  private hitstopCooldown = 0;
+  private slowCooldown = 0;
+  private budget: number = FEEL.particles.perFrameBudget;
+  private camX = 0;
+  private camY = 0;
+  private recentKills: number[] = [];
+  private realClock = 0;
+
+  private readonly sparks: Phaser.GameObjects.Particles.ParticleEmitter;
+  private readonly debris: Phaser.GameObjects.Particles.ParticleEmitter;
+  private readonly dust: Phaser.GameObjects.Particles.ParticleEmitter;
+  private readonly markG: Phaser.GameObjects.Graphics;
+  private readonly marks: HitMark[] = [];
+  private readonly ghosts: Phaser.GameObjects.Image[] = [];
+  private ghostT = 0;
+  private dustT = 0;
+  private readonly decals: Phaser.GameObjects.RenderTexture;
+  private readonly decalOrigin: { x: number; y: number };
+  /** 当前时间缩放（给敌人抖动等用） */
+  timeScale = 1;
+
+  constructor(private readonly scene: Phaser.Scene, startX: number, startY: number) {
+    this.camX = startX;
+    this.camY = startY;
+
+    // 地面残骸层：只覆盖竞技场，半分辨率
+    const size = (ARENA.radius + 40) * 2;
+    const s = FEEL.decals.scale;
+    this.decalOrigin = { x: WORLD.cx - size / 2, y: WORLD.cy - size / 2 };
+    this.decals = scene.add.renderTexture(this.decalOrigin.x, this.decalOrigin.y, Math.ceil(size * s), Math.ceil(size * s))
+      .setOrigin(0)
+      .setScale(1 / s)
+      .setDepth(-6);
+
+    this.sparks = scene.add.particles(0, 0, 'spark', {
+      emitting: false,
+      speed: { min: 160, max: 520 },
+      lifespan: { min: 100, max: 250 },
+      scale: { start: 0.7, end: 0 },
+      color: [0xffffff, 0xffe27a, 0xff9a3c],
+      colorEase: 'quad.out',
+      blendMode: Phaser.BlendModes.ADD,
+    }).setDepth(26);
+
+    this.debris = scene.add.particles(0, 0, 'px', {
+      emitting: false,
+      speed: { min: 60, max: 260 },
+      lifespan: { min: 250, max: 520 },
+      scale: { min: 1.2, max: 2.6 },
+      rotate: { min: 0, max: 360 },
+      alpha: { start: 1, end: 0.4 },
+    }).setDepth(24);
+
+    this.dust = scene.add.particles(0, 0, 'spark', {
+      emitting: false,
+      speed: { min: 10, max: 40 },
+      lifespan: { min: 220, max: 380 },
+      scale: { start: 0.9, end: 1.8 },
+      alpha: { start: 0.35, end: 0 },
+      tint: 0x8a8370,
+    }).setDepth(4);
+
+    this.markG = scene.add.graphics().setDepth(27);
+  }
+
+  // ———————————————————————— 时间 ————————————————————————
+
+  /** 每帧最先调用：传真实 dt，返回世界 dt（已含卡帧和慢动作），并同步 Phaser 各系统的时间缩放 */
+  frame(realDt: number): number {
+    this.realClock += realDt;
+    this.frameTrauma = 0;
+    this.budget = FEEL.particles.perFrameBudget;
+    this.hitstopCooldown = Math.max(0, this.hitstopCooldown - realDt);
+    this.slowCooldown = Math.max(0, this.slowCooldown - realDt);
+    let dt = this.stop.scale(realDt, 0.02);
+    dt = this.slow.scale(dt);
+    this.timeScale = realDt > 0 ? dt / realDt : 1;
+    const ts = Math.max(0.02, this.timeScale);
+    this.scene.tweens.timeScale = ts;
+    this.scene.time.timeScale = ts;
+    this.scene.anims.globalTimeScale = ts;
+    this.sparks.timeScale = ts;
+    this.debris.timeScale = ts;
+    this.dust.timeScale = ts;
+    return dt;
+  }
+
+  get frozen(): boolean {
+    return this.stop.active;
+  }
+
+  hitstop(kind: HitstopKind, force = false): void {
+    if (kind === 'cooldown') return;
+    const sec = FEEL.hitstop[kind];
+    const minor = kind === 'hit' || kind === 'kill' || kind === 'bossHit';
+    if (minor && !force) {
+      if (this.hitstopCooldown > 0) return;
+      this.hitstopCooldown = FEEL.hitstop.cooldown;
+    }
+    this.stop.request(sec);
+  }
+
+  slowmo(kind: 'multiKill' | 'eliteKill' | 'overheat' | 'bossDeath'): void {
+    if (kind !== 'bossDeath' && this.slowCooldown > 0) return;
+    const s = FEEL.slowmo[kind];
+    this.slow.trigger(s.factor, s.duration);
+    this.slowCooldown = FEEL.slowmo.cooldown;
+  }
+
+  /** 记一次击杀，短时间杀够多只就触发多杀慢动作。返回是否触发。 */
+  noteKill(): boolean {
+    const now = this.realClock;
+    this.recentKills.push(now);
+    while (this.recentKills.length && now - this.recentKills[0] > FEEL.slowmo.multiKillWindow) this.recentKills.shift();
+    if (this.recentKills.length >= FEEL.slowmo.multiKillCount && this.slowCooldown <= 0) {
+      this.slowmo('multiKill');
+      this.recentKills.length = 0;
+      return true;
+    }
+    return false;
+  }
+
+  // ———————————————————————— 镜头 ————————————————————————
+
+  trauma(amount: number): void {
+    const room = Math.max(0, FEEL.shake.perFrameCap - this.frameTrauma);
+    const add = Math.min(room, amount);
+    this.frameTrauma += add;
+    this.shake.add(add);
+  }
+
+  /** 大事件（过热、BOSS 死亡）：不受每帧上限 */
+  bigTrauma(amount: number): void {
+    this.shake.add(amount);
+  }
+
+  kick(dir: number, px: number): void {
+    this.shake.kick(dir, px);
+  }
+
+  /** 每帧在世界更新之后调用：跟随 + 前置 + 缩放 + 震屏（震屏用真实时间，卡帧时镜头仍在晃） */
+  camera(realDt: number, kx: number, ky: number, heading: number, gear: number): void {
+    const cam = this.scene.cameras.main;
+    const ahead = FEEL.speed.lookAheadPerGear * gear;
+    const tx = kx + Math.cos(heading) * ahead;
+    const ty = ky + Math.sin(heading) * ahead;
+    const k = 1 - Math.exp(-realDt * 7);
+    this.camX += (tx - this.camX) * k;
+    this.camY += (ty - this.camY) * k;
+    const o = this.shake.update(realDt);
+    cam.centerOn(this.camX + o.x, this.camY + o.y);
+    cam.setRotation(o.angle);
+    const wantZoom = 1 - FEEL.speed.zoomPerGear * (gear - 1);
+    cam.setZoom(Phaser.Math.Linear(cam.zoom, wantZoom, 1 - Math.exp(-realDt * 3)));
+  }
+
+  // ———————————————————————— 粒子 ————————————————————————
+
+  private take(n: number): number {
+    const k = Math.max(0, Math.min(n, this.budget));
+    this.budget -= k;
+    return k;
+  }
+
+  /** 命中火花：沿刀的方向喷出 */
+  hitSparks(x: number, y: number, dir: number, priority = false): void {
+    const [lo, hi] = FEEL.particles.hitSparks;
+    const want = Phaser.Math.Between(lo, hi);
+    const n = priority ? want : this.take(want);
+    if (n <= 0) return;
+    const deg = Phaser.Math.RadToDeg(dir);
+    this.sparks.setConfig({
+      ...this.sparksBase(),
+      angle: { min: deg - 35, max: deg + 35 },
+    });
+    this.sparks.explode(n, x, y);
+  }
+
+  private sparksBase(): Phaser.Types.GameObjects.Particles.ParticleEmitterConfig {
+    return {
+      emitting: false,
+      speed: { min: 160, max: 520 },
+      lifespan: { min: 100, max: 250 },
+      scale: { start: 0.7, end: 0 },
+      color: [0xffffff, 0xffe27a, 0xff9a3c],
+      colorEase: 'quad.out',
+      blendMode: Phaser.BlendModes.ADD,
+    };
+  }
+
+  /** 全方向的大爆发（过热、BOSS） */
+  burst(x: number, y: number, n: number, colors: number[]): void {
+    this.sparks.setConfig({ ...this.sparksBase(), speed: { min: 200, max: 900 }, lifespan: { min: 180, max: 520 }, scale: { start: 1.3, end: 0 }, color: colors, angle: { min: 0, max: 360 } });
+    this.sparks.explode(n, x, y);
+  }
+
+  /** 死亡碎屑 + 地面残骸（残留物：Vlambeer 的 permanence） */
+  death(x: number, y: number, r: number, dir: number, big: boolean): void {
+    const [lo, hi] = FEEL.particles.deathDebris;
+    const n = big ? this.take(FEEL.particles.eliteDebris) : this.take(Phaser.Math.Between(lo, hi));
+    if (n > 0) {
+      const deg = Phaser.Math.RadToDeg(dir);
+      this.debris.setConfig({
+        emitting: false,
+        speed: { min: 60, max: big ? 420 : 280 },
+        lifespan: { min: 250, max: 520 },
+        scale: { min: 1.2, max: big ? 3.6 : 2.6 },
+        rotate: { min: 0, max: 360 },
+        alpha: { start: 1, end: 0.4 },
+        angle: { min: deg - 70, max: deg + 70 },
+        color: [0x9aa3ae, 0x6b7280, COLORS.toxic],
+      });
+      this.debris.explode(n, x, y);
+    }
+    this.stampDecal(x, y, r, dir);
+  }
+
+  /** 在地面残骸层上盖一个油渍 + 几块零件（只画一次，之后每帧零开销） */
+  private stampDecal(x: number, y: number, r: number, dir: number): void {
+    const s = FEEL.decals.scale;
+    const lx = (x - this.decalOrigin.x) * s;
+    const ly = (y - this.decalOrigin.y) * s;
+    const g = this.scene.make.graphics({ x: 0, y: 0 }, false);
+    const rr = r * s;
+    g.fillStyle(0x15130f, 0.45).fillEllipse(lx + Math.cos(dir) * rr * 0.6, ly + Math.sin(dir) * rr * 0.6, rr * 2.4, rr * 1.4);
+    g.fillStyle(0x0e0d0b, 0.35).fillCircle(lx, ly, rr * 0.7);
+    for (let i = 0; i < 3; i++) {
+      const a = dir + Phaser.Math.FloatBetween(-1.2, 1.2);
+      const d = Phaser.Math.FloatBetween(rr * 0.5, rr * 2);
+      g.fillStyle(i === 0 ? 0x6b7280 : 0x4d5562, 0.9).fillRect(lx + Math.cos(a) * d, ly + Math.sin(a) * d, Math.max(1, 3 * s * 2), Math.max(1, 2 * s * 2));
+    }
+    this.decals.draw(g);
+    g.destroy();
+  }
+
+  /** 命中星：命中点画一个四角星，持续几帧 */
+  hitmark(x: number, y: number, size = 18): void {
+    this.marks.push({ x, y, t: FEEL.hitmark.life, rot: Phaser.Math.FloatBetween(0, Math.PI / 2), size });
+  }
+
+  // ———————————————————————— 速度反馈 ————————————————————————
+
+  /** 高档残影 + 脚下扬尘 */
+  motion(dt: number, knight: Phaser.GameObjects.Sprite, gear: number, heading: number, tint: number): void {
+    this.dustT -= dt;
+    if (this.dustT <= 0) {
+      this.dustT = FEEL.speed.dustEvery / Math.max(1, gear * 0.6);
+      this.dust.setConfig({ emitting: false, speed: { min: 10, max: 40 }, lifespan: { min: 220, max: 380 }, scale: { start: 0.9, end: 1.8 }, alpha: { start: 0.35, end: 0 }, tint: 0x8a8370, angle: { min: Phaser.Math.RadToDeg(heading) + 150, max: Phaser.Math.RadToDeg(heading) + 210 } });
+      this.dust.explode(1, knight.x - Math.cos(heading) * 14, knight.y + 16);
+    }
+    if (gear < FEEL.speed.afterimageFromGear) return;
+    this.ghostT -= dt;
+    if (this.ghostT > 0) return;
+    this.ghostT = FEEL.speed.afterimageEvery;
+    let ghost = this.ghosts.find((g) => !g.visible);
+    if (!ghost) {
+      ghost = this.scene.add.image(0, 0, knight.texture.key).setDepth(9);
+      this.ghosts.push(ghost);
+    }
+    ghost.setTexture(knight.texture.key, knight.frame.name)
+      .setPosition(knight.x, knight.y)
+      .setOrigin(knight.originX, knight.originY)
+      .setScale(knight.scaleX, knight.scaleY)
+      .setFlipX(knight.flipX)
+      .setTintFill(tint)
+      .setAlpha(FEEL.speed.afterimageAlpha)
+      .setVisible(true);
+    this.scene.tweens.add({ targets: ghost, alpha: 0, duration: FEEL.speed.afterimageLife * 1000, onComplete: () => ghost!.setVisible(false) });
+  }
+
+  // ———————————————————————— 绘制 ————————————————————————
+
+  /** 每帧画命中星（用真实时间，卡帧时也能看见） */
+  drawMarks(realDt: number): void {
+    const g = this.markG;
+    g.clear();
+    for (let i = this.marks.length - 1; i >= 0; i--) {
+      const m = this.marks[i];
+      m.t -= realDt;
+      if (m.t <= 0) {
+        this.marks[i] = this.marks[this.marks.length - 1];
+        this.marks.pop();
+        continue;
+      }
+      const p = m.t / FEEL.hitmark.life;
+      const s = m.size * (0.6 + 0.6 * (1 - p));
+      const pts: Phaser.Math.Vector2[] = [];
+      for (let k = 0; k < 8; k++) {
+        const a = m.rot + (k / 8) * Math.PI * 2;
+        const rr = k % 2 === 0 ? s : s * 0.22;
+        pts.push(new Phaser.Math.Vector2(m.x + Math.cos(a) * rr, m.y + Math.sin(a) * rr));
+      }
+      g.fillStyle(0xffffff, Math.min(1, p * 1.5)).fillPoints(pts, true);
+    }
+  }
+}

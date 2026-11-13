@@ -1,0 +1,286 @@
+"""第二批处理。用法：python b2_proc.py vo | sfx | boss <原始名> | menu <原始名> | stingers | main
+
+输出：review/音频样张/b2/…（试听用）、public/assets/audio/…（给游戏）、review/音频样张/data2/*.json（测量结果）。
+做法和第一批一致：线性增益到 −16 LUFS（音乐、旁白），音效峰值 −1 dBFS，OGG + M4A。
+"""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+
+import b2_defs as D
+import beat
+import el
+import ff
+import process as P
+
+SR = P.SR
+RAW = el.RAW / "b2"
+DATA = el.REVIEW / "data2"
+SUB = "b2"
+
+
+def save(name: str, obj) -> None:
+    DATA.mkdir(parents=True, exist_ok=True)
+    (DATA / name).write_text(json.dumps(obj, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def ledger_cost() -> dict:
+    cost: dict[str, int] = {}
+    for line in el.LEDGER.read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            e = json.loads(line)
+            cost[e["label"]] = cost.get(e["label"], 0) + int(e.get("credits", 0))
+    return cost
+
+
+# ---------------------------------------------------------------- 旁白
+
+def proc_vo() -> None:
+    cost = ledger_cost()
+    rows = []
+    for ln in D.VO:
+        mp3 = RAW / "vo" / f"{ln['key']}.mp3"
+        if not mp3.exists():
+            print("缺", mp3.name)
+            continue
+        wav = P.WORK / SUB / "vo" / f"{ln['key']}.src.wav"
+        wav.parent.mkdir(parents=True, exist_ok=True)
+        ff.to_wav(mp3, wav, channels=1)
+        y, _ = ff.read(wav)
+        raw_len = len(y) / SR
+        y, a, b = P.trim(y, head_db=-40, tail_db=-45, pre_ms=5, post_ms=40)
+        y = P.fade(y, int(0.003 * SR), min(int(0.03 * SR), len(y) // 4))
+        tmp = P.WORK / SUB / "vo" / f"{ln['key']}.trim.wav"
+        ff.write(tmp, y, SR)
+        g, before = P.gain_to_lufs(tmp)
+        tmp.unlink(missing_ok=True)
+        y = P.apply_gain(y, g)
+        info = P.export(y, ln["key"], f"{SUB}/vo", mono=True, to_public="vo/" + ln["key"], vorbis_q=5, aac_kbps=128)
+        after = ff.loudness(P.WORK / SUB / "vo" / f"{ln['key']}.wav")
+        wav.unlink(missing_ok=True)
+        rows.append({**{k: ln[k] for k in ("key", "id", "show", "text")}, "round1": bool(ln.get("round1")),
+                     "voice": D.VOICE["name"], "model": D.VO_MODEL, "settings": D.VO_SETTINGS,
+                     "raw_duration_s": round(raw_len, 3), "gain_db": round(g, 2),
+                     "loudness_before": before, "loudness_after": after,
+                     "credits": cost.get("b2_vo_" + ln["key"], 0), **info})
+        print(ln["key"], info["duration_s"], "s", after, "受峰值限制" if before.get("limited_by_peak") else "")
+    save("vo.json", rows)
+
+
+# ---------------------------------------------------------------- 音效
+
+def loop_cut(y: np.ndarray, seconds: float, xfade_ms: float = 20.0) -> tuple[np.ndarray, dict]:
+    """循环音：取出标称长度。实测音效接口的 MP3 解码出来正好是标称长度、没有开头延迟（和音乐接口不同），
+    首尾波形本身就是连续的；只有接不上的时候才把尾巴交叉淡化进开头。"""
+    n = int(round(seconds * SR))
+    delay = P.MP3_DELAY if len(y) >= n + P.MP3_DELAY else 0
+    body = y[delay: delay + n]
+    m = body[:, 0]
+    typical = float(np.percentile(np.abs(np.diff(m)), 99))
+    jump = abs(float(m[0] - m[-1]))
+    info = {"nominal_samples": n, "decoded_samples": int(len(y)), "delay_removed": delay,
+            "wrap_jump": round(jump, 5), "typical_step_p99": round(typical, 5), "xfade_ms": 0.0}
+    if len(body) < n or jump > typical:
+        x = int(xfade_ms / 1000 * SR)
+        t = np.linspace(0, np.pi / 2, x)[:, None]
+        out = body[: len(body) - x].copy()
+        out[:x] = body[:x] * np.sin(t) + body[len(body) - x:] * np.cos(t)
+        info["xfade_ms"] = xfade_ms
+        body = out
+    return body, info
+
+
+def proc_sfx() -> None:
+    cost = ledger_cost()
+    rows = []
+    for s in D.SFX:
+        mp3 = RAW / "sfx" / f"{s['file']}.mp3"
+        if not mp3.exists():
+            print("缺", mp3.name)
+            continue
+        wav = P.WORK / SUB / "sfx" / f"{s['file']}.src.wav"
+        wav.parent.mkdir(parents=True, exist_ok=True)
+        ff.to_wav(mp3, wav, channels=1)
+        y, _ = ff.read(wav)
+        raw_len = len(y) / SR
+        extra = {}
+        if s.get("loop"):
+            y, extra["loop"] = loop_cut(y, s["seconds"])
+        else:
+            # 短促的打击类音效卡紧开头；长的铺垫型音效（登场、倒下等）开头的小声部分要留着
+            long_build = (not s.get("round1")) and s.get("seconds", 0) >= 1.4
+            y, a, b = P.trim(y, head_db=-50 if long_build else -36, tail_db=-48, pre_ms=2, post_ms=15)
+            y = P.fade(y, int(0.001 * SR), min(int(0.012 * SR), len(y) // 4))
+        g = -1.0 - P.db(np.abs(y).max())
+        y = P.apply_gain(y, g)
+        info = P.export(y, s["file"], f"{SUB}/sfx", mono=True, to_public="sfx/" + s["file"], vorbis_q=5, aac_kbps=128)
+        env = np.abs(y[:, 0])
+        attack_ms = float(np.argmax(env > 0.5 * env.max())) / SR * 1000
+        peak_at_ms = float(np.argmax(env)) / SR * 1000
+        wav.unlink(missing_ok=True)
+        row = {**{k: s[k] for k in ("file", "id", "group", "what")}, "round1": bool(s.get("round1")),
+               "loop": bool(s.get("loop")), "seconds": s.get("seconds"), "text": s.get("text"),
+               "model": (D.LOOP_MODEL if s.get("loop") else D.SFX_MODEL),
+               "raw_duration_s": round(raw_len, 3), "gain_db": round(g, 2),
+               "attack_to_half_peak_ms": round(attack_ms, 1), "peak_at_ms": round(peak_at_ms, 1),
+               "credits": cost.get("b2_sfx_" + s["file"], 0), **extra, **info}
+        if s.get("loop"):
+            for ext in ("ogg", "m4a"):
+                row["decoded_" + ext] = P.decoded_check(y, el.REVIEW / SUB / "sfx" / f"{s['file']}.{ext}")
+        rows.append(row)
+        print(s["file"], info["duration_s"], "s 起音", row["attack_to_half_peak_ms"], "ms", extra.get("loop", ""))
+    save("sfx.json", rows)
+
+
+# ---------------------------------------------------------------- 音乐
+
+def bar_len() -> int:
+    return int(round(4 * 60 / P.BPM * SR))
+
+
+def find_start(mix: np.ndarray) -> tuple[int, list]:
+    """模型的小节网格从 MP3 延迟处起算。找第一个「全力」的小节作为循环起点。"""
+    bar = bar_len()
+    m = beat.mono(mix)
+    rms = [float(np.sqrt(np.mean(m[P.MP3_DELAY + k * bar: P.MP3_DELAY + (k + 1) * bar] ** 2))) for k in range(12)]
+    ref = float(np.median(rms[4:]))
+    k0 = next(k for k in range(8) if rms[k] > 0.6 * ref)
+    return P.MP3_DELAY + k0 * bar, [round(v / ref, 2) for v in rms[:6]]
+
+
+def stem_lag(mix: np.ndarray, stems: list[np.ndarray]) -> int:
+    a = beat.mono(mix)
+    b = beat.mono(sum(s[: min(len(x) for x in stems)] for s in stems))
+    seg = slice(SR * 5, SR * 15)
+    return max(range(-3000, 3001), key=lambda L: float(np.dot(a[seg], b[seg.start + L: seg.stop + L])))
+
+
+def make_loop(raw_name: str, prefix: str, bars: int, with_stems: bool, start: int | None = None) -> dict:
+    """prefix = 游戏里的文件名前缀（boss / menu）。输出 <prefix>、<prefix>_drums、_bass、_other。"""
+    src = RAW / "music" / f"{raw_name}.wav"
+    if not src.exists():
+        ff.to_wav(RAW / "music" / f"{raw_name}.mp3", src)
+    mix, _ = ff.read(src)
+    auto_start, bar_rms = find_start(mix)
+    S = auto_start if start is None else start
+    L = bars * bar_len()
+    assert S + L + SR // 10 < len(mix), "原始文件不够长"
+    body = mix[S: S + L]
+    parts = {prefix: body}
+    out = {"source": raw_name, "bars": bars, "bpm": P.BPM, "loop_samples": L, "loop_ms": round(L / SR * 1000, 3),
+           "start_sample_in_raw": S, "first_bars_level": bar_rms, "seam_fade_ms": P.SEAM_FADE_MS}
+    if with_stems:
+        sd = RAW / "stems" / raw_name
+        st = {}
+        for n in ("drums", "bass", "guitar", "other", "piano", "vocals"):
+            w = sd / f"{n}.wav"
+            if not w.exists():
+                ff.to_wav(sd / f"{n}.mp3", w)
+            st[n], _ = ff.read(w)
+        lag = stem_lag(mix, list(st.values()))
+        out["stem_lag_samples"] = lag
+        d = st["drums"][S + lag: S + lag + L]
+        b = st["bass"][S + lag: S + lag + L]
+        parts[prefix + "_drums"] = d
+        parts[prefix + "_bass"] = b
+        parts[prefix + "_other"] = body - d - b
+        # 六轨的客观情况
+        n = min(len(mix) - lag, *(len(v) - lag for v in st.values()))
+        total = sum(v[lag: lag + n] for v in st.values())
+        mm = mix[:n]
+        mr = float(np.sqrt(np.mean(mm ** 2)))
+        out["six_stems"] = {k: round(P.db(np.sqrt(np.mean(v[lag: lag + n] ** 2))) - P.db(mr), 1) for k, v in st.items()}
+        out["six_stems_residual_db"] = round(P.db(np.sqrt(np.mean((mm - total) ** 2))) - P.db(mr), 1)
+
+    nf = int(P.SEAM_FADE_MS / 1000 * SR)
+    parts = {k: P.fade(v, 8, nf) for k, v in parts.items()}
+    tmp = P.WORK / SUB / "music" / "_mix.wav"
+    ff.write(tmp, parts[prefix], SR)
+    g, before = P.gain_to_lufs(tmp)
+    tmp.unlink(missing_ok=True)
+    parts = {k: P.apply_gain(v, g) for k, v in parts.items()}
+    out["gain_db"] = round(g, 2)
+    out["loudness_before"] = before
+    out["files"] = {}
+    for k, v in parts.items():
+        info = P.export(v, k + "_loop", f"{SUB}/music", to_public="music/" + k)
+        info["loudness"] = ff.loudness(P.WORK / SUB / "music" / f"{k}_loop.wav")
+        info["level_vs_mix_db"] = round(P.db(np.sqrt(np.mean(v ** 2))) - P.db(np.sqrt(np.mean(parts[prefix] ** 2))), 1)
+        for ext in ("ogg", "m4a"):
+            info["decoded_" + ext] = P.decoded_check(v, el.REVIEW / SUB / "music" / f"{k}_loop.{ext}")
+        out["files"][k] = info
+    if with_stems:
+        s3 = parts[prefix + "_drums"] + parts[prefix + "_bass"] + parts[prefix + "_other"]
+        out["stems_sum_error_db"] = round(P.db(np.sqrt(np.mean((s3 - parts[prefix]) ** 2))) -
+                                          P.db(np.sqrt(np.mean(parts[prefix] ** 2))), 1)
+    out["beat"] = beat.analyze(P.WORK / SUB / "music" / f"{prefix}_loop.wav")
+    out["seam"] = P.seam_metrics(parts[prefix])
+    bar = bar_len()
+    prev = np.concatenate([parts[prefix][-4 * bar:], parts[prefix][: 4 * bar]])
+    prev = P.fade(prev, int(0.02 * SR), int(0.3 * SR))
+    out["seam_preview"] = P.export(prev, f"{prefix}_loop_seam_preview", f"{SUB}/music")
+    out["seam_preview"]["seam_at_s"] = round(4 * bar / SR, 3)
+    cost = ledger_cost()
+    out["credits"] = {"music": cost.get("b2_" + raw_name, 0), "stems": cost.get("b2_stems_" + raw_name, 0)}
+    save(f"loop_{prefix}.json", out)
+    print(prefix, "起点", S, "前几小节电平", bar_rms, "| 增益", out["gain_db"], "| 节拍", out["beat"]["bpm"],
+          "第一拍", out["beat"]["first_beat_ms"], "稳" if out["beat"]["stable"] else "不稳")
+    print("  接缝", json.dumps(out["seam"], ensure_ascii=False))
+    if with_stems:
+        print("  分轨延迟", out["stem_lag_samples"], "六轨相对整曲", out["six_stems"], "残差", out["six_stems_residual_db"],
+              "| 三轨相加误差", out["stems_sum_error_db"])
+    return out
+
+
+def proc_full(raw_name: str, out_name: str, to_public: str | None, analyze_beat: bool) -> dict:
+    """整段（不切循环）：削首尾静音，线性增益到 −16 LUFS。"""
+    src = RAW / "music" / f"{raw_name}.wav"
+    if not src.exists():
+        ff.to_wav(RAW / "music" / f"{raw_name}.mp3", src)
+    y, _ = ff.read(src)
+    raw_beat = beat.analyze(src) if analyze_beat else None
+    y, a, b = P.trim(y, head_db=-60, tail_db=-60, pre_ms=5, post_ms=80)
+    y = P.fade(y, 0, int(0.03 * SR))
+    tmp = P.WORK / SUB / "music" / f"{out_name}.trim.wav"
+    ff.write(tmp, y, SR)
+    g, before = P.gain_to_lufs(tmp)
+    tmp.unlink(missing_ok=True)
+    y = P.apply_gain(y, g)
+    info = P.export(y, out_name, f"{SUB}/music", to_public=to_public)
+    after = ff.loudness(P.WORK / SUB / "music" / f"{out_name}.wav")
+    # 结尾是不是自然收住：最后 0.5 秒相对全曲的电平
+    m = beat.mono(y)
+    tail_db = P.db(np.sqrt(np.mean(m[-SR // 2:] ** 2))) - P.db(np.sqrt(np.mean(m ** 2)))
+    cost = ledger_cost()
+    row = {"raw": raw_name, "name": out_name, "gain_db": round(g, 2), "loudness_before": before,
+           "loudness_after": after, "cut_head_ms": round(a / SR * 1000, 1), "tail_level_db": round(tail_db, 1),
+           "raw_beat": raw_beat, "credits": cost.get("b2_" + raw_name, 0), **info}
+    print(out_name, info["duration_s"], "s", after, "结尾电平", row["tail_level_db"], "dB")
+    return row
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    beat.calibrate()
+    cmd = sys.argv[1]
+    arg = sys.argv[2] if len(sys.argv) > 2 else ""
+    if cmd == "vo":
+        proc_vo()
+    elif cmd == "sfx":
+        proc_sfx()
+    elif cmd == "boss":
+        full = proc_full(arg, "boss_full", None, True)
+        save("boss_full.json", full)
+        make_loop(arg, "boss", 32, True)
+    elif cmd == "menu":
+        # 第三个参数：从第几小节起（1 起算）。不给就自动找第一个「全力」的小节。
+        sb = int(sys.argv[3]) if len(sys.argv) > 3 else None
+        make_loop(arg, "menu", 16, False, start=None if sb is None else P.MP3_DELAY + (sb - 1) * bar_len())
+    elif cmd == "stingers":
+        rows = [proc_full("victory" + arg, "victory", "music/victory", False),
+                proc_full("defeat" + arg, "defeat", "music/defeat", False)]
+        save("stingers.json", rows)

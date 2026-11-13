@@ -1,0 +1,118 @@
+"""第二批的 manifest。用法：python b2_manifest.py [--register]
+
+默认只写「备好的」完整清单到 tools/audio/manifest.staged.json，不动游戏正在读的那份：
+2026-11-10 Jacky 让我先把游戏里的声音关掉（主线的预览窗在后台跑游戏，会一直响），
+所以 public/assets/manifest.audio.json 保持为空，直到他说登记回去。
+加 --register 才会把完整清单写进 public/assets/manifest.audio.json。
+
+编号以 src/data/audio.ts 和 GameScene 里实际调用的为准。全部 status = sample。
+"""
+from __future__ import annotations
+
+import json
+import sys
+
+import b2_defs as D
+import el
+
+DATA2 = el.REVIEW / "data2"
+DATA1 = el.REVIEW / "data"
+PUBLIC = el.ROOT / "public" / "assets"
+STAGED = el.ROOT / "tools" / "audio" / "manifest.staged.json"
+
+
+def load(p):
+    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
+
+
+def loop_entry(mid: str, prefix: str, loop: dict, stems: bool, note: str) -> dict:
+    e = {
+        "id": mid, "type": "music",
+        "files": [f"audio/music/{prefix}.ogg", f"audio/music/{prefix}.m4a"],
+        "bpm": 140, "firstBeatMs": int(round(loop["beat"]["first_beat_ms"])),
+        "loopStartMs": 0, "loopEndMs": int(round(loop["loop_ms"])),
+        "bars": loop["bars"], "beatsPerBar": 4, "loopSamples": loop["loop_samples"], "sampleRate": 44100,
+    }
+    if stems:
+        e["stems"] = {k: f"audio/music/{prefix}_{k}" for k in ("drums", "bass", "other")}
+    e.update({"volume": 0.7, "status": "sample", "note": note})
+    return e
+
+
+def build() -> list:
+    assets = []
+    main = load(DATA1 / "loop.json")
+    boss = load(DATA2 / "loop_boss.json")
+    menu = load(DATA2 / "loop_menu.json")
+    if main:
+        assets.append(loop_entry("music_main", "main", main, True,
+                                 "B 方向（电子摇滚 + 工业打击）。Jacky 2026-11-10 定为主战斗曲，循环接缝他听过、通过。"
+                                 "整个文件就是 32 小节循环体；三条分轨和整曲等长、同增益，other = 整曲 − 鼓 − 贝斯。"))
+    if boss:
+        assets.append(loop_entry("music_boss", "boss", boss, True,
+                                 "A 方向（交响摇滚 + 铜管），第一版，Jacky 还没听。结构和 music_main 完全一样：32 小节、同 BPM、三条分轨。"))
+    if menu:
+        assets.append(loop_entry("music_menu", "menu", menu, False,
+                                 "主菜单短循环，16 小节，第一版，Jacky 还没听。没有分轨。代码里还没有用到这个编号。"))
+    for s in load(DATA2 / "stingers.json") or []:
+        assets.append({"id": f"music_{s['name']}", "type": "music",
+                       "files": [f"audio/music/{s['name']}.ogg", f"audio/music/{s['name']}.m4a"],
+                       "durationMs": int(round(s["duration_s"] * 1000)), "loop": False,
+                       "volume": 0.8, "status": "sample",
+                       "note": "一次性的尾声，不循环（现在 AudioBus.playMusic 一律循环，接的时候要注意）。第一版，Jacky 还没听。"})
+
+    groups: dict[str, list] = {}
+    meta: dict[str, dict] = {}
+    for s in load(DATA2 / "sfx.json") or []:
+        groups.setdefault(s["id"], []).append("audio/sfx/" + s["file"])
+        meta.setdefault(s["id"], {"loop": s["loop"], "all_round1": True})
+        meta[s["id"]]["all_round1"] &= s["round1"]
+    for sid, variants in groups.items():
+        e = {"id": sid, "type": "sfx", "variants": variants, "volume": D.SFX_VOLUME.get(sid, 0.6)}
+        if meta[sid]["loop"]:
+            e["loop"] = True
+        e["status"] = "sample"
+        e["note"] = ("Jacky 听过并认可。" if meta[sid]["all_round1"] else "含第二批新出的变体，Jacky 还没听。") + "音量是假设。"
+        assets.append(e)
+
+    for v in load(DATA2 / "vo.json") or []:
+        assets.append({"id": v["id"], "type": "voice",
+                       "files": [f"audio/vo/{v['key']}.ogg", f"audio/vo/{v['key']}.m4a"],
+                       "volume": 1.0, "status": "sample",
+                       "note": f"{v['voice']}（{v['model']}），" + ("Jacky 听过并认可。" if v["round1"] else "第二批新出，内容用语音识别核对过，Jacky 还没听。")})
+    return assets
+
+
+def main() -> None:
+    assets = build()
+    doc = json.dumps({"version": 1, "assets": assets}, ensure_ascii=False, indent=2) + "\n"
+    STAGED.write_text(doc, encoding="utf-8")
+    missing = []
+    used = set()
+    for a in assets:
+        paths = list(a.get("files") or [p + e for p in a.get("variants", []) for e in (".ogg", ".m4a")])
+        for st in (a.get("stems") or {}).values():
+            paths += [st + ".ogg", st + ".m4a"]
+        for p in paths:
+            used.add(p)
+            if not (PUBLIC / p).exists():
+                missing.append(p)
+    # public/assets/audio 里没被清单用到的文件（第一批留下的）清掉，免得进仓库
+    stale = [f for f in (PUBLIC / "audio").rglob("*") if f.is_file()
+             and f.relative_to(PUBLIC).as_posix() not in used]
+    for f in stale:
+        f.unlink()
+    files = [f for f in (PUBLIC / "audio").rglob("*") if f.is_file()]
+    print("备好的清单：", STAGED, "共", len(assets), "条；缺文件：", missing or "无",
+          "；清掉没用到的旧文件", [f.name for f in stale] or "无")
+    print("public/assets/audio：", len(files), "个文件", round(sum(f.stat().st_size for f in files) / 1e6, 1), "MB")
+    if "--register" in sys.argv:
+        (PUBLIC / "manifest.audio.json").write_text(doc, encoding="utf-8")
+        print("已登记进 public/assets/manifest.audio.json")
+    else:
+        print("没有改 public/assets/manifest.audio.json（游戏仍然静音）。要登记：python b2_manifest.py --register")
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    main()

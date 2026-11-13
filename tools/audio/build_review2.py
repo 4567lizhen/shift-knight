@@ -1,0 +1,512 @@
+"""生成第二批（量产）的试听页：review/音频样张/试听-第二批.html + data2/embed.js。
+
+和第一批的试听页一样双击就能开：普通播放走 <audio>，需要无缝循环、分轨同步、连打的部分
+用 WebAudio，音频以 base64 放在 data2/embed.js 里（file:// 下不能 fetch）。
+档位试听台的参数抄自 src/data/audio.ts 当时的值（主线标的是「假设」），只为了让试听和游戏里听到的一致。
+"""
+from __future__ import annotations
+
+import base64
+import json
+import sys
+from collections import defaultdict
+from pathlib import Path
+
+import b2_defs as D
+import el
+import ff
+import process as P
+
+REVIEW = el.REVIEW
+DATA = REVIEW / "data2"
+EMB = P.WORK / "b2" / "embed"
+
+
+def load(name: str, base: Path = DATA):
+    p = base / name
+    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
+
+
+def small_ogg(wav: Path, key: str, q: float = 3) -> str:
+    """给 embed.js 用的小码率副本。"""
+    EMB.mkdir(parents=True, exist_ok=True)
+    out = EMB / f"{key}.ogg"
+    if not out.exists() or out.stat().st_mtime < wav.stat().st_mtime:
+        ff.run(["-i", str(wav), "-ar", "44100", "-c:a", "libvorbis", "-q:a", str(q), str(out)])
+    return base64.b64encode(out.read_bytes()).decode("ascii")
+
+
+def main() -> None:
+    vo = load("vo.json") or []
+    vo_check = load("vo_check.json") or {}
+    sfx = load("sfx.json") or []
+    boss = load("loop_boss.json")
+    boss_full = load("boss_full.json")
+    menu = load("loop_menu.json")
+    stingers = load("stingers.json") or []
+    main_loop = load("loop.json", REVIEW / "data")
+
+    led = [json.loads(x) for x in el.LEDGER.read_text(encoding="utf-8").splitlines() if x.strip()]
+    by_kind = defaultdict(int)
+    for e in led:
+        if e.get("batch") == 2:
+            by_kind[e.get("kind", "其他")] += int(e.get("credits", 0))
+    cost = {"total": sum(by_kind.values()), "by_kind": dict(by_kind), "cap": 8000}
+
+    for v in vo:
+        v["heard"] = (vo_check.get(v["key"]) or {}).get("heard")
+        v["heard_ok"] = (vo_check.get(v["key"]) or {}).get("ok")
+
+    embed = {"stems": {}, "sfx": {}, "loops": {}}
+    tracks = {}
+    if main_loop:
+        w = P.WORK / "music" / "loop"
+        embed["stems"]["main"] = {k: small_ogg(w / f"main_{k}_b_loop.wav", f"main_{k}") for k in ("drums", "bass", "other")}
+        tracks["main"] = {"title": "主战斗（B 电子摇滚）", "bpm": main_loop["bpm"], "bars": main_loop["bars"],
+                          "firstBeatMs": main_loop["beat"]["first_beat_ms"]}
+    if boss:
+        w = P.WORK / "b2" / "music"
+        embed["stems"]["boss"] = {k: small_ogg(w / f"boss_{k}_loop.wav", f"boss_{k}") for k in ("drums", "bass", "other")}
+        tracks["boss"] = {"title": "BOSS（A 交响摇滚）", "bpm": boss["bpm"], "bars": boss["bars"],
+                          "firstBeatMs": boss["beat"]["first_beat_ms"]}
+    if menu:
+        embed["loops"]["menu"] = small_ogg(P.WORK / "b2" / "music" / "menu_loop.wav", "menu", q=4)
+    for s in sfx:
+        b = base64.b64encode((REVIEW / "b2" / "sfx" / f"{s['file']}.ogg").read_bytes()).decode("ascii")
+        embed["sfx"][s["file"]] = b
+    DATA.mkdir(parents=True, exist_ok=True)
+    (DATA / "embed.js").write_text("window.SK_EMBED = " + json.dumps(embed) + ";\n", encoding="utf-8")
+
+    page = {"vo": vo, "sfx": sfx, "boss": boss, "boss_full": boss_full, "menu": menu, "stingers": stingers,
+            "tracks": tracks, "cost": cost, "sfx_volume": D.SFX_VOLUME,
+            "voice": D.VOICE["name"], "vo_model": D.VO_MODEL}
+    html = TEMPLATE.replace("/*__DATA__*/", "window.SK = " + json.dumps(page, ensure_ascii=False) + ";")
+    (REVIEW / "试听-第二批.html").write_text(html, encoding="utf-8")
+    print("已写", REVIEW / "试听-第二批.html", "| embed.js", round((DATA / "embed.js").stat().st_size / 1e6, 2), "MB",
+          "| 第二批积分", cost["total"])
+
+
+TEMPLATE = r"""<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shift Knight 音频 · 第二批（量产）</title>
+<style>
+  :root { --bg: #14161a; --panel: #1d2026; --panel2: #262a32; --line: #343945;
+    --text: #e8e6e1; --dim: #9aa0ab; --heat: #ff8a3d; --hot: #ff4d3d; --cyan: #4fd8e0; --ok: #7bd88f; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.6 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; padding: 28px 20px 80px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 20px; margin: 44px 0 14px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+  h3 { font-size: 16px; margin: 0 0 8px; }
+  .sub, .small { color: var(--dim); } .small { font-size: 12.5px; }
+  .grid { display: grid; gap: 14px; } .g2 { grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); }
+  .g3 { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  audio { width: 100%; height: 36px; margin: 8px 0; }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  td, th { padding: 5px 8px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+  th { color: var(--dim); font-weight: 500; white-space: nowrap; } td.num { font-variant-numeric: tabular-nums; }
+  .tag { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px;
+    background: var(--panel2); color: var(--dim); margin-right: 6px; }
+  .tag.ok { color: var(--ok); } .tag.warn { color: var(--heat); } .tag.new { color: var(--cyan); }
+  details { margin-top: 6px; } summary { cursor: pointer; color: var(--dim); font-size: 13px; }
+  details p { font-size: 13px; color: var(--dim); margin: 4px 0; }
+  code { background: var(--panel2); padding: 1px 5px; border-radius: 4px; font-size: 12.5px; }
+  button { font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--line);
+    border-radius: 8px; padding: 7px 14px; cursor: pointer; }
+  button:hover { border-color: var(--dim); }
+  button.on { background: var(--heat); color: #1a1208; border-color: var(--heat); font-weight: 600; }
+  button.on.cold { background: var(--cyan); border-color: var(--cyan); color: #06282b; }
+  button.on.danger { background: var(--hot); border-color: var(--hot); color: #fff; }
+  button.play { width: 40px; height: 40px; border-radius: 50%; padding: 0; font-size: 15px; flex: none; }
+  button.play.on { background: var(--cyan); border-color: var(--cyan); color: #06282b; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0; }
+  .row .lab { color: var(--dim); width: 76px; font-size: 13px; }
+  .beats { display: flex; gap: 10px; align-items: center; }
+  .dot { width: 22px; height: 22px; border-radius: 50%; background: var(--panel2); border: 1px solid var(--line);
+    transition: transform .12s ease-out, background .12s; }
+  .dot.hit { background: var(--cyan); transform: scale(1.35); transition: none; }
+  .dot.hit.one { background: var(--heat); }
+  .item { display: flex; gap: 12px; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--line); }
+  .item:last-child { border-bottom: 0; } .item .what { flex: 1; min-width: 0; }
+  .vo { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+  .vo .cell { display: flex; gap: 10px; align-items: center; background: var(--panel2); border-radius: 8px; padding: 10px; }
+  .bar { height: 8px; background: var(--panel2); border-radius: 4px; overflow: hidden; margin-top: 6px; }
+  .bar > i { display: block; height: 100%; background: var(--cyan); }
+  #stopAll { position: fixed; top: 14px; right: 18px; z-index: 20; padding: 9px 16px; font-weight: 600;
+    background: var(--panel2); border-color: var(--dim); box-shadow: 0 4px 14px rgba(0,0,0,.45); }
+  #stopAll.live { background: var(--hot); border-color: var(--hot); color: #fff; }
+  input[type=range] { accent-color: var(--cyan); width: 160px; }
+</style>
+</head>
+<body>
+<button id="stopAll">■ 全部停止</button>
+<main>
+  <h1>Shift Knight 音频 · 第二批（量产）</h1>
+  <div class="sub">2026-11-10 · 按你定的方向出的全套第一版：B 主战斗、A 打 BOSS、分轨分层、Adam 旁白</div>
+  <div class="card" style="margin-top:16px"><div id="cost"></div></div>
+
+  <h2>一、音乐</h2>
+  <div class="grid g2">
+    <div class="card">
+      <h3>档位试听台</h3>
+      <div class="row"><span class="lab">曲子</span><span id="trackBtns"></span></div>
+      <div class="row">
+        <button id="mxPlay" class="play">▶</button>
+        <div class="beats"><span class="dot" data-b="0"></span><span class="dot" data-b="1"></span><span class="dot" data-b="2"></span><span class="dot" data-b="3"></span></div>
+        <span class="small" id="mxPos">小节 – / 32</span>
+      </div>
+      <div class="row"><span class="lab">档位</span>
+        <button data-gear="1">1 档</button><button data-gear="2">2 档</button><button data-gear="3" class="on">3 档</button>
+        <button data-gear="4">4 档</button><button data-gear="5">5 档</button>
+      </div>
+      <div class="row"><span class="lab">热量</span>
+        <button data-heat="1">热量 ≥ 85%</button><button data-lock="1">过热锁档</button>
+      </div>
+      <div class="row"><span class="lab">单听一轨</span>
+        <button data-solo="drums">鼓</button><button data-solo="bass">贝斯</button><button data-solo="other">其余</button>
+      </div>
+      <div class="row"><span class="lab">叠上打斗</span>
+        <button id="fight">模拟打斗 8 秒</button>
+      </div>
+      <details><summary>各档做了什么（抄自游戏代码里现在的数值）</summary><table id="gearTable"></table></details>
+    </div>
+    <div class="card">
+      <h3>BOSS 曲 <span class="tag new">新</span></h3>
+      <div class="small">接缝试听：最后 4 小节接回开头 4 小节，接缝在 <b id="bossSeamAt"></b> 秒处</div>
+      <audio controls preload="none" id="bossSeam"></audio>
+      <div class="small">生成出来的整段（没切循环，结尾是自然收掉的）</div>
+      <audio controls preload="none" id="bossFull"></audio>
+      <table id="bossFacts"></table>
+    </div>
+    <div class="card">
+      <h3>主菜单循环 <span class="tag new">新</span></h3>
+      <div class="row"><button class="play" id="menuLoop">▶</button><span class="small">无缝循环播放</span></div>
+      <table id="menuFacts"></table>
+    </div>
+    <div class="card">
+      <h3>通关 / 失败尾声 <span class="tag new">新</span></h3>
+      <div id="stingers"></div>
+    </div>
+  </div>
+
+  <h2>二、旁白（12 句，Adam）</h2>
+  <div class="card"><div class="vo" id="vo"></div>
+    <details><summary>参数</summary><p id="voParams"></p></details>
+  </div>
+
+  <h2>三、音效</h2>
+  <div class="grid g2" id="sfx"></div>
+
+  <h2>没验证的</h2>
+  <div class="card small" id="unverified"></div>
+</main>
+
+<script>/*__DATA__*/</script>
+<script src="data2/embed.js"></script>
+<script>
+(() => {
+  const SK = window.SK, EMB = window.SK_EMBED || {stems: {}, sfx: {}, loops: {}};
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const el = (tag, attrs = {}, html = '') => { const e = document.createElement(tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]); e.innerHTML = html; return e; };
+  const EXT = document.createElement('audio').canPlayType('audio/ogg; codecs="vorbis"') ? '.ogg' : '.m4a';
+  const f1 = (x, n = 1) => (x === null || x === undefined) ? '–' : Number(x).toFixed(n);
+  const setSrc = (a, base) => { a.innerHTML = `<source src="${base}.ogg" type="audio/ogg"><source src="${base}.m4a" type="audio/mp4">`; };
+  const vol = () => window.SK_MUTE ? 0 : 1;
+
+  // ---------- 积分 ----------
+  const c = SK.cost, kn = {music: '音乐', stems: '分轨', sfx: '音效', vo: '旁白', stt: '语音识别核对'};
+  $('#cost').innerHTML = `<div class="small">这一批花了 <b>${c.total.toLocaleString()}</b> 积分（上限 ${c.cap.toLocaleString()}）：` +
+    Object.entries(c.by_kind).map(([k, v]) => `${kn[k] || k} ${v.toLocaleString()}`).join(' · ') +
+    `</div><div class="bar"><i style="width:${Math.min(100, c.total / c.cap * 100)}%"></i></div>`;
+
+  // ---------- WebAudio 公共部分 ----------
+  let ctx = null; const bufs = {};
+  const b64buf = (s) => { const bin = atob(s), u = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u.buffer; };
+  async function audio() { if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+    if (ctx.state === 'suspended') await ctx.resume(); return ctx; }
+  async function decode(id, b64) { if (!bufs[id]) bufs[id] = await (await audio()).decodeAudioData(b64buf(b64)); return bufs[id]; }
+  const sfxBuf = (file) => decode('sfx/' + file, EMB.sfx[file]);
+
+  // ---------- 档位试听台（数值抄自 src/data/audio.ts，2026-11-10） ----------
+  const LAYERS = {
+    1: {d: 1, b: 1, o: 0, lp: 1100, shelf: 0}, 2: {d: 1, b: 1, o: 0.8, lp: 4500, shelf: 0},
+    3: {d: 1, b: 1, o: 1, lp: 20000, shelf: 0}, 4: {d: 1.15, b: 1, o: 1, lp: 20000, shelf: 3},
+    5: {d: 1.25, b: 1.05, o: 1, lp: 20000, shelf: 5}, lock: {d: 1, b: 0, o: 0, lp: 20000, shelf: 0},
+  };
+  const MUSIC_GAIN = 0.7 * 0.8, SFX_SETTING = 0.9, MASTER = 0.8;  // manifest 音量 × 设置里的默认值
+  const desc = (g) => `鼓 ×${g.d} · 贝斯 ×${g.b} · 其余 ×${g.o} · 低通 ${g.lp >= 20000 ? '全开' : g.lp + ' Hz'}${g.shelf ? ' · 高频 +' + g.shelf + ' dB' : ''}`;
+  $('#gearTable').innerHTML = [['1', '1 档'], ['2', '2 档'], ['3', '3 档'], ['4', '4 档'], ['5', '5 档'], ['lock', '过热锁档']]
+    .map(([k, n]) => `<tr><td>${n}</td><td>${desc(LAYERS[k])}</td></tr>`).join('') +
+    '<tr><td>热量 ≥ 85%</td><td>混入 35% 的失真</td></tr>';
+
+  let nodes = null, startAt = 0, raf = 0, lastBeat = -1;
+  const state = {track: Object.keys(SK.tracks)[0], gear: '3', heat: false, lock: false, solo: null};
+  function curve(amount) { const n = 2048, c = new Float32Array(n), k = amount;
+    for (let i = 0; i < n; i++) { const x = i * 2 / n - 1; c[i] = (1 + k) * x / (1 + k * Math.abs(x)); } return c; }
+  function apply(now = false) {
+    if (!nodes) return;
+    const g = state.lock ? LAYERS.lock : LAYERS[state.gear];
+    const t = ctx.currentTime, tc = now ? 0.001 : 0.08;
+    const lv = {drums: g.d, bass: g.b, other: g.o};
+    for (const k of ['drums', 'bass', 'other'])
+      nodes.g[k].gain.setTargetAtTime(state.solo ? (state.solo === k ? 1 : 0) : lv[k], t, tc);
+    nodes.lp.frequency.setTargetAtTime(state.solo ? 20000 : g.lp, t, tc);
+    nodes.shelf.gain.setTargetAtTime(state.solo ? 0 : g.shelf, t, tc);
+    const wet = (state.heat && !state.solo) ? 0.35 : 0;
+    nodes.wet.gain.setTargetAtTime(wet, t, tc);
+    nodes.dry.gain.setTargetAtTime(1 - wet * 0.5, t, tc);
+    nodes.master.gain.setTargetAtTime(vol() * MUSIC_GAIN * MASTER * 1.6, t, tc);
+  }
+  async function mxStart() {
+    await audio();
+    const names = ['drums', 'bass', 'other'], tr = state.track;
+    const bs = await Promise.all(names.map(n => decode(`stems/${tr}/${n}`, EMB.stems[tr][n])));
+    if (nodes) mxStop();
+    const sum = ctx.createGain(), lp = ctx.createBiquadFilter(), shelf = ctx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.Q.value = 0.8; lp.frequency.value = 20000;
+    shelf.type = 'highshelf'; shelf.frequency.value = 4000; shelf.gain.value = 0;
+    const dry = ctx.createGain(), wet = ctx.createGain(), ws = ctx.createWaveShaper(), master = ctx.createGain();
+    ws.curve = curve(12); ws.oversample = '2x'; wet.gain.value = 0; master.gain.value = 0;
+    sum.connect(lp).connect(shelf); shelf.connect(dry).connect(master); shelf.connect(ws).connect(wet).connect(master);
+    master.connect(ctx.destination);
+    const g = {}, srcs = [];
+    startAt = ctx.currentTime + 0.08; lastBeat = -1;
+    names.forEach((n, i) => { const s = ctx.createBufferSource(); s.buffer = bs[i]; s.loop = true;
+      g[n] = ctx.createGain(); s.connect(g[n]).connect(sum); s.start(startAt); srcs.push(s); });
+    nodes = {g, lp, shelf, dry, wet, master, srcs, dur: bs[0].duration, track: tr};
+    apply(true);
+    $('#mxPlay').textContent = '■'; $('#mxPlay').classList.add('on'); tick(); live();
+  }
+  function mxStop() {
+    if (!nodes) return;
+    nodes.srcs.forEach(s => { try { s.stop(); } catch (e) {} });
+    nodes.master.disconnect(); nodes = null; cancelAnimationFrame(raf);
+    $('#mxPlay').textContent = '▶'; $('#mxPlay').classList.remove('on');
+    $$('.dot').forEach(d => d.classList.remove('hit', 'one'));
+    $('#mxPos').textContent = '小节 – / 32';
+  }
+  function tick() {
+    if (!nodes) return;
+    const T = SK.tracks[nodes.track], beatDur = 60 / T.bpm, first = T.firstBeatMs / 1000;
+    let pos = ctx.currentTime - (ctx.outputLatency || ctx.baseLatency || 0) - startAt;
+    if (pos >= 0) {
+      pos = pos % nodes.dur;
+      const bi = Math.floor((pos - first) / beatDur + 1e-6);
+      if (bi !== lastBeat && bi >= 0) { lastBeat = bi;
+        $$('.dot').forEach(d => { const on = Number(d.dataset.b) === bi % 4;
+          d.classList.toggle('hit', on); d.classList.toggle('one', on && bi % 4 === 0);
+          if (on) setTimeout(() => d.classList.remove('hit', 'one'), 110); });
+        $('#mxPos').textContent = `小节 ${Math.floor(bi / 4) + 1} / ${T.bars}`; }
+    }
+    raf = requestAnimationFrame(tick);
+  }
+  for (const k in SK.tracks) { const b = el('button', {'data-track': k}, SK.tracks[k].title);
+    b.onclick = async () => { state.track = k; sync(); if (nodes) { await mxStart(); } }; $('#trackBtns').append(b, ' '); }
+  const sync = () => {
+    $$('[data-track]').forEach(b => { b.classList.toggle('on', b.dataset.track === state.track); b.classList.add('cold'); });
+    $$('[data-gear]').forEach(b => b.classList.toggle('on', !state.lock && b.dataset.gear === state.gear));
+    $('[data-heat]').classList.toggle('on', state.heat); $('[data-heat]').classList.toggle('danger', state.heat);
+    $('[data-lock]').classList.toggle('on', state.lock); $('[data-lock]').classList.toggle('danger', state.lock);
+    $$('[data-solo]').forEach(b => { b.classList.toggle('on', state.solo === b.dataset.solo); b.classList.add('cold'); });
+    apply();
+  };
+  $('#mxPlay').onclick = async () => { if (nodes) { mxStop(); live(); } else { stopAll('mixer'); await mxStart(); } };
+  $$('[data-gear]').forEach(b => b.onclick = () => { state.gear = b.dataset.gear; state.lock = false; state.solo = null; sync(); });
+  $('[data-heat]').onclick = () => { state.heat = !state.heat; sync(); };
+  $('[data-lock]').onclick = () => { state.lock = !state.lock; state.solo = null; sync(); };
+  $$('[data-solo]').forEach(b => b.onclick = () => { state.solo = state.solo === b.dataset.solo ? null : b.dataset.solo; sync(); });
+
+  // ---------- 一次性音效的调度（连打、模拟打斗、能量连拾共用） ----------
+  const oneShots = [];
+  const groups = {};
+  for (const s of SK.sfx) (groups[s.id] = groups[s.id] || []).push(s);
+  async function shot(id, when, detune = 0, gain = 1) {
+    const vs = groups[id]; if (!vs) return;
+    const v = vs[Math.floor(Math.random() * vs.length)];
+    const buf = await sfxBuf(v.file);
+    const s = ctx.createBufferSource(), g = ctx.createGain();
+    s.buffer = buf; s.detune.value = detune + (Math.random() * 2 - 1) * 85;
+    g.gain.value = vol() * (SK.sfx_volume[id] ?? 0.6) * SFX_SETTING * MASTER * 1.6 * gain;
+    s.connect(g).connect(ctx.destination); s.start(Math.max(when, ctx.currentTime)); oneShots.push(s);
+    s.onended = () => { const i = oneShots.indexOf(s); if (i >= 0) oneShots.splice(i, 1); live(); };
+  }
+  async function preload(ids) { await audio(); await Promise.all(ids.flatMap(id => (groups[id] || []).map(v => sfxBuf(v.file)))); }
+
+  // 模拟打斗：按当前档位的攻击方式和间隔出刀，每刀带 1–3 次受击，时不时击杀和捡能量
+  const ATTACK = {1: ['sfx_slash_1', 0.55, 1], 2: ['sfx_slash_2', 0.50, 1], 3: ['sfx_slash_3', 0.45, 2],
+                  4: ['sfx_slash_4', 0.40, 1], 5: ['sfx_slash_4', 0.35, 1]};
+  $('#fight').onclick = async () => {
+    await preload(['sfx_slash_1', 'sfx_slash_2', 'sfx_slash_3', 'sfx_slash_4', 'sfx_hit', 'sfx_kill_small', 'sfx_kill_big', 'sfx_orb']);
+    const [sid, gap, swings] = ATTACK[state.lock ? 1 : state.gear];
+    const t0 = ctx.currentTime + 0.1; let streak = 0;
+    for (let t = 0; t < 8; t += gap) {
+      for (let k = 0; k < swings; k++) {
+        const ts = t0 + t + k * 0.12; shot(sid, ts);
+        const hits = 1 + Math.floor(Math.random() * 3);
+        for (let h = 0; h < hits; h++) shot('sfx_hit', ts + 0.07 + h * 0.03);
+        if (Math.random() < 0.55) { shot(Math.random() < 0.12 ? 'sfx_kill_big' : 'sfx_kill_small', ts + 0.10);
+          shot('sfx_orb', ts + 0.45, Math.min(streak++, 12) * 60, 0.6); }
+      }
+    }
+    live();
+  };
+
+  // ---------- 无缝循环播放（主菜单、引擎、冷却） ----------
+  const loops = new Map();
+  async function loopToggle(btn, id, b64, gain, rateInput) {
+    if (loops.has(btn)) { loops.get(btn).src.stop(); loops.delete(btn); btn.classList.remove('on'); btn.textContent = '▶'; live(); return; }
+    stopAll(null);
+    const buf = await decode(id, b64);
+    const src = ctx.createBufferSource(), g = ctx.createGain();
+    src.buffer = buf; src.loop = true; g.gain.value = vol() * gain;
+    if (rateInput) { src.playbackRate.value = Number(rateInput.value); rateInput.oninput = () => { src.playbackRate.value = Number(rateInput.value); }; }
+    src.connect(g).connect(ctx.destination); src.start();
+    loops.set(btn, {src}); btn.classList.add('on'); btn.textContent = '■'; live();
+  }
+
+  // ---------- 简单播放按钮 ----------
+  let cur = null, curBtn = null;
+  function playBtn(btn, base) {
+    btn.onclick = () => {
+      const same = cur && curBtn === btn; stopAll(null); if (same) return;
+      cur = new Audio(base + EXT); cur.muted = !!window.SK_MUTE; curBtn = btn; btn.classList.add('on');
+      cur.onended = () => { btn.classList.remove('on'); cur = null; live(); };
+      cur.play(); live();
+    };
+  }
+
+  // ---------- 同一时间只放一条；右上角一键全停 ----------
+  function stopAll(except) {
+    $$('audio').forEach(a => { if (a !== except && !a.paused) a.pause(); });
+    if (cur) { cur.pause(); if (curBtn) curBtn.classList.remove('on'); cur = null; }
+    if (except !== 'mixer' && nodes) mxStop();
+    for (const [btn, l] of loops) { try { l.src.stop(); } catch (e) {} btn.classList.remove('on'); btn.textContent = '▶'; }
+    loops.clear();
+    while (oneShots.length) { try { oneShots.pop().stop(); } catch (e) {} }
+    live();
+  }
+  function live() {
+    const any = !!nodes || !!cur || loops.size > 0 || oneShots.length > 0 || $$('audio').some(a => !a.paused);
+    $('#stopAll').classList.toggle('live', any);
+  }
+  document.addEventListener('play', e => { if (e.target.tagName === 'AUDIO') { stopAll(e.target); live(); } }, true);
+  ['pause', 'ended'].forEach(ev => document.addEventListener(ev, live, true));
+  $('#stopAll').onclick = () => stopAll(null);
+  window.SK_PAGE = {stopAll, mxStart, mxStop, state, sync, get nodes() { return nodes; }, get ctx() { return ctx; }, loops, oneShots, decode};
+
+  // ---------- 音乐卡片 ----------
+  const B = SK.boss, BF = SK.boss_full, M = SK.menu;
+  if (B) {
+    setSrc($('#bossSeam'), 'b2/music/boss_loop_seam_preview'); $('#bossSeamAt').textContent = f1(B.seam_preview.seam_at_s, 2);
+    if (BF) setSrc($('#bossFull'), 'b2/music/boss_full');
+    const s = B.seam, st = B.six_stems || {};
+    $('#bossFacts').innerHTML = `
+      <tr><th>节拍</th><td class="num">${f1(B.beat.bpm, 2)} BPM · 第一拍 ${f1(B.beat.first_beat_ms)} ms · 抖动 95% 在 ${f1(B.beat.jitter_ms.p95, 2)} ms 内 · ${B.beat.stable ? '稳' : '不稳'}</td></tr>
+      <tr><th>循环</th><td class="num">${B.bars} 小节 = ${f1(B.loop_ms, 3)} ms，从生成结果的第 ${Math.round((B.start_sample_in_raw - 1105) / (B.loop_samples / B.bars)) + 1} 小节起</td></tr>
+      <tr><th>接缝</th><td class="num">起音强度 ${f1(s.onset_at_seam)}（曲内小节线 ${f1(s.onset_at_inner_barlines.min)}–${f1(s.onset_at_inner_barlines.max)}，中位 ${f1(s.onset_at_inner_barlines.median)}）· 接缝前电平 ${f1(s.level_30ms_before_seam_db)} dB（其他 ${f1(s.level_30ms_before_inner_barlines_db.min)} 到 ${f1(s.level_30ms_before_inner_barlines_db.max)}）</td></tr>
+      <tr><th>分轨</th><td class="num">鼓 ${f1(st.drums)} · 贝斯 ${f1(st.bass)} · 吉他 ${f1(st.guitar)} · 其他 ${f1(st.other)} · 钢琴 ${f1(st.piano)} · 人声 ${f1(st.vocals)} dB（相对整曲）；六轨相加和原曲差 ${f1(B.six_stems_residual_db)} dB</td></tr>
+      <tr><th>响度</th><td class="num">${f1(B.files.boss.loudness.lufs)} LUFS · 真峰值 ${f1(B.files.boss.loudness.true_peak_db)} dBTP</td></tr>
+      <tr><th>积分</th><td class="num">生成 ${B.credits.music} · 分轨 ${B.credits.stems}</td></tr>`;
+  }
+  if (M) {
+    $('#menuLoop').onclick = () => loopToggle($('#menuLoop'), 'loops/menu', EMB.loops.menu, MUSIC_GAIN * MASTER * 1.6);
+    const s = M.seam;
+    $('#menuFacts').innerHTML = `
+      <tr><th>节拍</th><td class="num">${f1(M.beat.bpm, 2)} BPM · 第一拍 ${f1(M.beat.first_beat_ms)} ms · ${M.beat.stable ? '稳' : '检测不稳（鼓很轻，见记录）'}</td></tr>
+      <tr><th>循环</th><td class="num">${M.bars} 小节 = ${f1(M.loop_ms, 3)} ms</td></tr>
+      <tr><th>接缝</th><td class="num">起音强度 ${f1(s.onset_at_seam)}（曲内小节线 ${f1(s.onset_at_inner_barlines.min)}–${f1(s.onset_at_inner_barlines.max)}）· 接缝前电平 ${f1(s.level_30ms_before_seam_db)} dB（其他 ${f1(s.level_30ms_before_inner_barlines_db.min)} 到 ${f1(s.level_30ms_before_inner_barlines_db.max)}）</td></tr>
+      <tr><th>响度 / 积分</th><td class="num">${f1(M.files.menu.loudness.lufs)} LUFS · ${M.credits.music} 积分</td></tr>`;
+  }
+  const sname = {victory: '通关', defeat: '失败'};
+  for (const s of SK.stingers) {
+    const d = el('div', {}, `<div>${sname[s.name] || s.name} <span class="small">${f1(s.duration_s, 1)} 秒 · ${f1(s.loudness_after.lufs)} LUFS · 结尾电平 ${f1(s.tail_level_db)} dB · ${s.credits} 积分</span></div><audio controls preload="none"></audio>`);
+    setSrc($('audio', d), 'b2/music/' + s.name); $('#stingers').append(d);
+  }
+
+  // ---------- 旁白 ----------
+  for (const v of SK.vo) {
+    const cell = el('div', {class: 'cell'}, `<button class="play">▶</button><div><div><b>${v.show}</b> ${v.round1 ? '' : '<span class="tag new">新</span>'}</div>
+      <div class="small">${f1(v.duration_s, 2)} 秒 · ${f1(v.loudness_after.lufs)} LUFS</div>
+      <div class="small">识别：${v.heard ? '“' + v.heard + '”' : '–'} ${v.heard_ok ? '<span class="tag ok">对</span>' : '<span class="tag warn">不符</span>'}</div></div>`);
+    playBtn($('button', cell), 'b2/vo/' + v.key); $('#vo').append(cell);
+  }
+  if (SK.vo.length) { const a = SK.vo[0];
+    $('#voParams').innerHTML = `<code>${SK.vo_model}</code> · ${SK.voice} · stability ${a.settings.stability} · similarity_boost ${a.settings.similarity_boost} · style ${a.settings.style} · 文本带表演提示，例如 <code>${a.text}</code> · 处理到 −16 LUFS、单声道。「识别」是把成品交给语音识别听出来的内容，用来确认没有念错、念重。`; }
+
+  // ---------- 音效 ----------
+  const gnames = [...new Set(SK.sfx.map(s => s.group))];
+  const idName = {sfx_slash_1: '单斩', sfx_slash_2: '横扫', sfx_slash_3: '连斩', sfx_slash_4: '突刺', sfx_hit: '受击', sfx_kill_small: '小怪击杀'};
+  const rapid = {sfx_slash_1: 170, sfx_slash_2: 170, sfx_slash_3: 120, sfx_slash_4: 170, sfx_hit: 90, sfx_kill_small: 130};
+  for (const gname of gnames) {
+    const card = el('div', {class: 'card'}, `<h3>${gname}</h3>`);
+    const items = SK.sfx.filter(s => s.group === gname);
+    for (const s of items) {
+      const r = el('div', {class: 'item'});
+      const facts = s.loop ? `${f1(s.duration_s, 2)} 秒循环 · 首尾落差 ${f1(s.loop.wrap_jump, 3)}（平时相邻采样的落差 ${f1(s.loop.typical_step_p99, 3)}）`
+        : `${f1(s.duration_s, 2)} 秒 · 起音 ${f1(s.attack_to_half_peak_ms)} ms`;
+      r.innerHTML = `<button class="play">▶</button><div class="what"><div>${s.what} ${s.round1 ? '' : '<span class="tag new">新</span>'} <code>${s.id}</code></div>
+        <div class="small">${facts}${s.credits ? ' · ' + s.credits + ' 积分' : ''}</div>
+        ${s.loop && s.id === 'sfx_engine_loop' ? '<div class="row" style="margin:4px 0"><span class="small">音高</span><input type="range" min="0.7" max="1.6" step="0.01" value="1"></div>' : ''}
+        ${s.text ? `<details><summary>提示词</summary><p>${s.text}</p><p><code>${s.model}</code></p></details>` : ''}</div>`;
+      const btn = $('button', r);
+      if (s.loop) btn.onclick = () => loopToggle(btn, 'sfx/' + s.file, EMB.sfx[s.file], (SK.sfx_volume[s.id] ?? 0.5) * 1.6, $('input', r));
+      else playBtn(btn, 'b2/sfx/' + s.file);
+      card.append(r);
+    }
+    const ids = [...new Set(items.map(s => s.id))].filter(id => rapid[id]);
+    if (ids.length) { const row = el('div', {class: 'row'});
+      for (const id of ids) { const b = el('button', {}, `${idName[id]} 连打 12 下`);
+        b.onclick = async () => { await preload([id]); const t0 = ctx.currentTime + 0.05;
+          for (let i = 0; i < 12; i++) shot(id, t0 + i * rapid[id] / 1000); live(); };
+        row.append(b); }
+      card.append(row); }
+    if (items.some(s => s.id === 'sfx_orb')) { const row = el('div', {class: 'row'}); const b = el('button', {}, '连续拾取 10 颗');
+      b.onclick = async () => { await preload(['sfx_orb']); const t0 = ctx.currentTime + 0.05;
+        for (let i = 0; i < 10; i++) shot('sfx_orb', t0 + i * 0.11, i * 60, 0.6); live(); };
+      row.append(b); card.append(row); }
+    $('#sfx').append(card);
+  }
+  sync();
+
+  // ---------- 自检（地址后加 #selfcheck） ----------
+  if (location.hash === '#selfcheck') (async () => {
+    const pre = document.createElement('pre'); pre.id = 'selfcheck'; document.body.append(pre);
+    const out = {protocol: location.protocol, embedTracks: Object.keys(EMB.stems), embedSfx: Object.keys(EMB.sfx).length, embedLoops: Object.keys(EMB.loops), stage: 'start'};
+    const show = () => { pre.textContent = 'SELFCHECK ' + JSON.stringify(out); }; show();
+    const check = (url) => new Promise(res => { const a = new Audio(); a.muted = true; a.preload = 'metadata';
+      a.onloadedmetadata = () => res({url, ok: true}); a.onerror = () => res({url, ok: false});
+      setTimeout(() => res({url, ok: 'timeout'}), 8000); a.src = url; });
+    const urls = new Set();
+    $$('audio source').forEach(s => urls.add(s.getAttribute('src')));
+    SK.sfx.forEach(s => ['.ogg', '.m4a'].forEach(e => urls.add('b2/sfx/' + s.file + e)));
+    SK.vo.forEach(v => ['.ogg', '.m4a'].forEach(e => urls.add('b2/vo/' + v.key + e)));
+    const res = await Promise.all([...urls].map(check));
+    out.total = res.length; out.loaded = res.filter(x => x.ok === true).length; out.bad = res.filter(x => x.ok !== true); out.stage = 'audio-checked'; show();
+  })();
+
+  $('#unverified').innerHTML = `<ul>
+    <li>这一批新出的东西（标「新」的）听感都没验证：我只量了节拍、响度、起音时间，旁白另外用语音识别核对了内容。</li>
+    <li>BOSS 曲的分轨单听干不干净、主菜单循环的气氛对不对，要你听。</li>
+    <li>「模拟打斗」的出刀间隔按设计规范各档的攻击间隔，音量按 manifest 里的假设值，只是让你预览叠在音乐上的感觉，不等于游戏里的实际节奏。</li>
+    <li>音效和音乐的音量平衡没在游戏里听过。</li>
+    <li>循环音（引擎、冷却）游戏代码还没接；过热警报代码现在是一次性播放，所以我做成了一次性的。</li>
+    <li>Safari 和 Firefox 下的循环没测。</li>
+  </ul>`;
+})();
+</script>
+</body>
+</html>
+"""
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    main()

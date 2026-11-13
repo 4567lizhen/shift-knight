@@ -1,4 +1,496 @@
 {
   "version": 1,
-  "assets": []
+  "assets": [
+    {
+      "id": "music_main",
+      "type": "music",
+      "files": [
+        "audio/music/main.ogg",
+        "audio/music/main.m4a"
+      ],
+      "bpm": 140,
+      "firstBeatMs": 1,
+      "loopStartMs": 0,
+      "loopEndMs": 54857,
+      "bars": 32,
+      "beatsPerBar": 4,
+      "loopSamples": 2419200,
+      "sampleRate": 44100,
+      "stems": {
+        "drums": "audio/music/main_drums",
+        "bass": "audio/music/main_bass",
+        "other": "audio/music/main_other"
+      },
+      "volume": 0.7,
+      "status": "sample",
+      "note": "B 方向（电子摇滚 + 工业打击）。Jacky 2026-11-10 定为主战斗曲，循环接缝他听过、通过。整个文件就是 32 小节循环体；三条分轨和整曲等长、同增益，other = 整曲 − 鼓 − 贝斯。"
+    },
+    {
+      "id": "music_boss",
+      "type": "music",
+      "files": [
+        "audio/music/boss.ogg",
+        "audio/music/boss.m4a"
+      ],
+      "bpm": 140,
+      "firstBeatMs": 5,
+      "loopStartMs": 0,
+      "loopEndMs": 54857,
+      "bars": 32,
+      "beatsPerBar": 4,
+      "loopSamples": 2419200,
+      "sampleRate": 44100,
+      "stems": {
+        "drums": "audio/music/boss_drums",
+        "bass": "audio/music/boss_bass",
+        "other": "audio/music/boss_other"
+      },
+      "volume": 0.7,
+      "status": "sample",
+      "note": "A 方向（交响摇滚 + 铜管），第一版，Jacky 还没听。结构和 music_main 完全一样：32 小节、同 BPM、三条分轨。"
+    },
+    {
+      "id": "music_menu",
+      "type": "music",
+      "files": [
+        "audio/music/menu.ogg",
+        "audio/music/menu.m4a"
+      ],
+      "bpm": 140,
+      "firstBeatMs": 4,
+      "loopStartMs": 0,
+      "loopEndMs": 27429,
+      "bars": 16,
+      "beatsPerBar": 4,
+      "loopSamples": 1209600,
+      "sampleRate": 44100,
+      "volume": 0.7,
+      "status": "sample",
+      "note": "主菜单短循环，16 小节，第一版，Jacky 还没听。没有分轨。代码里还没有用到这个编号。"
+    },
+    {
+      "id": "music_victory",
+      "type": "music",
+      "files": [
+        "audio/music/victory.ogg",
+        "audio/music/victory.m4a"
+      ],
+      "durationMs": 8005,
+      "loop": false,
+      "volume": 0.8,
+      "status": "sample",
+      "note": "一次性的尾声，不循环（现在 AudioBus.playMusic 一律循环，接的时候要注意）。第一版，Jacky 还没听。"
+    },
+    {
+      "id": "music_defeat",
+      "type": "music",
+      "files": [
+        "audio/music/defeat.ogg",
+        "audio/music/defeat.m4a"
+      ],
+      "durationMs": 6768,
+      "loop": false,
+      "volume": 0.8,
+      "status": "sample",
+      "note": "一次性的尾声，不循环（现在 AudioBus.playMusic 一律循环，接的时候要注意）。第一版，Jacky 还没听。"
+    },
+    {
+      "id": "sfx_slash_1",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/slash_1_1",
+        "audio/sfx/slash_1_2"
+      ],
+      "volume": 0.5,
+      "status": "sample",
+      "note": "含第二批新出的变体，Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_slash_2",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/slash_2_1",
+        "audio/sfx/slash_2_2"
+      ],
+      "volume": 0.5,
+      "status": "sample",
+      "note": "Jacky 听过并认可。音量是假设。"
+    },
+    {
+      "id": "sfx_slash_3",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/slash_3_1",
+        "audio/sfx/slash_3_2"
+      ],
+      "volume": 0.45,
+      "status": "sample",
+      "note": "含第二批新出的变体，Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_slash_4",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/slash_4_1",
+        "audio/sfx/slash_4_2"
+      ],
+      "volume": 0.55,
+      "status": "sample",
+      "note": "含第二批新出的变体，Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_hit",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/hit_1",
+        "audio/sfx/hit_2",
+        "audio/sfx/hit_3",
+        "audio/sfx/hit_4"
+      ],
+      "volume": 0.6,
+      "status": "sample",
+      "note": "含第二批新出的变体，Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_kill_small",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/kill_small_1",
+        "audio/sfx/kill_small_2",
+        "audio/sfx/kill_small_3"
+      ],
+      "volume": 0.6,
+      "status": "sample",
+      "note": "含第二批新出的变体，Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_kill_big",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/kill_big_1",
+        "audio/sfx/kill_big_2"
+      ],
+      "volume": 0.8,
+      "status": "sample",
+      "note": "含第二批新出的变体，Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_orb",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/orb"
+      ],
+      "volume": 0.5,
+      "status": "sample",
+      "note": "含第二批新出的变体，Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_levelup",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/levelup"
+      ],
+      "volume": 0.8,
+      "status": "sample",
+      "note": "含第二批新出的变体，Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_upshift",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/upshift_1",
+        "audio/sfx/upshift_2"
+      ],
+      "volume": 0.7,
+      "status": "sample",
+      "note": "含第二批新出的变体，Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_downshift",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/downshift_1",
+        "audio/sfx/downshift_2"
+      ],
+      "volume": 0.6,
+      "status": "sample",
+      "note": "含第二批新出的变体，Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_heat_warning",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/heat_warning"
+      ],
+      "volume": 0.7,
+      "status": "sample",
+      "note": "含第二批新出的变体，Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_overheat_boom",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/overheat_boom_1",
+        "audio/sfx/overheat_boom_2"
+      ],
+      "volume": 0.9,
+      "status": "sample",
+      "note": "含第二批新出的变体，Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_engine_loop",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/engine_loop"
+      ],
+      "volume": 0.25,
+      "loop": true,
+      "status": "sample",
+      "note": "含第二批新出的变体，Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_cooldown",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/cooldown"
+      ],
+      "volume": 0.4,
+      "loop": true,
+      "status": "sample",
+      "note": "含第二批新出的变体，Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_player_hurt",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/player_hurt_1",
+        "audio/sfx/player_hurt_2"
+      ],
+      "volume": 0.8,
+      "status": "sample",
+      "note": "含第二批新出的变体，Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_ui_move",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/ui_move"
+      ],
+      "volume": 0.4,
+      "status": "sample",
+      "note": "含第二批新出的变体，Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_ui_confirm",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/ui_confirm"
+      ],
+      "volume": 0.5,
+      "status": "sample",
+      "note": "含第二批新出的变体，Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_boar_charge",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/boar_charge"
+      ],
+      "volume": 0.7,
+      "status": "sample",
+      "note": "含第二批新出的变体，Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_mortar_fire",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/mortar_fire"
+      ],
+      "volume": 0.7,
+      "status": "sample",
+      "note": "含第二批新出的变体，Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_mortar_land",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/mortar_land"
+      ],
+      "volume": 0.8,
+      "status": "sample",
+      "note": "含第二批新出的变体，Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_boss_intro",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/boss_intro"
+      ],
+      "volume": 0.9,
+      "status": "sample",
+      "note": "含第二批新出的变体，Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_boss_flame",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/boss_flame"
+      ],
+      "volume": 0.8,
+      "status": "sample",
+      "note": "含第二批新出的变体，Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_boss_summon",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/boss_summon"
+      ],
+      "volume": 0.7,
+      "status": "sample",
+      "note": "含第二批新出的变体，Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_boss_down",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/boss_down"
+      ],
+      "volume": 1.0,
+      "status": "sample",
+      "note": "含第二批新出的变体，Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "vo_combo_10",
+      "type": "voice",
+      "files": [
+        "audio/vo/combo_10.ogg",
+        "audio/vo/combo_10.m4a"
+      ],
+      "volume": 1.0,
+      "status": "sample",
+      "note": "Adam（eleven_v4），第二批新出，内容用语音识别核对过，Jacky 还没听。"
+    },
+    {
+      "id": "vo_combo_25",
+      "type": "voice",
+      "files": [
+        "audio/vo/combo_25.ogg",
+        "audio/vo/combo_25.m4a"
+      ],
+      "volume": 1.0,
+      "status": "sample",
+      "note": "Adam（eleven_v4），第二批新出，内容用语音识别核对过，Jacky 还没听。"
+    },
+    {
+      "id": "vo_combo_50",
+      "type": "voice",
+      "files": [
+        "audio/vo/combo_50.ogg",
+        "audio/vo/combo_50.m4a"
+      ],
+      "volume": 1.0,
+      "status": "sample",
+      "note": "Adam（eleven_v4），Jacky 听过并认可。"
+    },
+    {
+      "id": "vo_combo_100",
+      "type": "voice",
+      "files": [
+        "audio/vo/combo_100.ogg",
+        "audio/vo/combo_100.m4a"
+      ],
+      "volume": 1.0,
+      "status": "sample",
+      "note": "Adam（eleven_v4），第二批新出，内容用语音识别核对过，Jacky 还没听。"
+    },
+    {
+      "id": "vo_shift_up",
+      "type": "voice",
+      "files": [
+        "audio/vo/shift_up.ogg",
+        "audio/vo/shift_up.m4a"
+      ],
+      "volume": 1.0,
+      "status": "sample",
+      "note": "Adam（eleven_v4），第二批新出，内容用语音识别核对过，Jacky 还没听。"
+    },
+    {
+      "id": "vo_top_gear",
+      "type": "voice",
+      "files": [
+        "audio/vo/top_gear.ogg",
+        "audio/vo/top_gear.m4a"
+      ],
+      "volume": 1.0,
+      "status": "sample",
+      "note": "Adam（eleven_v4），Jacky 听过并认可。"
+    },
+    {
+      "id": "vo_overheat",
+      "type": "voice",
+      "files": [
+        "audio/vo/overheat.ogg",
+        "audio/vo/overheat.m4a"
+      ],
+      "volume": 1.0,
+      "status": "sample",
+      "note": "Adam（eleven_v4），Jacky 听过并认可。"
+    },
+    {
+      "id": "vo_cooling",
+      "type": "voice",
+      "files": [
+        "audio/vo/cooling.ogg",
+        "audio/vo/cooling.m4a"
+      ],
+      "volume": 1.0,
+      "status": "sample",
+      "note": "Adam（eleven_v4），第二批新出，内容用语音识别核对过，Jacky 还没听。"
+    },
+    {
+      "id": "vo_level_up",
+      "type": "voice",
+      "files": [
+        "audio/vo/level_up.ogg",
+        "audio/vo/level_up.m4a"
+      ],
+      "volume": 1.0,
+      "status": "sample",
+      "note": "Adam（eleven_v4），第二批新出，内容用语音识别核对过，Jacky 还没听。"
+    },
+    {
+      "id": "vo_boss_incoming",
+      "type": "voice",
+      "files": [
+        "audio/vo/boss_incoming.ogg",
+        "audio/vo/boss_incoming.m4a"
+      ],
+      "volume": 1.0,
+      "status": "sample",
+      "note": "Adam（eleven_v4），第二批新出，内容用语音识别核对过，Jacky 还没听。"
+    },
+    {
+      "id": "vo_victory",
+      "type": "voice",
+      "files": [
+        "audio/vo/victory.ogg",
+        "audio/vo/victory.m4a"
+      ],
+      "volume": 1.0,
+      "status": "sample",
+      "note": "Adam（eleven_v4），第二批新出，内容用语音识别核对过，Jacky 还没听。"
+    },
+    {
+      "id": "vo_knight_down",
+      "type": "voice",
+      "files": [
+        "audio/vo/knight_down.ogg",
+        "audio/vo/knight_down.m4a"
+      ],
+      "volume": 1.0,
+      "status": "sample",
+      "note": "Adam（eleven_v4），第二批新出，内容用语音识别核对过，Jacky 还没听。"
+    }
+  ]
 }

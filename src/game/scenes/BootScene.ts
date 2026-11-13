@@ -11,6 +11,8 @@ export class BootScene extends Phaser.Scene {
     const { width, height } = this.scale;
     const label = this.add.text(width / 2, height / 2, 'LOADING…', { fontFamily: 'Arial Black, Arial', fontSize: '28px', color: '#ffd23f' }).setOrigin(0.5);
     this.load.on('progress', (p: number) => label.setText(`LOADING… ${Math.round(p * 100)}%`));
+    // ?mute：全程静音。自动化预览和后台测试都带上它，免得出声打扰人
+    if (new URLSearchParams(window.location.search).has('mute')) this.sound.mute = true;
     preloadManifests(this);
   }
 

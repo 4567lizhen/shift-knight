@@ -1,7 +1,9 @@
 import Phaser from 'phaser';
 import { COLORS } from '../../data/placeholders';
 import { SHIFT } from '../../data/balance';
+import { AudioBus } from '../audioBus';
 import { applyAudioSettings } from '../audioSettings';
+import { settings } from '../settings';
 import { SettingsPanel } from '../settingsPanel';
 
 const FONT = 'Arial Black, Impact, Arial';
@@ -15,6 +17,7 @@ export class MenuScene extends Phaser.Scene {
   private panel: SettingsPanel | null = null;
   private starting = false;
   private padPrev = false;
+  private bus!: AudioBus;
 
   constructor() {
     super('menu');
@@ -26,6 +29,16 @@ export class MenuScene extends Phaser.Scene {
     this.starting = false;
     this.panel = null;
     applyAudioSettings(this.game);
+
+    // 主菜单曲：浏览器要等玩家第一次点按才允许出声，所以等声音解锁后再放
+    this.bus = new AudioBus(this);
+    const playMenu = () => { if (!this.starting) this.bus.playMusic('music_menu'); };
+    if (this.sound.locked) this.sound.once(Phaser.Sound.Events.UNLOCKED, playMenu);
+    else playMenu();
+    this.events.once('shutdown', () => {
+      this.sound.off(Phaser.Sound.Events.UNLOCKED, playMenu);
+      this.bus.destroy();
+    });
 
     this.add.tileSprite(0, 0, width, height, 'tile_ground_stone').setOrigin(0).setAlpha(0.35);
     this.add.rectangle(0, 0, width, height, 0x120e16, 0.55).setOrigin(0);
@@ -58,7 +71,11 @@ export class MenuScene extends Phaser.Scene {
 
   private toggleSettings(): void {
     if (!this.panel) {
-      this.panel = new SettingsPanel(this, this.scale.width / 2, 300, () => applyAudioSettings(this.game));
+      this.panel = new SettingsPanel(this, this.scale.width / 2, 300, () => {
+        applyAudioSettings(this.game);
+        this.bus.applySettings();
+        this.bus.sfx('sfx_ui_move');
+      });
       return;
     }
     this.panel.setVisible(!this.panel.container.visible);
@@ -67,7 +84,8 @@ export class MenuScene extends Phaser.Scene {
   private start(): void {
     if (this.starting) return;
     this.starting = true;
-    this.cameras.main.flash(120, 255, 210, 63);
+    this.bus.sfx('sfx_ui_confirm');
+    if (settings().flashes) this.cameras.main.flash(120, 255, 210, 63);
     this.time.delayedCall(140, () => this.scene.start('game'));
   }
 

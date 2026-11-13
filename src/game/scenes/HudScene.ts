@@ -235,6 +235,7 @@ export class HudScene extends Phaser.Scene {
 
   private moveCursor(d: number): void {
     if (this.choices.length === 0) return;
+    this.game_.audio.sfx('sfx_ui_move');
     this.cursor = (this.cursor + d + this.choices.length) % this.choices.length;
     this.highlight();
   }
@@ -242,6 +243,7 @@ export class HudScene extends Phaser.Scene {
   private pick(i: number): void {
     if (this.choices.length === 0 || i >= this.choices.length) return;
     const id = this.choices[i].id;
+    this.game_.audio.sfx('sfx_ui_confirm');
     this.clearCards();
     this.game_.chooseUpgrade(id);
   }
@@ -266,7 +268,12 @@ export class HudScene extends Phaser.Scene {
       const t = this.add.text(width / 2, 120, 'PAUSED', this.style(64, COLORS.comicYellow)).setOrigin(0.5);
       const h = this.add.text(width / 2, 190, 'ESC resume   ·   R restart   ·   M main menu', this.style(20, 0xffffff)).setOrigin(0.5);
       this.overlay = this.add.container(0, 0, [dim, t, h]);
-      this.panel = new SettingsPanel(this, width / 2, 240, () => applyAudioSettings(this.game));
+      this.panel = new SettingsPanel(this, width / 2, 240, () => {
+        applyAudioSettings(this.game);
+        // 游戏场景暂停着不会自己刷新混音，这里手动套一次新音量
+        this.game_.setDucked(true);
+        this.game_.audio.sfx('sfx_ui_move');
+      });
     } else {
       this.paused = false;
       this.overlay?.destroy();

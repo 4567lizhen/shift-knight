@@ -23,6 +23,9 @@ export interface AudioEntry {
   firstBeatMs?: number;
   loopStartMs?: number;
   loopEndMs?: number;
+  /** 循环音效为 true；尾声这类只放一遍的曲子为 false */
+  loop?: boolean;
+  durationMs?: number;
   /** 分轨：名字 → 不带后缀的路径。加载后的音频键是 `${id}:${名字}` */
   stems?: Record<string, string>;
   volume?: number;
@@ -65,7 +68,10 @@ export function queueAssets(scene: Phaser.Scene): number {
   const audio = scene.cache.json.get('manifest.audio') as Manifest<AudioEntry> | undefined;
   for (const a of audio?.assets ?? []) {
     const keys: string[] = [];
-    const sources = a.variants ?? (a.files ? [a.files[0].replace(/\.(ogg|m4a|mp3|wav)$/i, '')] : []);
+    // 有分轨的曲子不再下载整曲：整曲 = 各分轨之和，重复下载约 2.6 MB / 首。
+    // 代价：不支持 Web Audio 的浏览器（极少）听不到这类曲子。
+    const hasStems = Object.keys(a.stems ?? {}).length > 0;
+    const sources = hasStems ? [] : a.variants ?? (a.files ? [a.files[0].replace(/\.(ogg|m4a|mp3|wav)$/i, '')] : []);
     sources.forEach((p, i) => {
       const key = sources.length > 1 ? `${a.id}#${i}` : a.id;
       const urls = a.files && sources.length === 1 ? a.files.map((f) => `assets/${f}`) : withExt(p).map((f) => `assets/${f}`);

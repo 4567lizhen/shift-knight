@@ -52,7 +52,7 @@ export class MusicEngine {
     this.hasStems = stemNames.length > 0 && buffers.size === stemNames.length;
     if (!this.hasStems) {
       buffers.clear();
-      const whole = this.scene.cache.audio.get(entry.keys[0]) as AudioBuffer | undefined;
+      const whole = entry.keys.length > 0 ? (this.scene.cache.audio.get(entry.keys[0]) as AudioBuffer | undefined) : undefined;
       if (!whole) return false;
       buffers.set('full', whole);
     }
@@ -83,7 +83,8 @@ export class MusicEngine {
     shaper.connect(this.wetGain);
     this.dryGain.connect(this.master);
     this.wetGain.connect(this.master);
-    this.master.connect(sm.masterVolumeNode);
+    // 接到 Phaser 的总出口（静音节点 → 总音量节点），这样总音量和静音对它同样生效
+    this.master.connect(sm.destination);
 
     const when = ctx.currentTime + 0.06;
     const loopStart = (entry.loopStartMs ?? 0) / 1000;
@@ -140,19 +141,34 @@ export class MusicEngine {
     return (t * this.bpm) / 60;
   }
 
-  stop(): void {
-    for (const s of this.sources) {
+  /** 停止。fadeSec > 0 时先淡出（换 BOSS 曲、结算时用），淡出期间可以立刻 start 下一首。 */
+  stop(fadeSec = 0): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const sources = this.sources;
+    const master = this.master;
+    this.sources = [];
+    this.stemGains.clear();
+    this.ctx = null;
+    const end = ctx.currentTime + fadeSec;
+    if (fadeSec > 0) {
+      master.gain.cancelScheduledValues(ctx.currentTime);
+      master.gain.setValueAtTime(master.gain.value, ctx.currentTime);
+      master.gain.linearRampToValueAtTime(0, end);
+    }
+    for (const s of sources) {
       try {
-        s.stop();
+        s.stop(end);
       } catch {
         /* 已经停了 */
       }
-      s.disconnect();
     }
-    this.sources = [];
-    this.stemGains.clear();
-    if (this.master) this.master.disconnect();
-    this.ctx = null;
+    const cleanup = () => {
+      for (const s of sources) s.disconnect();
+      master.disconnect();
+    };
+    if (fadeSec > 0) window.setTimeout(cleanup, fadeSec * 1000 + 100);
+    else cleanup();
   }
 }
 

@@ -43,6 +43,7 @@ export const SLASH_SFX: Record<string, string> = {
 /** 旁白编号（英文广播式报数） */
 export const VO = {
   combo: (n: number) => `vo_combo_${n}`,
+  shiftUp: 'vo_shift_up',
   topGear: 'vo_top_gear',
   overheat: 'vo_overheat',
   cooling: 'vo_cooling',
@@ -51,3 +52,27 @@ export const VO = {
   victory: 'vo_victory',
   knightDown: 'vo_knight_down',
 };
+
+/** 旁白优先级：同一时间只放一句，高的打断低的，同级或更低的直接跳过 */
+export const VO_PRIORITY = { low: 1, mid: 2, high: 3, final: 4 };
+
+export const VO_RULES = {
+  /** 「Shift Up!」至少隔这么久才再说一次（假设） */
+  shiftUpCooldownSec: 8,
+  /** 过热后隔多久说「Cooling Down…」（假设） */
+  coolingDelaySec: 1.3,
+};
+
+/** 引擎循环音随档位变化（假设）：音高 = rateBase + ratePerGear × (档位 − 1)，音量同理 */
+export const ENGINE = {
+  rateBase: 0.8,
+  ratePerGear: 0.15,
+  volumeBase: 0.7,
+  volumePerGear: 0.12,
+  /** 过热锁档时引擎声压低 */
+  lockedRate: 0.6,
+  lockedVolume: 0.5,
+};
+
+/** 换曲和结算时的淡出时间 s */
+export const MUSIC_FADE = { toBoss: 0.4, end: 0.3 };

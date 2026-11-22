@@ -11,6 +11,8 @@ export interface ArtEntry {
   fps?: number;
   displayHeight?: number;
   origin?: [number, number];
+  /** 原生像素画：放大时用最近邻，不做平滑。只影响这一张，别的素材照常平滑 */
+  pixelArt?: boolean;
   status?: string;
 }
 
@@ -94,6 +96,7 @@ export function finalizeAssets(scene: Phaser.Scene): void {
     if (!scene.textures.exists(id)) makePlaceholder(scene, id, spec);
   }
   for (const a of ART.values()) {
+    if (a.pixelArt && scene.textures.exists(a.id)) scene.textures.get(a.id).setFilter(Phaser.Textures.FilterMode.NEAREST);
     if (a.type === 'spritesheet' && scene.textures.exists(a.id) && (a.frames ?? 0) > 1) {
       scene.anims.create({
         key: `${a.id}:loop`,

@@ -30,6 +30,16 @@ export function inSector(px: number, py: number, pr: number, ox: number, oy: num
   return ang <= half + slack;
 }
 
+/**
+ * 把朝向角折成 n 个扇区之一（0 = 正右，屏幕 y 朝下所以 1 = 右下，顺时针递增）。
+ * current 是当前扇区：朝向离开它的中心超过「半个扇区 + hysteresis」才换，免得在边界上来回闪。
+ */
+export function facingSector(heading: number, n: number, current: number | null, hysteresis: number): number {
+  const width = TAU / n;
+  if (current !== null && Math.abs(wrapAngle(heading - current * width)) <= width / 2 + hysteresis) return current;
+  return ((Math.round(wrapAngle(heading) / width) % n) + n) % n;
+}
+
 export function dist2(ax: number, ay: number, bx: number, by: number): number {
   const dx = ax - bx;
   const dy = ay - by;

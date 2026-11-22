@@ -6,7 +6,7 @@ import {
 import { COLORS, ENEMY_TEXTURE } from '../../data/placeholders';
 import { clampToCircle, gateSpawnPoint, makeGates, pickGate, type Gate } from '../../rules/arena';
 import { Drivetrain } from '../../rules/drivetrain';
-import { DEG, inSector, steer } from '../../rules/geometry';
+import { DEG, facingSector, inSector, steer } from '../../rules/geometry';
 import { Combo, Progression } from '../../rules/progression';
 import { Rng } from '../../rules/rng';
 import { SpatialGrid } from '../../rules/spatialGrid';
@@ -14,6 +14,7 @@ import { SpawnDirector } from '../../rules/spawn';
 import { baseStats, type PlayerStats } from '../../rules/stats';
 import { UpgradeBook, type UpgradeChoice } from '../../rules/upgrades';
 import { FEEL } from '../../data/feel';
+import { KNIGHT_DIRS } from '../../data/sprites';
 import { AUDIO, displayScale, originOf } from '../assets';
 import { AudioBus } from '../audioBus';
 import { Controls } from '../controls';
@@ -152,6 +153,8 @@ export class GameScene extends Phaser.Scene {
   private dashId = 0;
   private knight!: Phaser.GameObjects.Sprite;
   private knightBaseScale = 1;
+  /** 有 8 朝向像素骑士时 = 当前扇区号（见 KNIGHT_DIRS）；没有时 = null，退回单张 + 左右翻转 */
+  private knightFacing: number | null = null;
 
   // —— 世界 ——
   private enemies: Enemy[] = [];
@@ -238,7 +241,9 @@ export class GameScene extends Phaser.Scene {
     this.wallG = this.add.graphics().setDepth(12);
     this.drawWalls(this.add.graphics().setDepth(-11), this.wallG);
 
-    const kTex = this.textures.exists('knight_run') ? 'knight_run' : 'knight';
+    const dirs = this.textures.exists(KNIGHT_DIRS.prefix + 'east');
+    this.knightFacing = dirs ? facingSector(this.heading, KNIGHT_DIRS.names.length, null, 0) : null;
+    const kTex = dirs ? KNIGHT_DIRS.prefix + KNIGHT_DIRS.names[this.knightFacing!] : this.textures.exists('knight_run') ? 'knight_run' : 'knight';
     this.knight = this.add.sprite(this.kx, this.ky, kTex).setDepth(10);
     this.knightBaseScale = displayScale(this, kTex);
     this.knight.setScale(this.knightBaseScale).setOrigin(...originOf(kTex));
@@ -374,8 +379,26 @@ export class GameScene extends Phaser.Scene {
     if (this.stats.regenPerSec > 0) this.hp = Math.min(this.stats.maxHp, this.hp + this.stats.regenPerSec * dt);
 
     this.knight.setPosition(this.kx, this.ky);
-    this.knight.setFlipX(Math.cos(this.heading) < 0);
+    this.faceKnight();
     this.knight.setAlpha(this.iframes > 0 && Math.floor(this.iframes * 20) % 2 === 0 ? 0.45 : 1);
+  }
+
+  /** 8 朝向素材：按朝向换图，接着当前帧号播，步子不断；没有就左右翻转 */
+  private faceKnight(): void {
+    if (this.knightFacing === null) {
+      this.knight.setFlipX(Math.cos(this.heading) < 0);
+      return;
+    }
+    const n = KNIGHT_DIRS.names.length;
+    const next = facingSector(this.heading, n, this.knightFacing, KNIGHT_DIRS.hysteresisDeg * DEG);
+    if (next === this.knightFacing) return;
+    this.knightFacing = next;
+    const key = `${KNIGHT_DIRS.prefix}${KNIGHT_DIRS.names[next]}:loop`;
+    if (!this.anims.exists(key)) return;
+    const cur = this.knight.anims.currentFrame;
+    const total = this.anims.get(key).frames.length;
+    // currentFrame.index 从 1 数，startFrame 从 0 数
+    this.knight.play({ key, startFrame: cur ? (cur.index - 1) % total : 0 });
   }
 
   private onUpshift(): void {

@@ -5,7 +5,7 @@ import { Hitstop, SlowMo, TraumaShake, smoothNoise } from '../src/rules/feel';
 import { Drivetrain } from '../src/rules/drivetrain';
 import { ShiftInput } from '../src/rules/shiftInput';
 import { baseStats, type PlayerStats } from '../src/rules/stats';
-import { inSector, steer, wrapAngle, DEG } from '../src/rules/geometry';
+import { facingSector, inSector, steer, wrapAngle, DEG } from '../src/rules/geometry';
 import { Progression, Combo } from '../src/rules/progression';
 import { UpgradeBook, UPGRADES } from '../src/rules/upgrades';
 import { Rng } from '../src/rules/rng';
@@ -290,5 +290,30 @@ describe('SpawnDirector', () => {
     const d = new SpawnDirector();
     const out = d.update(10, 5, 400, new Rng(3));
     expect(out.filter((o) => !o.elite).length).toBe(0);
+  });
+});
+
+describe('facingSector：8 朝向选图', () => {
+  const H = 6 * DEG;
+  it('按 45° 扇区取最近的朝向，屏幕 y 朝下', () => {
+    expect(facingSector(0, 8, null, H)).toBe(0); // 右
+    expect(facingSector(90 * DEG, 8, null, H)).toBe(2); // 下
+    expect(facingSector(-90 * DEG, 8, null, H)).toBe(6); // 上
+    expect(facingSector(Math.PI, 8, null, H)).toBe(4); // 左
+    expect(facingSector(-Math.PI, 8, null, H)).toBe(4);
+    expect(facingSector(-135 * DEG, 8, null, H)).toBe(5); // 左上
+    expect(facingSector(10 * DEG, 8, null, H)).toBe(0);
+    expect(facingSector(30 * DEG, 8, null, H)).toBe(1);
+  });
+  it('边界附近有滞后：没超过 22.5° + 滞后就不换', () => {
+    expect(facingSector(26 * DEG, 8, 0, H)).toBe(0);
+    expect(facingSector(29 * DEG, 8, 0, H)).toBe(1);
+    expect(facingSector(19 * DEG, 8, 1, H)).toBe(1);
+    expect(facingSector(15 * DEG, 8, 1, H)).toBe(0);
+  });
+  it('跨过 ±180° 时滞后照样成立', () => {
+    expect(facingSector(-160 * DEG, 8, 4, H)).toBe(4);
+    expect(facingSector(152 * DEG, 8, 4, H)).toBe(4);
+    expect(facingSector(150 * DEG, 8, 4, H)).toBe(3);
   });
 });

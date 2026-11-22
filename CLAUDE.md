@@ -12,6 +12,7 @@ GitHub Game Off 2026 参赛作品（主题 SHIFT，**截止 2026-12-01 13:37 PST
 - 规则层（换挡、热量、过热、升级、刷怪）写成纯 TypeScript 放 `src/rules/`，不 import Phaser，用 Vitest 测。
 - 数值只放 `src/data/`，代码不写死数字。
 - 出图：`python ~/.claude/scripts/codex-image.py`（Codex 内置 image_gen）。失败不许静默改走 OpenAI API，先问 Jacky。
+- 像素素材（2026-11-13 Jacky 定：全游戏改原生像素画）：用外部像素素材网站的 API，不用 Codex 出像素图。第一个是 PixelLab（pixellab.ai），钥匙只从 Windows 用户环境变量 `PIXELLAB_API_KEY` 读，**不打印、不写盘、不进仓库**。
 - 音乐 / 音效 / 英文旁白：ElevenLabs（Creator 档）。钥匙只从 Windows 用户环境变量 `ELEVENLABS_API_KEY` 读，**不打印、不写盘、不进仓库**。
 - 音频处理：ffmpeg 9.0.2（winget `Gyan.FFmpeg`）。
 
@@ -41,6 +42,7 @@ GitHub Game Off 2026 参赛作品（主题 SHIFT，**截止 2026-12-01 13:37 PST
 - `npm run dev`：开发服务器 http://localhost:5173 ；URL 调试参数：`?god` 无敌、`?t=530` 跳到第 530 秒、`?stress=500` 开局刷 500 只、`?gear5` 解锁 5 档、`?seed=1` 固定随机；带这些调试参数都会跳过主菜单。`?mute` 全程静音（不跳过主菜单）。
 - `npm test`：规则层测试。
 - `npm run pack`：打 itch 网页版 zip 到 `builds/shift-knight-web.zip`，并检查 index.html 在根目录、路径是正斜杠。
+- `tools/save-pixellab-key.cmd`：存钥匙用。Jacky 先在网站上点复制，再在文件夹里双击它；它把剪贴板里的钥匙存进用户环境变量并清空剪贴板，全程不显示钥匙。别的网站用 `tools/save-key.ps1 -Name 变量名 -Prefix 钥匙前缀`。
 - 浏览器面板在后台时页面不刷新：开发版控制台里用 `__SK.run(秒)` 手动推进游戏来测。
 
 ## 验证

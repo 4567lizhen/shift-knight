@@ -110,7 +110,7 @@ export const WORLD = {
   gridCell: 128,
 };
 
-export type EnemyId = 'cog_rat' | 'rivet_goblin' | 'steel_bat' | 'iron_boar' | 'mortar_beetle';
+export type EnemyId = 'cog_rat' | 'goblin_wild' | 'rivet_goblin' | 'steel_bat' | 'iron_boar' | 'mortar_beetle';
 export type EnemyMove = 'chase' | 'wobble' | 'orbit' | 'charger' | 'ranged';
 
 export interface EnemySpec {
@@ -125,10 +125,16 @@ export interface EnemySpec {
   appearAt: number;
   /** 刷怪权重 */
   weight: number;
+  /** 逐渐退场：从 fadeFrom 秒起权重线性降到 fadeTo 秒时为 0（不写就一直刷） */
+  fadeFrom?: number;
+  fadeTo?: number;
 }
 
 export const ENEMIES: Record<EnemyId, EnemySpec> = {
   cog_rat: { hp: 8, speed: 130, radius: 14, contactDamage: 5, move: 'chase', energy: 1, appearAt: 0, weight: 10 },
+  // 自然哥布林（Jacky 2026-11-23 加的：没改造过的普通哥布林）。数值是主线的提议，Jacky 还没定，所以权重先是 0、不刷。
+  // 提议：0:30 起，开局的弱哥布林；4:00 起逐渐被改造哥布林取代，6:00 后不再出现。
+  goblin_wild: { hp: 16, speed: 90, radius: 20, contactDamage: 6, move: 'wobble', energy: 1, appearAt: 30, weight: 0, fadeFrom: 240, fadeTo: 360 },
   rivet_goblin: { hp: 25, speed: 95, radius: 22, contactDamage: 8, move: 'wobble', energy: 2, appearAt: 60, weight: 6 },
   steel_bat: { hp: 12, speed: 170, radius: 14, contactDamage: 6, move: 'orbit', energy: 1, appearAt: 150, weight: 5 },
   iron_boar: { hp: 70, speed: 80, radius: 32, contactDamage: 15, move: 'charger', energy: 5, appearAt: 240, weight: 2 },

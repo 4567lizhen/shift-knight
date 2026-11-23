@@ -40,6 +40,8 @@ export const ENEMY_ACTIONS = {
   fire: 'fire',
   breath: 'breath',
   summon: 'summon',
+  /** 甲虫开炮：动画开始后多久炮弹出膛（开炮图第 6 帧最亮，12 fps → 0.5 秒） */
+  fireLeadSec: 0.5,
   /** BOSS 喷火之后，喷火动作再多保持多久（秒） */
   breathAfterSec: 0.3,
   /** 动作图至少保持多久（秒）：防止单帧动作图换上去就换不回来 */

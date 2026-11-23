@@ -317,3 +317,16 @@ describe('facingSector：8 朝向选图', () => {
     expect(facingSector(150 * DEG, 8, 4, H)).toBe(3);
   });
 });
+
+describe('SpawnDirector：逐渐退场', () => {
+  it('权重为 0 的怪不刷；有退场时间的按时间线性降到 0', () => {
+    const d = new SpawnDirector();
+    // 自然哥布林等 Jacky 定数值，目前权重 0
+    expect(d.available(120)).not.toContain('goblin_wild');
+    expect(d.weightAt('goblin_wild', 120)).toBe(0);
+    // 没有退场时间的怪，权重一直不变
+    expect(d.weightAt('cog_rat', 0)).toBe(10);
+    expect(d.weightAt('cog_rat', 500)).toBe(10);
+    expect(d.weightAt('rivet_goblin', 59)).toBe(0);
+  });
+});

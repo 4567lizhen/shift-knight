@@ -58,6 +58,8 @@ interface Enemy {
   enterDir: number;
   /** 受击挤压剩余时间（真实秒） */
   squashT: number;
+  /** 这只怪的走路图编号（同一种怪可能有几个外观） */
+  baseTex: string;
   /** 当前动作图还要保持几秒；到 0 换回走路图 */
   actionT: number;
   /** 卡帧期间受击抖动剩余时间（真实秒） */
@@ -536,15 +538,24 @@ export class GameScene extends Phaser.Scene {
     act.length = w;
   }
 
+  /** 同一种怪有几个外观时随机挑一个已加载的；都没加载就用第一个（会画占位块） */
+  private pickEnemyTexture(id: EnemyId): string {
+    const t = ENEMY_TEXTURE[id];
+    if (typeof t === 'string') return t;
+    const ok = t.filter((k) => this.textures.exists(k));
+    // 外观只是好看，用独立的随机数，不占玩法的固定种子序列（?seed 复现时刷怪不受影响）
+    return ok.length > 0 ? ok[Math.floor(Math.random() * ok.length)] : t[0];
+  }
+
   private spawnEnemy(id: EnemyId | 'boss', elite: boolean, x: number, y: number): Enemy {
     let e = this.enemies.find((x) => !x.active);
-    const tex = id === 'boss' ? 'boss_malvex' : ENEMY_TEXTURE[id];
+    const tex = id === 'boss' ? 'boss_malvex' : this.pickEnemyTexture(id);
     if (!e) {
       const sprite = this.add.sprite(x, y, tex).setDepth(5);
       e = {
         x, y, r: 10, kind: id, spec: null, sprite, hp: 1, maxHp: 1, active: true, elite, speed: 0, contact: 0, energy: 0,
         kvx: 0, kvy: 0, state: 'walk', stateT: 0, dir: 0, phase: 0, fireT: 0, flashT: 0, dashHit: -1, baseScale: 1,
-        entering: false, enterDir: 0, squashT: 0, jitterT: 0, actionT: 0,
+        entering: false, enterDir: 0, squashT: 0, jitterT: 0, actionT: 0, baseTex: tex,
       };
       this.enemies.push(e);
     }
@@ -573,6 +584,8 @@ export class GameScene extends Phaser.Scene {
     e.squashT = 0;
     e.jitterT = 0;
     e.actionT = 0;
+    e.baseTex = tex;
+    e.sprite.anims.timeScale = 1;
     e.sprite.setTexture(tex).setVisible(true).setActive(true).clearTint();
     e.baseScale = displayScale(this, tex) * scaleMul;
     e.sprite.setScale(e.baseScale).setOrigin(...originOf(tex)).setPosition(x, y).setDepth(ysort(y));
@@ -586,7 +599,7 @@ export class GameScene extends Phaser.Scene {
    * 没有这张动作图就什么都不做。只播一遍的动作至少保持到播完。
    */
   private enemyAction(e: Enemy, action: string | null, holdSec = 0): void {
-    const base = e.kind === 'boss' ? 'boss_malvex' : ENEMY_TEXTURE[e.kind];
+    const base = e.baseTex;
     const tex = action ? `${base}_${action}` : base;
     if (!this.textures.exists(tex)) return;
     const key = `${tex}:loop`;
@@ -628,6 +641,8 @@ export class GameScene extends Phaser.Scene {
           const off = Phaser.Math.Clamp((d - 60) / 300, 0, 1) * 1.2 * (e.phase > Math.PI ? 1 : -1);
           const a = toK + off;
           const s = e.speed * (0.7 + 0.5 * Math.sin(t * 4 + e.phase));
+          // 忽快忽慢：扇翅膀的快慢跟着飞行速度
+          e.sprite.anims.timeScale = s / e.speed;
           vx = Math.cos(a) * s;
           vy = Math.sin(a) * s;
           break;
@@ -667,11 +682,13 @@ export class GameScene extends Phaser.Scene {
           vx = Math.cos(toK) * e.speed * want + Math.cos(side) * e.speed * 0.4;
           vy = Math.sin(toK) * e.speed * want + Math.sin(side) * e.speed * 0.4;
           e.fireT -= dt;
+          // 开炮动画提前开始，炮弹在动画最亮的那一帧出膛
+          if (e.fireT <= ENEMY_ACTIONS.fireLeadSec && e.fireT + dt > ENEMY_ACTIONS.fireLeadSec && d < 700) this.enemyAction(e, ENEMY_ACTIONS.fire);
           if (e.fireT <= 0 && d < 700) {
             e.fireT = RANGED.fireEverySec;
             this.hazards.push({ kind: 'shell', x: kx, y: ky, r: RANGED.blastRadius, t: RANGED.telegraphSec, life: RANGED.telegraphSec, damage: RANGED.blastDamage });
             this.audio.sfx('sfx_mortar_fire');
-            this.enemyAction(e, ENEMY_ACTIONS.fire);
+            if (e.actionT <= 0) this.enemyAction(e, ENEMY_ACTIONS.fire);
           }
           break;
         }

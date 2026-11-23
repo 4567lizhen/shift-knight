@@ -10,6 +10,7 @@ export interface PlaceholderSpec {
 export const PLACEHOLDERS: Record<string, PlaceholderSpec> = {
   knight: { shape: 'circle', color: 0xe8a93a, size: 44 },
   enemy_cog_rat: { shape: 'circle', color: 0x9aa3ae, size: 28 },
+  enemy_goblin_wild: { shape: 'rect', color: 0x6e7352, size: 40 },
   enemy_rivet_goblin: { shape: 'rect', color: 0x6b7280, size: 44 },
   enemy_steel_bat: { shape: 'diamond', color: 0xb8c0cc, size: 30 },
   enemy_iron_boar: { shape: 'rect', color: 0x5a6170, size: 64 },
@@ -19,9 +20,10 @@ export const PLACEHOLDERS: Record<string, PlaceholderSpec> = {
   tile_ground_stone: { shape: 'rect', color: 0x4a4535, size: 128 },
 };
 
-/** 敌人编号 → 贴图编号 */
-export const ENEMY_TEXTURE: Record<string, string> = {
+/** 敌人编号 → 贴图编号。给数组时是同一种怪的几个外观，生成时随机挑一个（缺图的跳过） */
+export const ENEMY_TEXTURE: Record<string, string | readonly string[]> = {
   cog_rat: 'enemy_cog_rat',
+  goblin_wild: ['enemy_goblin_wild', 'enemy_goblin_wild_armed'],
   rivet_goblin: 'enemy_rivet_goblin',
   steel_bat: 'enemy_steel_bat',
   iron_boar: 'enemy_iron_boar',

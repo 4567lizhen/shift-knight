@@ -17,8 +17,17 @@ export class SpawnDirector {
     return Math.min(SPAWN.maxRate, SPAWN.baseRate + SPAWN.perMinute * (t / 60));
   }
 
+  /** t 秒时这种怪的刷怪权重：没到出场时间是 0；有逐渐退场的，按时间线性降到 0 */
+  weightAt(id: EnemyId, t: number): number {
+    const e = ENEMIES[id];
+    if (t < e.appearAt) return 0;
+    if (e.fadeFrom === undefined || e.fadeTo === undefined || t <= e.fadeFrom) return e.weight;
+    if (t >= e.fadeTo) return 0;
+    return e.weight * (1 - (t - e.fadeFrom) / (e.fadeTo - e.fadeFrom));
+  }
+
   available(t: number): EnemyId[] {
-    return IDS.filter((id) => ENEMIES[id].appearAt <= t);
+    return IDS.filter((id) => this.weightAt(id, t) > 0);
   }
 
   /** 推进 dt 秒，返回这一帧要刷的怪。alive 达到上限时不刷。 */
@@ -27,14 +36,14 @@ export class SpawnDirector {
     if (t >= this.nextElite) {
       this.nextElite += ELITE.everySec;
       const pool = this.available(t);
-      out.push({ id: rng.pickWeighted(pool, (id) => ENEMIES[id].weight * ENEMIES[id].hp), elite: true });
+      out.push({ id: rng.pickWeighted(pool, (id) => this.weightAt(id, t) * ENEMIES[id].hp), elite: true });
     }
     this.acc += this.rate(t) * dt;
     const pool = this.available(t);
     while (this.acc >= 1) {
       this.acc -= 1;
       if (alive + out.length >= SPAWN.maxAlive) continue;
-      out.push({ id: rng.pickWeighted(pool, (id) => ENEMIES[id].weight), elite: false });
+      out.push({ id: rng.pickWeighted(pool, (id) => this.weightAt(id, t)), elite: false });
     }
     return out;
   }

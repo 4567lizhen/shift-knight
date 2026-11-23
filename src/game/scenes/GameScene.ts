@@ -402,7 +402,7 @@ export class GameScene extends Phaser.Scene {
 
     // 滑行起伏：按整格上下动，像素不会被切开
     const B = KNIGHT_DIRS.glideBob;
-    const bob = this.knightPrefix === B.prefix ? Math.round(Math.sin(this.elapsed * Math.PI * 2 * B.hz)) * B.artPx * PIXEL.scale : 0;
+    const bob = this.knightPrefix === B.prefix && !this.knight.anims.isPlaying ? Math.round(Math.sin(this.elapsed * Math.PI * 2 * B.hz)) * B.artPx * PIXEL.scale : 0;
     this.knight.setPosition(snap(this.kx), snap(this.ky) + bob);
     this.faceKnight();
     this.knight.setAlpha(this.iframes > 0 && Math.floor(this.iframes * 20) % 2 === 0 ? 0.45 : 1);

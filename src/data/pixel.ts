@@ -21,11 +21,13 @@ export const DEPTH = {
 export const WALL = {
   gateId: 'gate_px',
   blockId: 'wall_px_block',
-  /** 2026-11-23 试过第一版墙段：一排高低不齐的独立方柱，不像连续的墙，先关掉，等新墙素材 */
-  useBlocks: false,
+  /** 第一版墙段（一排独立方柱）关过；2026-11-23 第二版是能无缝拼接的矮墙，打开试 */
+  useBlocks: true,
   seed: 5,
   /** 墙段脚底离圆心：场地半径 + 墙厚 × 这个比例 */
   footFrac: 0.35,
+  /** 墙画在站立物体下面一点（矮墙，不挡人） */
+  depthBelowActors: 0.5,
 } as const;
 
 /** 地砖：tile_px_ground 是一张精灵条，每帧一种变体，随机铺 */

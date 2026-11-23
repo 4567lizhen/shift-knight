@@ -44,6 +44,6 @@
     {"id": "orb", "type": "spritesheet", "path": "art/fx/px/orb.png", "frameWidth": 11, "frameHeight": 11, "frames": 3, "fps": 6, "displayHeight": 22, "origin": [0.5, 0.5], "pixelArt": true, "status": "sample", "note": "能量球，球身约 9 像素，3 帧闪烁（中间一帧亮一级）。只用青色，场上唯一的青"},
     {"id": "vfx_px_debris", "type": "spritesheet", "path": "art/fx/px/debris.png", "frameWidth": 12, "frameHeight": 12, "frames": 10, "displayHeight": 24, "origin": [0.5, 0.5], "pixelArt": true, "status": "sample", "note": "击杀碎片 10 种（螺栓、螺母、小齿轮、铁片、弹簧），每帧一块，9–11 像素，冷钢色。代码随机挑帧往外飞，不是动画"},
     {"id": "gate_px", "type": "image", "path": "art/props/px/gate.png", "displayHeight": 122, "origin": [0.5, 1], "pixelArt": true, "status": "sample", "light": {"x": 0, "y": -51, "radius": 140, "color": "#FFB46A"}, "note": "出入口门柱，21×61 像素，锚点底部中间，顶上一盏警示灯（灯罩中心离锚点 0, -51）。门两侧各放一根，右边那根可以代码翻转"},
-    {"id": "wall_px_block", "type": "spritesheet", "path": "art/tiles/px/wall.png", "frameWidth": 32, "frameHeight": 48, "frames": 3, "displayHeight": 96, "origin": [0.5, 1], "pixelArt": true, "status": "sample", "note": "围墙段 3 种（每帧一种），32×48，锚点底部中间。第一版：每段像一根独立的方柱，并排是一排柱子不是连续的墙；底下带一点苔藓"}
+    {"id": "wall_px_block", "type": "spritesheet", "path": "art/tiles/px/wall.png", "frameWidth": 32, "frameHeight": 23, "frames": 3, "displayHeight": 46, "origin": [0.5, 1], "pixelArt": true, "status": "sample", "note": "连续围墙段 3 种（每帧一种），32×23，锚点底部中间。从一整条长墙上按竖铁柱切开，每段两头各半根铁柱，任意两段并排接缝处是一根完整的铁柱；高度一致。墙比较矮（墙身约 22 像素），底部有一条苔藓"}
   ]
 }

@@ -15,7 +15,7 @@ import { baseStats, type PlayerStats } from '../../rules/stats';
 import { UpgradeBook, type UpgradeChoice } from '../../rules/upgrades';
 import { FEEL } from '../../data/feel';
 import { ENEMY_ACTIONS, KNIGHT_DIRS, ORB_SPRITE } from '../../data/sprites';
-import { GROUND, LIGHTING, PIXEL, PROPS, WALL } from '../../data/pixel';
+import { DEPTH, GROUND, LIGHTING, PIXEL, PROPS, WALL } from '../../data/pixel';
 import { Lighting, snap, ysort } from '../lighting';
 import { Flames } from '../flames';
 import { PixelLayer, bakePixel } from '../pixelLayer';
@@ -1383,19 +1383,35 @@ export class GameScene extends Phaser.Scene {
       }
     }
     if (!WALL.useBlocks || !this.textures.exists(WALL.blockId)) return;
-    const tex = this.textures.get(WALL.blockId);
-    const variants = Math.max(1, tex.frameTotal - 1);
-    const scale = displayScale(this, WALL.blockId);
-    const w = (ART.get(WALL.blockId)?.frameWidth ?? 32) * scale;
-    const foot = R + T * WALL.footFrac;
-    const step = w / foot;
+    // 墙段沿圆周一段接一段，每段转到切线方向、墙面朝场内；画进半分辨率图层（1 格 = 1 个美术像素），
+    // 所以转过的墙也落在像素格上。只画一次。直的墙段直接平铺会在弧上变成断开的台阶，所以要转。
+    const s = PIXEL.scale;
+    const frames = Math.max(1, this.textures.get(WALL.blockId).frameTotal - 1);
+    const segW = ART.get(WALL.blockId)?.frameWidth ?? 32;
+    const ext = R + T + segW * s * 2;
+    const left = Math.floor((cx - ext) / s) * s;
+    const top = Math.floor((cy - ext) / s) * s;
+    const rt = this.add.renderTexture(left, top, Math.ceil((ext * 2) / s) + 1, Math.ceil((ext * 2) / s) + 1)
+      .setOrigin(0)
+      .setScale(s)
+      .setDepth(DEPTH.actors - WALL.depthBelowActors);
+    const footR = (R + T * WALL.footFrac) / s;
+    const ox = (cx - left) / s;
+    const oy = (cy - top) / s;
+    // 步长比段宽少 1 格，弧上相邻两段稍微叠一点，不留缝
+    const step = (segW - 1) / footR;
     const rng = new Rng(WALL.seed);
+    rt.beginDraw();
     for (let a = 0; a < TAU; a += step) {
-      if (this.gates.some((s) => Math.abs(wrapAngle(a - s.gate.angle)) < halfGap + step * 0.5)) continue;
-      const x = snap(cx + Math.cos(a) * foot);
-      const y = snap(cy + Math.sin(a) * foot);
-      this.add.image(x, y, WALL.blockId, Math.floor(rng.next() * variants)).setOrigin(...originOf(WALL.blockId)).setScale(scale).setDepth(ysort(y));
+      if (this.gates.some((g) => Math.abs(wrapAngle(a - g.gate.angle)) < halfGap + step * 0.5)) continue;
+      rt.stamp(WALL.blockId, Math.floor(rng.next() * frames), ox + Math.cos(a) * footR, oy + Math.sin(a) * footR, {
+        rotation: a + Math.PI / 2,
+        originX: 0.5,
+        originY: 1,
+        skipBatch: true,
+      });
     }
+    rt.endDraw();
   }
 
   /** 圆形围墙 + 出入口（灰盒：几何图形；美术到位后换成墙段和门的精灵） */

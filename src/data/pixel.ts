@@ -6,6 +6,14 @@ export const PIXEL = {
   scale: 2,
 } as const;
 
+/**
+ * 站在地上的东西（骑士、怪、BOSS、道具）按脚底的 y 排前后：越靠下越在前面。
+ * 深度 = actors + y / 世界高度，落在 [actors, actors + 1) 之间；地面层、光照图、特效层都在这个区间外面。
+ */
+export const DEPTH = {
+  actors: 5,
+} as const;
+
 /** 地砖：tile_px_ground 是一张精灵条，每帧一种变体，随机铺 */
 export const GROUND = {
   tileId: 'tile_px_ground',

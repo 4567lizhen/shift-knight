@@ -14,10 +14,11 @@ import { SpawnDirector } from '../../rules/spawn';
 import { baseStats, type PlayerStats } from '../../rules/stats';
 import { UpgradeBook, type UpgradeChoice } from '../../rules/upgrades';
 import { FEEL } from '../../data/feel';
-import { KNIGHT_DIRS } from '../../data/sprites';
+import { ENEMY_ACTIONS, KNIGHT_DIRS } from '../../data/sprites';
 import { GROUND, LIGHTING, PIXEL, PROPS } from '../../data/pixel';
-import { Lighting, snap } from '../lighting';
+import { Lighting, snap, ysort } from '../lighting';
 import { Flames } from '../flames';
+import { PixelLayer, bakePixel } from '../pixelLayer';
 import { ART, AUDIO, displayScale, originOf } from '../assets';
 import { AudioBus } from '../audioBus';
 import { Controls } from '../controls';
@@ -57,6 +58,8 @@ interface Enemy {
   enterDir: number;
   /** 受击挤压剩余时间（真实秒） */
   squashT: number;
+  /** 当前动作图还要保持几秒；到 0 换回走路图 */
+  actionT: number;
   /** 卡帧期间受击抖动剩余时间（真实秒） */
   jitterT: number;
 }
@@ -172,7 +175,9 @@ export class GameScene extends Phaser.Scene {
   private hazards: Hazard[] = [];
   private boss: BossBrain | null = null;
   private gates: GateState[] = [];
-  private wallG!: Phaser.GameObjects.Graphics;
+  /** 代码画的图形落到像素格上（见 PixelLayer） */
+  private groundLayer!: PixelLayer;
+  private fxLayer!: PixelLayer;
   private groundG!: Phaser.GameObjects.Graphics;
   private fxG!: Phaser.GameObjects.Graphics;
   private feel!: FeelDirector;
@@ -243,7 +248,9 @@ export class GameScene extends Phaser.Scene {
     this.gates = makeGates(WORLD.cx, WORLD.cy).map((gate) => ({ gate, queue: [], warnT: 0, releaseT: 0, glow: 0 }));
 
     // 场外：暗色碎石地；场内：石板地（圆形遮罩）
-    this.add.rectangle(0, 0, WORLD.width, WORLD.height, 0x1b1915).setOrigin(0).setDepth(-12);
+    // 场外地面往外多铺一屏：镜头前置 + 震屏时会看到世界边界以外
+    const pad = Math.max(this.scale.width, this.scale.height);
+    this.add.rectangle(-pad, -pad, WORLD.width + pad * 2, WORLD.height + pad * 2, COLORS.outside).setOrigin(0).setDepth(-12);
     const maskShape = this.make.graphics({ x: 0, y: 0 }, false);
     maskShape.fillStyle(0xffffff).fillCircle(WORLD.cx, WORLD.cy, ARENA.radius + 4);
     const floor = this.makePixelFloor() ?? this.add.tileSprite(0, 0, WORLD.width, WORLD.height, 'tile_ground_stone')
@@ -253,8 +260,14 @@ export class GameScene extends Phaser.Scene {
     floor.setMask(maskShape.createGeometryMask());
     this.scatterProps();
     this.groundG = this.add.graphics().setDepth(-5);
-    this.wallG = this.add.graphics().setDepth(12);
-    this.drawWalls(this.add.graphics().setDepth(-11), this.wallG);
+    this.groundLayer = new PixelLayer(this, this.groundG, -5);
+    // 围墙和出入口通道不会动：画一次，烤成像素格上的贴图
+    const under = this.add.graphics();
+    const wall = this.add.graphics();
+    this.drawWalls(under, wall);
+    const ext = ARENA.radius + ARENA.wallThickness + ARENA.spawnOutside + 160 + ARENA.gateWidth;
+    bakePixel(this, under, WORLD.cx - ext, WORLD.cy - ext, ext * 2, ext * 2, -11);
+    bakePixel(this, wall, WORLD.cx - ext, WORLD.cy - ext, ext * 2, ext * 2, 12);
 
     this.knightPrefix = KNIGHT_DIRS.prefixes.find((p) => this.textures.exists(p + 'east')) ?? null;
     this.knightFacing = this.knightPrefix ? facingSector(this.heading, KNIGHT_DIRS.names.length, null, 0) : null;
@@ -265,6 +278,7 @@ export class GameScene extends Phaser.Scene {
     if (this.anims.exists(`${kTex}:loop`)) this.knight.play(`${kTex}:loop`);
 
     this.fxG = this.add.graphics().setDepth(20);
+    this.fxLayer = new PixelLayer(this, this.fxG, 20);
     this.lighting = LIGHTING.enabled ? new Lighting(this) : null;
     this.flames = new Flames(this, LIGHTING.depth + 1);
     this.flameLight = 0;
@@ -305,6 +319,8 @@ export class GameScene extends Phaser.Scene {
       this.feel.frame(realDt);
       this.feel.camera(realDt, this.kx, this.ky, this.heading, 1);
       this.feel.drawMarks(realDt);
+      this.groundLayer.render();
+      this.fxLayer.render();
       this.renderLights(realDt);
       return;
     }
@@ -326,6 +342,8 @@ export class GameScene extends Phaser.Scene {
     this.feel.motion(dt, this.knight, this.drive.gear, this.heading, this.heatColor());
     this.feel.camera(realDt, this.kx, this.ky, this.heading, this.drive.gear);
     this.feel.drawMarks(realDt);
+    this.groundLayer.render();
+    this.fxLayer.render();
     this.renderLights(realDt);
     this.music.apply({ gear: this.drive.gear, heatFrac: this.drive.heatFrac, locked: this.drive.locked, timeScale: this.feel.timeScale, ducked: false });
     this.updateLoops();
@@ -403,7 +421,7 @@ export class GameScene extends Phaser.Scene {
     // 滑行起伏：按整格上下动，像素不会被切开
     const B = KNIGHT_DIRS.glideBob;
     const bob = this.knightPrefix === B.prefix && !this.knight.anims.isPlaying ? Math.round(Math.sin(this.elapsed * Math.PI * 2 * B.hz)) * B.artPx * PIXEL.scale : 0;
-    this.knight.setPosition(snap(this.kx), snap(this.ky) + bob);
+    this.knight.setPosition(snap(this.kx), snap(this.ky) + bob).setDepth(ysort(this.ky));
     this.faceKnight();
     this.knight.setAlpha(this.iframes > 0 && Math.floor(this.iframes * 20) % 2 === 0 ? 0.45 : 1);
   }
@@ -525,7 +543,7 @@ export class GameScene extends Phaser.Scene {
       e = {
         x, y, r: 10, kind: id, spec: null, sprite, hp: 1, maxHp: 1, active: true, elite, speed: 0, contact: 0, energy: 0,
         kvx: 0, kvy: 0, state: 'walk', stateT: 0, dir: 0, phase: 0, fireT: 0, flashT: 0, dashHit: -1, baseScale: 1,
-        entering: false, enterDir: 0, squashT: 0, jitterT: 0,
+        entering: false, enterDir: 0, squashT: 0, jitterT: 0, actionT: 0,
       };
       this.enemies.push(e);
     }
@@ -553,12 +571,28 @@ export class GameScene extends Phaser.Scene {
     e.enterDir = 0;
     e.squashT = 0;
     e.jitterT = 0;
+    e.actionT = 0;
     e.sprite.setTexture(tex).setVisible(true).setActive(true).clearTint();
     e.baseScale = displayScale(this, tex) * scaleMul;
-    e.sprite.setScale(e.baseScale).setOrigin(...originOf(tex)).setPosition(x, y).setDepth(id === 'boss' ? 8 : 5);
+    e.sprite.setScale(e.baseScale).setOrigin(...originOf(tex)).setPosition(x, y).setDepth(ysort(y));
     if (this.anims.exists(`${tex}:loop`)) e.sprite.play(`${tex}:loop`);
     this.active.push(e);
     return e;
+  }
+
+  /**
+   * 换怪的动作图（冲锋、开炮、喷火、召唤）；action 为 null 时换回走路图。
+   * 没有这张动作图就什么都不做。只播一遍的动作至少保持到播完。
+   */
+  private enemyAction(e: Enemy, action: string | null, holdSec = 0): void {
+    const base = e.kind === 'boss' ? 'boss_malvex' : ENEMY_TEXTURE[e.kind];
+    const tex = action ? `${base}_${action}` : base;
+    if (!this.textures.exists(tex)) return;
+    const key = `${tex}:loop`;
+    const anim = this.anims.exists(key) ? this.anims.get(key) : null;
+    if (anim) e.sprite.play(key);
+    else e.sprite.setTexture(tex);
+    e.actionT = action ? Math.max(holdSec, anim && anim.repeat === 0 ? anim.duration / 1000 : ENEMY_ACTIONS.minHoldSec) : 0;
   }
 
   private updateEnemies(dt: number): void {
@@ -612,6 +646,7 @@ export class GameScene extends Phaser.Scene {
             if (e.stateT <= 0) {
               e.state = 'charge';
               e.stateT = CHARGER.chargeSec;
+              this.enemyAction(e, ENEMY_ACTIONS.charge, CHARGER.chargeSec);
               this.audio.sfx('sfx_boar_charge');
             }
           } else if (e.state === 'charge') {
@@ -635,6 +670,7 @@ export class GameScene extends Phaser.Scene {
             e.fireT = RANGED.fireEverySec;
             this.hazards.push({ kind: 'shell', x: kx, y: ky, r: RANGED.blastRadius, t: RANGED.telegraphSec, life: RANGED.telegraphSec, damage: RANGED.blastDamage });
             this.audio.sfx('sfx_mortar_fire');
+            this.enemyAction(e, ENEMY_ACTIONS.fire);
           }
           break;
         }
@@ -690,8 +726,12 @@ export class GameScene extends Phaser.Scene {
         const amp = FEEL.target.jitter * Math.max(0, e.jitterT / FEEL.hitstop.kill);
         jx = (Math.floor(this.elapsed * 1000 + e.jitterT * 1000) % 2 === 0 ? 1 : -1) * amp;
       }
-      e.sprite.setPosition(snap(e.x + jx), snap(e.y));
+      e.sprite.setPosition(snap(e.x + jx), snap(e.y)).setDepth(ysort(e.y));
       e.sprite.setFlipX(this.kx < e.x);
+      if (e.actionT > 0) {
+        e.actionT -= dt;
+        if (e.actionT <= 0) this.enemyAction(e, null);
+      }
       // 闪白用世界时间：卡帧期间一直白着，恢复后再白 2 帧
       if (e.flashT > 0) {
         e.flashT -= dt;
@@ -1033,6 +1073,7 @@ export class GameScene extends Phaser.Scene {
             this.spawnEnemy(kind, false, e.x + Math.cos(a) * (e.r + 40), e.y + Math.sin(a) * (e.r + 40));
           }
           this.audio.sfx('sfx_boss_summon');
+          this.enemyAction(e, ENEMY_ACTIONS.summon);
         } else if (b.phase2 && b.chargeT <= 0) {
           b.chargeT = BOSS.chargeEverySec;
           b.mode = 'aimCharge';
@@ -1042,6 +1083,7 @@ export class GameScene extends Phaser.Scene {
           b.coneT = BOSS.coneEverySec;
           b.mode = 'aimCone';
           b.modeT = BOSS.coneTelegraphSec;
+          this.enemyAction(e, ENEMY_ACTIONS.breath, BOSS.coneTelegraphSec + ENEMY_ACTIONS.breathAfterSec);
           b.aimDir = toK;
         }
         break;
@@ -1274,7 +1316,7 @@ export class GameScene extends Phaser.Scene {
       placed.push({ x, y });
       const id = ids[Math.floor(rng.next() * ids.length)];
       const flip = rng.next() < 0.5;
-      this.add.image(x, y, id).setOrigin(...originOf(id)).setScale(displayScale(this, id)).setFlipX(flip).setDepth(-4);
+      this.add.image(x, y, id).setOrigin(...originOf(id)).setScale(displayScale(this, id)).setFlipX(flip).setDepth(ysort(y));
       const l = ART.get(id)?.light;
       if (l) {
         this.propLights.push({

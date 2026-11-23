@@ -13,6 +13,8 @@ export interface ArtEntry {
   origin?: [number, number];
   /** 原生像素画：放大时用最近邻，不做平滑。只影响这一张，别的素材照常平滑 */
   pixelArt?: boolean;
+  /** 精灵条动画是否循环；开炮、召唤这类只播一遍的写 false */
+  loop?: boolean;
   /** 会发光的场景道具：x、y 是离锚点的美术像素，radius 是屏幕像素，color 如 "#FFB46A" */
   light?: { x: number; y: number; radius: number; color: string };
   status?: string;
@@ -104,7 +106,7 @@ export function finalizeAssets(scene: Phaser.Scene): void {
         key: `${a.id}:loop`,
         frames: scene.anims.generateFrameNumbers(a.id, { start: 0, end: (a.frames ?? 1) - 1 }),
         frameRate: a.fps ?? 10,
-        repeat: -1,
+        repeat: a.loop === false ? 0 : -1,
       });
     }
   }

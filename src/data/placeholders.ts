@@ -29,6 +29,8 @@ export const ENEMY_TEXTURE: Record<string, string> = {
 };
 
 export const COLORS = {
+  /** 场外的地面；镜头看到世界边界以外时也用这个颜色，免得露出一块亮的 */
+  outside: 0x1b1915,
   outline: 0x1a1420,
   heat0: 0xffb238,
   heat1: 0xff4a1c,

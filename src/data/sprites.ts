@@ -20,3 +20,18 @@ export const KNIGHT_DIRS = {
    */
   glideBob: { prefix: 'knight_px_glide_', artPx: 1, hz: 1.6 },
 } as const;
+
+/**
+ * 怪的动作图：编号 = 走路图编号 + '_' + 动作名（如 enemy_iron_boar_charge），帧大小和锚点与走路图一致。
+ * 找不到动作图就一直用走路图。动作结束后自动换回走路。
+ */
+export const ENEMY_ACTIONS = {
+  charge: 'charge',
+  fire: 'fire',
+  breath: 'breath',
+  summon: 'summon',
+  /** BOSS 喷火之后，喷火动作再多保持多久（秒） */
+  breathAfterSec: 0.3,
+  /** 动作图至少保持多久（秒）：防止单帧动作图换上去就换不回来 */
+  minHoldSec: 0.5,
+} as const;

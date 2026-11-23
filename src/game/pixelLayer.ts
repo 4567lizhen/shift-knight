@@ -1,0 +1,55 @@
+import Phaser from 'phaser';
+import { PIXEL } from '../data/pixel';
+
+/**
+ * 把代码画的图形（刀光、爆炸圈、地面预警、命中星、速度线……）落到美术像素格上：
+ * 原来的 Graphics 不直接显示，每帧缩小一半画进一张半分辨率的图，再放大 2 倍（最近邻）显示。
+ * 这样线条和圆的颗粒就和像素素材一样大，不用为每种特效单独出图。
+ */
+export class PixelLayer {
+  private readonly rt: Phaser.GameObjects.RenderTexture;
+
+  constructor(private readonly scene: Phaser.Scene, private readonly source: Phaser.GameObjects.Graphics, depth: number) {
+    const s = PIXEL.scale;
+    const { width, height } = scene.scale;
+    // 多留 1 格，镜头滚动时右下边缘不会露缝
+    this.rt = scene.add.renderTexture(0, 0, Math.ceil(width / s) + 1, Math.ceil(height / s) + 1)
+      .setOrigin(0)
+      .setScrollFactor(0)
+      .setScale(s)
+      .setDepth(depth);
+    source.setVisible(false);
+  }
+
+  /** 每帧在镜头定下来之后调用 */
+  render(): void {
+    const cam = this.scene.cameras.main;
+    const s = PIXEL.scale;
+    this.rt.clear();
+    this.source.setScale(1 / s);
+    this.rt.draw(this.source, -cam.scrollX / s, -cam.scrollY / s);
+  }
+
+  setBlendMode(mode: Phaser.BlendModes): this {
+    this.rt.setBlendMode(mode);
+    return this;
+  }
+}
+
+/**
+ * 不会动的图形（围墙、出入口通道）只画一次：烤成一张世界坐标里的半分辨率贴图，原 Graphics 销毁。
+ * x0、y0、w、h 是要覆盖的世界范围。
+ */
+export function bakePixel(scene: Phaser.Scene, g: Phaser.GameObjects.Graphics, x0: number, y0: number, w: number, h: number, depth: number): Phaser.GameObjects.RenderTexture {
+  const s = PIXEL.scale;
+  const left = Math.floor(x0 / s) * s;
+  const top = Math.floor(y0 / s) * s;
+  const rt = scene.add.renderTexture(left, top, Math.ceil(w / s) + 1, Math.ceil(h / s) + 1)
+    .setOrigin(0)
+    .setScale(s)
+    .setDepth(depth);
+  g.setScale(1 / s);
+  rt.draw(g, -left / s, -top / s);
+  g.destroy();
+  return rt;
+}

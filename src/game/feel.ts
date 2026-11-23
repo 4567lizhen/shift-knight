@@ -5,6 +5,7 @@ import { COLORS } from '../data/placeholders';
 import { Hitstop, SlowMo, TraumaShake } from '../rules/feel';
 import { settings } from './settings';
 import { PIXEL } from '../data/pixel';
+import { PixelLayer } from './pixelLayer';
 
 type HitstopKind = keyof typeof FEEL.hitstop;
 
@@ -37,6 +38,7 @@ export class FeelDirector {
   private readonly debris: Phaser.GameObjects.Particles.ParticleEmitter;
   private readonly dust: Phaser.GameObjects.Particles.ParticleEmitter;
   private readonly markG: Phaser.GameObjects.Graphics;
+  private readonly markLayer: PixelLayer;
   private readonly marks: HitMark[] = [];
   private readonly ghosts: Phaser.GameObjects.Image[] = [];
   private ghostT = 0;
@@ -88,6 +90,7 @@ export class FeelDirector {
     }).setDepth(4);
 
     this.markG = scene.add.graphics().setDepth(27);
+    this.markLayer = new PixelLayer(scene, this.markG, 27);
   }
 
   // ———————————————————————— 时间 ————————————————————————
@@ -284,7 +287,7 @@ export class FeelDirector {
     this.ghostT = FEEL.speed.afterimageEvery;
     let ghost = this.ghosts.find((g) => !g.visible);
     if (!ghost) {
-      ghost = this.scene.add.image(0, 0, knight.texture.key).setDepth(9);
+      ghost = this.scene.add.image(0, 0, knight.texture.key);
       this.ghosts.push(ghost);
     }
     ghost.setTexture(knight.texture.key, knight.frame.name)
@@ -292,6 +295,7 @@ export class FeelDirector {
       .setOrigin(knight.originX, knight.originY)
       .setScale(knight.scaleX, knight.scaleY)
       .setFlipX(knight.flipX)
+      .setDepth(knight.depth - 1e-4)
       .setTintFill(tint)
       .setAlpha(FEEL.speed.afterimageAlpha)
       .setVisible(true);
@@ -322,5 +326,6 @@ export class FeelDirector {
       }
       g.fillStyle(0xffffff, Math.min(1, p * 1.5)).fillPoints(pts, true);
     }
+    this.markLayer.render();
   }
 }

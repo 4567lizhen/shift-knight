@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
-import { LIGHTING, PIXEL } from '../data/pixel';
+import { DEPTH, LIGHTING, PIXEL } from '../data/pixel';
+import { WORLD } from '../data/balance';
 
 /**
  * 光照图：每帧铺一层环境色，在光源处用径向渐变叠亮，再用「乘法」盖在世界上面。
@@ -73,6 +74,9 @@ export class Lighting {
     tex.setFilter(Phaser.Textures.FilterMode.LINEAR);
   }
 }
+
+/** 站在地上的东西按脚底 y 排前后（见 DEPTH） */
+export const ysort = (y: number): number => DEPTH.actors + Math.min(0.999, Math.max(0, y / WORLD.height));
 
 /** 位置对齐到美术像素格 */
 export const snap = (v: number): number => Math.round(v / PIXEL.scale) * PIXEL.scale;

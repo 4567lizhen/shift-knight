@@ -14,8 +14,8 @@ import { SpawnDirector } from '../../rules/spawn';
 import { baseStats, type PlayerStats } from '../../rules/stats';
 import { UpgradeBook, type UpgradeChoice } from '../../rules/upgrades';
 import { FEEL } from '../../data/feel';
-import { ENEMY_ACTIONS, KNIGHT_DIRS } from '../../data/sprites';
-import { GROUND, LIGHTING, PIXEL, PROPS } from '../../data/pixel';
+import { ENEMY_ACTIONS, KNIGHT_DIRS, ORB_SPRITE } from '../../data/sprites';
+import { GROUND, LIGHTING, PIXEL, PROPS, WALL } from '../../data/pixel';
 import { Lighting, snap, ysort } from '../lighting';
 import { Flames } from '../flames';
 import { PixelLayer, bakePixel } from '../pixelLayer';
@@ -97,7 +97,7 @@ interface Hazard {
 }
 
 interface Orb {
-  sprite: Phaser.GameObjects.Image;
+  sprite: Phaser.GameObjects.Sprite;
   x: number;
   y: number;
   value: number;
@@ -265,6 +265,7 @@ export class GameScene extends Phaser.Scene {
     const under = this.add.graphics();
     const wall = this.add.graphics();
     this.drawWalls(under, wall);
+    this.placeWallSprites();
     const ext = ARENA.radius + ARENA.wallThickness + ARENA.spawnOutside + 160 + ARENA.gateWidth;
     bakePixel(this, under, WORLD.cx - ext, WORLD.cy - ext, ext * 2, ext * 2, -11);
     bakePixel(this, wall, WORLD.cx - ext, WORLD.cy - ext, ext * 2, ext * 2, 12);
@@ -902,7 +903,7 @@ export class GameScene extends Phaser.Scene {
   private dropOrb(x: number, y: number, value: number): void {
     let o = this.orbs.find((o) => !o.active);
     if (!o) {
-      o = { sprite: this.add.image(x, y, 'orb').setDepth(this.lighting ? LIGHTING.depth + 1 : 3), x, y, value, active: true, magnet: false, speed: 0 };
+      o = { sprite: this.add.sprite(x, y, 'orb').setDepth(this.lighting ? LIGHTING.depth + 1 : 3), x, y, value, active: true, magnet: false, speed: 0 };
       this.orbs.push(o);
     }
     o.x = x;
@@ -911,7 +912,8 @@ export class GameScene extends Phaser.Scene {
     o.active = true;
     o.magnet = false;
     o.speed = 0;
-    o.sprite.setPosition(x, y).setVisible(true).setScale(displayScale(this, 'orb') * (value >= 5 ? 1.7 : 1));
+    o.sprite.setPosition(snap(x), snap(y)).setVisible(true).setScale(displayScale(this, 'orb') * (value >= ORB_SPRITE.bigValue ? ORB_SPRITE.bigScale : 1));
+    if (this.anims.exists('orb:loop') && !o.sprite.anims.isPlaying) o.sprite.play({ key: 'orb:loop', startFrame: Math.floor(this.rng.next() * 3) % this.anims.get('orb:loop').frames.length });
   }
 
   private updateOrbs(dt: number): void {
@@ -931,7 +933,7 @@ export class GameScene extends Phaser.Scene {
         const step = Math.min(d, (o.speed + GEARS[this.drive.gear - 1].speed) * dt);
         o.x += (dx / (d || 1)) * step;
         o.y += (dy / (d || 1)) * step;
-        o.sprite.setPosition(o.x, o.y);
+        o.sprite.setPosition(snap(o.x), snap(o.y));
       }
       if (d < PLAYER.radius + 8) {
         o.active = false;
@@ -1361,6 +1363,41 @@ export class GameScene extends Phaser.Scene {
     L.render();
   }
 
+  /** 像素门柱（每个出入口两侧各一根，带警示灯）和像素墙段（沿圆周排，避开出入口），都按脚底排前后 */
+  private placeWallSprites(): void {
+    const { cx, cy } = WORLD;
+    const R = ARENA.radius;
+    const T = ARENA.wallThickness;
+    const halfGap = ARENA.gateWidth / 2 / R;
+    if (this.textures.exists(WALL.gateId)) {
+      const l = ART.get(WALL.gateId)?.light;
+      for (const s of this.gates) {
+        for (const sign of [-1, 1]) {
+          const a = s.gate.angle + sign * halfGap;
+          const x = snap(cx + Math.cos(a) * (R + T / 2));
+          const y = snap(cy + Math.sin(a) * (R + T / 2));
+          const flip = sign > 0;
+          this.add.image(x, y, WALL.gateId).setOrigin(...originOf(WALL.gateId)).setScale(displayScale(this, WALL.gateId)).setFlipX(flip).setDepth(ysort(y));
+          if (l) this.propLights.push({ x: x + (flip ? -l.x : l.x) * PIXEL.scale, y: y + l.y * PIXEL.scale, r: l.radius, color: parseInt(l.color.replace('#', ''), 16) });
+        }
+      }
+    }
+    if (!WALL.useBlocks || !this.textures.exists(WALL.blockId)) return;
+    const tex = this.textures.get(WALL.blockId);
+    const variants = Math.max(1, tex.frameTotal - 1);
+    const scale = displayScale(this, WALL.blockId);
+    const w = (ART.get(WALL.blockId)?.frameWidth ?? 32) * scale;
+    const foot = R + T * WALL.footFrac;
+    const step = w / foot;
+    const rng = new Rng(WALL.seed);
+    for (let a = 0; a < TAU; a += step) {
+      if (this.gates.some((s) => Math.abs(wrapAngle(a - s.gate.angle)) < halfGap + step * 0.5)) continue;
+      const x = snap(cx + Math.cos(a) * foot);
+      const y = snap(cy + Math.sin(a) * foot);
+      this.add.image(x, y, WALL.blockId, Math.floor(rng.next() * variants)).setOrigin(...originOf(WALL.blockId)).setScale(scale).setDepth(ysort(y));
+    }
+  }
+
   /** 圆形围墙 + 出入口（灰盒：几何图形；美术到位后换成墙段和门的精灵） */
   private drawWalls(under: Phaser.GameObjects.Graphics, wall: Phaser.GameObjects.Graphics): void {
     const { cx, cy } = WORLD;
@@ -1375,9 +1412,10 @@ export class GameScene extends Phaser.Scene {
       const y0 = cy + Math.sin(a) * (R - 10);
       under.lineStyle(ARENA.gateWidth, 0x3a3529, 1).lineBetween(x0, y0, x0 + Math.cos(a) * len, y0 + Math.sin(a) * len);
     }
-    // 墙段
+    // 墙段（有像素墙段素材时由 placeWallSprites 摆，这里不画）
     const n = this.gates.length;
-    for (let i = 0; i < n; i++) {
+    const blocks = WALL.useBlocks && this.textures.exists(WALL.blockId);
+    for (let i = 0; i < n && !blocks; i++) {
       const a0 = this.gates[i].gate.angle + halfGap;
       const a1 = this.gates[(i + 1) % n].gate.angle - halfGap + (i === n - 1 ? Math.PI * 2 : 0);
       wall.lineStyle(T + 8, COLORS.outline, 1);
@@ -1387,8 +1425,8 @@ export class GameScene extends Phaser.Scene {
       wall.lineStyle(6, 0x8a8370, 1);
       wall.beginPath().arc(cx, cy, R + 6, a0, a1, false).strokePath();
     }
-    // 门柱
-    for (const s of this.gates) {
+    // 门柱（有像素门柱素材时由 placeWallSprites 摆，这里不画）
+    for (const s of this.textures.exists(WALL.gateId) ? [] : this.gates) {
       for (const sign of [-1, 1]) {
         const a = s.gate.angle + sign * halfGap;
         const px = cx + Math.cos(a) * (R + T / 2);

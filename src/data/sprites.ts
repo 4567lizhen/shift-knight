@@ -21,6 +21,16 @@ export const KNIGHT_DIRS = {
   glideBob: { prefix: 'knight_px_glide_', artPx: 1, hz: 1.6 },
 } as const;
 
+/** 能量球：大球（价值 ≥ bigValue）放大多少。像素图要落在整数倍上：2 × 1.5 = 3 */
+export const ORB_SPRITE = { bigValue: 5, bigScale: 1.5 } as const;
+
+/** 击杀碎片：vfx_px_debris 每帧一种零件，随机挑；另外带几颗毒绿火星（改造件）。数是假设 */
+export const DEBRIS = {
+  id: 'vfx_px_debris',
+  /** 零件颗数占原来碎片数的比例，其余换成毒绿火星 */
+  partsFrac: 0.7,
+} as const;
+
 /**
  * 怪的动作图：编号 = 走路图编号 + '_' + 动作名（如 enemy_iron_boar_charge），帧大小和锚点与走路图一致。
  * 找不到动作图就一直用走路图。动作结束后自动换回走路。

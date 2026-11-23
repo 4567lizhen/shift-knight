@@ -6,6 +6,7 @@ import { Hitstop, SlowMo, TraumaShake } from '../rules/feel';
 import { settings } from './settings';
 import { PIXEL } from '../data/pixel';
 import { PixelLayer } from './pixelLayer';
+import { DEBRIS } from '../data/sprites';
 
 type HitstopKind = keyof typeof FEEL.hitstop;
 
@@ -36,6 +37,9 @@ export class FeelDirector {
 
   private readonly sparks: Phaser.GameObjects.Particles.ParticleEmitter;
   private readonly debris: Phaser.GameObjects.Particles.ParticleEmitter;
+  /** 像素零件碎片（有 vfx_px_debris 才有） */
+  private readonly debrisPx: Phaser.GameObjects.Particles.ParticleEmitter | null;
+  private readonly debrisFrames: number[];
   private readonly dust: Phaser.GameObjects.Particles.ParticleEmitter;
   private readonly markG: Phaser.GameObjects.Graphics;
   private readonly markLayer: PixelLayer;
@@ -79,6 +83,9 @@ export class FeelDirector {
       rotate: { min: 0, max: 360 },
       alpha: { start: 1, end: 0.4 },
     }).setDepth(24);
+
+    this.debrisFrames = scene.textures.exists(DEBRIS.id) ? Array.from({ length: scene.textures.get(DEBRIS.id).frameTotal - 1 }, (_, i) => i) : [];
+    this.debrisPx = this.debrisFrames.length > 0 ? scene.add.particles(0, 0, DEBRIS.id, { emitting: false }).setDepth(24) : null;
 
     this.dust = scene.add.particles(0, 0, 'spark', {
       emitting: false,
@@ -233,6 +240,24 @@ export class FeelDirector {
     const n = big ? this.take(FEEL.particles.eliteDebris) : this.take(Phaser.Math.Between(lo, hi));
     if (n > 0) {
       const deg = Phaser.Math.RadToDeg(dir);
+      // 像素零件：螺栓、齿轮、铁片，按整数倍放大、不旋转（旋转会把像素格拉斜）
+      const parts = this.debrisPx ? Math.round(n * DEBRIS.partsFrac) : 0;
+      if (this.debrisPx && parts > 0) {
+        this.debrisPx.setConfig({
+          emitting: false,
+          frame: { frames: this.debrisFrames, cycle: false },
+          speed: { min: 60, max: big ? 420 : 280 },
+          lifespan: { min: 300, max: 600 },
+          scale: PIXEL.scale,
+          alpha: { start: 1, end: 0.3 },
+          angle: { min: deg - 70, max: deg + 70 },
+        });
+        this.debrisPx.explode(parts, x, y);
+      }
+      if (n - parts <= 0) {
+        this.stampDecal(x, y, r, dir);
+        return;
+      }
       this.debris.setConfig({
         emitting: false,
         speed: { min: 60, max: big ? 420 : 280 },
@@ -241,9 +266,9 @@ export class FeelDirector {
         rotate: { min: 0, max: 360 },
         alpha: { start: 1, end: 0.4 },
         angle: { min: deg - 70, max: deg + 70 },
-        color: [0x9aa3ae, 0x6b7280, COLORS.toxic],
+        color: parts > 0 ? [COLORS.toxic] : [0x9aa3ae, 0x6b7280, COLORS.toxic],
       });
-      this.debris.explode(n, x, y);
+      this.debris.explode(n - parts, x, y);
     }
     this.stampDecal(x, y, r, dir);
   }

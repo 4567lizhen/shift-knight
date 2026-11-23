@@ -14,6 +14,20 @@ export const DEPTH = {
   actors: 5,
 } as const;
 
+/**
+ * 围墙和出入口的像素素材。有 gateId 就在每个出入口两侧摆门柱（带警示灯），不再画几何门柱；
+ * useBlocks 为 true 且有 blockId，就沿圆周摆墙段代替几何墙（第一版墙段像一排柱子，见美术记录）。
+ */
+export const WALL = {
+  gateId: 'gate_px',
+  blockId: 'wall_px_block',
+  /** 2026-11-23 试过第一版墙段：一排高低不齐的独立方柱，不像连续的墙，先关掉，等新墙素材 */
+  useBlocks: false,
+  seed: 5,
+  /** 墙段脚底离圆心：场地半径 + 墙厚 × 这个比例 */
+  footFrac: 0.35,
+} as const;
+
 /** 地砖：tile_px_ground 是一张精灵条，每帧一种变体，随机铺 */
 export const GROUND = {
   tileId: 'tile_px_ground',

@@ -14,4 +14,6 @@ export const KNIGHT_DIRS = {
   /** 脚下阴影离锚点多远（屏幕像素）。像素骑士锚点在脚底；旧的灰盒骑士锚点在身体中心，用 18 */
   shadowOffsetY: 2,
   greyboxShadowOffsetY: 18,
+  /** 滑行素材只有 1 帧，由代码做起伏：上下各 artPx 个美术像素，每秒 hz 次（假设） */
+  glideBob: { prefix: 'knight_px_glide_', artPx: 1, hz: 1.6 },
 } as const;

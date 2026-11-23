@@ -138,7 +138,8 @@ export const ENEMIES: Record<EnemyId, EnemySpec> = {
 export const CHARGER = { triggerRange: 380, aimSec: 0.6, chargeSpeed: 420, chargeSec: 0.9, recoverSec: 0.6 };
 export const RANGED = { keepDistance: 320, fireEverySec: 3, telegraphSec: 1.0, blastRadius: 60, blastDamage: 12 };
 
-export const ELITE = { scale: 1.6, hpMul: 5, energyMul: 8, everySec: 60 };
+/** scale 要让像素素材落在整数倍上（2 × 1.5 = 3）：2026-11-23 从 1.6 改成 1.5，否则精英怪像素忽大忽小 */
+export const ELITE = { scale: 1.5, hpMul: 5, energyMul: 8, everySec: 60 };
 
 export const SPAWN = {
   maxAlive: 400,

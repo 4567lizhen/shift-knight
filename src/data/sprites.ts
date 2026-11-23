@@ -10,4 +10,7 @@ export const KNIGHT_DIRS = {
   names: ['east', 'south_east', 'south', 'south_west', 'west', 'north_west', 'north', 'north_east'],
   /** 朝向离开当前扇区中心超过 22.5° + 这么多度才换图 */
   hysteresisDeg: 6,
+  /** 脚下阴影离锚点多远（屏幕像素）。像素骑士锚点在脚底；旧的灰盒骑士锚点在身体中心，用 18 */
+  shadowOffsetY: 2,
+  greyboxShadowOffsetY: 18,
 } as const;

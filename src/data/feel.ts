@@ -7,8 +7,8 @@ export const FEEL = {
   shake: {
     /** 最大平移 px（1280×720 下；调研给的 480×270 下 8px 换算过来约 20px） */
     maxOffset: 20,
-    /** 最大旋转：约 2.5° */
-    maxAngle: 2.5 * (Math.PI / 180),
+    /** 最大旋转。像素版（2026-11-23）关掉：旋转会把像素格拉斜。原值 2.5° */
+    maxAngle: 0,
     frequency: 20,
     decayPerSec: 1.2,
     /** 每帧普通事件累计的 trauma 上限，防止上百只怪同时挨打把屏幕震满 */
@@ -90,8 +90,8 @@ export const FEEL = {
     afterimageAlpha: 0.45,
     /** 镜头前置：每档 px */
     lookAheadPerGear: 34,
-    /** 档位越高镜头越远：最高档缩到 0.9 */
-    zoomPerGear: 0.025,
+    /** 档位越高镜头越远。像素版（2026-11-23）关掉：非整数倍缩放会让像素忽大忽小。原值 0.025（最高档缩到 0.9） */
+    zoomPerGear: 0,
     dustEvery: 5 * F,
   },
 };

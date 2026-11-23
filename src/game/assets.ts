@@ -13,6 +13,8 @@ export interface ArtEntry {
   origin?: [number, number];
   /** 原生像素画：放大时用最近邻，不做平滑。只影响这一张，别的素材照常平滑 */
   pixelArt?: boolean;
+  /** 会发光的场景道具：x、y 是离锚点的美术像素，radius 是屏幕像素，color 如 "#FFB46A" */
+  light?: { x: number; y: number; radius: number; color: string };
   status?: string;
 }
 

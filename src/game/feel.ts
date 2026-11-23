@@ -4,6 +4,7 @@ import { ARENA, WORLD } from '../data/balance';
 import { COLORS } from '../data/placeholders';
 import { Hitstop, SlowMo, TraumaShake } from '../rules/feel';
 import { settings } from './settings';
+import { PIXEL } from '../data/pixel';
 
 type HitstopKind = keyof typeof FEEL.hitstop;
 
@@ -176,6 +177,8 @@ export class FeelDirector {
     const o = this.shake.update(realDt);
     const m = settings().shake;
     cam.centerOn(this.camX + o.x * m, this.camY + o.y * m);
+    // 镜头对齐到美术像素格：震屏和跟随都按整格走，像素不会被切开
+    cam.setScroll(Math.round(cam.scrollX / PIXEL.scale) * PIXEL.scale, Math.round(cam.scrollY / PIXEL.scale) * PIXEL.scale);
     cam.setRotation(o.angle * m);
     const wantZoom = 1 - FEEL.speed.zoomPerGear * (gear - 1);
     cam.setZoom(Phaser.Math.Linear(cam.zoom, wantZoom, 1 - Math.exp(-realDt * 3)));

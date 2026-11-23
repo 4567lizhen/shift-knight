@@ -1,0 +1,54 @@
+// 像素版画面参数（2026-11-23 起全游戏改原生像素画，参照 Eastward 的方向）。
+// 规格见 docs/规范/美术规范.md「像素版规格」。下面的数都是样板间用的初值（假设），要在样板间上看了再调。
+
+/** 1 个美术像素 = 屏幕 scale×scale。位置、镜头都对齐到这个格子 */
+export const PIXEL = {
+  scale: 2,
+} as const;
+
+/** 地砖：tile_px_ground 是一张精灵条，每帧一种变体，随机铺 */
+export const GROUND = {
+  tileId: 'tile_px_ground',
+  tileSize: 32,
+  seed: 11,
+  /** 第 0 帧（最素的那块）的权重，其余每种 1 */
+  baseWeight: 4,
+} as const;
+
+/** 场景道具：manifest 里编号以 prefix 开头的都会被散放进场地。样板间里只是装饰，不挡路 */
+export const PROPS = {
+  prefix: 'prop_px_',
+  seed: 7,
+  count: 40,
+  /** 两个道具之间至少隔这么远（屏幕像素） */
+  minGap: 150,
+  /** 开局位置附近留空 */
+  centerClear: 420,
+  /** 出入口两侧留空（度） */
+  gateClearDeg: 16,
+  /** 只摆在离圆心 [内, 外] × 场地半径 的环带里 */
+  ring: [0.3, 0.93] as [number, number],
+} as const;
+
+/**
+ * 灯光：整屏先铺一层环境色（乘法，压暗），再在光源处叠亮。
+ * 光照图用半分辨率画，放大 2 倍后正好对齐美术像素。
+ * 光照图之上的东西（刀光、火花、命中星、能量球、骑士核心）不受影响，看起来就是自己在发光。
+ */
+export const LIGHTING = {
+  enabled: true,
+  /** 环境色：越暗越有氛围，但小怪和地面预警要看得清 */
+  ambient: 0x8c8095,
+  depth: 15,
+  /** offsetY：光心离骑士脚底多高（屏幕像素，负数朝上） */
+  knight: { radius: 300, color: 0xffe2b0, intensity: 0.9, offsetY: -30 },
+  /** 骑士身上的热量光：半径和亮度随热量变大，颜色跟热量色 */
+  heat: { radiusMin: 90, radiusMax: 220, intensityMin: 0.25, intensityMax: 0.9, offsetY: -44 },
+  gate: { radius: 260, intensity: 0.9 },
+  shell: { radiusMul: 1.6, intensity: 0.8 },
+  burn: { radiusMul: 1.3, intensity: 0.6 },
+  /** 过热爆炸的闪光，按剩余时间衰减 */
+  overheat: { radius: 520, intensity: 1, sec: 0.35 },
+  /** 离镜头中心超过这么远的光源不画 */
+  cullDistance: 1100,
+} as const;

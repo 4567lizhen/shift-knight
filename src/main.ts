@@ -12,7 +12,8 @@ const game = new Phaser.Game({
   backgroundColor: '#2b2a22',
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
   input: { gamepad: true },
-  render: { antialias: true, roundPixels: false, powerPreference: 'high-performance' },
+  // 全游戏原生像素画（2026-11-23）：最近邻缩放、整像素绘制
+  render: { pixelArt: true, powerPreference: 'high-performance' },
   fps: { target: 60 },
   scene: [BootScene, MenuScene, GameScene, HudScene],
 });

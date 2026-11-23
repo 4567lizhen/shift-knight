@@ -1,0 +1,59 @@
+import Phaser from 'phaser';
+import { FEEL } from '../data/feel';
+
+/**
+ * 骑士脚后跟的喷火：两只脚各一股，朝运动方向的反方向喷。
+ * 档位越高喷得越多、越快、拖得越长；颜色跟热量色；锁档时只冒一点灰烟。
+ * 画在光照图上面（depth 由调用方给），看起来是自己在发光。
+ * 方向、速度、寿命每颗单独算：Phaser 的粒子 setter 只收单个数字，给范围会算出 NaN。
+ */
+export class Flames {
+  private readonly emitter: Phaser.GameObjects.Particles.ParticleEmitter;
+  private carry = 0;
+
+  constructor(scene: Phaser.Scene, depth: number) {
+    const F = FEEL.flame;
+    this.emitter = scene.add.particles(0, 0, 'px', {
+      emitting: false,
+      speed: 0,
+      lifespan: 200,
+      scale: { start: F.scaleStart, end: F.scaleEnd },
+      alpha: { start: 1, end: 0 },
+      blendMode: Phaser.BlendModes.ADD,
+    }).setDepth(depth);
+  }
+
+  /** 每帧调用。x、y 是骑士脚底（世界坐标）。返回脚下火光的半径（0 = 不发光） */
+  update(dt: number, x: number, y: number, heading: number, gear: number, color: number, locked: boolean): number {
+    const F = FEEL.flame;
+    const g = Math.max(1, Math.min(F.ratePerGear.length, gear));
+    this.emitter.setParticleTint(locked ? F.lockedTint : color);
+    this.emitter.setBlendMode(locked ? Phaser.BlendModes.NORMAL : Phaser.BlendModes.ADD);
+
+    this.carry += (locked ? F.lockedRate : F.ratePerGear[g - 1]) * dt;
+    const n = Math.floor(this.carry);
+    this.carry -= n;
+    if (n > 0) {
+      const back = heading + Math.PI;
+      const bx = Math.cos(back) * F.back;
+      const by = Math.sin(back) * F.back + F.lift;
+      const sx = Math.cos(heading + Math.PI / 2) * F.side;
+      const sy = Math.sin(heading + Math.PI / 2) * F.side;
+      const speed = locked ? F.speedBase * 0.5 : F.speedBase + F.speedPerGear * g;
+      const life = F.lifeBaseMs + F.lifePerGearMs * g;
+      const spread = F.spreadDeg * (Math.PI / 180);
+      for (let i = 0; i < n; i++) {
+        for (const side of [1, -1]) {
+          const p = this.emitter.emitParticleAt(x + bx + sx * side, y + by + sy * side, 1);
+          if (!p) continue;
+          const a = back + (Math.random() * 2 - 1) * spread;
+          const v = speed * (0.6 + 0.4 * Math.random());
+          p.velocityX = Math.cos(a) * v;
+          p.velocityY = Math.sin(a) * v;
+          p.life = p.lifeCurrent = life * (0.6 + 0.4 * Math.random());
+        }
+      }
+    }
+    return locked ? 0 : F.lightRadiusBase + F.lightRadiusPerGear * g;
+  }
+}

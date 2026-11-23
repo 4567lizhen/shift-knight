@@ -17,6 +17,7 @@ import { FEEL } from '../../data/feel';
 import { KNIGHT_DIRS } from '../../data/sprites';
 import { GROUND, LIGHTING, PIXEL, PROPS } from '../../data/pixel';
 import { Lighting, snap } from '../lighting';
+import { Flames } from '../flames';
 import { ART, AUDIO, displayScale, originOf } from '../assets';
 import { AudioBus } from '../audioBus';
 import { Controls } from '../controls';
@@ -157,6 +158,11 @@ export class GameScene extends Phaser.Scene {
   private knightBaseScale = 1;
   /** 有 8 朝向像素骑士时 = 当前扇区号（见 KNIGHT_DIRS）；没有时 = null，退回单张 + 左右翻转 */
   private knightFacing: number | null = null;
+  /** 用的是哪一套 8 朝向素材（KNIGHT_DIRS.prefixes 之一） */
+  private knightPrefix: string | null = null;
+  private flames!: Flames;
+  /** 脚下火光的半径，0 = 不发光 */
+  private flameLight = 0;
 
   // —— 世界 ——
   private enemies: Enemy[] = [];
@@ -250,9 +256,9 @@ export class GameScene extends Phaser.Scene {
     this.wallG = this.add.graphics().setDepth(12);
     this.drawWalls(this.add.graphics().setDepth(-11), this.wallG);
 
-    const dirs = this.textures.exists(KNIGHT_DIRS.prefix + 'east');
-    this.knightFacing = dirs ? facingSector(this.heading, KNIGHT_DIRS.names.length, null, 0) : null;
-    const kTex = dirs ? KNIGHT_DIRS.prefix + KNIGHT_DIRS.names[this.knightFacing!] : this.textures.exists('knight_run') ? 'knight_run' : 'knight';
+    this.knightPrefix = KNIGHT_DIRS.prefixes.find((p) => this.textures.exists(p + 'east')) ?? null;
+    this.knightFacing = this.knightPrefix ? facingSector(this.heading, KNIGHT_DIRS.names.length, null, 0) : null;
+    const kTex = this.knightPrefix ? this.knightPrefix + KNIGHT_DIRS.names[this.knightFacing!] : this.textures.exists('knight_run') ? 'knight_run' : 'knight';
     this.knight = this.add.sprite(this.kx, this.ky, kTex).setDepth(10);
     this.knightBaseScale = displayScale(this, kTex);
     this.knight.setScale(this.knightBaseScale).setOrigin(...originOf(kTex));
@@ -260,6 +266,8 @@ export class GameScene extends Phaser.Scene {
 
     this.fxG = this.add.graphics().setDepth(20);
     this.lighting = LIGHTING.enabled ? new Lighting(this) : null;
+    this.flames = new Flames(this, LIGHTING.depth + 1);
+    this.flameLight = 0;
     this.overheatFlashT = 0;
     this.feel = new FeelDirector(this, this.kx, this.ky);
     this.cameras.main.centerOn(this.kx, this.ky).setZoom(1).setRotation(0);
@@ -314,6 +322,7 @@ export class GameScene extends Phaser.Scene {
     this.combo.update(dt);
     this.maxCombo = Math.max(this.maxCombo, this.combo.count);
     this.draw(dt);
+    this.flameLight = this.flames.update(dt, this.kx, this.ky, this.heading, this.drive.gear, this.heatColor(), this.drive.locked);
     this.feel.motion(dt, this.knight, this.drive.gear, this.heading, this.heatColor());
     this.feel.camera(realDt, this.kx, this.ky, this.heading, this.drive.gear);
     this.feel.drawMarks(realDt);
@@ -406,8 +415,16 @@ export class GameScene extends Phaser.Scene {
     const next = facingSector(this.heading, n, this.knightFacing, KNIGHT_DIRS.hysteresisDeg * DEG);
     if (next === this.knightFacing) return;
     this.knightFacing = next;
-    const key = `${KNIGHT_DIRS.prefix}${KNIGHT_DIRS.names[next]}:loop`;
-    if (!this.anims.exists(key)) return;
+    const tex = `${this.knightPrefix}${KNIGHT_DIRS.names[next]}`;
+    const key = `${tex}:loop`;
+    if (!this.anims.exists(key)) {
+      // 单帧素材：直接换图
+      if (this.textures.exists(tex)) {
+        this.knight.anims.stop();
+        this.knight.setTexture(tex);
+      }
+      return;
+    }
     const cur = this.knight.anims.currentFrame;
     const total = this.anims.get(key).frames.length;
     // currentFrame.index 从 1 数，startFrame 从 0 数
@@ -1276,6 +1293,10 @@ export class GameScene extends Phaser.Scene {
     const H = LIGHTING.heat;
     const heat = this.drive.heatFrac;
     L.add(this.kx, this.ky + H.offsetY, H.radiusMin + (H.radiusMax - H.radiusMin) * heat, this.heatColor(), H.intensityMin + (H.intensityMax - H.intensityMin) * heat);
+    if (this.flameLight > 0) {
+      const F = FEEL.flame;
+      L.add(this.kx - Math.cos(this.heading) * F.back, this.ky - Math.sin(this.heading) * F.back + F.lift, this.flameLight, this.heatColor(), F.lightIntensity);
+    }
     for (const p of this.propLights) L.add(p.x, p.y, p.r, p.color);
     for (const s of this.gates) {
       if (s.glow <= 0) continue;

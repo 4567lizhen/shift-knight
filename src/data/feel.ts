@@ -94,4 +94,33 @@ export const FEEL = {
     zoomPerGear: 0,
     dustEvery: 5 * F,
   },
+  /**
+   * 脚后跟喷火（Jacky 2026-11-23：骑士一直在滑行，滑轮带着前进，带火焰特效）。
+   * 颜色跟热量色；数都是假设，要试玩调。距离单位是屏幕像素。
+   */
+  flame: {
+    /** 两只脚的喷口：离脚底锚点往后多远、左右分开多远、往上抬多高 */
+    back: 8,
+    side: 7,
+    lift: -4,
+    /** 每只脚每秒喷多少颗，按档位 1–5 */
+    ratePerGear: [30, 45, 65, 90, 120],
+    /** 喷出速度：基数 + 每档加多少 */
+    speedBase: 50,
+    speedPerGear: 40,
+    /** 喷射张角（度，单边） */
+    spreadDeg: 14,
+    lifeBaseMs: 110,
+    lifePerGearMs: 28,
+    /** 粒子大小（px 贴图是 4×4，1 = 两个美术像素见方），从 start 缩到 end */
+    scaleStart: 1.5,
+    scaleEnd: 0.5,
+    /** 锁档时：火很小，颜色发灰（冒烟） */
+    lockedRate: 10,
+    lockedTint: 0x6f6a66,
+    /** 脚下的火光 */
+    lightRadiusBase: 50,
+    lightRadiusPerGear: 22,
+    lightIntensity: 0.55,
+  },
 };

@@ -132,9 +132,9 @@ export interface EnemySpec {
 
 export const ENEMIES: Record<EnemyId, EnemySpec> = {
   cog_rat: { hp: 8, speed: 130, radius: 14, contactDamage: 5, move: 'chase', energy: 1, appearAt: 0, weight: 10 },
-  // 自然哥布林（Jacky 2026-11-23 加的：没改造过的普通哥布林）。数值是主线的提议，Jacky 还没定，所以权重先是 0、不刷。
-  // 提议：0:30 起，开局的弱哥布林；4:00 起逐渐被改造哥布林取代，6:00 后不再出现。
-  goblin_wild: { hp: 16, speed: 90, radius: 20, contactDamage: 6, move: 'wobble', energy: 1, appearAt: 30, weight: 0, fadeFrom: 240, fadeTo: 360 },
+  // 自然哥布林（Jacky 2026-11-23 加的：没改造过的普通哥布林）。定位 Jacky 2026-11-23 定了：
+  // 开局的弱哥布林，0:30 起；4:00 起逐渐被改造哥布林取代，6:00 后不再出现。具体数值和权重是假设，没试玩过。
+  goblin_wild: { hp: 16, speed: 90, radius: 20, contactDamage: 6, move: 'wobble', energy: 1, appearAt: 30, weight: 6, fadeFrom: 240, fadeTo: 360 },
   rivet_goblin: { hp: 25, speed: 95, radius: 22, contactDamage: 8, move: 'wobble', energy: 2, appearAt: 60, weight: 6 },
   steel_bat: { hp: 12, speed: 170, radius: 14, contactDamage: 6, move: 'orbit', energy: 1, appearAt: 150, weight: 5 },
   iron_boar: { hp: 70, speed: 80, radius: 32, contactDamage: 15, move: 'charger', energy: 5, appearAt: 240, weight: 2 },

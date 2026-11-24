@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ARENA, GEARS, HEAT } from '../src/data/balance';
+import { ARENA, ENEMIES, GEARS, HEAT } from '../src/data/balance';
 import { clampToCircle, gateSpawnPoint, makeGates, pickGate } from '../src/rules/arena';
 import { Hitstop, SlowMo, TraumaShake, smoothNoise } from '../src/rules/feel';
 import { Drivetrain } from '../src/rules/drivetrain';
@@ -319,11 +319,18 @@ describe('facingSector：8 朝向选图', () => {
 });
 
 describe('SpawnDirector：逐渐退场', () => {
-  it('权重为 0 的怪不刷；有退场时间的按时间线性降到 0', () => {
+  it('有退场时间的怪按时间线性降到 0，之后不再刷', () => {
     const d = new SpawnDirector();
-    // 自然哥布林等 Jacky 定数值，目前权重 0
-    expect(d.available(120)).not.toContain('goblin_wild');
-    expect(d.weightAt('goblin_wild', 120)).toBe(0);
+    // 自然哥布林：出场前不刷；退场开始前满权重；退场中途一半；退场结束后不在可刷名单里
+    const w = ENEMIES.goblin_wild;
+    const from = w.fadeFrom ?? 0;
+    const to = w.fadeTo ?? 0;
+    expect(d.weightAt('goblin_wild', w.appearAt - 1)).toBe(0);
+    expect(d.weightAt('goblin_wild', from)).toBe(w.weight);
+    expect(d.weightAt('goblin_wild', (from + to) / 2)).toBeCloseTo(w.weight / 2);
+    expect(d.available(from)).toContain('goblin_wild');
+    expect(d.weightAt('goblin_wild', to)).toBe(0);
+    expect(d.available(to + 1)).not.toContain('goblin_wild');
     // 没有退场时间的怪，权重一直不变
     expect(d.weightAt('cog_rat', 0)).toBe(10);
     expect(d.weightAt('cog_rat', 500)).toBe(10);

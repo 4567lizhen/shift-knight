@@ -1420,12 +1420,13 @@ export class GameScene extends Phaser.Scene {
     }
     for (const e of this.active) {
       if (!e.active) continue;
-      if (e.kind === 'iron_boar' && e.state === 'aim') {
+      if (e.kind === 'iron_boar' && e.state === 'aim' && e.sprite.visible) {
         // A3：虚线箭头
         const len = CHARGER.chargeSpeed * CHARGER.chargeSec;
         this.dashedArrow(gg, e.x, e.y, e.dir, len, COLORS.danger, 0.9 * TG);
       }
-      if (e.elite) gg.lineStyle(3, COLORS.comicYellow, 0.9).strokeCircle(e.x, e.y, e.r + 6);
+      // 还在墙后、看不见的怪不画脚下的圈
+      if (e.elite && e.sprite.visible) gg.lineStyle(3, COLORS.comicYellow, 0.9).strokeCircle(e.x, e.y, e.r + 6);
     }
     const b = this.boss;
     if (b && b.e.active) {
@@ -1850,7 +1851,8 @@ export class GameScene extends Phaser.Scene {
     }
     for (const ox of xs) {
       const x = snap(cx + ox);
-      if (gateXs.some((gx) => Math.abs(gx - x) < outletHalf - segW * 0.25)) continue;
+      // 只跳过整段都被出口盖住的墙段；只盖住一半的照样摆（出口排在它前面），不留缝
+      if (gateXs.some((gx) => Math.abs(gx - x) < outletHalf - segW / 2)) continue;
       const y = snap(this.wallFootY(x));
       const frame = variants > 1 ? Math.floor(rng.next() * variants) : undefined;
       this.add.image(x, y, HIGH_WALL.faceId, frame).setOrigin(...originOf(HIGH_WALL.faceId)).setScale(displayScale(this, HIGH_WALL.faceId)).setDepth(ysort(y));
@@ -1865,7 +1867,9 @@ export class GameScene extends Phaser.Scene {
       if (id === HIGH_WALL.outletId) {
         x = snap(cx + Math.cos(a) * rf);
         y = snap(this.wallFootY(x));
-        depth = ysort(y) + 1e-4;
+        // 排在两边被它盖住一半的墙段前面：按它两侧边缘处（圆弧更低）的墙脚算
+        const half = ((ART.get(id)?.frameWidth ?? 0) * s) / 2;
+        depth = ysort(Math.max(this.wallFootY(x - half), this.wallFootY(x + half))) + 1e-4;
       } else {
         const r = ARENA.radius - HIGH_WALL.holeInset;
         x = snap(cx + Math.cos(a) * r);

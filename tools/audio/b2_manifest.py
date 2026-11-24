@@ -21,6 +21,13 @@ PUBLIC = el.ROOT / "public" / "assets"
 STAGED = el.ROOT / "tools" / "audio" / "manifest.staged.json"
 
 
+# 个别编号单独写说明
+NOTES = {
+    "sfx_acid_sizzle": "2026-11-24 新增：骑士站在绿色腐蚀液里的循环音，1.8 秒无缝循环。Jacky 还没听。"
+                       "音量是按响度算的假设值（在游戏里比 sfx_cooldown 低约 5 dB）。",
+}
+
+
 def load(p):
     return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
 
@@ -72,7 +79,7 @@ def build() -> list:
         if meta[sid]["loop"]:
             e["loop"] = True
         e["status"] = "sample"
-        e["note"] = ("Jacky 听过并认可。" if meta[sid]["all_round1"] else "含第二批新出的变体，Jacky 还没听。") + "音量是假设。"
+        e["note"] = NOTES.get(sid) or (("Jacky 听过并认可。" if meta[sid]["all_round1"] else "含第二批新出的变体，Jacky 还没听。") + "音量是假设。")
         assets.append(e)
 
     for v in load(DATA2 / "vo.json") or []:

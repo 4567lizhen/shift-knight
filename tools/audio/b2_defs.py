@@ -111,6 +111,15 @@ SFX = [
     {"file": "cooldown", "id": "sfx_cooldown", "group": "循环音", "what": "锁档冷却的嘶嘶声", "seconds": 3.0, "loop": True,
      "text": "Hot metal cooling down: a steady hiss of steam venting from pipes with faint ticking and crackling of cooling metal, constant intensity."},
 
+    # 2026-11-24 主线新增：骑士站在绿色腐蚀液里的循环音。不能像上面的冷却声（蒸汽嘶嘶），玩家要能分辨。
+    # 循环模式（v2）出的 2 秒候选包络不稳，最后用 v3 出 4 秒连续声、截最平稳的 1.8 秒自己做交叉淡化循环，
+    # 成品是 raw/audio/b2/sfx/acid_sizzle.loop.wav；过程和对比数据见 tools/audio/acid_takes.py。
+    {"file": "acid_sizzle", "id": "sfx_acid_sizzle", "group": "循环音", "what": "站在腐蚀液里：冒泡 + 滋滋 + 细碎的噼啪",
+     "seconds": 1.8, "loop": True, "model": "eleven_text_to_sound_v3",
+     "text": "Close-up of strong acid eating into metal, heard continuously with no pauses: thick wet bubbling and "
+             "gurgling, dense fizzing foam and rapid tiny crackling pops, like a pot at a rolling boil mixed with soda "
+             "fizz. Steady and even from start to finish, no build-up, no fade, no steam or air hiss, no voice."},
+
     # ---- 骑士受伤
     {"file": "player_hurt_1", "id": "sfx_player_hurt", "group": "骑士受伤", "what": "厚甲被砸 + 警示啾声", "seconds": 0.8,
      "text": "A heavily armored knight getting hit: a dull heavy thud on thick armor plating with a short rattling clank and a brief electrical warning chirp. Short, dry, one-shot game damage sound, no voice."},
@@ -148,6 +157,7 @@ SFX_VOLUME = {
     "sfx_hit": 0.6, "sfx_kill_small": 0.6, "sfx_kill_big": 0.8, "sfx_orb": 0.5, "sfx_levelup": 0.8,
     "sfx_upshift": 0.7, "sfx_downshift": 0.6, "sfx_heat_warning": 0.7, "sfx_overheat_boom": 0.9,
     "sfx_engine_loop": 0.25, "sfx_cooldown": 0.4, "sfx_player_hurt": 0.8,
+    "sfx_acid_sizzle": 0.5,  # 按响度算：成品 −18.2 LUFS，冷却声 −11.5 LUFS；0.5 时在游戏里比冷却声（0.4）低约 5 dB
     "sfx_ui_move": 0.4, "sfx_ui_confirm": 0.5,
     "sfx_boar_charge": 0.7, "sfx_mortar_fire": 0.7, "sfx_mortar_land": 0.8,
     "sfx_boss_intro": 0.9, "sfx_boss_flame": 0.8, "sfx_boss_summon": 0.7, "sfx_boss_down": 1.0,

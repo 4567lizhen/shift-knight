@@ -260,6 +260,17 @@
       "note": "含第二批新出的变体，Jacky 还没听。音量是假设。"
     },
     {
+      "id": "sfx_acid_sizzle",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/acid_sizzle"
+      ],
+      "volume": 0.5,
+      "loop": true,
+      "status": "sample",
+      "note": "2026-11-24 新增：骑士站在绿色腐蚀液里的循环音，1.8 秒无缝循环。Jacky 还没听。音量是按响度算的假设值（在游戏里比 sfx_cooldown 低约 5 dB）。"
+    },
+    {
       "id": "sfx_player_hurt",
       "type": "sfx",
       "variants": [

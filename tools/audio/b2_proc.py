@@ -94,10 +94,19 @@ def loop_cut(y: np.ndarray, seconds: float, xfade_ms: float = 20.0) -> tuple[np.
     return body, info
 
 
-def proc_sfx() -> None:
+def proc_sfx(only: str = "") -> None:
+    """only：只处理这一个文件，其余沿用 data2/sfx.json 里已有的结果（不重新编码，免得已提交的文件无故变样）。"""
     cost = ledger_cost()
+    old = {}
+    f_old = DATA / "sfx.json"
+    if only and f_old.exists():
+        old = {r["file"]: r for r in json.loads(f_old.read_text(encoding="utf-8"))}
     rows = []
     for s in D.SFX:
+        if only and s["file"] != only:
+            if s["file"] in old:
+                rows.append(old[s["file"]])
+            continue
         mp3 = RAW / "sfx" / f"{s['file']}.mp3"
         if not mp3.exists():
             print("缺", mp3.name)
@@ -108,7 +117,15 @@ def proc_sfx() -> None:
         y, _ = ff.read(wav)
         raw_len = len(y) / SR
         extra = {}
-        if s.get("loop"):
+        prebuilt = RAW / "sfx" / f"{s['file']}.loop.wav"
+        if s.get("loop") and prebuilt.exists():
+            # 自己截取并交叉淡化好的循环，原样使用
+            y, _ = ff.read(prebuilt)
+            m0 = y[:, 0]
+            extra["loop"] = {"prebuilt": True, "nominal_samples": int(len(y)), "decoded_samples": int(len(y)),
+                             "delay_removed": 0, "wrap_jump": round(abs(float(m0[0] - m0[-1])), 5),
+                             "typical_step_p99": round(float(np.percentile(np.abs(np.diff(m0)), 99)), 5), "xfade_ms": 150.0}
+        elif s.get("loop"):
             y, extra["loop"] = loop_cut(y, s["seconds"])
         else:
             # 短促的打击类音效卡紧开头；长的铺垫型音效（登场、倒下等）开头的小声部分要留着
@@ -124,10 +141,12 @@ def proc_sfx() -> None:
         wav.unlink(missing_ok=True)
         row = {**{k: s[k] for k in ("file", "id", "group", "what")}, "round1": bool(s.get("round1")),
                "loop": bool(s.get("loop")), "seconds": s.get("seconds"), "text": s.get("text"),
-               "model": (D.LOOP_MODEL if s.get("loop") else D.SFX_MODEL),
+               "model": s.get("model") or (D.LOOP_MODEL if s.get("loop") else D.SFX_MODEL),
                "raw_duration_s": round(raw_len, 3), "gain_db": round(g, 2),
                "attack_to_half_peak_ms": round(attack_ms, 1), "peak_at_ms": round(peak_at_ms, 1),
-               "credits": cost.get("b2_sfx_" + s["file"], 0), **extra, **info}
+               "credits": cost.get("b2_sfx_" + s["file"], 0) or sum(v for k, v in cost.items() if k.startswith("b3_sfx_" + s["file"])),
+               **extra, **info}
+        row["loudness"] = ff.loudness(P.WORK / SUB / "sfx" / f"{s['file']}.wav")
         if s.get("loop"):
             for ext in ("ogg", "m4a"):
                 row["decoded_" + ext] = P.decoded_check(y, el.REVIEW / SUB / "sfx" / f"{s['file']}.{ext}")
@@ -271,7 +290,7 @@ if __name__ == "__main__":
     if cmd == "vo":
         proc_vo()
     elif cmd == "sfx":
-        proc_sfx()
+        proc_sfx(arg)
     elif cmd == "boss":
         full = proc_full(arg, "boss_full", None, True)
         save("boss_full.json", full)

@@ -124,20 +124,6 @@ export const BACK_WALL = {
 } as const;
 
 /**
- * 排水沟（tile_px_drain，32×32，叠在地砖上；manifest 的 connections 写每帧连哪几边）：
- * 从正上方的下水道出口往场内铺 down 格，到头分成左右各 side 格，两头是带圆箅子的沟尾。
- */
-export const DRAINS = {
-  /** 2026-11-24 Jacky：排水沟「去掉」（他之前说的「去掉那个管道」就是它）。关掉，不再铺 */
-  enabled: false,
-  id: 'tile_px_drain',
-  down: 3,
-  side: 2,
-  /** 地砖（-10）之上、地面零碎（-9）之下 */
-  depth: -9.5,
-} as const;
-
-/**
  * 天花板水管（ceil_px_long，近景剪影，画在最上层）：每根挂在场地里某一点 F 的正上方 heightPx 处，
  * 按 parallax 倍率跟镜头走（越靠近镜头动得越快），所以屏幕上看起来比 F 更靠外；漏液从破口落到 F（地面层）上，下落轨迹往那里收。
  * 只摆在北边（墙和机械那一带的上空），A3 里水管在画面上沿。位置、高度都是假设。

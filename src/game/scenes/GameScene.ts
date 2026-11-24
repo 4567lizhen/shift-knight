@@ -17,7 +17,7 @@ import { UpgradeBook, type UpgradeChoice } from '../../rules/upgrades';
 import { FEEL } from '../../data/feel';
 import { UI } from '../../data/hud';
 import { ENEMY_ACTIONS, KNIGHT_DIRS, ORB_SPRITE } from '../../data/sprites';
-import { ACID_LOOK, ATMOSPHERE, BACK_WALL, LIQUID, REFLECT, WALL_FOOT, CEILING, DECALS, DEPTH, DRAINS, ENEMY_GLOW, GROUND, HIGH_WALL, LIGHTING, MACHINERY, PIXEL, PROPS, WALL, WALL_GEARS } from '../../data/pixel';
+import { ACID_LOOK, ATMOSPHERE, BACK_WALL, LIQUID, REFLECT, WALL_FOOT, CEILING, DECALS, DEPTH, ENEMY_GLOW, GROUND, HIGH_WALL, LIGHTING, MACHINERY, PIXEL, PROPS, WALL, WALL_GEARS } from '../../data/pixel';
 import { Lighting, snap, ysort } from '../lighting';
 import { Flames } from '../flames';
 import { Atmosphere } from '../atmosphere';
@@ -348,7 +348,6 @@ export class GameScene extends Phaser.Scene {
     this.placeHighWall();
     this.placeBackWall();
     this.placeGears();
-    this.placeDrains();
     this.placeCeiling();
     this.placeRimLights();
     const ext = ARENA.radius + ARENA.wallThickness + ARENA.spawnOutside + 160 + ARENA.gateWidth;
@@ -2099,39 +2098,6 @@ export class GameScene extends Phaser.Scene {
     g.fillStyle(0xffffff, 1).fillPoints(pts, true);
     rt.erase(g);
     g.destroy();
-  }
-
-  /** 排水沟：从正上方的下水道出口往下铺几格，到头分成左右两支，两头是带圆箅子的沟尾 */
-  private placeDrains(): void {
-    const D = DRAINS;
-    if (!D.enabled) return;
-    const conn = ART.get(D.id)?.connections;
-    if (!conn || !this.textures.exists(D.id)) return;
-    const top = this.gates.find((g) => this.gateSprite(g.gate.angle) === this.outletKey);
-    if (!top) return;
-    const s = PIXEL.scale;
-    const t = (ART.get(D.id)?.frameWidth ?? 32) * s;
-    const x0 = snap(WORLD.cx + Math.cos(top.gate.angle) * (ARENA.radius + HIGH_WALL.footOut));
-    const y0 = snap(this.wallFootY(x0) - t * 0.25);
-    const N = 1;
-    const E = 2;
-    const S = 4;
-    const W = 8;
-    const put = (col: number, row: number, c: number) => {
-      const f = conn.indexOf(c);
-      if (f < 0) return;
-      this.add.image(x0 + col * t, y0 + row * t, D.id, f).setOrigin(0.5, 0).setScale(s).setDepth(D.depth);
-    };
-    for (let r = 0; r < D.down; r++) put(0, r, N + S);
-    put(0, D.down, N + E + W);
-    // 两支往外走，到头拐下去一格，停在只有沟头的那帧（带方块箅子的整块和周围小石板对不上，美术会话 2026-11-24）
-    for (let i = 1; i <= D.side; i++) {
-      const end = i === D.side;
-      put(i, D.down, end ? W + S : E + W);
-      put(-i, D.down, end ? E + S : E + W);
-    }
-    put(D.side, D.down + 1, N);
-    put(-D.side, D.down + 1, N);
   }
 
   /**

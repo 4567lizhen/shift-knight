@@ -23,6 +23,8 @@ export const FEEL = {
     overheat: 0.85,
     bossHit: 0.05,
     bossDeath: 1,
+    /** 踩进腐蚀液那一下（假设） */
+    acidEnter: 0.12,
   },
   /** 方向性推镜 px */
   kick: {

@@ -4,7 +4,7 @@ import { ARENA, WORLD } from '../data/balance';
 import { COLORS } from '../data/placeholders';
 import { Hitstop, SlowMo, TraumaShake } from '../rules/feel';
 import { settings } from './settings';
-import { PIXEL } from '../data/pixel';
+import { LIGHTING, PIXEL } from '../data/pixel';
 import { PixelLayer } from './pixelLayer';
 import { DEBRIS } from '../data/sprites';
 
@@ -41,6 +41,8 @@ export class FeelDirector {
   private readonly debrisPx: Phaser.GameObjects.Particles.ParticleEmitter | null;
   private readonly debrisFrames: number[];
   private readonly dust: Phaser.GameObjects.Particles.ParticleEmitter;
+  /** 腐蚀液冒的绿烟：画在光照图上面，自己发光 */
+  private readonly fizzer: Phaser.GameObjects.Particles.ParticleEmitter;
   private readonly markG: Phaser.GameObjects.Graphics;
   private readonly markLayer: PixelLayer;
   private readonly marks: HitMark[] = [];
@@ -96,6 +98,17 @@ export class FeelDirector {
       tint: 0x8a8370,
     }).setDepth(4);
 
+    this.fizzer = scene.add.particles(0, 0, 'spark', {
+      emitting: false,
+      speed: { min: 20, max: 70 },
+      angle: { min: 240, max: 300 },
+      lifespan: { min: 260, max: 520 },
+      scale: { start: 0.6, end: 1.4 },
+      alpha: { start: 0.55, end: 0 },
+      tint: COLORS.toxic,
+      blendMode: Phaser.BlendModes.ADD,
+    }).setDepth(LIGHTING.depth + 1);
+
     this.markG = scene.add.graphics().setDepth(27);
     this.markLayer = new PixelLayer(scene, this.markG, 27);
   }
@@ -119,6 +132,7 @@ export class FeelDirector {
     this.sparks.timeScale = ts;
     this.debris.timeScale = ts;
     this.dust.timeScale = ts;
+    this.fizzer.timeScale = ts;
     return dt;
   }
 
@@ -232,6 +246,12 @@ export class FeelDirector {
   burst(x: number, y: number, n: number, colors: number[]): void {
     this.sparks.setConfig({ ...this.sparksBase(), speed: { min: 200, max: 900 }, lifespan: { min: 180, max: 520 }, scale: { start: 1.3, end: 0 }, color: colors, angle: { min: 0, max: 360 } });
     this.sparks.explode(n, x, y);
+  }
+
+  /** 腐蚀液：脚下冒绿烟（n 缕，占粒子预算） */
+  fizz(x: number, y: number, n: number, spread = 16): void {
+    const k = this.take(n);
+    for (let i = 0; i < k; i++) this.fizzer.emitParticleAt(x + (Math.random() * 2 - 1) * spread, y + (Math.random() * 2 - 1) * spread * 0.5, 1);
   }
 
   /** 死亡碎屑 + 地面残骸（残留物：Vlambeer 的 permanence） */

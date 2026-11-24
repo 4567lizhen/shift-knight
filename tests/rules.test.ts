@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ARENA, ENEMIES, GEARS, HEAT, SPAWN } from '../src/data/balance';
+import { ACID, ARENA, ENEMIES, GEARS, HEAT, SPAWN } from '../src/data/balance';
 import { clampToCircle, gateSpawnPoint, makeGates, pickGate } from '../src/rules/arena';
 import { Hitstop, SlowMo, TraumaShake, smoothNoise } from '../src/rules/feel';
 import { Drivetrain } from '../src/rules/drivetrain';
@@ -11,6 +11,7 @@ import { UpgradeBook, UPGRADES } from '../src/rules/upgrades';
 import { Rng } from '../src/rules/rng';
 import { SpatialGrid } from '../src/rules/spatialGrid';
 import { SpawnDirector } from '../src/rules/spawn';
+import { Corrosion, acidAt, inAcid, layoutAcid, type AcidLayout } from '../src/rules/acid';
 
 function run(dt: Drivetrain, seconds: number, step = 1 / 60) {
   const events = [];
@@ -335,5 +336,70 @@ describe('SpawnDirector：逐渐退场', () => {
     expect(d.weightAt('cog_rat', 0)).toBe(10);
     expect(d.weightAt('cog_rat', 500)).toBe(10);
     expect(d.weightAt('rivet_goblin', 59)).toBe(0);
+  });
+});
+
+describe('腐蚀液', () => {
+  const gates = makeGates(0, 0);
+  const layout: AcidLayout = {
+    cx: 0,
+    cy: 0,
+    arenaRadius: ARENA.radius,
+    count: ACID.count,
+    ring: ACID.ring,
+    centerClear: ACID.centerClear,
+    wallClear: ACID.wallClear,
+    gateAngles: gates.map((g) => g.angle),
+    gateClearRad: ACID.gateClearDeg * DEG,
+    minGap: ACID.minGap,
+    size: ACID.size,
+    squash: ACID.squash,
+    blobs: ACID.blobs,
+  };
+
+  it('同一个种子摆出同一个布局，摆得下就摆满', () => {
+    const a = layoutAcid(new Rng(ACID.seed), layout);
+    const b = layoutAcid(new Rng(ACID.seed), layout);
+    expect(a).toEqual(b);
+    expect(a.length).toBe(ACID.count);
+  });
+
+  it('避开开局位置、墙和出入口，两摊之间留空', () => {
+    for (const seed of [1, 2, 3, ACID.seed]) {
+      const pools = layoutAcid(new Rng(seed), layout);
+      for (const p of pools) {
+        const d = Math.hypot(p.x, p.y);
+        expect(d - p.reach).toBeGreaterThanOrEqual(ACID.centerClear);
+        expect(d + p.reach).toBeLessThanOrEqual(ARENA.radius - ACID.wallClear);
+        const a = Math.atan2(p.y, p.x);
+        for (const g of gates) expect(Math.abs(wrapAngle(a - g.angle))).toBeGreaterThanOrEqual(ACID.gateClearDeg * DEG);
+        for (const q of pools) if (q !== p) expect(Math.hypot(p.x - q.x, p.y - q.y)).toBeGreaterThanOrEqual(p.reach + q.reach + ACID.minGap);
+      }
+      // 开局站的位置不在任何一摊里
+      expect(acidAt(pools, 0, 0)).toBeNull();
+    }
+  });
+
+  it('椭圆判定：中心算、横向边缘外不算；擦边（缩进以内）不算', () => {
+    const p = { x: 0, y: 0, reach: 100, blobs: [{ x: 0, y: 0, rx: 100, ry: 50 }] };
+    expect(inAcid(p, 0, 0)).toBe(true);
+    expect(inAcid(p, 95, 0)).toBe(true);
+    expect(inAcid(p, 0, 60)).toBe(false); // 纵向更扁
+    expect(inAcid(p, 105, 0)).toBe(false);
+    expect(inAcid(p, 95, 0, 10)).toBe(false);
+    expect(inAcid(p, 85, 0, 10)).toBe(true);
+  });
+
+  it('站在里面按秒掉血，踩进去只报一次', () => {
+    const c = new Corrosion(10);
+    expect(c.update(0.5, false)).toEqual({ damage: 0, entered: false });
+    const first = c.update(0.5, true);
+    expect(first.entered).toBe(true);
+    expect(first.damage).toBeCloseTo(5);
+    const second = c.update(0.25, true);
+    expect(second.entered).toBe(false);
+    expect(second.damage).toBeCloseTo(2.5);
+    expect(c.update(0.1, false).damage).toBe(0);
+    expect(c.update(0.1, true).entered).toBe(true);
   });
 });

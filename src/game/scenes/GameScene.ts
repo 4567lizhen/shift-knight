@@ -1,9 +1,10 @@
 import Phaser from 'phaser';
 import {
-  ARENA, BOSS, CHARGER, ELITE, ENEMIES, GEARS, OVERHEAT, PLAYER, RANGED, SHIFT, WORLD,
+  ACID, ARENA, BOSS, CHARGER, ELITE, ENEMIES, GEARS, OVERHEAT, PLAYER, RANGED, SHIFT, WORLD,
   type AttackSpec, type EnemyId, type EnemySpec,
 } from '../../data/balance';
 import { COLORS, ENEMY_TEXTURE } from '../../data/placeholders';
+import { Corrosion, acidAt, layoutAcid, type AcidPool } from '../../rules/acid';
 import { clampToCircle, gateSpawnPoint, makeGates, pickGate, type Gate } from '../../rules/arena';
 import { Drivetrain } from '../../rules/drivetrain';
 import { DEG, TAU, facingSector, inSector, steer, wrapAngle } from '../../rules/geometry';
@@ -15,7 +16,7 @@ import { baseStats, type PlayerStats } from '../../rules/stats';
 import { UpgradeBook, type UpgradeChoice } from '../../rules/upgrades';
 import { FEEL } from '../../data/feel';
 import { ENEMY_ACTIONS, KNIGHT_DIRS, ORB_SPRITE } from '../../data/sprites';
-import { DEPTH, GROUND, LIGHTING, PIXEL, PROPS, WALL } from '../../data/pixel';
+import { ACID_LOOK, DEPTH, GROUND, LIGHTING, PIXEL, PROPS, WALL } from '../../data/pixel';
 import { Lighting, snap, ysort } from '../lighting';
 import { Flames } from '../flames';
 import { PixelLayer, bakePixel } from '../pixelLayer';
@@ -177,6 +178,12 @@ export class GameScene extends Phaser.Scene {
   private hazards: Hazard[] = [];
   private boss: BossBrain | null = null;
   private gates: GateState[] = [];
+  /** 地上的腐蚀液（固定布局）、冒的泡、每摊下一个泡的倒计时 */
+  private acid: AcidPool[] = [];
+  private corrosion!: Corrosion;
+  private bubbles: { x: number; y: number; r: number; t: number }[] = [];
+  private bubbleT: number[] = [];
+  private fizzT = 0;
   /** 代码画的图形落到像素格上（见 PixelLayer） */
   private groundLayer!: PixelLayer;
   private fxLayer!: PixelLayer;
@@ -248,6 +255,25 @@ export class GameScene extends Phaser.Scene {
     this.ky = WORLD.cy;
     this.heading = -Math.PI / 2;
     this.gates = makeGates(WORLD.cx, WORLD.cy).map((gate) => ({ gate, queue: [], warnT: 0, releaseT: 0, glow: 0 }));
+    this.acid = layoutAcid(new Rng(ACID.seed), {
+      cx: WORLD.cx,
+      cy: WORLD.cy,
+      arenaRadius: ARENA.radius,
+      count: ACID.count,
+      ring: ACID.ring,
+      centerClear: ACID.centerClear,
+      wallClear: ACID.wallClear,
+      gateAngles: this.gates.map((s) => s.gate.angle),
+      gateClearRad: ACID.gateClearDeg * DEG,
+      minGap: ACID.minGap,
+      size: ACID.size,
+      squash: ACID.squash,
+      blobs: ACID.blobs,
+    });
+    this.corrosion = new Corrosion(ACID.dps);
+    this.bubbles = [];
+    this.bubbleT = this.acid.map(() => Math.random());
+    this.fizzT = 0;
 
     // 场外：暗色碎石地；场内：石板地（圆形遮罩）
     // 场外地面往外多铺一屏：镜头前置 + 震屏时会看到世界边界以外
@@ -260,6 +286,7 @@ export class GameScene extends Phaser.Scene {
       .setTileScale(displayScale(this, 'tile_ground_stone'))
       .setDepth(-10);
     floor.setMask(maskShape.createGeometryMask());
+    this.drawAcid();
     this.scatterProps();
     this.groundG = this.add.graphics().setDepth(-5);
     this.groundLayer = new PixelLayer(this, this.groundG, -5);
@@ -331,6 +358,8 @@ export class GameScene extends Phaser.Scene {
     this.elapsed += dt;
 
     this.updateKnight(dt);
+    this.updateAcid(dt);
+    if (this.ended) return;
     this.rebuildGrid();
     this.updateEnemies(dt);
     if (this.boss) this.updateBoss(dt);
@@ -915,6 +944,79 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  // ———————————————————————————— 腐蚀液 ————————————————————————————
+
+  /** 腐蚀液：一摊摊椭圆叠起来，画一次烤成像素贴图（美术会话出了地牢版的图再换） */
+  private drawAcid(): void {
+    if (this.acid.length === 0) return;
+    const L = ACID_LOOK;
+    const g = this.add.graphics();
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let x1 = -Infinity;
+    let y1 = -Infinity;
+    for (const p of this.acid) {
+      x0 = Math.min(x0, p.x - p.reach - L.rimWidth);
+      y0 = Math.min(y0, p.y - p.reach - L.rimWidth);
+      x1 = Math.max(x1, p.x + p.reach + L.rimWidth);
+      y1 = Math.max(y1, p.y + p.reach + L.rimWidth);
+      g.fillStyle(L.rimColor);
+      for (const b of p.blobs) g.fillEllipse(b.x, b.y + L.rimWidth * 0.3, (b.rx + L.rimWidth) * 2, (b.ry + L.rimWidth * ACID.squash) * 2);
+      g.fillStyle(L.bodyColor);
+      for (const b of p.blobs) g.fillEllipse(b.x, b.y, b.rx * 2, b.ry * 2);
+      g.fillStyle(L.coreColor);
+      for (const b of p.blobs) g.fillEllipse(b.x, b.y, b.rx * 2 * L.coreScale, b.ry * 2 * L.coreScale);
+      const m = p.blobs[0];
+      g.fillStyle(L.glintColor);
+      g.fillEllipse(m.x - m.rx * 0.35, m.y - m.ry * 0.35, m.rx * 0.3, m.ry * 0.16);
+    }
+    bakePixel(this, g, x0, y0, x1 - x0, y1 - y0, L.depth);
+  }
+
+  /** 骑士站在腐蚀液里持续掉血（不吃无敌时间，也不给无敌时间）；怪不受影响。顺带冒泡 */
+  private updateAcid(dt: number): void {
+    const L = ACID_LOOK;
+    const inside = !this.winning && acidAt(this.acid, this.kx, this.ky, ACID.edgeInset) !== null;
+    const r = this.corrosion.update(dt, inside);
+    if (r.entered) {
+      this.feel.fizz(this.kx, this.ky, L.splash, 30);
+      this.feel.trauma(FEEL.trauma.acidEnter);
+      this.audio.sfx('sfx_player_hurt', { volume: 0.5 });
+    }
+    this.audio.setLoop('sfx_acid_sizzle', inside);
+    if (inside) {
+      this.fizzT += dt * L.fizzPerSec;
+      const n = Math.floor(this.fizzT);
+      this.fizzT -= n;
+      if (n > 0) this.feel.fizz(this.kx, this.ky, n);
+      this.knight.setTint(Math.floor(this.elapsed * L.tintHz * 2) % 2 === 0 ? L.tint : 0xffffff);
+      if (!DEBUG.god) {
+        this.hp -= r.damage;
+        if (this.hp <= 0) this.endRun(false);
+      }
+    } else if (r.damage === 0 && this.knight.isTinted) {
+      this.knight.clearTint();
+    }
+
+    // 冒泡：只给镜头附近的几摊
+    const near2 = LIGHTING.cullDistance * LIGHTING.cullDistance;
+    for (let i = 0; i < this.acid.length; i++) {
+      const p = this.acid[i];
+      if ((p.x - this.kx) ** 2 + (p.y - this.ky) ** 2 > near2) continue;
+      this.bubbleT[i] -= dt;
+      if (this.bubbleT[i] > 0) continue;
+      this.bubbleT[i] = Phaser.Math.FloatBetween(...L.bubbleEverySec);
+      const b = p.blobs[Math.floor(Math.random() * p.blobs.length)];
+      const a = Math.random() * TAU;
+      const d = Math.sqrt(Math.random()) * 0.7;
+      this.bubbles.push({ x: b.x + Math.cos(a) * b.rx * d, y: b.y + Math.sin(a) * b.ry * d, r: Phaser.Math.FloatBetween(...L.bubbleRadius), t: 0 });
+    }
+    for (let i = this.bubbles.length - 1; i >= 0; i--) {
+      this.bubbles[i].t += dt;
+      if (this.bubbles[i].t >= L.bubbleLife) this.bubbles.splice(i, 1);
+    }
+  }
+
   // ———————————————————————————— 能量球 ————————————————————————————
 
   private dropOrb(x: number, y: number, value: number): void {
@@ -1163,6 +1265,13 @@ export class GameScene extends Phaser.Scene {
     g.clear();
     gg.clear();
 
+    // 腐蚀液冒泡：一圈慢慢胀大、变淡
+    for (const b of this.bubbles) {
+      const p = b.t / ACID_LOOK.bubbleLife;
+      const r = b.r * (0.4 + 0.6 * p);
+      gg.lineStyle(2, ACID_LOOK.glintColor, 0.8 * (1 - p)).strokeEllipse(b.x, b.y, r * 2, r * 2 * ACID.squash);
+    }
+
     // 出入口亮起：毒绿色 = 有怪要进来
     for (const s of this.gates) {
       if (s.glow <= 0) continue;
@@ -1333,6 +1442,7 @@ export class GameScene extends Phaser.Scene {
       const x = snap(WORLD.cx + Math.cos(a) * rr);
       const y = snap(WORLD.cy + Math.sin(a) * rr);
       if (placed.some((p) => (p.x - x) ** 2 + (p.y - y) ** 2 < gap2)) continue;
+      if (this.acid.some((p) => Math.hypot(p.x - x, p.y - y) < p.reach + PROPS.acidClear)) continue;
       placed.push({ x, y });
       const id = ids[Math.floor(rng.next() * ids.length)];
       const flip = rng.next() < 0.5;
@@ -1363,6 +1473,11 @@ export class GameScene extends Phaser.Scene {
       L.add(this.kx - Math.cos(this.heading) * F.back, this.ky - Math.sin(this.heading) * F.back + F.lift, this.flameLight, this.heatColor(), F.lightIntensity);
     }
     for (const p of this.propLights) L.add(p.x, p.y, p.r, p.color);
+    const A = ACID_LOOK.light;
+    for (let i = 0; i < this.acid.length; i++) {
+      const p = this.acid[i];
+      L.add(p.x, p.y, p.reach * A.radiusMul, COLORS.toxic, A.intensity * (1 + A.flicker * Math.sin(this.elapsed * TAU * A.flickerHz + i * 1.7)));
+    }
     for (const s of this.gates) {
       if (s.glow <= 0) continue;
       const a = s.gate.angle;

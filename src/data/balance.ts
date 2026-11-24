@@ -161,6 +161,29 @@ export const SPAWN = {
   ringPadding: 80,
 };
 
+/**
+ * 地上的绿色腐蚀液（Jacky 2026-11-24：地牢地板上有绿色腐蚀液、散发幽光；问他会不会伤人，答「会」）。
+ * 只伤骑士，怪不受影响（提议：怪身上的改造件也是这种毒绿，是同一种东西，待 Jacky 确认）。
+ * 用固定种子，每局同一个布局，像关卡地形。下面的数全是假设，没试玩过。
+ */
+export const ACID = {
+  seed: 21,
+  count: 10,
+  ring: [0.3, 0.85] as [number, number],
+  centerClear: 450,
+  wallClear: 120,
+  gateClearDeg: 18,
+  minGap: 260,
+  /** 主椭圆横向半径 px */
+  size: [70, 130] as [number, number],
+  squash: 0.55,
+  blobs: [1, 3] as [number, number],
+  /** 站在里面每秒掉多少血：1 档横穿一大摊约 1.5 秒 ≈ 15 血，4 档约 0.6 秒 ≈ 6 血（档位高 = 过得快 = 伤得少） */
+  dps: 10,
+  /** 边缘往里缩这么多才算踩进去：擦边不扣血 */
+  edgeInset: 10,
+};
+
 export const BOSS = {
   appearAt: 540,
   hp: 3000,

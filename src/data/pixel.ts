@@ -60,6 +60,36 @@ export const PROPS = {
   ring: [0.3, 0.93] as [number, number],
   /** 不摆的道具。路灯：Jacky 2026-11-24 说地牢里不该有路灯 */
   exclude: ['prop_px_lamp'] as readonly string[],
+  /** 离腐蚀液边缘至少这么远（屏幕像素），道具不泡在液里 */
+  acidClear: 50,
+} as const;
+
+/**
+ * 腐蚀液的样子（玩法数值在 balance.ts 的 ACID）。现在是代码画的占位，美术会话出了地牢版的图再换。
+ * 颜色用毒绿：跟怪身上的改造件、出入口来怪的光是同一种东西（提议，待 Jacky 确认）。
+ */
+export const ACID_LOOK = {
+  /** 地砖（-10）之上、地面图层（-5）和怪物残骸之下 */
+  depth: -8,
+  /** 都是不透明色（叠在一起的椭圆不会叠深）：外圈暗边 → 液面 → 中间亮的一块 → 左上一点反光（光从左上来） */
+  rimColor: 0x16290f,
+  rimWidth: 8,
+  bodyColor: 0x2c6e1d,
+  coreColor: 0x4fb52f,
+  coreScale: 0.45,
+  glintColor: 0xd8ffc8,
+  /** 一摊发一盏绿光：半径 = 外接圆 × radiusMul，亮度带一点慢慢的起伏 */
+  light: { radiusMul: 1.6, intensity: 0.55, flicker: 0.15, flickerHz: 0.35 },
+  /** 冒泡：每摊每隔这么多秒冒一个，泡的半径 */
+  bubbleEverySec: [0.35, 1.1] as [number, number],
+  bubbleRadius: [5, 12] as [number, number],
+  bubbleLife: 0.5,
+  /** 骑士站在里面：脚下每秒冒几缕烟；踩进去那一下溅多少 */
+  fizzPerSec: 30,
+  splash: 10,
+  /** 站在里面时骑士身上的绿色闪烁（每秒几次） */
+  tint: 0x9cff7a,
+  tintHz: 8,
 } as const;
 
 /**

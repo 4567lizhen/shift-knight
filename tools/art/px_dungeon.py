@@ -132,7 +132,107 @@ def do_orb_big(s, n='2'):
     return {'files': got}
 
 
-STEPS = {'orb_big': (2, do_orb_big), 'floor': (25, do_floor), 'acid': (15, do_acid), 'decals': (4, do_decals), 'wall': (2, do_wall),
+# ---------------------------------------------------------------- 风格定稿 A3 之后的第一批（2026-11-24）
+CONCEPT = PR.P.ROOT / 'raw' / 'art' / 'concept' / 'target'
+
+
+def _b64(path, size=None):
+    import base64
+    import io
+    from PIL import Image
+    im = Image.open(path).convert('RGBA')
+    if size and im.size != size:   # 起始图放进目标画布正中，四周透明
+        c = Image.new('RGBA', size, (0, 0, 0, 0))
+        c.alpha_composite(im, ((size[0] - im.width) // 2, (size[1] - im.height) // 2))
+        im = c
+    buf = io.BytesIO()
+    im.save(buf, 'PNG')
+    return {'type': 'base64', 'base64': base64.b64encode(buf.getvalue()).decode(), 'format': 'png'}
+
+
+def mapobj2(name, desc, w, h, seed, view='high top-down', init=None, strength=300, shading='medium shading'):
+    """map-objects，可带起始图（A3 定稿里抠的那块），1 次。"""
+    import base64
+    body = {'description': desc, 'image_size': {'width': w, 'height': h}, 'view': view,
+            'outline': 'single color outline', 'shading': shading, 'detail': 'high detail', 'seed': seed}
+    if init:
+        body['init_image'] = _b64(init, (w, h))
+        body['init_image_strength'] = strength
+    r = P.call('POST', '/map-objects', body)
+    P.log_usage('/map-objects', body, r, name)
+    j = P.wait_job(r['background_job_id'], quiet=True)
+    img = (j.get('last_response') or {}).get('image')
+    if j.get('status') != 'completed' or not isinstance(img, str):
+        print('失败', name, json.dumps(j.get('last_response'), ensure_ascii=False)[:300])
+        return None
+    p = PR.OUT / 'img' / f'{name}.png'
+    p.write_bytes(base64.b64decode(img))
+    print('  ', name, '→', p.name, flush=True)
+    return p
+
+
+A3 = {  # 名字: (宽, 高, 视角, 起始图, 描述)
+    'a3_wallface': (256, 96, 'high top-down', None,
+                    'a long straight tall dungeon wall seen from the front, dark old stone blocks at the bottom, big riveted rusty '
+                    'iron plates above, one thick horizontal rusty pipe running along it, grime and a little moss, identical '
+                    'vertical riveted iron pilasters at exactly regular intervals, very dark and gloomy, no doors, no lamps'),
+    'a3_outlet':   (96, 96, 'high top-down', 'a3_crop_outlet_l.png',
+                    'a big round sewer pipe outlet built into a dark dungeon wall, thick riveted rusty iron ring, broken rusty bars '
+                    'hanging in the opening, pitch dark inside with a faint toxic green glow, a thin trickle of murky water '
+                    'pouring out of the bottom, empty, no creatures'),
+    # 第一次的出口用了 A3 抠图当起始图，出来连背景方块和里面的哥布林一起画了，不能用；这两条只用文字
+    'a3_outlet_b': (96, 96, 'high top-down', None,
+                    'a big round sewer pipe outlet in a wall, seen from the front: a thick round riveted rusty iron ring, a few '
+                    'broken rusty bars hanging down inside the opening, pitch black inside with a faint toxic green glow, '
+                    'a thin trickle of murky water spilling from the bottom lip, nothing else, empty'),
+    'a3_outlet_c': (96, 96, 'high top-down', None,
+                    'a round sewer tunnel mouth in a dungeon wall, seen from the front, heavy riveted iron collar, bent broken '
+                    'grate bars, dark inside with a dim toxic green glow, slime dripping, empty, no creatures'),
+    'a3_wallplates': (256, 64, 'high top-down', None,
+                      'a long straight low dungeon wall seen from the front made of big dark riveted rusty iron plates bolted '
+                      'over old stone, identical vertical iron braces at exactly regular intervals, grime streaks, very dark'),
+    'a3_hole':     (80, 64, 'high top-down', None,
+                    'a round sewer opening in a wet stone dungeon floor seen from above, rusty riveted iron rim, two broken grate '
+                    'bars, pitch dark inside with a faint toxic green glow deep down, wet dark stones around it'),
+    'a3_pipe_v':   (40, 128, 'high top-down', None,
+                    'a tall vertical thick rusty iron pipe with riveted flange joints and a small valve, standing against a wall'),
+    'a3_pipe_elbow': (96, 96, 'high top-down', None,
+                      'a thick rusty iron pipe coming down and bending 90 degrees to run sideways, riveted flange joints'),
+    'a3_piston':   (64, 128, 'high top-down', None,
+                    'a big rusty iron steam piston machine standing upright, a riveted cylinder with a thick shiny rod, '
+                    'bolted base plate'),
+    'a3_chain':    (32, 128, 'high top-down', None, 'a heavy rusty iron chain hanging straight down, big links'),
+    'a3_box':      (96, 64, 'high top-down', None,
+                    'a big riveted rusty iron machine housing box with bolted plates and a small pressure gauge, dark and old'),
+}
+
+A3_GEARS = {  # Pixen 正面齿轮
+    'a3_gear_huge': (160, 'a huge old rusty iron cog wheel seen straight from the front, perfectly round, 24 identical square '
+                          'teeth evenly spaced, an inner ring, eight straight spokes, a big round hub with bolts, rivets on the rim, '
+                          'flat colors, no background, no shadow'),
+    'a3_gear_mid':  (112, 'a big old rusty iron cog wheel seen straight from the front, perfectly round, 18 identical square '
+                          'teeth evenly spaced, six straight spokes, a round hub with bolts, flat colors, no background, no shadow'),
+}
+
+
+def do_a3(s, *names):
+    got = {}
+    for i, n in enumerate(names or A3):
+        w, h, view, init, desc = A3[n]
+        p = mapobj2(n, desc, w, h, seed=5000 + i, view=view, init=(CONCEPT / init) if init else None)
+        got[n] = p.name if p else None
+    return {'a3': got}
+
+
+def do_a3_gears(s, *names):
+    got = {}
+    for i, n in enumerate(names or A3_GEARS):
+        size, desc = A3_GEARS[n]
+        got[n] = PR.pixen(n, desc, size, size, seed=5100 + i, outline='single color black outline', view='side').name
+    return {'gears': got}
+
+
+STEPS = {'a3': (10, do_a3), 'a3_gears': (4, do_a3_gears), 'orb_big': (2, do_orb_big), 'floor': (25, do_floor), 'acid': (15, do_acid), 'decals': (4, do_decals), 'wall': (2, do_wall),
          'gears': (2, do_gears), 'arch': (2, do_arch)}
 
 if __name__ == '__main__':

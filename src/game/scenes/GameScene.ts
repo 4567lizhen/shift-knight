@@ -17,7 +17,7 @@ import { UpgradeBook, type UpgradeChoice } from '../../rules/upgrades';
 import { FEEL } from '../../data/feel';
 import { UI } from '../../data/hud';
 import { ENEMY_ACTIONS, KNIGHT_DIRS, ORB_SPRITE } from '../../data/sprites';
-import { ACID_LOOK, DECALS, DEPTH, ENEMY_GLOW, GROUND, LIGHTING, PIXEL, PROPS, WALL, WALL_GEARS } from '../../data/pixel';
+import { ACID_LOOK, DECALS, DEPTH, ENEMY_GLOW, GROUND, HIGH_WALL, LIGHTING, MACHINERY, PIXEL, PROPS, WALL, WALL_GEARS } from '../../data/pixel';
 import { Lighting, snap, ysort } from '../lighting';
 import { Flames } from '../flames';
 import { Atmosphere } from '../atmosphere';
@@ -297,11 +297,14 @@ export class GameScene extends Phaser.Scene {
     this.add.rectangle(-pad, -pad, WORLD.width + pad * 2, WORLD.height + pad * 2, COLORS.outside).setOrigin(0).setDepth(-12);
     const maskShape = this.make.graphics({ x: 0, y: 0 }, false);
     maskShape.fillStyle(0xffffff).fillCircle(WORLD.cx, WORLD.cy, ARENA.radius + 4);
-    const floor = this.makePixelFloor() ?? this.add.tileSprite(0, 0, WORLD.width, WORLD.height, 'tile_ground_stone')
-      .setOrigin(0, 0)
-      .setTileScale(displayScale(this, 'tile_ground_stone'))
-      .setDepth(-10);
-    floor.setMask(maskShape.createGeometryMask());
+    // 像素地面自己按美术像素裁成圆（完美像素）；退回旧地面时才用屏幕分辨率的遮罩
+    if (!this.makePixelFloor()) {
+      this.add.tileSprite(0, 0, WORLD.width, WORLD.height, 'tile_ground_stone')
+        .setOrigin(0, 0)
+        .setTileScale(displayScale(this, 'tile_ground_stone'))
+        .setDepth(-10)
+        .setMask(maskShape.createGeometryMask());
+    }
     this.drawAcid();
     this.scatterDecals();
     this.scatterProps();
@@ -312,6 +315,7 @@ export class GameScene extends Phaser.Scene {
     const wall = this.add.graphics();
     this.drawWalls(under, wall);
     this.placeWallSprites();
+    this.placeHighWall();
     this.placeGears();
     const ext = ARENA.radius + ARENA.wallThickness + ARENA.spawnOutside + 160 + ARENA.gateWidth;
     bakePixel(this, under, WORLD.cx - ext, WORLD.cy - ext, ext * 2, ext * 2, -11);
@@ -846,6 +850,8 @@ export class GameScene extends Phaser.Scene {
         jx = (Math.floor(this.elapsed * 1000 + e.jitterT * 1000) % 2 === 0 ? 1 : -1) * amp;
       }
       e.sprite.setPosition(snap(e.x + jx), snap(e.y)).setDepth(ysort(e.y));
+      // 从北边下水道出口进场的怪：还在高墙后面时藏起来，走出出口才看得见
+      e.sprite.setVisible(!(e.entering && this.behindHighWall(e.x, e.y)));
       e.sprite.setFlipX(this.kx < e.x);
       if (e.actionT > 0) {
         e.actionT -= dt;
@@ -1568,6 +1574,12 @@ export class GameScene extends Phaser.Scene {
       }
     }
     rt.endDraw();
+    // 裁成圆：在贴图里（1 格 = 1 个美术像素）擦掉圆外面，边缘落在美术像素格上
+    const ring = this.make.graphics({ x: 0, y: 0 }, false);
+    const lw = 2000;
+    ring.lineStyle(lw, 0xffffff, 1).strokeCircle((WORLD.cx - x0) / s, (WORLD.cy - y0) / s, (ARENA.radius + 4) / s + lw / 2);
+    rt.erase(ring);
+    ring.destroy();
     return rt;
   }
 
@@ -1703,8 +1715,10 @@ export class GameScene extends Phaser.Scene {
       // 步长比段宽少 1 格，弧上相邻两段稍微叠一点，不留缝
       const step = (segW - 1) / footR;
       const rng = new Rng(WALL.seed);
+      const high = this.hasHighWall() ? HIGH_WALL.spanDeg * DEG : -1;
       for (let a = 0; a < TAU; a += step) {
         if (this.gates.some((g) => Math.abs(wrapAngle(a - g.gate.angle)) < halfGap + step * 0.5)) continue;
+        if (Math.abs(wrapAngle(a + Math.PI / 2)) < high) continue;
         rt.stamp(WALL.blockId, Math.floor(rng.next() * frames), ox + Math.cos(a) * footR, oy + Math.sin(a) * footR, {
           rotation: a + Math.PI / 2,
           originX: 0.5,
@@ -1716,6 +1730,7 @@ export class GameScene extends Phaser.Scene {
     if (arches) {
       const l = ART.get(WALL.gateId)?.light;
       for (const g of this.gates) {
+        if (this.gateSprite(g.gate.angle)) continue;
         const a = g.gate.angle;
         const rot = a + Math.PI / 2;
         rt.stamp(WALL.gateId, undefined, ox + Math.cos(a) * footR, oy + Math.sin(a) * footR, { rotation: rot, originX: 0.5, originY: 1, skipBatch: true });
@@ -1735,46 +1750,135 @@ export class GameScene extends Phaser.Scene {
     rt.endDraw();
   }
 
-  /** 墙上的大齿轮：北半边墙后面，大小两个咬在一起（小的倒着转、转得快）。记下每组的咬合点，给火花、响声、灯用。没有图就不摆 */
-  private placeGears(): void {
-    this.gearSpots = [];
-    const G = WALL_GEARS;
-    if (!this.textures.exists(G.bigId)) return;
+  private hasHighWall(): boolean {
+    return this.textures.exists(HIGH_WALL.faceId);
+  }
+
+  /** 这个出入口用哪张图：北边（高墙范围内）是墙上的下水道出口，南边是地上的下水道口；没有图返回 null（退回拱门） */
+  private gateSprite(angle: number): string | null {
+    if (!this.hasHighWall()) return null;
+    const north = Math.abs(wrapAngle(angle + Math.PI / 2)) < HIGH_WALL.spanDeg * DEG;
+    const id = north ? HIGH_WALL.outletId : HIGH_WALL.holeId;
+    return this.textures.exists(id) ? id : null;
+  }
+
+  /** 这个点在北半圈高墙后面（墙外）吗 */
+  private behindHighWall(x: number, y: number): boolean {
+    if (!this.hasHighWall() || y >= WORLD.cy) return false;
+    const rf = ARENA.radius + HIGH_WALL.footOut;
+    if (Math.abs(x - WORLD.cx) > rf * Math.sin(HIGH_WALL.spanDeg * DEG)) return false;
+    return y < this.wallFootY(x) - 2;
+  }
+
+  /** 北半圈墙脚（墙段底边）在 x 处的 y */
+  private wallFootY(x: number): number {
+    const rf = ARENA.radius + HIGH_WALL.footOut;
+    const dx = Math.min(Math.abs(x - WORLD.cx), rf);
+    return WORLD.cy - Math.sqrt(rf * rf - dx * dx);
+  }
+
+  /**
+   * 北半圈高墙 + 出入口：墙段竖直摆、底边贴着圆（台阶式错开），按脚底排前后（出入口外面的怪被墙挡住，走出下水道口才看得见）。
+   * 南边出入口是平贴在地上的下水道口。
+   */
+  private placeHighWall(): void {
+    if (!this.hasHighWall()) return;
     const s = PIXEL.scale;
     const { cx, cy } = WORLD;
-    const foot = ARENA.radius + ARENA.wallThickness * WALL.footFrac;
-    const depth = DEPTH.actors - WALL.depthBelowActors - G.depthBelowWall;
-    const add = (id: string, x: number, y: number, reverse: boolean, speed: number) => {
-      const spr = this.add.sprite(snap(x), snap(y), id).setOrigin(...originOf(id)).setScale(displayScale(this, id)).setDepth(depth);
-      const key = `${id}:loop`;
-      if (this.anims.exists(key)) {
-        if (reverse) spr.playReverse(key);
-        else spr.play(key);
-        spr.anims.timeScale = speed;
+    const rf = ARENA.radius + HIGH_WALL.footOut;
+    const segW = (ART.get(HIGH_WALL.faceId)?.frameWidth ?? 34) * s;
+    const variants = Math.max(1, this.textures.get(HIGH_WALL.faceId).frameTotal - 1);
+    const rng = new Rng(WALL.seed + 1);
+    const xMax = rf * Math.sin(HIGH_WALL.spanDeg * DEG);
+    // 出入口那几段不摆墙（下水道出口罩在上面）
+    const outletHalf = this.textures.exists(HIGH_WALL.outletId) ? ((ART.get(HIGH_WALL.outletId)?.frameWidth ?? 0) * s) / 2 : 0;
+    const gateXs = this.gates.filter((g) => this.gateSprite(g.gate.angle) === HIGH_WALL.outletId).map((g) => cx + Math.cos(g.gate.angle) * rf);
+    const xs: number[] = [0];
+    // 从中间往两边：段距 = 段宽，太陡时缩小，让相邻两段的高度差不超过 maxStep
+    for (const dir of [-1, 1]) {
+      let x = 0;
+      while (Math.abs(x) < xMax) {
+        const slope = Math.abs(x) / Math.sqrt(Math.max(1, rf * rf - x * x));
+        const dx = Math.max(s * 4, Math.min(segW, HIGH_WALL.maxStep / Math.max(slope, 1e-3)));
+        x += dir * dx;
+        if (Math.abs(x) <= xMax) xs.push(x);
       }
+    }
+    for (const ox of xs) {
+      const x = snap(cx + ox);
+      if (gateXs.some((gx) => Math.abs(gx - x) < outletHalf - segW * 0.25)) continue;
+      const y = snap(this.wallFootY(x));
+      const frame = variants > 1 ? Math.floor(rng.next() * variants) : undefined;
+      this.add.image(x, y, HIGH_WALL.faceId, frame).setOrigin(...originOf(HIGH_WALL.faceId)).setScale(displayScale(this, HIGH_WALL.faceId)).setDepth(ysort(y));
+    }
+    for (const g of this.gates) {
+      const id = this.gateSprite(g.gate.angle);
+      if (!id) continue;
+      const a = g.gate.angle;
+      let x: number;
+      let y: number;
+      let depth: number;
+      if (id === HIGH_WALL.outletId) {
+        x = snap(cx + Math.cos(a) * rf);
+        y = snap(this.wallFootY(x));
+        depth = ysort(y) + 1e-4;
+      } else {
+        const r = ARENA.radius - HIGH_WALL.holeInset;
+        x = snap(cx + Math.cos(a) * r);
+        y = snap(cy + Math.sin(a) * r);
+        depth = HIGH_WALL.holeDepth;
+      }
+      this.add.image(x, y, id).setOrigin(...originOf(id)).setScale(displayScale(this, id)).setDepth(depth);
+      const l = ART.get(id)?.light;
+      if (l) this.propLights.push({ x: x + l.x * s, y: y + l.y * s, r: l.radius, color: parseInt(l.color.replace('#', ''), 16) });
+    }
+  }
+
+  /**
+   * 墙后的大机械（北半圈，左右两组镜像）：大齿轮和中齿轮咬在一起（中齿轮倒着转、按半径比转得快），旁边摆竖管、铁链、机箱、活塞、弯管。
+   * 都画在墙后面（被墙挡住下半截）。记下咬合点，给火花、响声、灯用。没有高墙或没有齿轮图就不摆。
+   */
+  private placeGears(): void {
+    this.gearSpots = [];
+    const M = MACHINERY;
+    if (!this.hasHighWall()) return;
+    const s = PIXEL.scale;
+    const { cx } = WORLD;
+    const rf = ARENA.radius + HIGH_WALL.footOut;
+    const wallH = (ART.get(HIGH_WALL.faceId)?.frameHeight ?? 62) * s;
+    const top = (x: number) => this.wallFootY(x) - wallH;
+    // 比任何一段墙都靠后
+    const depth = ysort(WORLD.cy - rf) - 0.01;
+    const revPerSec = (id: string) => {
+      const a = ART.get(id);
+      return (a?.fps ?? 10) / Math.max(1, a?.frames ?? 1);
     };
-    for (const c of G.clusters) {
-      const a1 = c.deg * DEG;
-      const r1 = foot + (G.bigR - G.sinkArt) * s;
-      const x1 = cx + Math.cos(a1) * r1;
-      const y1 = cy + Math.sin(a1) * r1;
-      add(G.bigId, x1, y1, false, 1);
-      let mx = x1;
-      let my = y1;
-      if (this.textures.exists(G.smallId)) {
-        // 小齿轮也贴着墙；两个轴心的距离 = 两个外缘半径之和 − 咬进去的深度
-        const r2 = foot + (G.smallR - G.sinkArt) * s;
-        const d = (G.bigR + G.smallR - G.meshArt) * s;
-        const cosD = Phaser.Math.Clamp((r1 * r1 + r2 * r2 - d * d) / (2 * r1 * r2), -1, 1);
-        const a2 = a1 + c.side * Math.acos(cosD);
-        const x2 = cx + Math.cos(a2) * r2;
-        const y2 = cy + Math.sin(a2) * r2;
-        add(G.smallId, x2, y2, true, G.bigR / G.smallR);
-        const len = Math.hypot(x2 - x1, y2 - y1) || 1;
-        mx = x1 + ((x2 - x1) / len) * G.bigR * s;
-        my = y1 + ((y2 - y1) / len) * G.bigR * s;
+    for (const side of [-1, 1]) {
+      for (const it of M.statics) {
+        if (!this.textures.exists(it.id)) continue;
+        const x = snap(cx + side * it.x);
+        this.add.image(x, snap(top(x) + it.dy), it.id).setOrigin(...originOf(it.id)).setScale(displayScale(this, it.id)).setFlipX(side > 0).setDepth(depth);
       }
-      this.gearSpots.push({ x: mx, y: my, t: Phaser.Math.FloatBetween(...G.sparkEverySec), flash: 0 });
+      if (!this.textures.exists(M.hugeId)) continue;
+      const hx = snap(cx + side * M.huge.x);
+      const hy = snap(top(hx) + M.huge.dy);
+      const huge = this.add.sprite(hx, hy, M.hugeId).setOrigin(...originOf(M.hugeId)).setScale(displayScale(this, M.hugeId)).setDepth(depth);
+      if (this.anims.exists(`${M.hugeId}:loop`)) huge.play(`${M.hugeId}:loop`);
+      let mx = hx;
+      const my = hy;
+      if (this.textures.exists(M.midId)) {
+        // 中齿轮在靠里那侧（朝顶上出入口），轴心同高，齿咬进去 meshArt
+        const inward = -side;
+        const d = (M.hugeR + M.midR - M.meshArt) * s;
+        const mid = this.add.sprite(snap(hx + inward * d), hy, M.midId).setOrigin(...originOf(M.midId)).setScale(displayScale(this, M.midId)).setDepth(depth + 1e-4);
+        if (this.anims.exists(`${M.midId}:loop`)) {
+          mid.playReverse(`${M.midId}:loop`);
+          // 齿咬在一起：线速度一样，角速度按半径反比
+          mid.anims.timeScale = (revPerSec(M.hugeId) * (M.hugeR / M.midR)) / revPerSec(M.midId);
+        }
+        mx = hx + inward * M.hugeR * s;
+      }
+      this.gearSpots.push({ x: mx, y: my, t: Phaser.Math.FloatBetween(...WALL_GEARS.sparkEverySec), flash: 0 });
     }
   }
 
@@ -1804,6 +1908,8 @@ export class GameScene extends Phaser.Scene {
     const halfGap = ARENA.gateWidth / 2 / R;
     // 出入口外的通道地面
     for (const s of this.gates) {
+      // 北边嵌在高墙上的下水道出口后面是墙和机械，不画通道
+      if (this.gateSprite(s.gate.angle) === HIGH_WALL.outletId) continue;
       const a = s.gate.angle;
       const len = T + ARENA.spawnOutside + 120;
       const x0 = cx + Math.cos(a) * (R - 10);

@@ -33,25 +33,50 @@ export const WALL = {
 } as const;
 
 /**
- * 墙上的大齿轮（2026-11-24 美术会话：大小两个咬在一起，36 帧转一圈，顺时针；倒放就是反着转）。
- * 只摆在场地北半边的墙后面（南半边的墙背对镜头）。齿轮下半截被墙挡住。
- * 咬合点在两个轴心连线上、贴着大齿轮外缘；那里时不时崩火花、响一声。数都是假设。
+ * 北半圈的高墙（风格定稿 A3，2026-11-24 美术会话出的图）：墙面 wall_px_high 竖直摆、不转，
+ * 一段段沿圆弧排，每段底边贴着圆，越往两侧越往下错开（台阶式），看得出场地是圆的。南半圈墙在镜头和场地之间，只露矮墙顶（WALL.blockId）。
+ * 北边的出入口是嵌在墙上的下水道出口，南边的是地上的圆形下水道口。数是假设，对着截图调。
  */
+export const HIGH_WALL = {
+  faceId: 'wall_px_high',
+  /** 从正上方往两边多少度以内用高墙（北边三个出入口在 −90°、−30°、−150°，要包进来） */
+  spanDeg: 72,
+  /** 墙脚离圆心 = 场地半径 + footOut（贴着地面的圆边，中间不露出场外的地） */
+  footOut: 6,
+  /** 相邻两段最多往下错开多少屏幕像素；太陡的地方段距自动变窄，段和段叠一点 */
+  maxStep: 40,
+  outletId: 'gate_px_sewer_wall',
+  holeId: 'gate_px_sewer_floor',
+  /** 地上的下水道口（锚点在图中间）离场地边缘往里多远 */
+  holeInset: 80,
+  /** 下水道口贴在地上：地砖、零碎、腐蚀液之上，地面图层之下 */
+  holeDepth: -7.5,
+} as const;
+
+/**
+ * 墙后的大机械：左右两组镜像，摆在顶上出入口两边，从墙顶露出来（被墙挡住下半截）。
+ * x 是离场地中心线的水平距离（屏幕像素，左边那组；右边那组自动镜像），dy 是相对那个位置墙顶的上下偏移（正数往下 = 埋得更深）。
+ * 大齿轮和中齿轮咬在一起：中齿轮在大齿轮靠里那侧，倒着转、按半径比转得快；咬合点在大齿轮外缘，那里时不时崩火花、响一声。
+ */
+export const MACHINERY = {
+  hugeId: 'mach_px_gear_huge',
+  midId: 'mach_px_gear_mid',
+  /** 齿尖半径（美术像素，美术会话量的）和两个齿轮的齿咬进去多少 */
+  hugeR: 79,
+  midR: 53,
+  meshArt: 4,
+  huge: { x: 520, dy: -24 },
+  statics: [
+    { id: 'mach_px_pipe_v', x: 130, dy: 40 },
+    { id: 'mach_px_chain', x: 700, dy: -60 },
+    { id: 'mach_px_box', x: 760, dy: 30 },
+    { id: 'mach_px_piston', x: 880, dy: 50 },
+    { id: 'mach_px_pipe_elbow', x: 990, dy: 20 },
+  ] as readonly { id: string; x: number; dy: number }[],
+} as const;
+
+/** 墙上齿轮咬合处的火花、响声和灯 */
 export const WALL_GEARS = {
-  bigId: 'prop_px_gear_big',
-  smallId: 'prop_px_gear_small',
-  /** 每组的位置（度，0 = 正右，-90 = 正上，北半边两个出入口之间）；side = 小齿轮在大齿轮哪一侧（+1 顺时针那侧） */
-  clusters: [
-    { deg: -120, side: -1 },
-    { deg: -60, side: 1 },
-  ] as readonly { deg: number; side: number }[],
-  /** 外缘半径（美术像素，从图上量的：94 的图约 46，66 的图约 32）；两个齿轮的齿互相咬进去多少；往墙里沉多少 */
-  bigR: 46,
-  smallR: 32,
-  meshArt: 5,
-  sinkArt: 10,
-  /** 齿轮画在墙下面一点（被墙挡住） */
-  depthBelowWall: 0.01,
   /** 咬合处每隔这么多秒崩一次火花、响一声；每次多少颗 */
   sparkEverySec: [2.5, 6] as [number, number],
   sparkCount: [10, 18] as [number, number],

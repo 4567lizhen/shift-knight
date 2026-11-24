@@ -29,6 +29,8 @@ def hexes(kind='base'):
         out = SPEC['base']['ink'][:1] + [c for ramp in SPEC['energy'].values() for c in ramp]
     if kind == 'acid':  # 地上的腐蚀液：墨 + 一条从深到亮的绿（含毒绿）
         out = SPEC['base']['ink'][:1] + [c for ramp in SPEC['acid'].values() for c in ramp]
+    if kind == 'scene':  # 带绿光的场景件（下水道口）：base + 敌人色 + 腐蚀液绿
+        out += [c for ramp in SPEC['enemy'].values() for c in ramp] + [c for ramp in SPEC['acid'].values() for c in ramp]
     return out
 
 

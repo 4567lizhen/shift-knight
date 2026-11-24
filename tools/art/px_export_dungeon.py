@@ -169,8 +169,9 @@ def _rotsprite(im, deg, k=8):
     return Image.fromarray(out, 'RGBA')
 
 
-def export_gear(name, gid, frames=36, fps=6):
-    """墙上的大齿轮：一张正面图转一整圈，切成 frames 帧，循环播放就是在慢慢转。"""
+def export_gear(name, gid, frames=36, fps=6, full_id=None):
+    """墙上的大齿轮：一张正面图转一整圈，切成 frames 帧，循环播放就是在慢慢转。
+    帧条宽 = 边长 × 帧数，大齿轮要控制在 4096 以内（有的显卡贴图最大 4096）。"""
     im = _clean(Image.open(IMG / f'{name}.png'))
     s = max(im.size) + 2
     sq = Image.new('RGBA', (s, s))
@@ -181,11 +182,16 @@ def export_gear(name, gid, frames=36, fps=6):
         sheet.alpha_composite(f, (s * i, 0))
     out = ART / 'props' / 'px' / f'{gid}.png'
     sheet.save(out)
-    EX.upsert([{'id': f'prop_px_{gid}', 'type': 'spritesheet', 'path': f'art/props/px/{gid}.png',
-                'frameWidth': s, 'frameHeight': s, 'frames': frames, 'fps': fps, 'displayHeight': s * 2,
-                'origin': [0.5, 0.5], 'pixelArt': True, 'status': 'sample',
-                'note': f'墙上的大齿轮，{s}×{s} 像素，{frames} 帧转一整圈（顺时针），循环播放；'
-                        '咬合的两个齿轮一个正放一个倒放（帧倒序）就是反着转。锚点在轴心。'}])
+    r = im.width // 2
+    e = {'id': full_id or f'prop_px_{gid}', 'type': 'spritesheet', 'path': f'art/props/px/{gid}.png',
+         'frameWidth': s, 'frameHeight': s, 'frames': frames, 'fps': fps, 'displayHeight': s * 2,
+         'origin': [0.5, 0.5], 'pixelArt': True, 'status': 'sample',
+         'note': f'墙后的大齿轮，{s}×{s} 像素（齿尖半径约 {r}），{frames} 帧转一整圈（顺时针），循环播放；'
+                 '咬合的两个齿轮一个正放一个倒放（帧倒序）就是反着转，转速按半径反比。锚点在轴心。'
+                 'sparks 是左右两侧齿尖的咬合点（离锚点的美术像素），和别的齿轮咬在哪边就用哪个。'}
+    if full_id:
+        e['sparks'] = [{'x': r - 2, 'y': 0}, {'x': -(r - 2), 'y': 0}]
+    EX.upsert([e])
     print('齿轮', gid, s, '像素', frames, '帧')
     return fr
 
@@ -208,6 +214,89 @@ def export_arch(name='dungeon_arch_4600', cut_bottom=6):
                         '洞里是黑的，毒绿光由 light 打（来怪预警时代码再加亮）。'}])
     print('拱门', im.size)
     return im
+
+
+# 墙面石头（比地面暗一档，在背景里）
+WALL_RAMP = ['#1e1517', '#33231f', '#3d3a3a', '#4e4a40', '#575250', '#655f52', '#75706b']
+
+
+def _ramp_recolor(a, ramp, lo_pct=4, hi_pct=99):
+    """按亮度把不透明像素映射到一条色阶上，保留明暗结构，颜色统一。"""
+    solid = a[..., 3] > 127
+    L = _lum(a)
+    lo, hi = np.percentile(L[solid], lo_pct), np.percentile(L[solid], hi_pct)
+    t = np.clip((L - lo) / max(hi - lo, 1), 0, 0.999)
+    rr = np.array([PAL.rgb(h) for h in ramp], np.uint8)
+    out = a.copy()
+    out[solid, :3] = rr[(t[solid] * len(rr)).astype(int)]
+    out[..., 3] = np.where(solid, 255, 0)
+    return out
+
+
+def export_wallface(name='a3_wallface', period=34, x=140, pipe_rows=10):
+    """北半圈的高墙面：从一整条墙里切出正好一个花纹周期，左右自己接自己，横着无限平铺。
+    顶上的锈管按色板锁色；下面的石头原图是蓝的，锁色板会糊成一片黑，改成按亮度映射到墙面色阶。"""
+    src = Image.open(IMG / f'{name}.png').convert('RGBA')
+    x0, y0, x1, y1 = src.getbbox()
+    seg = np.asarray(src.crop((x, y0, x + period, y1))).copy()
+    top = np.asarray(PAL.snap(Image.fromarray(seg[:pipe_rows], 'RGBA'), 'base'))
+    body = _ramp_recolor(seg[pipe_rows:], WALL_RAMP)
+    out = Image.fromarray(np.concatenate([top, body], 0), 'RGBA')
+    out.save(ART / 'tiles' / 'px' / 'wall_high.png')
+    EX.upsert([{'id': 'wall_px_high', 'type': 'spritesheet', 'path': 'art/tiles/px/wall_high.png',
+                'frameWidth': out.width, 'frameHeight': out.height, 'frames': 1,
+                'displayHeight': out.height * 2, 'origin': [0.5, 1], 'pixelArt': True, 'status': 'sample',
+                'note': f'北半圈的高墙面，每帧 {out.width}×{out.height} 像素，每帧一种变体（现在只有 1 种），'
+                        '左右自己接自己（正好一个花纹周期），横着平铺；竖直摆、不旋转，底边贴着圆一段段错开出弧度。顶上一根锈管。'}])
+    print('墙面', out.size)
+    return out
+
+
+def export_piece(name, gid, kind='base', ramp=None, light=None, note='', origin=(0.5, 1)):
+    """单张场景件：去掉散像素，锁色（或按亮度映射到色阶），登记。"""
+    im = EX.keep_main(Image.open(IMG / f'{name}.png').convert('RGBA'))
+    bb = im.getbbox()
+    im = im.crop(bb)
+    if ramp:
+        im = Image.fromarray(_ramp_recolor(np.asarray(im).copy(), ramp), 'RGBA')
+    else:
+        im = PAL.snap(im, kind)
+    im.save(ART / 'props' / 'px' / f'{gid}.png')
+    e = {'id': gid, 'type': 'image', 'path': f'art/props/px/{gid}.png', 'displayHeight': im.height * 2,
+         'origin': list(origin), 'pixelArt': True, 'status': 'sample', 'note': f'{im.width}×{im.height} 像素。{note}'}
+    if light:
+        e['light'] = light
+    EX.upsert([e])
+    print(gid, im.size)
+    return im
+
+
+def drop_ids(*ids):
+    """从 manifest 里删掉这些编号（改名时用）。"""
+    import json
+    m = json.loads(EX.MANIFEST.read_text(encoding='utf-8'))
+    keep = [a for a in m['assets'] if a['id'] not in ids]
+    print('删掉', len(m['assets']) - len(keep), '条')
+    with open(EX.MANIFEST, 'w', encoding='utf-8') as f:
+        f.write('{\n  "version": 1,\n  "assets": [\n')
+        f.write(',\n'.join('    ' + json.dumps(a, ensure_ascii=False) for a in keep))
+        f.write('\n  ]\n}\n')
+
+
+def export_a3_batch1():
+    """A3 第一批，按主线 2026-11-24 定的编号：wall_px_high、gate_px_sewer_wall / _floor、mach_px_*。"""
+    export_wallface()
+    export_piece('a3_outlet_b', 'gate_px_sewer_wall', 'scene', light={'x': 0, 'y': -40, 'radius': 160, 'color': '#7CFF4F'},
+                 note='北边 3 个出入口：嵌在高墙上的圆形下水道出口，锈铁圈、断栅栏，底下淌绿色污水。锚点在底边中间（污水落地处）。'
+                      '洞里绿光走 light，来怪时代码加亮。不旋转。')
+    export_piece('a3_hole', 'gate_px_sewer_floor', 'scene', light={'x': 0, 'y': 0, 'radius': 120, 'color': '#7CFF4F'},
+                 origin=(0.5, 0.5), note='南边 3 个出入口：地上的圆形下水道口（俯视），平贴在地上，怪从里面爬出来。锚点在正中。')
+    for n, g, nt in [('a3_pipe_v', 'mach_px_pipe_v', '竖管，下端一个小弯头和阀门。'), ('a3_pipe_elbow', 'mach_px_pipe_elbow', '粗弯管。'),
+                     ('a3_piston', 'mach_px_piston', '蒸汽活塞柱。'), ('a3_chain', 'mach_px_chain', '垂下来的铁链。'),
+                     ('a3_box', 'mach_px_box', '带压力表的铆钉铁机箱。')]:
+        export_piece(n, g, 'base', note=nt + '墙后机械，摆在北半圈墙后、从墙顶露出来，不旋转。锚点在底边中间。')
+    export_gear('a3_gear_huge', 'mach_gear_huge', frames=24, fps=4, full_id='mach_px_gear_huge')
+    export_gear('a3_gear_mid', 'mach_gear_mid', frames=24, fps=5, full_id='mach_px_gear_mid')
 
 
 def export_orb_big(name='orb_big_0'):
@@ -269,6 +358,11 @@ def export_glow():
 if __name__ == '__main__':
     sys.stdout.reconfigure(encoding='utf-8')
     cmd = sys.argv[1] if len(sys.argv) > 1 else ''
+    if cmd == 'a3':
+        drop_ids('wall_px_face', 'gate_px_outlet', 'gate_px_hole', 'wall_px_gear_huge', 'wall_px_gear_mid',
+                 'wall_px_pipe_v', 'wall_px_pipe_elbow', 'wall_px_piston', 'wall_px_chain', 'wall_px_box')
+        export_a3_batch1()
+        raise SystemExit(0)
     if cmd == 'glow':
         export_glow()
         raise SystemExit(0)

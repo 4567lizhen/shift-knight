@@ -183,9 +183,10 @@ export const GROUND = {
 export const DECALS = {
   prefix: 'decal_px_',
   seed: 13,
-  countEach: 25,
+  /** 场地面积 ×4（2026-11-24）后跟着 ×4：25 → 100 */
+  countEach: 100,
   /** 排水格这种显眼的少放 */
-  counts: { decal_px_drain: 8 } as Record<string, number>,
+  counts: { decal_px_drain: 32 } as Record<string, number>,
   minGap: 70,
   /** 只撒在离圆心 [0, 外] × 场地半径 以内 */
   outer: 0.95,
@@ -198,7 +199,8 @@ export const DECALS = {
 export const PROPS = {
   prefix: 'prop_px_',
   seed: 7,
-  count: 40,
+  /** 场地面积 ×4（2026-11-24）后跟着 ×4：40 → 160 */
+  count: 160,
   /** 两个道具之间至少隔这么远（屏幕像素） */
   minGap: 150,
   /** 开局位置附近留空 */
@@ -293,7 +295,7 @@ export const LIGHTING = {
    * 场地边缘的暗光：东、西、南几面矮墙在暗处几乎看不见，看不出场地是圆的，沿边缘每隔 everyDeg 放一盏很暗的冷光
    * （北边高墙范围内不放）。假设
    */
-  rim: { everyDeg: 18, inset: 40, radius: 230, intensity: 0.22, color: 0x8a9ab4 },
+  rim: { everyDeg: 9, inset: 40, radius: 230, intensity: 0.22, color: 0x8a9ab4 },
   /** 离镜头中心超过这么远的光源不画 */
   cullDistance: 1100,
 } as const;

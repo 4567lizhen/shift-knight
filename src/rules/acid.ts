@@ -45,7 +45,7 @@ export interface AcidLayout {
 export function layoutAcid(rng: Rng, o: AcidLayout): AcidPool[] {
   const pools: AcidPool[] = [];
   const [r0, r1] = o.ring;
-  for (let tries = 0; pools.length < o.count && tries < o.count * 60; tries++) {
+  for (let tries = 0; pools.length < o.count && tries < o.count * 200; tries++) {
     const a = rng.range(0, Math.PI * 2);
     const rr = o.arenaRadius * Math.sqrt(rng.range(r0 * r0, r1 * r1));
     const x = o.cx + Math.cos(a) * rr;

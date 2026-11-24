@@ -81,8 +81,8 @@ export const PLAYER = {
 
 /** 圆形竞技场：怪物只能从出入口进来（假设） */
 export const ARENA = {
-  /** 场地内圈半径 px（墙的内侧） */
-  radius: 1400,
+  /** 场地内圈半径 px（墙的内侧）。2026-11-24 Jacky：「场地要增大一些，现在场地完全不够」，选了 2 倍：1400 → 2800 */
+  radius: 2800,
   /** 墙厚 */
   wallThickness: 70,
   /** 出入口数量，均匀分布，第 0 个在正上方（BOSS 从这里进） */
@@ -148,15 +148,18 @@ export const RANGED = { keepDistance: 320, fireEverySec: 3, telegraphSec: 1.0, b
 export const ELITE = { scale: 1.5, hpMul: 5, energyMul: 8, everySec: 60 };
 
 /**
- * 2026-11-24 Jacky：「怪物密度要更大」。刷怪速度和同屏上限都提到 1.5 倍左右（假设，没试玩过）。
- * 原值：maxAlive 400，baseRate 1.4，perMinute 1.8，maxRate 18。
+ * 2026-11-24 Jacky：「怪物密度要更大」。刷怪速度和同屏上限都提到 1.5 倍左右（原值：maxAlive 400，baseRate 1.4，perMinute 1.8，maxRate 18）。
+ * 同一天场地放大 2 倍（半径 1400 → 2800）：怪从更远的出入口走过来，路上的多、屏幕上的少。实测（?god&seed=1，骑士绕圈，看屏幕里有几只）：
+ *   场地 1400、600/2.1/2.7/27：每段平均 29 / 98 / 197 / 279 / 267（0–1 / 1–2 / 2–4 / 4–6 / 6–8 分钟）
+ *   场地 2800、同样的数：        18 / 73 / 173 / 223 / 225
+ * 所以把刷怪速度和上限再往上提，让屏幕里的怪和场地放大前差不多（下面的数是按这个实测调的，手感没试玩过）。
  */
 export const SPAWN = {
-  maxAlive: 600,
+  maxAlive: 760,
   /** 每秒刷怪数 = base + perMinute × 分钟数，封顶 max */
-  baseRate: 2.1,
-  perMinute: 2.7,
-  maxRate: 27,
+  baseRate: 3.4,
+  perMinute: 3.2,
+  maxRate: 32,
   /** 刷在镜头外这么远的一圈 */
   ringPadding: 80,
 };
@@ -168,12 +171,13 @@ export const SPAWN = {
  */
 export const ACID = {
   seed: 21,
-  count: 10,
+  /** 场地面积变 4 倍（2026-11-24）：10 → 36（×4 是 40，但留空规则下随机摆只放得下三十多摊，取 36、间距 260 → 220） */
+  count: 36,
   ring: [0.3, 0.85] as [number, number],
   centerClear: 450,
   wallClear: 120,
   gateClearDeg: 18,
-  minGap: 260,
+  minGap: 220,
   /** 主椭圆横向半径 px */
   size: [70, 130] as [number, number],
   squash: 0.55,

@@ -1832,11 +1832,14 @@ export class GameScene extends Phaser.Scene {
     };
     for (let r = 0; r < D.down; r++) put(0, r, N + S);
     put(0, D.down, N + E + W);
+    // 两支往外走，到头拐下去一格，停在只有沟头的那帧（带方块箅子的整块和周围小石板对不上，美术会话 2026-11-24）
     for (let i = 1; i <= D.side; i++) {
       const end = i === D.side;
-      put(i, D.down, end ? W : E + W);
-      put(-i, D.down, end ? E : E + W);
+      put(i, D.down, end ? W + S : E + W);
+      put(-i, D.down, end ? E + S : E + W);
     }
+    put(D.side, D.down + 1, N);
+    put(-D.side, D.down + 1, N);
   }
 
   /** 天花板水管：挂在北边上空，按视差跟镜头走（位置每帧在 updateCeiling 里算），漏液点记成屏幕偏移 */

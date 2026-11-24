@@ -216,6 +216,8 @@ export class GameScene extends Phaser.Scene {
   private rimLights: { x: number; y: number }[] = [];
   /** 墙上齿轮的咬合点：下次崩火花的倒计时、灯闪的剩余时间 */
   private gearSpots: { x: number; y: number; t: number; flash: number }[] = [];
+  /** 砌进墙里的大齿轮轴心（常亮的暖色弱光） */
+  private gearAxles: { x: number; y: number }[] = [];
   /** 怪的图编号 → 发光图编号（没有就是 null），免得每帧拼字符串查 */
   private glowKeys = new Map<string, string | null>();
   /** 背包蒸汽、过热预警火花的累计（每秒 n 团 → 每帧发整数团） */
@@ -1827,10 +1829,10 @@ export class GameScene extends Phaser.Scene {
     const rt = this.add.renderTexture(x0, y0, w, h).setOrigin(0).setScale(s).setDepth(-10);
     rt.stamp(GROUND.fullId, undefined, 0, 0, { originX: 0, originY: 0 });
     this.darkenFloorEdge(rt, x0, y0, ARENA.radius + HIGH_WALL.footOut);
-    // 整张地面裁到墙脚（半径 1403 美术像素），不留黑缝，墙脚那圈画的碎石苔藓也不被裁掉
+    // 整张地面裁到压顶石外沿（半径 1432 美术像素）：墙脚那圈画的碎石苔藓、外面一圈压顶石都留着，1432 以外全黑
     const ring = this.make.graphics({ x: 0, y: 0 }, false);
     const lw = 2000;
-    ring.lineStyle(lw, 0xffffff, 1).strokeCircle((WORLD.cx - x0) / s, (WORLD.cy - y0) / s, (ARENA.radius + HIGH_WALL.footOut) / s + lw / 2);
+    ring.lineStyle(lw, 0xffffff, 1).strokeCircle((WORLD.cx - x0) / s, (WORLD.cy - y0) / s, GROUND.cutRadiusArt + lw / 2);
     rt.erase(ring);
     ring.destroy();
     return rt;
@@ -1911,6 +1913,8 @@ export class GameScene extends Phaser.Scene {
       L.add(this.kx - Math.cos(this.heading) * F.back, this.ky - Math.sin(this.heading) * F.back + F.lift, this.flameLight, this.heatColor(), F.lightIntensity);
     }
     for (const p of this.propLights) L.add(p.x, p.y, p.r, p.color);
+    const GI = WALL_GEARS.idle;
+    for (const a of this.gearAxles) L.add(a.x, a.y, GI.radius, GI.color, GI.intensity);
     const GL = WALL_GEARS.light;
     for (const g of this.gearSpots) L.add(g.x, g.y, GL.radius, GL.color, GL.intensity + (GL.flash - GL.intensity) * (g.flash / GL.flashSec));
     const A = ACID_LOOK.light;
@@ -1946,7 +1950,7 @@ export class GameScene extends Phaser.Scene {
     const R = ARENA.radius;
     const T = ARENA.wallThickness;
     const halfGap = ARENA.gateWidth / 2 / R;
-    const blocks = WALL.useBlocks && this.textures.exists(WALL.blockId);
+    const blocks = WALL.useBlocks && this.textures.exists(WALL.blockId) && !this.hasCopingFloor();
     const arches = WALL.gateArches && this.textures.exists(WALL.gateId);
     if (!blocks && !arches) return;
     const s = PIXEL.scale;
@@ -2005,6 +2009,11 @@ export class GameScene extends Phaser.Scene {
 
   private hasHighWall(): boolean {
     return this.textures.exists(HIGH_WALL.fullId) || this.textures.exists(HIGH_WALL.faceId);
+  }
+
+  /** 地面里画了一整圈压顶石（整张地面那版）：不再摆矮墙、不画几何墙和出入口外的通道 */
+  private hasCopingFloor(): boolean {
+    return this.textures.exists(GROUND.fullId);
   }
 
   private hasFullWall(): boolean {
@@ -2397,6 +2406,7 @@ export class GameScene extends Phaser.Scene {
    */
   private placeGears(): void {
     this.gearSpots = [];
+    this.gearAxles = [];
     const M = MACHINERY;
     // 整条墙那版：墙后机械不要了，齿轮砌进墙里
     if (this.hasFullWall()) {
@@ -2458,6 +2468,7 @@ export class GameScene extends Phaser.Scene {
    */
   private placeWallGears(): void {
     const H = HIGH_WALL;
+    this.gearAxles = [];
     if (!this.textures.exists(H.gearBigId)) return;
     const s = PIXEL.scale;
     const R = H.fullArcRadiusArt;
@@ -2469,6 +2480,7 @@ export class GameScene extends Phaser.Scene {
       const y = snap(ay);
       const bed = ART.get(g.bed);
       if (this.textures.exists(g.bed)) this.add.image(x, y, g.bed).setOrigin(...originOf(g.bed)).setScale(displayScale(this, g.bed)).setDepth(wallDepth + 0.01);
+      this.gearAxles.push({ x, y });
       const big = this.add.sprite(x, y, H.gearBigId).setOrigin(...originOf(H.gearBigId)).setScale(displayScale(this, H.gearBigId)).setDepth(wallDepth + 0.02);
       if (this.anims.exists(`${H.gearBigId}:loop`)) big.play(`${H.gearBigId}:loop`);
       const mg = bed?.midGear ?? { x: g.s < 0 ? -96 : 96, y: -70 };
@@ -2508,6 +2520,8 @@ export class GameScene extends Phaser.Scene {
 
   /** 圆形围墙 + 出入口（灰盒：几何图形；美术到位后换成墙段和门的精灵） */
   private drawWalls(under: Phaser.GameObjects.Graphics, wall: Phaser.GameObjects.Graphics): void {
+    // 压顶石已经画在地面里，外面全黑，怪从黑暗里走进来
+    if (this.hasCopingFloor()) return;
     const { cx, cy } = WORLD;
     const R = ARENA.radius;
     const T = ARENA.wallThickness;

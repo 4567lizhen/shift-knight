@@ -195,6 +195,8 @@ export const WALL_GEARS = {
   clankTrauma: 0.06,
   /** 每组一盏暖光（让齿轮在暗处看得见），崩火花时闪亮 */
   light: { radius: 260, intensity: 0.3, color: 0xffb46a, flash: 0.9, flashSec: 0.35 },
+  /** 砌进墙里的齿轮：大齿轮轴心再一盏常亮的暖色弱光（美术会话：两次火花之间齿轮几乎看不见） */
+  idle: { radius: 200, intensity: 0.32, color: 0xffa860 },
 } as const;
 
 /**
@@ -228,6 +230,11 @@ export const GROUND = {
    * 有它就直接用它（按美术像素裁成圆），不再铺格子；没有才退回下面的地砖。
    */
   fullId: 'tile_px_floor_full',
+  /**
+   * 整张地面裁到多大（美术像素）。2026-11-24 美术会话把一整圈压顶石画进了地面（半径 1403–1431，两层石头、不分段，1431 以外全黑），
+   * 东、西、南三面就不再摆一段段转着的矮墙 wall_px_dungeon（Jacky 说的「长方形堆起来」）；北边照旧被高墙盖住。
+   */
+  cutRadiusArt: 1432,
   tileId: 'tile_px_dungeon_floor',
   /** 帧大小以 manifest 的 frameWidth 为准；这个只是没写时的退路 */
   tileSize: 64,

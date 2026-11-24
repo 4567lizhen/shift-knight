@@ -72,6 +72,8 @@ export const ENGINE = {
   /** 过热锁档时引擎声压低 */
   lockedRate: 0.6,
   lockedVolume: 0.5,
+  /** 按住 Shift 蓄力时引擎往上拉转速（2026-11-24：没有档位格了，蓄力靠火焰和声音听出来） */
+  holdRateBoost: 0.18,
 };
 
 /** 换曲和结算时的淡出时间 s */

@@ -87,10 +87,13 @@ export const FEEL = {
     scale: 0.5,
   },
   speed: {
-    /** 3 档起出残影 */
-    afterimageFromGear: 3,
+    /**
+     * 2 档起出残影，档位越高残影越多（2026-11-24：去掉档位格以后，档位靠脚跟火焰和残影数看出来）。
+     * 残影寿命 = afterimageLifePerGear × (档位 − afterimageFromGear + 1)：2 档约 1 个，4 档 3–4 个，5 档约 5 个。原来 3 档起、固定 0.18 秒。
+     */
+    afterimageFromGear: 2,
     afterimageEvery: 3 * F,
-    afterimageLife: 0.18,
+    afterimageLifePerGear: 0.06,
     afterimageAlpha: 0.45,
     /** 镜头前置：每档 px */
     lookAheadPerGear: 34,
@@ -116,6 +119,24 @@ export const FEEL = {
    * 脚后跟喷火（Jacky 2026-11-23：骑士一直在滑行，滑轮带着前进，带火焰特效）。
    * 颜色跟热量色；数都是假设，要试玩调。距离单位是屏幕像素。
    */
+  /**
+   * 档位和热量画在骑士身上（2026-11-24 按地牢目标画面 A，代替原来的档位格和热量条）。数都是假设，要试玩调。
+   * 距离单位是屏幕像素。
+   */
+  body: {
+    /** 背包核心：离脚底往上多高、往身后多远、边长。往下跑（面朝镜头）时背包在身后被挡住，sin(朝向) 超过 hideFacingDown 就不画 */
+    core: { lift: -50, back: 9, size: 6, hideFacingDown: 0.45 },
+    /** 热量到 fromHeat 开始从背包冒蒸汽，每秒团数随热量从 perSecMin 涨到 perSecMax；锁档时每秒 lockedPerSec 团 */
+    steam: { fromHeat: 0.55, perSecMin: 3, perSecMax: 14, lockedPerSec: 18 },
+    /** 过热预警（热量 ≥ HEAT.warnAt）：核心闪白、背包往外崩火花 */
+    warn: { blinkHz: 8, sparksPerSec: 16 },
+    /** 按住 Shift 蓄力时脚跟火焰变旺：喷射量和速度最多加这么多倍 */
+    holdFlameBoost: 1.2,
+    /** 降档：脚跟喷一团灰烟（团数） */
+    downshiftPuff: 8,
+    /** 锁档解除（又能换挡了）：背包崩一圈火花 */
+    readySparks: 16,
+  },
   flame: {
     /** 两只脚的喷口：离脚底锚点往后多远、左右分开多远、往上抬多高 */
     back: 8,

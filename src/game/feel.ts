@@ -41,6 +41,8 @@ export class FeelDirector {
   private readonly debrisPx: Phaser.GameObjects.Particles.ParticleEmitter | null;
   private readonly debrisFrames: number[];
   private readonly dust: Phaser.GameObjects.Particles.ParticleEmitter;
+  /** 背包蒸汽、降档灰烟：画在光照图下面，靠骑士自己的光照亮 */
+  private readonly steamer: Phaser.GameObjects.Particles.ParticleEmitter;
   /** 腐蚀液冒的绿烟：画在光照图上面，自己发光 */
   private readonly fizzer: Phaser.GameObjects.Particles.ParticleEmitter;
   private readonly markG: Phaser.GameObjects.Graphics;
@@ -98,6 +100,16 @@ export class FeelDirector {
       tint: 0x8a8370,
     }).setDepth(4);
 
+    this.steamer = scene.add.particles(0, 0, 'spark', {
+      emitting: false,
+      speed: { min: 20, max: 60 },
+      angle: { min: 250, max: 290 },
+      lifespan: { min: 500, max: 900 },
+      scale: { start: 0.8, end: 2.6 },
+      alpha: { start: 0.4, end: 0 },
+      tint: 0xd8d4cc,
+    }).setDepth(LIGHTING.depth - 0.5);
+
     this.fizzer = scene.add.particles(0, 0, 'spark', {
       emitting: false,
       speed: { min: 20, max: 70 },
@@ -133,6 +145,7 @@ export class FeelDirector {
     this.debris.timeScale = ts;
     this.dust.timeScale = ts;
     this.fizzer.timeScale = ts;
+    this.steamer.timeScale = ts;
     return dt;
   }
 
@@ -248,6 +261,20 @@ export class FeelDirector {
     this.sparks.explode(n, x, y);
   }
 
+  /** 背包冒蒸汽 / 降档喷灰烟（n 团，占粒子预算） */
+  steam(x: number, y: number, n: number, spread = 5): void {
+    const k = this.take(n);
+    for (let i = 0; i < k; i++) this.steamer.emitParticleAt(x + (Math.random() * 2 - 1) * spread, y + (Math.random() * 2 - 1) * spread, 1);
+  }
+
+  /** 小火花：往上半圈崩（过热预警、锁档解除） */
+  sparkle(x: number, y: number, n: number, colors: number[]): void {
+    const k = this.take(n);
+    if (k <= 0) return;
+    this.sparks.setConfig({ ...this.sparksBase(), speed: { min: 80, max: 280 }, lifespan: { min: 120, max: 320 }, scale: { start: 0.6, end: 0 }, color: colors, angle: { min: 200, max: 340 } });
+    this.sparks.explode(k, x, y);
+  }
+
   /** 腐蚀液：脚下冒绿烟（n 缕，占粒子预算） */
   fizz(x: number, y: number, n: number, spread = 16): void {
     const k = this.take(n);
@@ -328,6 +355,7 @@ export class FeelDirector {
       this.dust.explode(1, knight.x - Math.cos(heading) * 14, knight.y + 16);
     }
     if (gear < FEEL.speed.afterimageFromGear) return;
+    const life = FEEL.speed.afterimageLifePerGear * (gear - FEEL.speed.afterimageFromGear + 1);
     this.ghostT -= dt;
     if (this.ghostT > 0) return;
     this.ghostT = FEEL.speed.afterimageEvery;
@@ -345,7 +373,7 @@ export class FeelDirector {
       .setTintFill(tint)
       .setAlpha(FEEL.speed.afterimageAlpha)
       .setVisible(true);
-    this.scene.tweens.add({ targets: ghost, alpha: 0, duration: FEEL.speed.afterimageLife * 1000, onComplete: () => ghost!.setVisible(false) });
+    this.scene.tweens.add({ targets: ghost, alpha: 0, duration: life * 1000, onComplete: () => ghost!.setVisible(false) });
   }
 
   // ———————————————————————— 绘制 ————————————————————————

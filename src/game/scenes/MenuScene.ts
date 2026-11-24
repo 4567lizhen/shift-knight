@@ -1,12 +1,13 @@
 import Phaser from 'phaser';
 import { COLORS } from '../../data/placeholders';
+import { UI, UI_FONT } from '../../data/hud';
 import { SHIFT } from '../../data/balance';
 import { AudioBus } from '../audioBus';
 import { applyAudioSettings } from '../audioSettings';
 import { settings } from '../settings';
 import { SettingsPanel } from '../settingsPanel';
 
-const FONT = 'Arial Black, Impact, Arial';
+const FONT = UI_FONT;
 const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
 
 /** 主菜单：长按 Shift 开始（顺便教会唯一的操作），也可以点按钮或按手柄 A。 */
@@ -43,12 +44,12 @@ export class MenuScene extends Phaser.Scene {
     this.add.tileSprite(0, 0, width, height, 'tile_ground_stone').setOrigin(0).setAlpha(0.35);
     this.add.rectangle(0, 0, width, height, 0x120e16, 0.55).setOrigin(0);
 
-    const title = this.add.text(width / 2, 170, 'SHIFT KNIGHT', { fontFamily: FONT, fontSize: '96px', color: hex(COLORS.comicYellow), stroke: '#1a1420', strokeThickness: 14 }).setOrigin(0.5).setAngle(-4);
-    this.tweens.add({ targets: title, scale: 1.04, duration: 430, yoyo: true, repeat: -1, ease: 'Sine.InOut' });
-    this.add.text(width / 2, 262, 'ONE KEY. FIVE GEARS. DON’T BLOW UP.', { fontFamily: FONT, fontSize: '22px', color: '#ffffff', stroke: '#1a1420', strokeThickness: 5 }).setOrigin(0.5);
+    const title = this.add.text(width / 2, 170, 'SHIFT KNIGHT', { fontFamily: FONT, fontSize: '84px', color: hex(UI.accent), stroke: '#0e0c12', strokeThickness: 4 }).setOrigin(0.5);
+    this.tweens.add({ targets: title, alpha: 0.82, duration: 1400, yoyo: true, repeat: -1, ease: 'Sine.InOut' });
+    this.add.text(width / 2, 262, 'ONE KEY. FIVE GEARS. DON’T BLOW UP.', { fontFamily: FONT, fontSize: '22px', color: '#ffffff', stroke: '#0e0c12', strokeThickness: 2 }).setOrigin(0.5);
 
     this.ring = this.add.graphics();
-    this.add.text(width / 2, 400, 'HOLD  SHIFT  TO  START', { fontFamily: FONT, fontSize: '30px', color: '#ffffff', stroke: '#1a1420', strokeThickness: 6 }).setOrigin(0.5);
+    this.add.text(width / 2, 400, 'HOLD  SHIFT  TO  START', { fontFamily: FONT, fontSize: '30px', color: '#ffffff', stroke: '#0e0c12', strokeThickness: 2 }).setOrigin(0.5);
 
     const help = [
       'STEER  —  MOUSE  /  WASD  /  LEFT STICK',
@@ -57,7 +58,7 @@ export class MenuScene extends Phaser.Scene {
     ];
     this.add.text(width / 2, 520, help.join('\n'), { fontFamily: 'Arial', fontSize: '18px', color: '#e8e2d6', align: 'center', lineSpacing: 10 }).setOrigin(0.5);
 
-    const settingsBtn = this.add.text(width - 30, height - 30, 'SETTINGS', { fontFamily: FONT, fontSize: '20px', color: hex(COLORS.energy), stroke: '#1a1420', strokeThickness: 5 })
+    const settingsBtn = this.add.text(width - 30, height - 30, 'SETTINGS', { fontFamily: FONT, fontSize: '20px', color: hex(COLORS.energy), stroke: '#0e0c12', strokeThickness: 2 })
       .setOrigin(1, 1).setInteractive({ useHandCursor: true });
     settingsBtn.on('pointerdown', () => this.toggleSettings());
     const startBtn = this.add.text(width / 2, 452, '[ CLICK TO START ]', { fontFamily: FONT, fontSize: '16px', color: '#9aa3ae' }).setOrigin(0.5).setInteractive({ useHandCursor: true });
@@ -103,7 +104,7 @@ export class MenuScene extends Phaser.Scene {
     const p = this.holdStart === null ? 0 : Math.min(1, this.holdStart / (SHIFT.holdThresholdSec * 2));
     g.lineStyle(10, 0x1a1420, 0.8).strokeCircle(width / 2, 330, 34);
     if (p > 0) {
-      g.lineStyle(10, COLORS.comicYellow, 1);
+      g.lineStyle(10, UI.accent, 1);
       g.beginPath().arc(width / 2, 330, 34, -Math.PI / 2, -Math.PI / 2 + p * Math.PI * 2, false).strokePath();
     }
     g.fillStyle(COLORS.knight, 1).fillCircle(width / 2, 330, 18);

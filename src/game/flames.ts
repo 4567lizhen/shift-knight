@@ -24,13 +24,15 @@ export class Flames {
   }
 
   /** 每帧调用。x、y 是骑士脚底（世界坐标）。返回脚下火光的半径（0 = 不发光） */
-  update(dt: number, x: number, y: number, heading: number, gear: number, color: number, locked: boolean): number {
+  update(dt: number, x: number, y: number, heading: number, gear: number, color: number, locked: boolean, hold = 0): number {
     const F = FEEL.flame;
     const g = Math.max(1, Math.min(F.ratePerGear.length, gear));
     this.emitter.setParticleTint(locked ? F.lockedTint : color);
     this.emitter.setBlendMode(locked ? Phaser.BlendModes.NORMAL : Phaser.BlendModes.ADD);
 
-    this.carry += (locked ? F.lockedRate : F.ratePerGear[g - 1]) * dt;
+    // 按住 Shift 蓄力：火焰变旺（喷得更多、更快）
+    const boost = locked ? 1 : 1 + hold * FEEL.body.holdFlameBoost;
+    this.carry += (locked ? F.lockedRate : F.ratePerGear[g - 1] * boost) * dt;
     const n = Math.floor(this.carry);
     this.carry -= n;
     if (n > 0) {
@@ -39,7 +41,7 @@ export class Flames {
       const by = Math.sin(back) * F.back + F.lift;
       const sx = Math.cos(heading + Math.PI / 2) * F.side;
       const sy = Math.sin(heading + Math.PI / 2) * F.side;
-      const speed = locked ? F.speedBase * 0.5 : F.speedBase + F.speedPerGear * g;
+      const speed = locked ? F.speedBase * 0.5 : (F.speedBase + F.speedPerGear * g) * boost;
       const life = F.lifeBaseMs + F.lifePerGearMs * g;
       const spread = F.spreadDeg * (Math.PI / 180);
       for (let i = 0; i < n; i++) {

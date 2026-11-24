@@ -1,8 +1,9 @@
 import Phaser from 'phaser';
 import { COLORS } from '../data/placeholders';
+import { UI, UI_FONT } from '../data/hud';
 import { SETTING_ROWS, settings, updateSettings, type Settings } from './settings';
 
-const FONT = 'Arial Black, Impact, Arial';
+const FONT = UI_FONT;
 const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
 
 /**
@@ -25,7 +26,7 @@ export class SettingsPanel {
       const ry = 22 + i * rowH;
       const label = scene.add.text(-w / 2 + 24, ry + 14, row.label, { fontFamily: FONT, fontSize: '18px', color: '#ffffff' }).setOrigin(0, 0.5);
       const bar = scene.add.graphics();
-      const value = scene.add.text(w / 2 - 24, ry + 14, '', { fontFamily: FONT, fontSize: '18px', color: hex(COLORS.comicYellow) }).setOrigin(1, 0.5);
+      const value = scene.add.text(w / 2 - 24, ry + 14, '', { fontFamily: FONT, fontSize: '18px', color: hex(UI.accent) }).setOrigin(1, 0.5);
       const hit = scene.add.rectangle(0, ry + 14, w - 20, rowH - 6, 0xffffff, 0.001).setInteractive({ useHandCursor: true });
       hit.on('pointerover', () => { this.cursor = i; this.render(); });
       hit.on('pointerdown', (p: Phaser.Input.Pointer) => {
@@ -83,13 +84,13 @@ export class SettingsPanel {
     SETTING_ROWS.forEach((row, i) => {
       const r = this.rows[i];
       const sel = i === this.cursor;
-      r.label.setColor(sel ? hex(COLORS.comicYellow) : '#ffffff');
+      r.label.setColor(sel ? hex(UI.accent) : '#ffffff');
       r.bar.clear();
       const ry = r.label.y;
       if (row.kind === 'slider') {
         const v = s[row.key] as number;
         r.bar.fillStyle(0x1a1420, 1).fillRect(-50, ry - 7, 220, 14);
-        r.bar.fillStyle(sel ? COLORS.comicYellow : 0x9aa3ae, 1).fillRect(-50, ry - 7, 220 * v, 14);
+        r.bar.fillStyle(sel ? UI.accent : 0x9aa3ae, 1).fillRect(-50, ry - 7, 220 * v, 14);
         r.value.setText(`${Math.round(v * 100)}%`);
       } else {
         r.value.setText(s[row.key] ? 'ON' : 'OFF');

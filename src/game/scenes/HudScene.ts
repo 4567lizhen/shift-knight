@@ -1,28 +1,27 @@
 import Phaser from 'phaser';
-import { GEARS, HEAT } from '../../data/balance';
 import { COLORS } from '../../data/placeholders';
+import { UI, UI_FONT } from '../../data/hud';
 import type { UpgradeChoice } from '../../rules/upgrades';
 import type { GameScene, RunSummary } from './GameScene';
 import { SettingsPanel } from '../settingsPanel';
 import { applyAudioSettings } from '../audioSettings';
 
-const FONT = 'Arial Black, Impact, Arial';
 const ROUTE_COLOR: Record<string, number> = { gearbox: 0xe8a93a, cooler: 0x5fb8ff, blast: 0xff4a1c, base: 0x9aa3ae };
 const ROUTE_LABEL: Record<string, string> = { gearbox: 'GEARBOX', cooler: 'COOLER', blast: 'BLAST', base: 'CORE' };
 
 const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
 
-/** 屏幕上的所有 UI：生命、能量、档位表、热量条、计时、击杀、连击、升级三选一、暂停、结算。 */
+/**
+ * 屏幕上的 UI。2026-11-24 按地牢目标画面 A 减到只剩：顶上细能量条、小计时、BOSS 血条（BOSS 战时）。
+ * 生命画在骑士脚下（GameScene），档位和热量画在骑士身上。另外还有升级三选一、暂停、结算。
+ */
 export class HudScene extends Phaser.Scene {
   private game_!: GameScene;
   private g!: Phaser.GameObjects.Graphics;
   private timerText!: Phaser.GameObjects.Text;
-  private killText!: Phaser.GameObjects.Text;
-  private comboText!: Phaser.GameObjects.Text;
-  private levelText!: Phaser.GameObjects.Text;
-  private gearTexts: Phaser.GameObjects.Text[] = [];
-  private lockText!: Phaser.GameObjects.Text;
-  private debugText!: Phaser.GameObjects.Text;
+  private hintText!: Phaser.GameObjects.Text;
+  /** 只有网址带 ?debug 才显示 */
+  private debugText: Phaser.GameObjects.Text | null = null;
   private bossLabel!: Phaser.GameObjects.Text;
   private cards: Phaser.GameObjects.Container[] = [];
   private choices: UpgradeChoice[] = [];
@@ -32,8 +31,6 @@ export class HudScene extends Phaser.Scene {
   private panel: SettingsPanel | null = null;
   private endShown = false;
   private padPrev = { left: false, right: false, a: false, start: false };
-  private lastGear = 1;
-  private gearPop = 0;
 
   constructor() {
     super('hud');
@@ -50,15 +47,14 @@ export class HudScene extends Phaser.Scene {
     this.g = this.add.graphics();
     const { width } = this.scale;
 
-    this.timerText = this.add.text(width / 2, 30, '00:00', this.style(30, COLORS.comicYellow)).setOrigin(0.5);
-    this.killText = this.add.text(width - 24, 22, '0', this.style(34, 0xffffff)).setOrigin(1, 0);
-    this.add.text(width - 24, 62, 'KILLS', this.style(14, 0x9aa3ae)).setOrigin(1, 0);
-    this.comboText = this.add.text(width - 24, 86, '', this.style(26, COLORS.comicYellow)).setOrigin(1, 0);
-    this.levelText = this.add.text(24, 46, 'LV 1', this.style(16, COLORS.energy));
-    this.lockText = this.add.text(width / 2, 600, '', this.style(18, COLORS.heat1)).setOrigin(0.5);
-    this.debugText = this.add.text(12, 700, '', { fontFamily: 'Consolas, monospace', fontSize: '12px', color: '#c8c8c8' }).setOrigin(0, 1);
-    this.bossLabel = this.add.text(width / 2, 70, '', this.style(16, COLORS.danger)).setOrigin(0.5);
-    this.gearTexts = GEARS.map((_, i) => this.add.text(0, 0, String(i + 1), this.style(22, 0xffffff)).setOrigin(0.5));
+    const { height } = this.scale;
+    this.timerText = this.add.text(width / 2, UI.timer.y, '00:00', this.style(UI.timer.size, UI.text)).setOrigin(0.5);
+    this.debugText = new URLSearchParams(window.location.search).has('debug')
+      ? this.add.text(12, height - 8, '', { fontFamily: 'Consolas, monospace', fontSize: '12px', color: '#c8c8c8' }).setOrigin(0, 1)
+      : null;
+    this.bossLabel = this.add.text(width / 2, UI.boss.y - 10, '', this.style(UI.boss.labelSize, COLORS.danger)).setOrigin(0.5);
+    const H = UI.controlsHint;
+    this.hintText = this.add.text(width / 2, height * H.y, H.text, this.style(H.size, UI.text)).setOrigin(0.5).setAlpha(0.85);
 
     const ev = this.game_.events;
     const onLevel = (choices: UpgradeChoice[]) => this.showCards(choices);
@@ -88,12 +84,10 @@ export class HudScene extends Phaser.Scene {
     kb.on('keydown-ENTER', () => this.pick(this.cursor));
     kb.on('keydown-SPACE', () => this.pick(this.cursor));
 
-    this.announce('SHIFT KNIGHT', COLORS.comicYellow, 56);
-    this.time.delayedCall(900, () => this.announce('HOLD SHIFT: UP   ·   TAP SHIFT: DOWN', 0xffffff, 22));
   }
 
   private style(size: number, color: number): Phaser.Types.GameObjects.Text.TextStyle {
-    return { fontFamily: FONT, fontSize: `${size}px`, color: hex(color), stroke: '#1a1420', strokeThickness: Math.max(3, size / 6) };
+    return { fontFamily: UI_FONT, fontSize: `${size}px`, color: hex(color), stroke: hex(UI.track), strokeThickness: Math.max(2, Math.round(size * UI.strokeFrac)) };
   }
 
   override update(): void {
@@ -102,92 +96,50 @@ export class HudScene extends Phaser.Scene {
     this.pollPad();
     const g = this.g;
     g.clear();
-    const { width, height } = this.scale;
+    const { width } = this.scale;
 
-    // 生命
-    const hpFrac = Math.max(0, gm.hp / gm.stats.maxHp);
-    this.bar(g, 24, 20, 280, 18, hpFrac, hpFrac > 0.3 ? 0x3fd46b : COLORS.comicRed);
-    // 能量条（顶部细条，青色）
-    this.bar(g, 0, 0, width, 8, gm.progression.frac, COLORS.energy, false);
-    this.levelText.setText(`LV ${gm.progression.level}`);
+    // 能量条（左上细条，青色）
+    const E = UI.energy;
+    this.bar(g, E.x, E.y, width * E.widthFrac, E.height, gm.progression.frac, COLORS.energy, false);
 
-    // 计时与击杀
+    // 计时
     const t = Math.floor(gm.elapsed);
     this.timerText.setText(`${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`);
-    this.killText.setText(String(gm.kills));
-    this.comboText.setText(gm.combo.count >= 2 ? `${gm.combo.count} COMBO` : '');
-    if (gm.combo.count >= 2) this.bar(g, width - 184, 120, 160, 5, gm.combo.remainingFrac, COLORS.comicYellow, false);
 
-    // 档位表（屏幕下方中央）
-    const maxGear = gm.stats.maxGear;
-    const gearN = GEARS.length;
-    const box = 52;
-    const gap = 10;
-    const totalW = gearN * box + (gearN - 1) * gap;
-    const x0 = width / 2 - totalW / 2;
-    const y0 = height - 112;
-    const hold = gm.controls.holdProgress();
-    // 换档时当前档位格弹一下
-    if (gm.drive.gear !== this.lastGear) {
-      this.lastGear = gm.drive.gear;
-      this.gearPop = 0.18;
+    // 操作提示：第一次升档或过了几秒就淡出
+    if (this.hintText.visible && (gm.drive.gear > 1 || gm.elapsed > UI.controlsHint.maxSec)) {
+      this.hintText.setVisible(false);
+      const ghost = this.add.text(this.hintText.x, this.hintText.y, this.hintText.text, this.style(UI.controlsHint.size, UI.text)).setOrigin(0.5).setAlpha(this.hintText.alpha);
+      this.tweens.add({ targets: ghost, alpha: 0, duration: 600, onComplete: () => ghost.destroy() });
     }
-    this.gearPop = Math.max(0, this.gearPop - this.game.loop.delta / 1000);
-    for (let i = 0; i < gearN; i++) {
-      const gear = i + 1;
-      const current = gear === gm.drive.gear;
-      const grow = current ? Math.sin((this.gearPop / 0.18) * Math.PI) * 12 : 0;
-      const x = x0 + i * (box + gap) - grow / 2;
-      const yb = y0 - grow / 2;
-      const bs = box + grow;
-      const avail = gear <= maxGear;
-      const fill = !avail ? 0x2a2630 : current ? (gm.drive.locked ? 0x444444 : COLORS.knight) : 0x3a3540;
-      g.fillStyle(fill, avail ? 1 : 0.5).fillRoundedRect(x, yb, bs, bs, 8);
-      g.lineStyle(current ? 4 : 2, COLORS.outline, 1).strokeRoundedRect(x, yb, bs, bs, 8);
-      // 按住 Shift 时，下一档的蓄力进度
-      if (hold > 0 && gear === gm.drive.gear + 1 && avail && !gm.drive.locked) {
-        g.fillStyle(COLORS.comicYellow, 0.75).fillRect(x + 4, y0 + box - 4 - (box - 8) * hold, box - 8, (box - 8) * hold);
-      }
-      this.gearTexts[i].setPosition(x + bs / 2, yb + bs / 2).setScale(bs / box).setAlpha(avail ? 1 : 0.35).setColor(current ? '#1a1420' : '#ffffff');
-    }
-
-    // 热量条
-    const hw = totalW;
-    const hy = y0 + box + 12;
-    const heat = gm.drive.heatFrac;
-    const heatColor = heat < 0.5 ? COLORS.heat0 : heat < HEAT.warnAt / HEAT.max ? COLORS.heat1 : COLORS.heat2;
-    g.fillStyle(0x1a1420, 0.85).fillRect(x0 - 3, hy - 3, hw + 6, 22);
-    g.fillStyle(heatColor, 1).fillRect(x0, hy, hw * heat, 16);
-    g.lineStyle(2, COLORS.danger, 0.9).lineBetween(x0 + hw * (HEAT.warnAt / HEAT.max), hy - 2, x0 + hw * (HEAT.warnAt / HEAT.max), hy + 18);
-    if (heat >= HEAT.warnAt / HEAT.max && !gm.drive.locked && Math.floor(gm.elapsed * 8) % 2 === 0) {
-      g.lineStyle(6, COLORS.heat1, 0.5).strokeRect(3, 3, width - 6, height - 6);
-    }
-    this.lockText.setPosition(width / 2, y0 - 22).setText(gm.drive.locked ? 'OVERHEATED — COOLING' : '');
 
     // BOSS 血条
     const bf = gm.bossFrac;
+    const B = UI.boss;
     if (bf !== null) {
-      this.bar(g, width / 2 - 300, 84, 600, 16, bf, COLORS.danger);
-      this.bossLabel.setPosition(width / 2, 70).setText('MALVEX');
+      this.bar(g, width / 2 - B.width / 2, B.y, B.width, B.height, bf, COLORS.danger, false);
+      this.bossLabel.setText('MALVEX');
     } else {
       this.bossLabel.setText('');
     }
 
-    this.debugText.setText(`FPS ${this.game.loop.actualFps.toFixed(0)} · enemies ${gm.enemyCount} · gear ${gm.drive.gear} · heat ${gm.drive.heat.toFixed(0)}`);
+    this.debugText?.setText(`FPS ${this.game.loop.actualFps.toFixed(0)} · enemies ${gm.enemyCount} · gear ${gm.drive.gear} · heat ${gm.drive.heat.toFixed(0)} · hp ${gm.hp.toFixed(0)} · kills ${gm.kills}`);
   }
 
   private bar(g: Phaser.GameObjects.Graphics, x: number, y: number, w: number, h: number, frac: number, color: number, frame = true): void {
-    if (frame) g.fillStyle(0x1a1420, 0.85).fillRect(x - 3, y - 3, w + 6, h + 6);
-    else g.fillStyle(0x1a1420, 0.6).fillRect(x, y, w, h);
+    if (frame) g.fillStyle(UI.track, 0.85).fillRect(x - 3, y - 3, w + 6, h + 6);
+    else g.fillStyle(UI.track, 0.6).fillRect(x, y, w, h);
     g.fillStyle(color, 1).fillRect(x, y, w * Phaser.Math.Clamp(frac, 0, 1), h);
   }
 
   // ———————————————————————————— 播报大字 ————————————————————————————
 
+  /** 大字播报默认关（UI.announcements），见 data/hud.ts */
   private announce(text: string, color: number, size: number): void {
+    if (!UI.announcements) return;
     const { width, height } = this.scale;
-    const t = this.add.text(width / 2, height * 0.28, text, this.style(size, color)).setOrigin(0.5).setAngle(-4).setScale(0.4);
-    this.tweens.add({ targets: t, scale: 1, duration: 140, ease: 'Back.Out' });
+    const t = this.add.text(width / 2, height * 0.28, text, this.style(size, color)).setOrigin(0.5).setAlpha(0);
+    this.tweens.add({ targets: t, alpha: 1, duration: 140 });
     this.tweens.add({ targets: t, alpha: 0, y: t.y - 30, delay: 700, duration: 400, onComplete: () => t.destroy() });
   }
 
@@ -228,7 +180,7 @@ export class HudScene extends Phaser.Scene {
   private highlight(): void {
     this.cards.slice(1).forEach((card, i) => {
       const bg = card.list[0] as Phaser.GameObjects.Rectangle;
-      bg.setStrokeStyle(i === this.cursor ? 6 : 4, i === this.cursor ? COLORS.comicYellow : COLORS.outline);
+      bg.setStrokeStyle(i === this.cursor ? 4 : 2, i === this.cursor ? UI.accent : COLORS.outline);
       card.setScale(i === this.cursor ? 1.04 : 1);
     });
   }
@@ -265,7 +217,7 @@ export class HudScene extends Phaser.Scene {
       this.game_.setDucked(true);
       this.scene.pause('game');
       const dim = this.add.rectangle(0, 0, width, height, 0x000000, 0.6).setOrigin(0);
-      const t = this.add.text(width / 2, 120, 'PAUSED', this.style(64, COLORS.comicYellow)).setOrigin(0.5);
+      const t = this.add.text(width / 2, 120, 'PAUSED', this.style(56, UI.accent)).setOrigin(0.5);
       const h = this.add.text(width / 2, 190, 'ESC resume   ·   R restart   ·   M main menu', this.style(20, 0xffffff)).setOrigin(0.5);
       this.overlay = this.add.container(0, 0, [dim, t, h]);
       this.panel = new SettingsPanel(this, width / 2, 240, () => {
@@ -288,7 +240,7 @@ export class HudScene extends Phaser.Scene {
     this.endShown = true;
     const { width, height } = this.scale;
     const dim = this.add.rectangle(0, 0, width, height, 0x000000, 0.65).setOrigin(0);
-    const title = this.add.text(width / 2, 200, s.victory ? 'VICTORY!' : 'KNIGHT DOWN', this.style(72, s.victory ? COLORS.comicYellow : COLORS.comicRed)).setOrigin(0.5).setAngle(-3);
+    const title = this.add.text(width / 2, 200, s.victory ? 'VICTORY!' : 'KNIGHT DOWN', this.style(64, s.victory ? UI.accent : COLORS.heat1)).setOrigin(0.5);
     const mm = Math.floor(s.time / 60);
     const ss = Math.floor(s.time % 60);
     const lines = [

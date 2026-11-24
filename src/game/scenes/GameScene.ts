@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import {
-  ACID, ARENA, BOSS, CHARGER, ELITE, ENEMIES, GEARS, OVERHEAT, PLAYER, RANGED, SHIFT, WORLD,
+  ACID, ARENA, BOSS, CHARGER, ELITE, ENEMIES, GEARS, HEAT, OVERHEAT, PLAYER, RANGED, SHIFT, WORLD,
   type AttackSpec, type EnemyId, type EnemySpec,
 } from '../../data/balance';
 import { COLORS, ENEMY_TEXTURE } from '../../data/placeholders';
@@ -15,10 +15,12 @@ import { SpawnDirector } from '../../rules/spawn';
 import { baseStats, type PlayerStats } from '../../rules/stats';
 import { UpgradeBook, type UpgradeChoice } from '../../rules/upgrades';
 import { FEEL } from '../../data/feel';
+import { UI } from '../../data/hud';
 import { ENEMY_ACTIONS, KNIGHT_DIRS, ORB_SPRITE } from '../../data/sprites';
-import { ACID_LOOK, DEPTH, GROUND, LIGHTING, PIXEL, PROPS, WALL } from '../../data/pixel';
+import { ACID_LOOK, DECALS, DEPTH, GROUND, LIGHTING, PIXEL, PROPS, WALL } from '../../data/pixel';
 import { Lighting, snap, ysort } from '../lighting';
 import { Flames } from '../flames';
+import { Atmosphere } from '../atmosphere';
 import { PixelLayer, bakePixel } from '../pixelLayer';
 import { ART, AUDIO, displayScale, originOf } from '../assets';
 import { AudioBus } from '../audioBus';
@@ -167,6 +169,7 @@ export class GameScene extends Phaser.Scene {
   /** 用的是哪一套 8 朝向素材（KNIGHT_DIRS.prefixes 之一） */
   private knightPrefix: string | null = null;
   private flames!: Flames;
+  private atmosphere!: Atmosphere;
   /** 脚下火光的半径，0 = 不发光 */
   private flameLight = 0;
 
@@ -184,6 +187,9 @@ export class GameScene extends Phaser.Scene {
   private bubbles: { x: number; y: number; r: number; t: number }[] = [];
   private bubbleT: number[] = [];
   private fizzT = 0;
+  /** 背包蒸汽、过热预警火花的累计（每秒 n 团 → 每帧发整数团） */
+  private steamT = 0;
+  private warnSparkT = 0;
   /** 代码画的图形落到像素格上（见 PixelLayer） */
   private groundLayer!: PixelLayer;
   private fxLayer!: PixelLayer;
@@ -274,6 +280,8 @@ export class GameScene extends Phaser.Scene {
     this.bubbles = [];
     this.bubbleT = this.acid.map(() => Math.random());
     this.fizzT = 0;
+    this.steamT = 0;
+    this.warnSparkT = 0;
 
     // 场外：暗色碎石地；场内：石板地（圆形遮罩）
     // 场外地面往外多铺一屏：镜头前置 + 震屏时会看到世界边界以外
@@ -287,6 +295,7 @@ export class GameScene extends Phaser.Scene {
       .setDepth(-10);
     floor.setMask(maskShape.createGeometryMask());
     this.drawAcid();
+    this.scatterDecals();
     this.scatterProps();
     this.groundG = this.add.graphics().setDepth(-5);
     this.groundLayer = new PixelLayer(this, this.groundG, -5);
@@ -311,6 +320,7 @@ export class GameScene extends Phaser.Scene {
     this.fxLayer = new PixelLayer(this, this.fxG, 20);
     this.lighting = LIGHTING.enabled ? new Lighting(this) : null;
     this.flames = new Flames(this, LIGHTING.depth + 1);
+    this.atmosphere = new Atmosphere(this);
     this.flameLight = 0;
     this.overheatFlashT = 0;
     this.feel = new FeelDirector(this, this.kx, this.ky);
@@ -370,9 +380,11 @@ export class GameScene extends Phaser.Scene {
     this.combo.update(dt);
     this.maxCombo = Math.max(this.maxCombo, this.combo.count);
     this.draw(dt);
-    this.flameLight = this.flames.update(dt, this.kx, this.ky, this.heading, this.drive.gear, this.heatColor(), this.drive.locked);
+    this.flameLight = this.flames.update(dt, this.kx, this.ky, this.heading, this.drive.gear, this.heatColor(), this.drive.locked, this.holdForFlames());
+    this.updateBody(dt);
     this.feel.motion(dt, this.knight, this.drive.gear, this.heading, this.heatColor());
     this.feel.camera(realDt, this.kx, this.ky, this.heading, this.drive.gear);
+    this.atmosphere.update(dt);
     this.feel.drawMarks(realDt);
     this.groundLayer.render();
     this.fxLayer.render();
@@ -386,7 +398,7 @@ export class GameScene extends Phaser.Scene {
     const g = this.drive.gear - 1;
     const locked = this.drive.locked;
     this.audio.setLoop('sfx_engine_loop', true, {
-      rate: locked ? ENGINE.lockedRate : ENGINE.rateBase + ENGINE.ratePerGear * g,
+      rate: locked ? ENGINE.lockedRate : ENGINE.rateBase + ENGINE.ratePerGear * g + ENGINE.holdRateBoost * this.holdForFlames(),
       volume: locked ? ENGINE.lockedVolume : ENGINE.volumeBase + ENGINE.volumePerGear * g,
     });
     this.audio.setLoop('sfx_cooldown', locked);
@@ -419,12 +431,18 @@ export class GameScene extends Phaser.Scene {
       if (cmd === 'up') this.onUpshift();
       else if (this.drive.shiftDown()) {
         this.audio.sfx('sfx_downshift');
+        this.feel.steam(this.kx - Math.cos(this.heading) * FEEL.flame.back, this.ky + FEEL.flame.lift, FEEL.body.downshiftPuff, 10);
       }
     }
 
     for (const ev of this.drive.update(dt)) {
       if (ev.type === 'overheat') this.overheat(ev.gear);
-      else if (ev.type === 'unlocked') this.announce('SHIFT READY', COLORS.heat0, 26);
+      else if (ev.type === 'unlocked') {
+        // 又能换挡了：背包崩一圈火花（原来是屏幕大字 SHIFT READY）
+        const c = this.corePos();
+        this.feel.sparkle(c.x, c.y, FEEL.body.readySparks, [0xffffff, COLORS.heat0]);
+        this.announce('SHIFT READY', COLORS.heat0, 26);
+      }
       else if (ev.type === 'warn' && ev.on) this.audio.sfx('sfx_heat_warning');
     }
 
@@ -482,6 +500,41 @@ export class GameScene extends Phaser.Scene {
     const total = this.anims.get(key).frames.length;
     // currentFrame.index 从 1 数，startFrame 从 0 数
     this.knight.play({ key, startFrame: cur ? (cur.index - 1) % total : 0 });
+  }
+
+  /** 按住 Shift 的蓄力进度（0–1）；锁档或已经最高档时不算 */
+  private holdForFlames(): number {
+    if (this.drive.locked || this.drive.gear >= this.stats.maxGear) return 0;
+    return this.controls.holdProgress();
+  }
+
+  /** 背包核心的位置（世界坐标）。往下跑时背包在身后，visible = false */
+  private corePos(): { x: number; y: number; visible: boolean } {
+    const C = FEEL.body.core;
+    const s = Math.sin(this.heading);
+    return { x: this.kx - Math.cos(this.heading) * C.back, y: this.ky + C.lift - s * C.back * 0.5, visible: s < C.hideFacingDown };
+  }
+
+  /** 热量画在骑士身上：热了背包冒蒸汽，快过热时崩火花，锁档时大团蒸汽（核心颜色在 draw 里画） */
+  private updateBody(dt: number): void {
+    const B = FEEL.body;
+    const heat = this.drive.heatFrac;
+    const c = this.corePos();
+    let rate = 0;
+    if (this.drive.locked) rate = B.steam.lockedPerSec;
+    else if (heat >= B.steam.fromHeat) rate = B.steam.perSecMin + ((B.steam.perSecMax - B.steam.perSecMin) * (heat - B.steam.fromHeat)) / (1 - B.steam.fromHeat);
+    this.steamT += rate * dt;
+    const n = Math.floor(this.steamT);
+    this.steamT -= n;
+    if (n > 0) this.feel.steam(c.x, c.y, n);
+    if (!this.drive.locked && heat >= HEAT.warnAt / HEAT.max) {
+      this.warnSparkT += B.warn.sparksPerSec * dt;
+      const k = Math.floor(this.warnSparkT);
+      this.warnSparkT -= k;
+      if (k > 0) this.feel.sparkle(c.x, c.y, k, [0xffffff, COLORS.heat0, COLORS.heat1]);
+    } else {
+      this.warnSparkT = 0;
+    }
   }
 
   private onUpshift(): void {
@@ -1334,6 +1387,26 @@ export class GameScene extends Phaser.Scene {
       );
     }
 
+    // 背包核心（像素骑士）：颜色跟热量；快过热时闪白；锁档时暗红慢闪。画在光照图上面，自己发光
+    const cp = this.corePos();
+    if (this.knightFacing !== null && cp.visible && !this.ended) {
+      const C = FEEL.body.core;
+      const warn = !this.drive.locked && heat >= HEAT.warnAt / HEAT.max;
+      let col = this.drive.locked ? (Math.floor(this.elapsed * 3) % 2 === 0 ? 0x7a2a1a : 0x3a1a14) : coreColor;
+      if (warn && Math.floor(this.elapsed * FEEL.body.warn.blinkHz * 2) % 2 === 0) col = 0xffffff;
+      g.fillStyle(col, 1).fillRect(snap(cp.x - C.size / 2), snap(cp.y - C.size / 2), C.size, C.size);
+    }
+
+    // 脚下细血条（2026-11-24 按目标画面 A：生命不再放屏幕角上）
+    if (!this.ended) {
+      const HB = UI.hpBar;
+      const frac = Phaser.Math.Clamp(this.hp / this.stats.maxHp, 0, 1);
+      const bx = snap(this.kx - HB.width / 2);
+      const by = snap(this.ky + shadowY + HB.below);
+      g.fillStyle(UI.track, 0.75).fillRect(bx - 2, by - 2, HB.width + 4, HB.height + 4);
+      g.fillStyle(frac < HB.low ? HB.lowColor : HB.color, 1).fillRect(bx, by, snap(HB.width * frac), HB.height);
+    }
+
     // 速度线：档位越高越密（屏幕边缘）。2026-11-24 起默认关（见 FEEL.speedLines）
     const SL = FEEL.speedLines;
     if (SL.enabled && this.drive.gear >= SL.fromGear) {
@@ -1401,7 +1474,7 @@ export class GameScene extends Phaser.Scene {
   /** 像素地砖：tile_px_ground 每帧一种变体，按固定种子随机铺满场地。没有这张图就返回 null，退回旧地面 */
   private makePixelFloor(): Phaser.Tilemaps.TilemapLayer | null {
     if (!this.textures.exists(GROUND.tileId)) return null;
-    const t = GROUND.tileSize;
+    const t = ART.get(GROUND.tileId)?.frameWidth ?? GROUND.tileSize;
     const size = t * PIXEL.scale;
     const half = ARENA.radius + size;
     const x0 = Math.floor((WORLD.cx - half) / size) * size;
@@ -1419,10 +1492,35 @@ export class GameScene extends Phaser.Scene {
       for (let c = 0; c < cols; c++) {
         const k = rng.next() * total;
         const i = k < GROUND.baseWeight ? 0 : Math.min(n - 1, 1 + Math.floor(k - GROUND.baseWeight));
-        layer.putTileAt(ts.firstgid + i, c, r);
+        const tile = layer.putTileAt(ts.firstgid + i, c, r);
+        if (GROUND.flip) {
+          tile.flipX = rng.next() < 0.5;
+          tile.flipY = rng.next() < 0.5;
+        }
       }
     }
     return layer.setScale(PIXEL.scale).setDepth(-10);
+  }
+
+  /** 地面零碎：decal_px_ 开头的图平贴在地上（不排前后），随机翻转，避开腐蚀液。没有这类图就什么都不做 */
+  private scatterDecals(): void {
+    const ids = [...ART.keys()].filter((id) => id.startsWith(DECALS.prefix) && this.textures.exists(id));
+    if (ids.length === 0) return;
+    const rng = new Rng(DECALS.seed);
+    const placed: { x: number; y: number }[] = [];
+    const gap2 = DECALS.minGap * DECALS.minGap;
+    const R = ARENA.radius * DECALS.outer;
+    for (let tries = 0; placed.length < DECALS.count && tries < DECALS.count * 30; tries++) {
+      const a = rng.range(0, TAU);
+      const rr = R * Math.sqrt(rng.next());
+      const x = snap(WORLD.cx + Math.cos(a) * rr);
+      const y = snap(WORLD.cy + Math.sin(a) * rr);
+      if (placed.some((p) => (p.x - x) ** 2 + (p.y - y) ** 2 < gap2)) continue;
+      if (this.acid.some((p) => Math.hypot(p.x - x, p.y - y) < p.reach + DECALS.acidClear)) continue;
+      placed.push({ x, y });
+      const id = ids[Math.floor(rng.next() * ids.length)];
+      this.add.image(x, y, id).setScale(displayScale(this, id)).setFlip(rng.next() < 0.5, rng.next() < 0.5).setDepth(DECALS.depth);
+    }
   }
 
   /** 场景道具：manifest 里 prop_px_ 开头的图，按固定种子散放在环带里，避开开局位置和出入口。只是装饰，不挡路 */

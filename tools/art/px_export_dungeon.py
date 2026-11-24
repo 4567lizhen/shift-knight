@@ -1,0 +1,248 @@
+"""地牢素材导出：原件（raw/art/pixellab/production/dungeon/）→ public/assets/art/ + manifest。
+
+    python tools/art/px_export_dungeon.py floor <原件文件夹名> [不要的块号,...]
+
+只读本地文件，不联网。
+"""
+import random
+import sys
+from pathlib import Path
+
+import cv2
+import numpy as np
+from PIL import Image
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import px_palette as PAL  # noqa: E402
+import px_export_showroom as EX  # noqa: E402
+import px_dungeon as D  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[2]
+ART = ROOT / 'public' / 'assets' / 'art'
+REVIEW = ROOT / 'review' / '美术样张' / '量产'
+
+# 地面统一用一条灰阶：缝最暗，石面落在中灰（代码会整体压暗再打灯，素材本身别太暗）
+FLOOR_RAMP = ['#1e1517', '#33231f', '#3d3a3a', '#575250', '#655f52', '#75706b', '#7f7766', '#96908a']
+MOSS = ['#47502f', '#626d3c']
+
+
+def _lum(a):
+    return a[..., :3].astype(np.float32) @ np.array([0.299, 0.587, 0.114], np.float32)
+
+
+def _hue_green(a):
+    hsv = cv2.cvtColor(np.ascontiguousarray(a[..., :3]), cv2.COLOR_RGB2HSV)
+    h, s, v = hsv[..., 0], hsv[..., 1], hsv[..., 2]
+    return (h >= 25) & (h <= 50) & (s >= 60) & (v >= 40)
+
+
+def recolor_floor(im, shift=0):
+    """保留原块的石头结构，颜色换成统一的灰阶。缝里一小撮一小撮的苔藓留着，整块绿的石头当普通石头。"""
+    a = np.asarray(im.convert('RGBA')).copy()
+    hole = a[..., 3] < 128          # 原件每块的四角是透明的圆角，当成石缝
+    L = _lum(a)
+    lo, mid, hi = np.percentile(L[~hole], 4), np.percentile(L[~hole], 55), np.percentile(L[~hole], 99)
+    L[hole] = lo
+    # 归一：缝 → 0，石面中位 → 0.62，最亮 → 0.90
+    t = np.where(L <= mid, (L - lo) / max(mid - lo, 1) * 0.62, 0.62 + (L - mid) / max(hi - mid, 1) * 0.28)
+    t = np.clip(t, 0, 0.999)
+    ramp = np.array([PAL.rgb(h) for h in FLOOR_RAMP], np.uint8)
+    idx = np.clip((t * len(ramp)).astype(int) + shift, 0, len(ramp) - 1)
+    # 原件的约定是石缝在右边和下边（上边、左边石头直接顶到边），拼起来每条边界正好一道缝。
+    # 少数块右边或下边没缝，补一道 2 像素的，免得两块石头直接粘在一起。
+    edge = np.zeros(idx.shape, bool)
+    edge[-2:, :] = True
+    edge[:, -2:] = True
+    idx[edge & (idx > 1)] = 0
+    out = ramp[idx]
+    g = (_hue_green(a) & ~hole).astype(np.uint8)
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(g, connectivity=8)
+    moss = np.zeros_like(g, bool)
+    for i in range(1, n):
+        if stats[i, cv2.CC_STAT_AREA] <= 40:
+            moss |= lab == i
+    mo = np.array([PAL.rgb(h) for h in MOSS], np.uint8)
+    out[moss] = mo[(L[moss] > np.median(L[moss]) if moss.any() else 0).astype(int)] if moss.any() else out[moss]
+    rgba = np.dstack([out, np.full(L.shape, 255, np.uint8)])
+    return Image.fromarray(rgba, 'RGBA')
+
+
+def export_floor(folder, drop='9,10,12,14'):
+    src = D.OUT / folder
+    bad = {int(x) for x in drop.split(',') if x.strip()}
+    tiles = []
+    for p in sorted(src.glob('tile_*.png'), key=lambda p: int(p.stem.split('_')[1])):
+        k = int(p.stem.split('_')[1])
+        im = Image.open(p).convert('RGBA')
+        if k in bad or im.size != (64, 64) or (np.asarray(im)[..., 3] < 128).sum() > 500:
+            continue
+        tiles.append((k, im))
+    # 每块挑一个整体亮度偏移，让各块平均亮度差不多，免得拼起来一块块发白或发黑
+    frames = []
+    for _, im in tiles:
+        cand = [recolor_floor(im, shift=s) for s in (-1, 0, 1)]
+        means = [_lum(np.asarray(c)).mean() for c in cand]
+        frames.append(cand[int(np.argmin([abs(m - 92) for m in means]))])
+    sheet = Image.new('RGBA', (64 * len(frames), 64))
+    for i, f in enumerate(frames):
+        sheet.alpha_composite(f, (64 * i, 0))
+    out = ART / 'tiles' / 'px' / 'dungeon_floor.png'
+    out.parent.mkdir(parents=True, exist_ok=True)
+    sheet.save(out)
+    EX.upsert([{'id': 'tile_px_dungeon_floor', 'type': 'spritesheet', 'path': 'art/tiles/px/dungeon_floor.png',
+               'frameWidth': 64, 'frameHeight': 64, 'frames': len(frames), 'displayHeight': 128, 'pixelArt': True,
+               'status': 'sample',
+               'note': f'地牢地面 {len(frames)} 种变体，每帧 64×64 像素，大小不一的旧石板，每帧随机挑一种拼；'
+                       '**不要翻转**（石缝只画在每块的右边和下边，翻了会出现双缝或没缝）。颜色是平的中灰，压暗和打灯交给代码。'}])
+    # 样张：随机拼一片，原样 ×2
+    rnd = random.Random(3)
+    field = Image.new('RGBA', (64 * 10, 64 * 6))
+    for y in range(6):
+        for x in range(10):
+            f = rnd.choice(frames)
+            field.alpha_composite(f, (64 * x, 64 * y))
+    field.resize((field.width * 2, field.height * 2), Image.NEAREST).save(REVIEW / '地牢地面_统一色后随机拼.png')
+    print('地面', len(frames), '帧 →', out.relative_to(ROOT), '用了原件块号', [k for k, _ in tiles])
+    return frames
+
+
+IMG = D.PR.OUT / 'img'
+
+
+def _clean(im, kind='base'):
+    im = im.convert('RGBA')
+    bb = im.getbbox()
+    return PAL.snap(im.crop(bb) if bb else im, kind)
+
+
+def export_wall(name='dungeon_wall_4400', cuts=((13, 37), (37, 61), (103, 126), (126, 149))):
+    """长墙按石柱中线切段：每段左边是半根柱、右边是半根柱，任意顺序拼起来都是整根柱子。不够 24 宽的在砖面中间补一列。"""
+    src = Image.open(IMG / f'{name}.png').convert('RGBA')
+    bb = src.getbbox()
+    top, bottom = bb[1], bb[3]
+    W = max(b - a for a, b in cuts)
+    frames = []
+    for a, b in cuts:
+        seg = np.asarray(src.crop((a, top, b, bottom)))
+        while seg.shape[1] < W:
+            mid = seg.shape[1] // 2
+            seg = np.concatenate([seg[:, :mid + 1], seg[:, mid:]], axis=1)
+        frames.append(PAL.snap(Image.fromarray(seg, 'RGBA'), 'base'))
+    H = bottom - top
+    sheet = Image.new('RGBA', (W * len(frames), H))
+    for i, f in enumerate(frames):
+        sheet.alpha_composite(f, (W * i, 0))
+    out = ART / 'tiles' / 'px' / 'dungeon_wall.png'
+    sheet.save(out)
+    EX.upsert([{'id': 'wall_px_dungeon', 'type': 'spritesheet', 'path': 'art/tiles/px/dungeon_wall.png',
+                'frameWidth': W, 'frameHeight': H, 'frames': len(frames), 'displayHeight': H * 2, 'origin': [0.5, 1],
+                'pixelArt': True, 'status': 'sample',
+                'note': f'地牢矮墙段 {len(frames)} 种，每帧 {W}×{H} 像素，暗石砖 + 顶上锈铁管；两头各半根石柱，'
+                        '任意顺序拼都接得上。按直段出，代码照旧转到圆的切线方向。不要水平翻转以外的翻转。'}])
+    print('墙', len(frames), '段，每段', W, '×', H)
+    return frames
+
+
+def _rotsprite(im, deg, k=8):
+    """像素图旋转：放大 k 倍（最近邻）→ 转 → 每 k×k 取出现最多的颜色，边缘不糊、不出新颜色。"""
+    big = im.resize((im.width * k, im.height * k), Image.NEAREST).rotate(-deg, resample=Image.NEAREST)
+    a = np.asarray(big)
+    h, w = im.height, im.width
+    blocks = a.reshape(h, k, w, k, 4).transpose(0, 2, 1, 3, 4).reshape(h, w, k * k, 4)
+    # 取每格中间那一小块的众数（中心采样更稳）
+    c = k // 2
+    core = a.reshape(h, k, w, k, 4)[:, c - 2:c + 2, :, c - 2:c + 2, :].transpose(0, 2, 1, 3, 4).reshape(h, w, 16, 4)
+    out = np.zeros((h, w, 4), np.uint8)
+    keys = (core[..., 0].astype(np.int64) << 24) | (core[..., 1].astype(np.int64) << 16) | (core[..., 2].astype(np.int64) << 8) | core[..., 3]
+    for y in range(h):
+        for x in range(w):
+            vals, cnt = np.unique(keys[y, x], return_counts=True)
+            v = int(vals[cnt.argmax()])
+            out[y, x] = [(v >> 24) & 255, (v >> 16) & 255, (v >> 8) & 255, v & 255]
+    del blocks
+    return Image.fromarray(out, 'RGBA')
+
+
+def export_gear(name, gid, frames=36, fps=6):
+    """墙上的大齿轮：一张正面图转一整圈，切成 frames 帧，循环播放就是在慢慢转。"""
+    im = _clean(Image.open(IMG / f'{name}.png'))
+    s = max(im.size) + 2
+    sq = Image.new('RGBA', (s, s))
+    sq.alpha_composite(im, ((s - im.width) // 2, (s - im.height) // 2))
+    fr = [sq] + [_rotsprite(sq, 360 * i / frames) for i in range(1, frames)]
+    sheet = Image.new('RGBA', (s * frames, s))
+    for i, f in enumerate(fr):
+        sheet.alpha_composite(f, (s * i, 0))
+    out = ART / 'props' / 'px' / f'{gid}.png'
+    sheet.save(out)
+    EX.upsert([{'id': f'prop_px_{gid}', 'type': 'spritesheet', 'path': f'art/props/px/{gid}.png',
+                'frameWidth': s, 'frameHeight': s, 'frames': frames, 'fps': fps, 'displayHeight': s * 2,
+                'origin': [0.5, 0.5], 'pixelArt': True, 'status': 'sample',
+                'note': f'墙上的大齿轮，{s}×{s} 像素，{frames} 帧转一整圈（顺时针），循环播放；'
+                        '咬合的两个齿轮一个正放一个倒放（帧倒序）就是反着转。锚点在轴心。'}])
+    print('齿轮', gid, s, '像素', frames, '帧')
+    return fr
+
+
+def export_arch(name='dungeon_arch_4600', cut_bottom=6):
+    """出入口：拱形石洞。去掉底下那摊土和草，洞里涂成最暗的墨色，绿光交给代码（manifest 里的 light）。"""
+    src = Image.open(IMG / f'{name}.png').convert('RGBA')
+    bb = src.getbbox()
+    im = src.crop((bb[0], bb[1], bb[2], bb[3] - cut_bottom))
+    im = PAL.snap(im, 'base')
+    a = np.asarray(im).copy()
+    L = a[..., :3].astype(int) @ [299, 587, 114] // 1000
+    a[(a[..., 3] > 0) & (L < 20)] = list(PAL.rgb('#1e1517')) + [255]
+    im = Image.fromarray(a, 'RGBA')
+    im.save(ART / 'props' / 'px' / 'dungeon_arch.png')
+    EX.upsert([{'id': 'gate_px_dungeon', 'type': 'image', 'path': 'art/props/px/dungeon_arch.png',
+                'displayHeight': im.height * 2, 'origin': [0.5, 1], 'pixelArt': True, 'status': 'sample',
+                'light': {'x': 0, 'y': -int(im.height * 0.35), 'radius': 150, 'color': '#7CFF4F'},
+                'note': f'地牢出入口：拱形石洞，{im.width}×{im.height} 像素，锚点在底边中间，整个罩在墙的缺口上；'
+                        '洞里是黑的，毒绿光由 light 打（来怪预警时代码再加亮）。'}])
+    print('拱门', im.size)
+    return im
+
+
+def export_glow():
+    """怪身上的毒绿发光件（只取最亮的毒绿 #7CFF4F）抠成同尺寸的发光图 <编号>_glow，代码画的时候不压暗，黑暗里也看得见。"""
+    import json
+    man = json.loads(EX.MANIFEST.read_text(encoding='utf-8'))
+    glow = np.array(PAL.rgb('#7cff4f'), np.uint8)
+    add = []
+    for a in man['assets']:
+        if not (a['id'].startswith('enemy_') and a.get('pixelArt')) or a['id'].endswith('_glow'):
+            continue
+        im = np.asarray(Image.open(ROOT / 'public' / 'assets' / a['path']).convert('RGBA'))
+        m = (im[..., :3] == glow).all(-1) & (im[..., 3] > 0)
+        if not m.any():
+            continue
+        out = np.zeros_like(im)
+        out[m] = list(glow) + [255]
+        rel = a['path'].replace('.png', '_glow.png')
+        Image.fromarray(out, 'RGBA').save(ROOT / 'public' / 'assets' / rel)
+        e = {k: v for k, v in a.items() if k not in ('note', 'status')}
+        e.update({'id': a['id'] + '_glow', 'path': rel, 'status': 'sample',
+                  'note': f'{a["id"]} 的发光件（毒绿），和本体同帧同尺寸同锚点，叠在本体上、不受环境光压暗。'})
+        add.append(e)
+        print(e['id'], int(m.sum()), '像素')
+    EX.upsert(add)
+
+
+if __name__ == '__main__':
+    sys.stdout.reconfigure(encoding='utf-8')
+    cmd = sys.argv[1] if len(sys.argv) > 1 else ''
+    if cmd == 'glow':
+        export_glow()
+        raise SystemExit(0)
+    if cmd == 'floor':
+        export_floor(*sys.argv[2:4])
+    elif cmd == 'wall':
+        export_wall()
+    elif cmd == 'gears':
+        export_gear('dungeon_gear_big', 'gear_big')
+        export_gear('dungeon_gear_small', 'gear_small')
+    elif cmd == 'arch':
+        export_arch()
+    else:
+        raise SystemExit(__doc__)

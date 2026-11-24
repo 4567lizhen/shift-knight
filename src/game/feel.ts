@@ -41,6 +41,8 @@ export class FeelDirector {
   private readonly debrisPx: Phaser.GameObjects.Particles.ParticleEmitter | null;
   private readonly debrisFrames: number[];
   private readonly dust: Phaser.GameObjects.Particles.ParticleEmitter;
+  /** 墙上齿轮咬合处的火花：往外崩、往下掉，自己发光 */
+  private readonly gearSparker: Phaser.GameObjects.Particles.ParticleEmitter;
   /** 背包蒸汽、降档灰烟：画在光照图下面，靠骑士自己的光照亮 */
   private readonly steamer: Phaser.GameObjects.Particles.ParticleEmitter;
   /** 腐蚀液冒的绿烟：画在光照图上面，自己发光 */
@@ -100,6 +102,18 @@ export class FeelDirector {
       tint: 0x8a8370,
     }).setDepth(4);
 
+    this.gearSparker = scene.add.particles(0, 0, 'spark', {
+      emitting: false,
+      speed: { min: 60, max: 260 },
+      angle: { min: 180, max: 360 },
+      gravityY: 520,
+      lifespan: { min: 300, max: 700 },
+      scale: { start: 0.55, end: 0 },
+      color: [0xffffff, 0xffe27a, 0xff9a3c],
+      colorEase: 'quad.out',
+      blendMode: Phaser.BlendModes.ADD,
+    }).setDepth(LIGHTING.depth + 1);
+
     this.steamer = scene.add.particles(0, 0, 'spark', {
       emitting: false,
       speed: { min: 20, max: 60 },
@@ -146,6 +160,7 @@ export class FeelDirector {
     this.dust.timeScale = ts;
     this.fizzer.timeScale = ts;
     this.steamer.timeScale = ts;
+    this.gearSparker.timeScale = ts;
     return dt;
   }
 
@@ -259,6 +274,12 @@ export class FeelDirector {
   burst(x: number, y: number, n: number, colors: number[]): void {
     this.sparks.setConfig({ ...this.sparksBase(), speed: { min: 200, max: 900 }, lifespan: { min: 180, max: 520 }, scale: { start: 1.3, end: 0 }, color: colors, angle: { min: 0, max: 360 } });
     this.sparks.explode(n, x, y);
+  }
+
+  /** 齿轮咬合处崩火花（n 颗，占粒子预算） */
+  gearSparks(x: number, y: number, n: number): void {
+    const k = this.take(n);
+    if (k > 0) this.gearSparker.explode(k, x, y);
   }
 
   /** 背包冒蒸汽 / 降档喷灰烟（n 团，占粒子预算） */

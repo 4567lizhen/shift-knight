@@ -18,12 +18,17 @@ SPEC = json.loads((HERE / 'px_palette.json').read_text(encoding='utf-8'))
 
 
 def hexes(kind='base'):
-    """kind: base（骑士、道具、地面）| enemy（base + 敌人专用）| prop（base + 灯光道具）"""
+    """kind: base（骑士、道具、地面）| enemy（base + 敌人专用）| prop（base + 灯光道具）| energy（只给能量球：墨 + 青）
+    | acid（只给地上的腐蚀液：墨 + 绿）"""
     out = [c for ramp in SPEC['base'].values() for c in ramp]
     if kind == 'enemy':
         out += [c for ramp in SPEC['enemy'].values() for c in ramp]
     if kind == 'prop':
         out += [c for ramp in SPEC['prop_glow'].values() for c in ramp]
+    if kind == 'energy':
+        out = SPEC['base']['ink'][:1] + [c for ramp in SPEC['energy'].values() for c in ramp]
+    if kind == 'acid':  # 地上的腐蚀液：墨 + 一条从深到亮的绿（含毒绿）
+        out = SPEC['base']['ink'][:1] + [c for ramp in SPEC['acid'].values() for c in ramp]
     return out
 
 
@@ -69,7 +74,7 @@ def off_palette(img, kind='base'):
 
 
 def swatch(out):
-    groups = [(g, n, ramp) for g in ('base', 'enemy', 'prop_glow') for n, ramp in SPEC[g].items()]
+    groups = [(g, n, ramp) for g in ('base', 'enemy', 'prop_glow', 'energy', 'acid') for n, ramp in SPEC[g].items()]
     cell, pad = 36, 8
     W = 170 + max(len(r) for _, _, r in groups) * cell + pad
     H = pad + len(groups) * (cell + 4) + pad

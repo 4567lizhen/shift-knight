@@ -15,25 +15,51 @@ export const DEPTH = {
 } as const;
 
 /**
- * 围墙和出入口的像素素材。有 gateId 就在每个出入口两侧摆门柱（带警示灯），不再画几何门柱；
- * useBlocks 为 true 且有 blockId，就沿圆周摆墙段代替几何墙（第一版墙段像一排柱子，见美术记录）。
+ * 围墙和出入口的像素素材。墙段沿圆周排、转到切线方向、墙面朝场内；出入口的拱门同样转向场内，罩在墙的缺口上。
+ * 2026-11-24 换成地牢版（美术会话）：墙段 wall_px_dungeon（4 种，24×27，任意顺序都接得上），拱门 gate_px_dungeon（86×86，锚点在底边中间，洞里黑、带一盏毒绿光）。
+ * 旧的 wall_px_block、gate_px（顶上带灯，像路灯）留在 manifest 里，不再用。
  */
 export const WALL = {
-  gateId: 'gate_px',
-  blockId: 'wall_px_block',
-  /** 第一版墙段（一排独立方柱）关过；2026-11-23 第二版是能无缝拼接的矮墙，打开试 */
+  gateId: 'gate_px_dungeon',
+  blockId: 'wall_px_dungeon',
   useBlocks: true,
   seed: 5,
   /** 墙段脚底离圆心：场地半径 + 墙厚 × 这个比例 */
   footFrac: 0.35,
   /** 墙画在站立物体下面一点（矮墙，不挡人） */
   depthBelowActors: 0.5,
-  /**
-   * 出入口两侧摆不摆门柱。2026-11-24 关：现在的门柱顶上带灯，看着像路灯，
-   * Jacky 要的是昏暗地牢、「不要出现路灯这种不合时宜的场景设计」。出入口靠墙上的缺口和地上的毒绿光认。
-   * 美术会话重做地牢版出入口后再打开。
-   */
-  gatePosts: false,
+  /** 每个出入口摆一座拱门（有 gateId 的图才摆） */
+  gateArches: true,
+} as const;
+
+/**
+ * 墙上的大齿轮（2026-11-24 美术会话：大小两个咬在一起，36 帧转一圈，顺时针；倒放就是反着转）。
+ * 只摆在场地北半边的墙后面（南半边的墙背对镜头）。齿轮下半截被墙挡住。
+ * 咬合点在两个轴心连线上、贴着大齿轮外缘；那里时不时崩火花、响一声。数都是假设。
+ */
+export const WALL_GEARS = {
+  bigId: 'prop_px_gear_big',
+  smallId: 'prop_px_gear_small',
+  /** 每组的位置（度，0 = 正右，-90 = 正上，北半边两个出入口之间）；side = 小齿轮在大齿轮哪一侧（+1 顺时针那侧） */
+  clusters: [
+    { deg: -120, side: -1 },
+    { deg: -60, side: 1 },
+  ] as readonly { deg: number; side: number }[],
+  /** 外缘半径（美术像素，从图上量的：94 的图约 46，66 的图约 32）；两个齿轮的齿互相咬进去多少；往墙里沉多少 */
+  bigR: 46,
+  smallR: 32,
+  meshArt: 5,
+  sinkArt: 10,
+  /** 齿轮画在墙下面一点（被墙挡住） */
+  depthBelowWall: 0.01,
+  /** 咬合处每隔这么多秒崩一次火花、响一声；每次多少颗 */
+  sparkEverySec: [2.5, 6] as [number, number],
+  sparkCount: [10, 18] as [number, number],
+  /** 离骑士多远以内才放声音、震屏 */
+  hearDistance: 1000,
+  clankTrauma: 0.06,
+  /** 每组一盏暖光（让齿轮在暗处看得见），崩火花时闪亮 */
+  light: { radius: 260, intensity: 0.3, color: 0xffb46a, flash: 0.9, flashSec: 0.35 },
 } as const;
 
 /**
@@ -84,8 +110,8 @@ export const PROPS = {
   gateClearDeg: 16,
   /** 只摆在离圆心 [内, 外] × 场地半径 的环带里 */
   ring: [0.3, 0.93] as [number, number],
-  /** 不摆的道具。路灯：Jacky 2026-11-24 说地牢里不该有路灯 */
-  exclude: ['prop_px_lamp'] as readonly string[],
+  /** 不摆的道具。路灯：Jacky 2026-11-24 说地牢里不该有路灯；墙上齿轮另外摆（WALL_GEARS） */
+  exclude: ['prop_px_lamp', 'prop_px_gear_big', 'prop_px_gear_small'] as readonly string[],
   /** 离腐蚀液边缘至少这么远（屏幕像素），道具不泡在液里 */
   acidClear: 50,
 } as const;
@@ -97,13 +123,14 @@ export const PROPS = {
 export const ACID_LOOK = {
   /** 地砖（-10）之上、地面图层（-5）和怪物残骸之下 */
   depth: -8,
-  /** 都是不透明色（叠在一起的椭圆不会叠深）：外圈暗边 → 液面 → 中间亮的一块 → 左上一点反光（光从左上来） */
-  rimColor: 0x16290f,
+  /** 颜色对到色板的 acid 一条（tools/art/px_palette.json，美术会话 2026-11-24）。美术会话试过液面纹理，平铺像地毯，不用了，一直用代码画。
+   *  都是不透明色（叠在一起的椭圆不会叠深）：外圈暗边 → 液面 → 中间亮的一块 → 左上一点反光（光从左上来） */
+  rimColor: 0x13240f,
   rimWidth: 8,
-  bodyColor: 0x2c6e1d,
-  coreColor: 0x4fb52f,
+  bodyColor: 0x2b5e22,
+  coreColor: 0x5fd13a,
   coreScale: 0.45,
-  glintColor: 0xd8ffc8,
+  glintColor: 0xc8ff9e,
   /** 一摊发一盏绿光：半径 = 外接圆 × radiusMul，亮度带一点慢慢的起伏 */
   light: { radiusMul: 1.6, intensity: 0.55, flicker: 0.15, flickerHz: 0.35 },
   /** 冒泡：每摊每隔这么多秒冒一个，泡的半径 */
@@ -165,4 +192,11 @@ export const LIGHTING = {
   overheat: { radius: 520, intensity: 1, sec: 0.35 },
   /** 离镜头中心超过这么远的光源不画 */
   cullDistance: 1100,
+} as const;
+
+/** 怪的发光件（毒绿眼睛、管线）：<怪的图编号>_glow，和本体同帧同锚点，画在光照图上面，黑暗里也看得见 */
+export const ENEMY_GLOW = {
+  suffix: '_glow',
+  /** 光照图（LIGHTING.depth）之上、暗角之下 */
+  depthAboveLighting: 0.2,
 } as const;

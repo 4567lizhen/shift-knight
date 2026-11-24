@@ -17,7 +17,7 @@ import { UpgradeBook, type UpgradeChoice } from '../../rules/upgrades';
 import { FEEL } from '../../data/feel';
 import { UI } from '../../data/hud';
 import { ENEMY_ACTIONS, KNIGHT_DIRS, ORB_SPRITE } from '../../data/sprites';
-import { ACID_LOOK, DECALS, DEPTH, GROUND, LIGHTING, PIXEL, PROPS, WALL } from '../../data/pixel';
+import { ACID_LOOK, DECALS, DEPTH, ENEMY_GLOW, GROUND, LIGHTING, PIXEL, PROPS, WALL, WALL_GEARS } from '../../data/pixel';
 import { Lighting, snap, ysort } from '../lighting';
 import { Flames } from '../flames';
 import { Atmosphere } from '../atmosphere';
@@ -63,6 +63,8 @@ interface Enemy {
   squashT: number;
   /** 这只怪的走路图编号（同一种怪可能有几个外观） */
   baseTex: string;
+  /** 发光件（<图编号>_glow），没有发光图的怪是 null */
+  glow: Phaser.GameObjects.Image | null;
   /** 当前动作图还要保持几秒；到 0 换回走路图 */
   actionT: number;
   /** 卡帧期间受击抖动剩余时间（真实秒） */
@@ -187,6 +189,10 @@ export class GameScene extends Phaser.Scene {
   private bubbles: { x: number; y: number; r: number; t: number }[] = [];
   private bubbleT: number[] = [];
   private fizzT = 0;
+  /** 墙上齿轮的咬合点：下次崩火花的倒计时、灯闪的剩余时间 */
+  private gearSpots: { x: number; y: number; t: number; flash: number }[] = [];
+  /** 怪的图编号 → 发光图编号（没有就是 null），免得每帧拼字符串查 */
+  private glowKeys = new Map<string, string | null>();
   /** 背包蒸汽、过热预警火花的累计（每秒 n 团 → 每帧发整数团） */
   private steamT = 0;
   private warnSparkT = 0;
@@ -304,6 +310,7 @@ export class GameScene extends Phaser.Scene {
     const wall = this.add.graphics();
     this.drawWalls(under, wall);
     this.placeWallSprites();
+    this.placeGears();
     const ext = ARENA.radius + ARENA.wallThickness + ARENA.spawnOutside + 160 + ARENA.gateWidth;
     bakePixel(this, under, WORLD.cx - ext, WORLD.cy - ext, ext * 2, ext * 2, -11);
     bakePixel(this, wall, WORLD.cx - ext, WORLD.cy - ext, ext * 2, ext * 2, 12);
@@ -375,6 +382,7 @@ export class GameScene extends Phaser.Scene {
     if (this.boss) this.updateBoss(dt);
     this.updateAttack(dt);
     this.updateHazards(dt);
+    this.updateGears(dt);
     this.updateOrbs(dt);
     this.updateSpawning(dt);
     this.combo.update(dt);
@@ -637,7 +645,7 @@ export class GameScene extends Phaser.Scene {
       e = {
         x, y, r: 10, kind: id, spec: null, sprite, hp: 1, maxHp: 1, active: true, elite, speed: 0, contact: 0, energy: 0,
         kvx: 0, kvy: 0, state: 'walk', stateT: 0, dir: 0, phase: 0, fireT: 0, flashT: 0, dashHit: -1, baseScale: 1,
-        entering: false, enterDir: 0, squashT: 0, jitterT: 0, actionT: 0, baseTex: tex,
+        entering: false, enterDir: 0, squashT: 0, jitterT: 0, actionT: 0, baseTex: tex, glow: null,
       };
       this.enemies.push(e);
     }
@@ -852,7 +860,27 @@ export class GameScene extends Phaser.Scene {
         sy = 1 - bob * 0.3;
       }
       e.sprite.setScale(e.baseScale * sx, e.baseScale * sy);
+      this.syncGlow(e);
     }
+  }
+
+  /** 发光件跟着本体：同一张图的同一帧、同位置、同缩放和翻转；闪白时先藏起来 */
+  private syncGlow(e: Enemy): void {
+    const s = e.sprite;
+    const base = s.texture.key;
+    let key = this.glowKeys.get(base);
+    if (key === undefined) {
+      key = this.textures.exists(base + ENEMY_GLOW.suffix) ? base + ENEMY_GLOW.suffix : null;
+      this.glowKeys.set(base, key);
+    }
+    if (!key) {
+      if (e.glow?.visible) e.glow.setVisible(false);
+      return;
+    }
+    if (!e.glow) e.glow = this.add.image(0, 0, key).setDepth(LIGHTING.depth + ENEMY_GLOW.depthAboveLighting);
+    const g = e.glow;
+    if (g.texture.key !== key || g.frame.name !== s.frame.name) g.setTexture(key, s.frame.name);
+    g.setPosition(s.x, s.y).setOrigin(s.originX, s.originY).setScale(s.scaleX, s.scaleY).setFlipX(s.flipX).setVisible(s.visible && e.flashT <= 0);
   }
 
   /** 命中一个敌人。返回是否打死。 */
@@ -878,6 +906,7 @@ export class GameScene extends Phaser.Scene {
   private killEnemy(e: Enemy, dir = Math.atan2(e.y - this.ky, e.x - this.kx)): void {
     e.active = false;
     e.sprite.setVisible(false).setActive(false).stop();
+    e.glow?.setVisible(false);
     this.kills++;
     const milestone = this.combo.kill();
     if (milestone) {
@@ -1577,6 +1606,8 @@ export class GameScene extends Phaser.Scene {
       L.add(this.kx - Math.cos(this.heading) * F.back, this.ky - Math.sin(this.heading) * F.back + F.lift, this.flameLight, this.heatColor(), F.lightIntensity);
     }
     for (const p of this.propLights) L.add(p.x, p.y, p.r, p.color);
+    const GL = WALL_GEARS.light;
+    for (const g of this.gearSpots) L.add(g.x, g.y, GL.radius, GL.color, GL.intensity + (GL.flash - GL.intensity) * (g.flash / GL.flashSec));
     const A = ACID_LOOK.light;
     for (let i = 0; i < this.acid.length; i++) {
       const p = this.acid[i];
@@ -1600,32 +1631,23 @@ export class GameScene extends Phaser.Scene {
     L.render();
   }
 
-  /** 像素门柱（每个出入口两侧各一根，带警示灯）和像素墙段（沿圆周排，避开出入口），都按脚底排前后 */
+  /**
+   * 像素墙段（沿圆周排，避开出入口）和出入口拱门（每个出入口一座，罩在缺口上），都转到切线方向、墙面朝场内，
+   * 画进同一张半分辨率图层（1 格 = 1 个美术像素），所以转过的图也落在像素格上。只画一次。
+   * 直的墙段直接平铺会在弧上变成断开的台阶，所以要转。
+   */
   private placeWallSprites(): void {
     const { cx, cy } = WORLD;
     const R = ARENA.radius;
     const T = ARENA.wallThickness;
     const halfGap = ARENA.gateWidth / 2 / R;
-    if (WALL.gatePosts && this.textures.exists(WALL.gateId)) {
-      const l = ART.get(WALL.gateId)?.light;
-      for (const s of this.gates) {
-        for (const sign of [-1, 1]) {
-          const a = s.gate.angle + sign * halfGap;
-          const x = snap(cx + Math.cos(a) * (R + T / 2));
-          const y = snap(cy + Math.sin(a) * (R + T / 2));
-          const flip = sign > 0;
-          this.add.image(x, y, WALL.gateId).setOrigin(...originOf(WALL.gateId)).setScale(displayScale(this, WALL.gateId)).setFlipX(flip).setDepth(ysort(y));
-          if (l) this.propLights.push({ x: x + (flip ? -l.x : l.x) * PIXEL.scale, y: y + l.y * PIXEL.scale, r: l.radius, color: parseInt(l.color.replace('#', ''), 16) });
-        }
-      }
-    }
-    if (!WALL.useBlocks || !this.textures.exists(WALL.blockId)) return;
-    // 墙段沿圆周一段接一段，每段转到切线方向、墙面朝场内；画进半分辨率图层（1 格 = 1 个美术像素），
-    // 所以转过的墙也落在像素格上。只画一次。直的墙段直接平铺会在弧上变成断开的台阶，所以要转。
+    const blocks = WALL.useBlocks && this.textures.exists(WALL.blockId);
+    const arches = WALL.gateArches && this.textures.exists(WALL.gateId);
+    if (!blocks && !arches) return;
     const s = PIXEL.scale;
-    const frames = Math.max(1, this.textures.get(WALL.blockId).frameTotal - 1);
     const segW = ART.get(WALL.blockId)?.frameWidth ?? 32;
-    const ext = R + T + segW * s * 2;
+    const archH = arches ? this.textures.get(WALL.gateId).getSourceImage().height : 0;
+    const ext = R + T + Math.max(segW, archH) * s * 2;
     const left = Math.floor((cx - ext) / s) * s;
     const top = Math.floor((cy - ext) / s) * s;
     const rt = this.add.renderTexture(left, top, Math.ceil((ext * 2) / s) + 1, Math.ceil((ext * 2) / s) + 1)
@@ -1635,20 +1657,103 @@ export class GameScene extends Phaser.Scene {
     const footR = (R + T * WALL.footFrac) / s;
     const ox = (cx - left) / s;
     const oy = (cy - top) / s;
-    // 步长比段宽少 1 格，弧上相邻两段稍微叠一点，不留缝
-    const step = (segW - 1) / footR;
-    const rng = new Rng(WALL.seed);
     rt.beginDraw();
-    for (let a = 0; a < TAU; a += step) {
-      if (this.gates.some((g) => Math.abs(wrapAngle(a - g.gate.angle)) < halfGap + step * 0.5)) continue;
-      rt.stamp(WALL.blockId, Math.floor(rng.next() * frames), ox + Math.cos(a) * footR, oy + Math.sin(a) * footR, {
-        rotation: a + Math.PI / 2,
-        originX: 0.5,
-        originY: 1,
-        skipBatch: true,
-      });
+    if (blocks) {
+      const frames = Math.max(1, this.textures.get(WALL.blockId).frameTotal - 1);
+      // 步长比段宽少 1 格，弧上相邻两段稍微叠一点，不留缝
+      const step = (segW - 1) / footR;
+      const rng = new Rng(WALL.seed);
+      for (let a = 0; a < TAU; a += step) {
+        if (this.gates.some((g) => Math.abs(wrapAngle(a - g.gate.angle)) < halfGap + step * 0.5)) continue;
+        rt.stamp(WALL.blockId, Math.floor(rng.next() * frames), ox + Math.cos(a) * footR, oy + Math.sin(a) * footR, {
+          rotation: a + Math.PI / 2,
+          originX: 0.5,
+          originY: 1,
+          skipBatch: true,
+        });
+      }
+    }
+    if (arches) {
+      const l = ART.get(WALL.gateId)?.light;
+      for (const g of this.gates) {
+        const a = g.gate.angle;
+        const rot = a + Math.PI / 2;
+        rt.stamp(WALL.gateId, undefined, ox + Math.cos(a) * footR, oy + Math.sin(a) * footR, { rotation: rot, originX: 0.5, originY: 1, skipBatch: true });
+        if (l) {
+          // 灯的位置是拱门自己坐标系里的偏移，跟着拱门一起转
+          const lx = l.x * s;
+          const ly = l.y * s;
+          this.propLights.push({
+            x: cx + Math.cos(a) * footR * s + lx * Math.cos(rot) - ly * Math.sin(rot),
+            y: cy + Math.sin(a) * footR * s + lx * Math.sin(rot) + ly * Math.cos(rot),
+            r: l.radius,
+            color: parseInt(l.color.replace('#', ''), 16),
+          });
+        }
+      }
     }
     rt.endDraw();
+  }
+
+  /** 墙上的大齿轮：北半边墙后面，大小两个咬在一起（小的倒着转、转得快）。记下每组的咬合点，给火花、响声、灯用。没有图就不摆 */
+  private placeGears(): void {
+    this.gearSpots = [];
+    const G = WALL_GEARS;
+    if (!this.textures.exists(G.bigId)) return;
+    const s = PIXEL.scale;
+    const { cx, cy } = WORLD;
+    const foot = ARENA.radius + ARENA.wallThickness * WALL.footFrac;
+    const depth = DEPTH.actors - WALL.depthBelowActors - G.depthBelowWall;
+    const add = (id: string, x: number, y: number, reverse: boolean, speed: number) => {
+      const spr = this.add.sprite(snap(x), snap(y), id).setOrigin(...originOf(id)).setScale(displayScale(this, id)).setDepth(depth);
+      const key = `${id}:loop`;
+      if (this.anims.exists(key)) {
+        if (reverse) spr.playReverse(key);
+        else spr.play(key);
+        spr.anims.timeScale = speed;
+      }
+    };
+    for (const c of G.clusters) {
+      const a1 = c.deg * DEG;
+      const r1 = foot + (G.bigR - G.sinkArt) * s;
+      const x1 = cx + Math.cos(a1) * r1;
+      const y1 = cy + Math.sin(a1) * r1;
+      add(G.bigId, x1, y1, false, 1);
+      let mx = x1;
+      let my = y1;
+      if (this.textures.exists(G.smallId)) {
+        // 小齿轮也贴着墙；两个轴心的距离 = 两个外缘半径之和 − 咬进去的深度
+        const r2 = foot + (G.smallR - G.sinkArt) * s;
+        const d = (G.bigR + G.smallR - G.meshArt) * s;
+        const cosD = Phaser.Math.Clamp((r1 * r1 + r2 * r2 - d * d) / (2 * r1 * r2), -1, 1);
+        const a2 = a1 + c.side * Math.acos(cosD);
+        const x2 = cx + Math.cos(a2) * r2;
+        const y2 = cy + Math.sin(a2) * r2;
+        add(G.smallId, x2, y2, true, G.bigR / G.smallR);
+        const len = Math.hypot(x2 - x1, y2 - y1) || 1;
+        mx = x1 + ((x2 - x1) / len) * G.bigR * s;
+        my = y1 + ((y2 - y1) / len) * G.bigR * s;
+      }
+      this.gearSpots.push({ x: mx, y: my, t: Phaser.Math.FloatBetween(...G.sparkEverySec), flash: 0 });
+    }
+  }
+
+  /** 齿轮咬合处时不时崩火花、响一声（离骑士近才有声音和轻微震屏） */
+  private updateGears(dt: number): void {
+    const G = WALL_GEARS;
+    for (const g of this.gearSpots) {
+      g.flash = Math.max(0, g.flash - dt);
+      g.t -= dt;
+      if (g.t > 0) continue;
+      g.t = Phaser.Math.FloatBetween(...G.sparkEverySec);
+      g.flash = G.light.flashSec;
+      this.feel.gearSparks(g.x, g.y, Phaser.Math.Between(...G.sparkCount));
+      const d = Math.hypot(g.x - this.kx, g.y - this.ky);
+      if (d < G.hearDistance) {
+        this.audio.sfx('sfx_gear_clank', { volume: Phaser.Math.Clamp(1 - d / G.hearDistance, 0.2, 1) });
+        this.feel.trauma(G.clankTrauma * (1 - d / G.hearDistance));
+      }
+    }
   }
 
   /** 圆形围墙 + 出入口（灰盒：几何图形；美术到位后换成墙段和门的精灵） */
@@ -1678,8 +1783,8 @@ export class GameScene extends Phaser.Scene {
       wall.lineStyle(6, 0x8a8370, 1);
       wall.beginPath().arc(cx, cy, R + 6, a0, a1, false).strokePath();
     }
-    // 门柱（有像素门柱素材时由 placeWallSprites 摆，这里不画；WALL.gatePosts 关掉时两种都不画）
-    for (const s of !WALL.gatePosts || this.textures.exists(WALL.gateId) ? [] : this.gates) {
+    // 几何门柱：只在灰盒（没有拱门图）时画
+    for (const s of WALL.gateArches && this.textures.exists(WALL.gateId) ? [] : this.gates) {
       for (const sign of [-1, 1]) {
         const a = s.gate.angle + sign * halfGap;
         const px = cx + Math.cos(a) * (R + T / 2);

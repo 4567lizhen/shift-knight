@@ -59,10 +59,11 @@ def gen_sfx() -> None:
         if loop:
             body["loop"] = True
         el.guard(400)
+        b = s.get("batch", 2)  # 第二批之后零星新增的音效在清单里自带批次号
         el.billed_post(
-            f"b2_sfx_{s['file']}", "/v1/sound-generation",
+            f"b{b}_sfx_{s['file']}", "/v1/sound-generation",
             params={"output_format": "mp3_44100_192"}, json_body=body, timeout=300, save_to=dst,
-            meta={"kind": "sfx", "model": model, "seconds": s["seconds"], "loop": loop, **BATCH},
+            meta={"kind": "sfx", "model": model, "seconds": s["seconds"], "loop": loop, "batch": b},
         )
 
 
@@ -89,12 +90,13 @@ def retake(kind: str, name: str) -> None:
     else:
         s = next(x for x in D.SFX if x["file"] == name)
         el.guard(400)
+        b = s.get("batch", 2)
         el.billed_post(
-            f"b2_sfx_{name}", "/v1/sound-generation", params={"output_format": "mp3_44100_192"},
+            f"b{b}_sfx_{name}", "/v1/sound-generation", params={"output_format": "mp3_44100_192"},
             json_body={"text": s["text"], "model_id": D.SFX_MODEL, "duration_seconds": s["seconds"],
                        "prompt_influence": 0.5},
             timeout=300, save_to=cur,
-            meta={"kind": "sfx", "model": D.SFX_MODEL, "seconds": s["seconds"], "retake": True, **BATCH})
+            meta={"kind": "sfx", "model": D.SFX_MODEL, "seconds": s["seconds"], "retake": True, "batch": b})
 
 
 def transcribe(path) -> str:

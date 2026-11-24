@@ -452,7 +452,7 @@ TEMPLATE = r"""<!doctype html>
       const r = el('div', {class: 'item'});
       const facts = s.loop ? `${f1(s.duration_s, 2)} 秒循环 · 首尾落差 ${f1(s.loop.wrap_jump, 3)}（平时相邻采样的落差 ${f1(s.loop.typical_step_p99, 3)}）`
         : `${f1(s.duration_s, 2)} 秒 · 起音 ${f1(s.attack_to_half_peak_ms)} ms`;
-      r.innerHTML = `<button class="play">▶</button><div class="what"><div>${s.what} ${s.round1 ? '' : '<span class="tag new">新</span>'} <code>${s.id}</code></div>
+      r.innerHTML = `<button class="play">▶</button><div class="what"><div>${s.what} ${s.round1 ? '' : '<span class="tag new">新</span>'}${s.hold ? '<span class="tag warn">备选</span>' : ''} <code>${s.id}</code></div>
         <div class="small">${facts}${s.credits ? ' · ' + s.credits + ' 积分' : ''}</div>
         ${s.loop && s.id === 'sfx_engine_loop' ? '<div class="row" style="margin:4px 0"><span class="small">音高</span><input type="range" min="0.7" max="1.6" step="0.01" value="1"></div>' : ''}
         ${s.text ? `<details><summary>提示词</summary><p>${s.text}</p><p><code>${s.model}</code></p></details>` : ''}</div>`;

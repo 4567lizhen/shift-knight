@@ -140,6 +140,32 @@ SFX = [
     {"file": "mortar_land", "id": "sfx_mortar_land", "group": "敌人技能", "what": "炮弹落地", "seconds": 1.2,
      "text": "A mortar shell exploding on stone ground: a compact punchy blast right at the start, with dirt and metal fragments scattering. Short tail, one-shot game sound, no voice."},
 
+    # ---- 地牢场景（2026-11-24 主线新增）：墙上的巨大齿轮咬合时响一声，环境音，不能像过热爆炸和炮弹落地
+    {"file": "gear_clank_1", "id": "sfx_gear_clank", "group": "地牢场景", "what": "墙上巨齿轮咬合 · 沉重的一撞 + 短促的刮擦和余响",
+     "seconds": 1.8, "batch": 4, "head_db": -36,
+     "gain_db": -3.6,  # 峰值归一后比变体 3 响 3.6 dB（−21.9 对 −25.5 LUFS），压下来让同一编号的变体一样响
+     "text": "A huge iron gear tooth slamming into mesh on a dungeon wall: it starts instantly with one deep, heavy metal "
+             "bang with a low resonant body, followed by a short grinding scrape and a dull iron ring that dies away. "
+             "Slow, massive machinery, a little stone-room echo. One-shot, no lead-in, no voice."},
+    {"file": "gear_clank_2", "id": "sfx_gear_clank", "group": "地牢场景", "what": "备选，没进游戏 · 偏亮的一声铛 + 研磨，不够沉",
+     "seconds": 1.6, "batch": 4, "head_db": -36,
+     # hold：只放在试听页，不拷进 public、不登记。重出后起音对了，但 150 Hz 以下几乎没有能量（0.2%），
+     # 不符合「低沉的一撞」；Jacky 听了想要的话，去掉这一行再跑 b2_proc 和 b2_manifest 即可。
+     "hold": True,
+     # 第一版（"Two massive cast-iron cogwheels locking teeth: a deep heavy clunk right at the very start…"）
+     # 出来是一串研磨声：没有低沉的那一撞，最响处在 1.1 秒。照变体 1 的写法重出。
+     "text": "A massive iron cog tooth dropping into mesh on a dungeon wall: it starts instantly with one deep, heavy iron "
+             "clank with a resonant metallic body, then a short gritty grind and a low iron ring dying away. Slow, heavy "
+             "machinery, a little stone-room echo. One-shot, no lead-in, no rattling, no voice."},
+    {"file": "gear_clank_3", "id": "sfx_gear_clank", "group": "地牢场景", "what": "墙上巨齿轮咬合 · 和变体 1 同一写法的另一条",
+     "seconds": 1.8, "batch": 4, "head_db": -36,
+     # 前两版（"A giant rusty gear advancing one notch…" 和 "A giant rusty iron gear locking into the next tooth…"）
+     # 都偏闷爆：重音晚 0.1 秒，75% 以上的能量在 150 Hz 以下，和炮弹落地、大怪击杀太近。
+     # 变体 1 的写法是唯一稳定出对味道的，这里用同一段提示词再出一条。
+     "text": "A huge iron gear tooth slamming into mesh on a dungeon wall: it starts instantly with one deep, heavy metal "
+             "bang with a low resonant body, followed by a short grinding scrape and a dull iron ring that dies away. "
+             "Slow, massive machinery, a little stone-room echo. One-shot, no lead-in, no voice."},
+
     # ---- BOSS
     {"file": "boss_intro", "id": "sfx_boss_intro", "group": "BOSS", "what": "登场", "seconds": 3.5,
      "text": "A giant war machine powering up and stepping into an arena: a massive boiler igniting, a deep metallic groan, a heavy footstep slam and a menacing blast from a steam horn. Epic, ominous, cinematic game boss entrance sound, no voice."},
@@ -157,6 +183,7 @@ SFX_VOLUME = {
     "sfx_hit": 0.6, "sfx_kill_small": 0.6, "sfx_kill_big": 0.8, "sfx_orb": 0.5, "sfx_levelup": 0.8,
     "sfx_upshift": 0.7, "sfx_downshift": 0.6, "sfx_heat_warning": 0.7, "sfx_overheat_boom": 0.9,
     "sfx_engine_loop": 0.25, "sfx_cooldown": 0.4, "sfx_player_hurt": 0.8,
+    "sfx_gear_clank": 0.6,  # 贴脸时峰值和横扫挥砍相当、整体响度低约 6 dB，比 1 档引擎声高约 1 dB；代码还会按距离乘 0.2–1
     "sfx_acid_sizzle": 0.5,  # 按响度算：成品 −18.2 LUFS，冷却声 −11.5 LUFS；0.5 时在游戏里比冷却声（0.4）低约 5 dB
     "sfx_ui_move": 0.4, "sfx_ui_confirm": 0.5,
     "sfx_boar_charge": 0.7, "sfx_mortar_fire": 0.7, "sfx_mortar_land": 0.8,

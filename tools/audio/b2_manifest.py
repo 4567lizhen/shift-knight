@@ -23,6 +23,8 @@ STAGED = el.ROOT / "tools" / "audio" / "manifest.staged.json"
 
 # 个别编号单独写说明
 NOTES = {
+    "sfx_gear_clank": "2026-11-24 新增：地牢墙上巨大齿轮咬合的一声，环境音。两个变体已拉平响度。Jacky 还没听。"
+                      "音量是假设值：贴脸时峰值和横扫挥砍相当、整体响度低约 6 dB；代码还会按距离乘 0.2–1。",
     "sfx_acid_sizzle": "2026-11-24 新增：骑士站在绿色腐蚀液里的循环音，1.8 秒无缝循环。Jacky 还没听。"
                        "音量是按响度算的假设值（在游戏里比 sfx_cooldown 低约 5 dB）。",
 }
@@ -71,6 +73,8 @@ def build() -> list:
     groups: dict[str, list] = {}
     meta: dict[str, dict] = {}
     for s in load(DATA2 / "sfx.json") or []:
+        if s.get("hold"):
+            continue  # 备选：只在试听页里，不进游戏
         groups.setdefault(s["id"], []).append("audio/sfx/" + s["file"])
         meta.setdefault(s["id"], {"loop": s["loop"], "all_round1": True})
         meta[s["id"]]["all_round1"] &= s["round1"]

@@ -332,6 +332,17 @@
       "note": "含第二批新出的变体，Jacky 还没听。音量是假设。"
     },
     {
+      "id": "sfx_gear_clank",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/gear_clank_1",
+        "audio/sfx/gear_clank_3"
+      ],
+      "volume": 0.6,
+      "status": "sample",
+      "note": "2026-11-24 新增：地牢墙上巨大齿轮咬合的一声，环境音。两个变体已拉平响度。Jacky 还没听。音量是假设值：贴脸时峰值和横扫挥砍相当、整体响度低约 6 dB；代码还会按距离乘 0.2–1。"
+    },
+    {
       "id": "sfx_boss_intro",
       "type": "sfx",
       "variants": [

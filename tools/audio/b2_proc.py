@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -103,7 +104,7 @@ def proc_sfx(only: str = "") -> None:
         old = {r["file"]: r for r in json.loads(f_old.read_text(encoding="utf-8"))}
     rows = []
     for s in D.SFX:
-        if only and s["file"] != only:
+        if only and not (s["file"] == only or (only.endswith("*") and s["file"].startswith(only[:-1]))):
             if s["file"] in old:
                 rows.append(old[s["file"]])
             continue
@@ -130,21 +131,24 @@ def proc_sfx(only: str = "") -> None:
         else:
             # 短促的打击类音效卡紧开头；长的铺垫型音效（登场、倒下等）开头的小声部分要留着
             long_build = (not s.get("round1")) and s.get("seconds", 0) >= 1.4
-            y, a, b = P.trim(y, head_db=-50 if long_build else -36, tail_db=-48, pre_ms=2, post_ms=15)
+            head_db = s.get("head_db", -50 if long_build else -36)  # 清单里可以单独指定开头卡多紧
+            y, a, b = P.trim(y, head_db=head_db, tail_db=-48, pre_ms=2, post_ms=15)
             y = P.fade(y, int(0.001 * SR), min(int(0.012 * SR), len(y) // 4))
-        g = -1.0 - P.db(np.abs(y).max())
+        g = -1.0 - P.db(np.abs(y).max()) + float(s.get("gain_db", 0.0))  # gain_db：同一编号的变体之间拉平响度用
         y = P.apply_gain(y, g)
-        info = P.export(y, s["file"], f"{SUB}/sfx", mono=True, to_public="sfx/" + s["file"], vorbis_q=5, aac_kbps=128)
+        info = P.export(y, s["file"], f"{SUB}/sfx", mono=True,
+                        to_public=None if s.get("hold") else "sfx/" + s["file"], vorbis_q=5, aac_kbps=128)
         env = np.abs(y[:, 0])
         attack_ms = float(np.argmax(env > 0.5 * env.max())) / SR * 1000
         peak_at_ms = float(np.argmax(env)) / SR * 1000
         wav.unlink(missing_ok=True)
         row = {**{k: s[k] for k in ("file", "id", "group", "what")}, "round1": bool(s.get("round1")),
+               "hold": bool(s.get("hold")),
                "loop": bool(s.get("loop")), "seconds": s.get("seconds"), "text": s.get("text"),
                "model": s.get("model") or (D.LOOP_MODEL if s.get("loop") else D.SFX_MODEL),
                "raw_duration_s": round(raw_len, 3), "gain_db": round(g, 2),
                "attack_to_half_peak_ms": round(attack_ms, 1), "peak_at_ms": round(peak_at_ms, 1),
-               "credits": cost.get("b2_sfx_" + s["file"], 0) or sum(v for k, v in cost.items() if k.startswith("b3_sfx_" + s["file"])),
+               "credits": sum(v for k, v in cost.items() if re.fullmatch(r"b\d+_sfx_" + re.escape(s["file"]) + r"(_.*)?", k)),
                **extra, **info}
         row["loudness"] = ff.loudness(P.WORK / SUB / "sfx" / f"{s['file']}.wav")
         if s.get("loop"):

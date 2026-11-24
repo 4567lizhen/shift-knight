@@ -1645,6 +1645,7 @@ export class GameScene extends Phaser.Scene {
    * 每一行整体错开 16 的倍数个美术像素（像砌砖），竖缝上下不对齐。没有这张图就返回 null，退回旧地面
    */
   private makePixelFloor(): Phaser.GameObjects.RenderTexture | null {
+    if (this.textures.exists(GROUND.fullId)) return this.makeFullFloor();
     if (!this.textures.exists(GROUND.tileId)) return null;
     const t = ART.get(GROUND.tileId)?.frameWidth ?? GROUND.tileSize;
     const s = PIXEL.scale;
@@ -1678,6 +1679,24 @@ export class GameScene extends Phaser.Scene {
     }
     rt.endDraw();
     // 裁成圆：在贴图里（1 格 = 1 个美术像素）擦掉圆外面，边缘落在美术像素格上
+    const ring = this.make.graphics({ x: 0, y: 0 }, false);
+    const lw = 2000;
+    ring.lineStyle(lw, 0xffffff, 1).strokeCircle((WORLD.cx - x0) / s, (WORLD.cy - y0) / s, (ARENA.radius + 4) / s + lw / 2);
+    rt.erase(ring);
+    ring.destroy();
+    return rt;
+  }
+
+  /** 整张地面：画进一张美术分辨率的贴图（场地圆心对准图的正中），再按美术像素裁成圆 */
+  private makeFullFloor(): Phaser.GameObjects.RenderTexture {
+    const s = PIXEL.scale;
+    const img = this.textures.get(GROUND.fullId).getSourceImage();
+    const w = even(img.width);
+    const h = even(img.height);
+    const x0 = snap(WORLD.cx - (w * s) / 2);
+    const y0 = snap(WORLD.cy - (h * s) / 2);
+    const rt = this.add.renderTexture(x0, y0, w, h).setOrigin(0).setScale(s).setDepth(-10);
+    rt.stamp(GROUND.fullId, undefined, 0, 0, { originX: 0, originY: 0 });
     const ring = this.make.graphics({ x: 0, y: 0 }, false);
     const lw = 2000;
     ring.lineStyle(lw, 0xffffff, 1).strokeCircle((WORLD.cx - x0) / s, (WORLD.cy - y0) / s, (ARENA.radius + 4) / s + lw / 2);
@@ -1854,7 +1873,46 @@ export class GameScene extends Phaser.Scene {
   }
 
   private hasHighWall(): boolean {
-    return this.textures.exists(HIGH_WALL.faceId);
+    return this.textures.exists(HIGH_WALL.fullId) || this.textures.exists(HIGH_WALL.faceId);
+  }
+
+  private hasFullWall(): boolean {
+    return this.textures.exists(HIGH_WALL.fullId);
+  }
+
+  /**
+   * 整条北墙：第 x 列放在墙脚圆弧上弧长 x − fullCenterCol 的地方，竖直不转、底边贴着圆（按美术像素取整，往两边一列列往下错开），
+   * 画进一张美术分辨率的贴图；画在所有站着的东西下面（墙外的怪在墙后藏着，见 behindHighWall）。
+   */
+  private bakeFullWall(): void {
+    const id = HIGH_WALL.fullId;
+    const s = PIXEL.scale;
+    const tex = this.textures.get(id);
+    const img = tex.getSourceImage();
+    const W = img.width;
+    const H = img.height;
+    const R = HIGH_WALL.fullArcRadiusArt;
+    const c0 = HIGH_WALL.fullCenterCol;
+    if (!tex.has('col0')) for (let x = 0; x < W; x++) tex.add(`col${x}`, 0, x, 0, 1, H);
+    const ax = WORLD.cx / s;
+    const ay = WORLD.cy / s;
+    const thMax = Math.max(c0, W - 1 - c0) / R;
+    const left = Math.floor(ax - R * Math.sin(thMax)) - 2;
+    const right = Math.ceil(ax + R * Math.sin(thMax)) + 2;
+    const top = Math.floor(ay - R - H) - 2;
+    const bottom = Math.ceil(ay - R * Math.cos(thMax)) + 2;
+    const rt = this.add.renderTexture(left * s, top * s, even(right - left), even(bottom - top))
+      .setOrigin(0)
+      .setScale(s)
+      .setDepth(DEPTH.actors - WALL.depthBelowActors);
+    rt.beginDraw();
+    for (let x = 0; x < W; x++) {
+      const th = (x - c0) / R;
+      const px = Math.round(ax + R * Math.sin(th)) - left;
+      const foot = Math.round(ay - R * Math.cos(th)) - top;
+      rt.stamp(id, `col${x}`, px, foot, { originX: 0, originY: 1, skipBatch: true });
+    }
+    rt.endDraw();
   }
 
   /** 按权重挑一帧（权重表比帧少时，多出来的帧权重 1） */
@@ -1873,7 +1931,8 @@ export class GameScene extends Phaser.Scene {
   /** 北边墙后的后墙砖：平铺成一张美术分辨率的贴图，再把墙脚往上 hideAbove 以下擦掉（底边藏在高墙后面） */
   private placeBackWall(): void {
     const B = BACK_WALL;
-    if (!this.hasHighWall() || !this.textures.exists(B.id)) return;
+    // 整条墙一直通到镜头顶上，不需要后墙砖
+    if (!this.hasHighWall() || this.hasFullWall() || !this.textures.exists(B.id)) return;
     const s = PIXEL.scale;
     const { cx, cy } = WORLD;
     const rf = ARENA.radius + HIGH_WALL.footOut;
@@ -2077,8 +2136,13 @@ export class GameScene extends Phaser.Scene {
    */
   private placeHighWall(): void {
     if (!this.hasHighWall()) return;
+    if (this.hasFullWall()) {
+      this.bakeFullWall();
+      this.placeGateSprites();
+      return;
+    }
     const s = PIXEL.scale;
-    const { cx, cy } = WORLD;
+    const { cx } = WORLD;
     const rf = ARENA.radius + HIGH_WALL.footOut;
     const segW = (ART.get(HIGH_WALL.faceId)?.frameWidth ?? 34) * s;
     const variants = Math.max(1, this.textures.get(HIGH_WALL.faceId).frameTotal - 1);
@@ -2106,6 +2170,14 @@ export class GameScene extends Phaser.Scene {
       const frame = variants > 1 ? this.pickWeighted(rng, variants, HIGH_WALL.frameWeights) : undefined;
       this.add.image(x, y, HIGH_WALL.faceId, frame).setOrigin(...originOf(HIGH_WALL.faceId)).setScale(displayScale(this, HIGH_WALL.faceId)).setDepth(ysort(y));
     }
+    this.placeGateSprites();
+  }
+
+  /** 出入口的图：北边墙上的下水道出口按脚底排前后，南边地上的下水道口平贴在地上；都带灯 */
+  private placeGateSprites(): void {
+    const s = PIXEL.scale;
+    const { cx, cy } = WORLD;
+    const rf = ARENA.radius + HIGH_WALL.footOut;
     for (const g of this.gates) {
       const id = this.gateSprite(g.gate.angle);
       if (!id) continue;
@@ -2138,7 +2210,8 @@ export class GameScene extends Phaser.Scene {
   private placeGears(): void {
     this.gearSpots = [];
     const M = MACHINERY;
-    if (!this.hasHighWall()) return;
+    // 整条墙那版：墙后机械先撤掉（齿轮改成砌进墙里，等样张定了再接）
+    if (!this.hasHighWall() || this.hasFullWall()) return;
     const s = PIXEL.scale;
     const { cx } = WORLD;
     const rf = ARENA.radius + HIGH_WALL.footOut;

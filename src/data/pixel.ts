@@ -38,6 +38,14 @@ export const WALL = {
  * 北边的出入口是嵌在墙上的下水道出口，南边的是地上的圆形下水道口。数是假设，对着截图调。
  */
 export const HIGH_WALL = {
+  /**
+   * 整条北墙（2026-11-24 Jacky 点头的改版）：wall_px_full，墙脚在图的底边；第 x 列对应墙脚圆弧上的弧长 x − fullCenterCol（美术像素，中间那列是正北），
+   * 墙脚半径 fullArcRadiusArt 美术像素，正好盖住 ±55°。一列一列沿圆弧往下错开整数像素贴，不分段、不平铺；墙一直通到镜头顶上，不再要后墙砖和墙后机械。
+   * 有它就用它；没有才退回下面一段段的墙面 faceId。
+   */
+  fullId: 'wall_px_full',
+  fullArcRadiusArt: 1403,
+  fullCenterCol: 1351,
   faceId: 'wall_px_high',
   /**
    * 从正上方往两边多少度以内用高墙。72° 时 −30° / −150° 两个出入口那里墙太陡、只剩一条窄柱（美术会话截图看的），
@@ -158,6 +166,11 @@ export const WALL_GEARS = {
  * 美术会话说**不要翻转**：石缝只画在每块的右边和下边，翻了会双缝或没缝。旧的 tile_px_ground 留在 manifest 里没删。
  */
 export const GROUND = {
+  /**
+   * 整张地面（2026-11-24 Jacky 点头的改版）：tile_px_floor_full，2880×2880 美术像素、不重复、没有格子，场地圆心在图正中。
+   * 有它就直接用它（按美术像素裁成圆），不再铺格子；没有才退回下面的地砖。
+   */
+  fullId: 'tile_px_floor_full',
   tileId: 'tile_px_dungeon_floor',
   /** 帧大小以 manifest 的 frameWidth 为准；这个只是没写时的退路 */
   tileSize: 64,
@@ -265,21 +278,24 @@ export const ATMOSPHERE = {
     /** 生成的噪声图边长（格），每格画成 texelArtPx 个美术像素（完美像素：1 格 = 1 个美术像素，飘动也按整格走） */
     textureSize: 256,
     texelArtPx: 1,
-    /** 2026-11-24 雾要会被吹开，原来太淡（骑士周围只差 6/255）看不出来，调浓：颜色更亮、两层透明度 0.6/0.4 → 1/0.8 */
-    color: 0xe2e8dc,
+    /**
+     * 2026-11-24 雾要会被吹开，原来太淡（骑士周围只差 6/255）看不出来，调浓到 1/0.8；
+     * 换了整张深色地面以后整个画面像蒙了层灰，再收回到 0.65/0.45（假设，要试玩看）
+     */
+    color: 0xd8ded2,
     /** 比屏幕四边多铺这么多，震屏时不露边 */
     pad: 64,
     /** 两层：跟地面滚动的比例（>1 显得更近）、每秒飘多远、透明度 */
     layers: [
-      { seed: 31, parallax: 1, driftX: 7, driftY: -2, alpha: 1 },
-      { seed: 47, parallax: 1.12, driftX: -5, driftY: 1.5, alpha: 0.8 },
+      { seed: 31, parallax: 1, driftX: 7, driftY: -2, alpha: 0.65 },
+      { seed: 47, parallax: 1.12, driftX: -5, driftY: 1.5, alpha: 0.45 },
     ],
     /**
      * 雾会被吹开（2026-11-24 Jacky：「飘荡的雾气，会反应人物的动作，人物的速度的提升也会加大吹开雾气的程度」）。
      * 骑士跑过的地方每隔 everySec 在雾里留一个洞，洞的半径和深浅随速度变大，life 秒内慢慢合上；
      * 挥刀在刀光那里吹开一块，过热爆炸吹开一大片。数是假设，要试玩调。
      */
-    wake: { everySec: 0.05, life: 1.6, radiusBase: 50, radiusPerSpeed: 0.35, strengthBase: 0.3, strengthPerSpeed: 0.0015 },
+    wake: { everySec: 0.05, life: 1.6, radiusBase: 50, radiusPerSpeed: 0.35, strengthBase: 0.18, strengthPerSpeed: 0.0012 },
     slash: { radiusMul: 0.55, strength: 0.55, life: 0.9 },
     overheat: { radiusMul: 1.3, strength: 1, life: 2.6 },
   },

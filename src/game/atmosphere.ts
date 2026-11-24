@@ -145,8 +145,10 @@ function makeHoleTexture(scene: Phaser.Scene, key: string, size: number): void {
   if (!tex) return;
   const ctx = tex.getContext();
   const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  // 从中间到边缘一路渐变，叠很多个也不会擦出硬边的圆
   g.addColorStop(0, 'rgba(255,255,255,1)');
-  g.addColorStop(0.5, 'rgba(255,255,255,0.7)');
+  g.addColorStop(0.35, 'rgba(255,255,255,0.55)');
+  g.addColorStop(0.7, 'rgba(255,255,255,0.15)');
   g.addColorStop(1, 'rgba(255,255,255,0)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, size, size);

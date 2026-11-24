@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ARENA, ENEMIES, GEARS, HEAT } from '../src/data/balance';
+import { ARENA, ENEMIES, GEARS, HEAT, SPAWN } from '../src/data/balance';
 import { clampToCircle, gateSpawnPoint, makeGates, pickGate } from '../src/rules/arena';
 import { Hitstop, SlowMo, TraumaShake, smoothNoise } from '../src/rules/feel';
 import { Drivetrain } from '../src/rules/drivetrain';
@@ -288,7 +288,7 @@ describe('SpawnDirector', () => {
 
   it('到上限不再刷普通怪', () => {
     const d = new SpawnDirector();
-    const out = d.update(10, 5, 400, new Rng(3));
+    const out = d.update(10, 5, SPAWN.maxAlive, new Rng(3));
     expect(out.filter((o) => !o.elite).length).toBe(0);
   });
 });

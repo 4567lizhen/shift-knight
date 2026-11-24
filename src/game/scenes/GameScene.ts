@@ -1225,17 +1225,18 @@ export class GameScene extends Phaser.Scene {
       );
     }
 
-    // 速度线：档位越高越密（屏幕边缘）
-    if (this.drive.gear >= 3) {
+    // 速度线：档位越高越密（屏幕边缘）。2026-11-24 起默认关（见 FEEL.speedLines）
+    const SL = FEEL.speedLines;
+    if (SL.enabled && this.drive.gear >= SL.fromGear) {
       const cam = this.cameras.main;
-      const n = (this.drive.gear - 2) * 6;
-      g.lineStyle(2, 0xffffff, 0.18);
+      const n = (this.drive.gear - SL.fromGear + 1) * SL.perGear;
+      g.lineStyle(2, 0xffffff, SL.alpha);
       for (let i = 0; i < n; i++) {
         const side = this.rng.next() * Math.PI * 2;
-        const rr = Math.hypot(cam.width, cam.height) / cam.zoom / 2 - this.rng.range(0, 140);
+        const rr = Math.hypot(cam.width, cam.height) / cam.zoom / 2 - this.rng.range(0, SL.inset);
         const sx = this.kx + Math.cos(side) * rr;
         const sy = this.ky + Math.sin(side) * rr;
-        g.lineBetween(sx, sy, sx - Math.cos(this.heading) * 70, sy - Math.sin(this.heading) * 70);
+        g.lineBetween(sx, sy, sx - Math.cos(this.heading) * SL.length, sy - Math.sin(this.heading) * SL.length);
       }
     }
 
@@ -1318,7 +1319,7 @@ export class GameScene extends Phaser.Scene {
   /** 场景道具：manifest 里 prop_px_ 开头的图，按固定种子散放在环带里，避开开局位置和出入口。只是装饰，不挡路 */
   private scatterProps(): void {
     this.propLights = [];
-    const ids = [...ART.keys()].filter((id) => id.startsWith(PROPS.prefix) && this.textures.exists(id));
+    const ids = [...ART.keys()].filter((id) => id.startsWith(PROPS.prefix) && !PROPS.exclude.includes(id) && this.textures.exists(id));
     if (ids.length === 0) return;
     const rng = new Rng(PROPS.seed);
     const placed: { x: number; y: number }[] = [];
@@ -1386,7 +1387,7 @@ export class GameScene extends Phaser.Scene {
     const R = ARENA.radius;
     const T = ARENA.wallThickness;
     const halfGap = ARENA.gateWidth / 2 / R;
-    if (this.textures.exists(WALL.gateId)) {
+    if (WALL.gatePosts && this.textures.exists(WALL.gateId)) {
       const l = ART.get(WALL.gateId)?.light;
       for (const s of this.gates) {
         for (const sign of [-1, 1]) {
@@ -1458,8 +1459,8 @@ export class GameScene extends Phaser.Scene {
       wall.lineStyle(6, 0x8a8370, 1);
       wall.beginPath().arc(cx, cy, R + 6, a0, a1, false).strokePath();
     }
-    // 门柱（有像素门柱素材时由 placeWallSprites 摆，这里不画）
-    for (const s of this.textures.exists(WALL.gateId) ? [] : this.gates) {
+    // 门柱（有像素门柱素材时由 placeWallSprites 摆，这里不画；WALL.gatePosts 关掉时两种都不画）
+    for (const s of !WALL.gatePosts || this.textures.exists(WALL.gateId) ? [] : this.gates) {
       for (const sign of [-1, 1]) {
         const a = s.gate.angle + sign * halfGap;
         const px = cx + Math.cos(a) * (R + T / 2);

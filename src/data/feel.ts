@@ -74,6 +74,8 @@ export const FEEL = {
     overheatSparks: 70,
   },
   hitmark: {
+    /** 命中星是美漫效果，Jacky 2026-11-24 定了全游戏去掉美漫风格，关掉。命中反馈靠火花、卡帧、受击闪白和抖动 */
+    enabled: false,
     life: 4 * F,
     /** 一次挥刀最多画几个命中星 */
     maxPerStrike: 6,
@@ -93,6 +95,20 @@ export const FEEL = {
     /** 档位越高镜头越远。像素版（2026-11-23）关掉：非整数倍缩放会让像素忽大忽小。原值 0.025（最高档缩到 0.9） */
     zoomPerGear: 0,
     dustEvery: 5 * F,
+  },
+  /**
+   * 屏幕边缘的速度线（漫画手法）。Jacky 2026-11-24 定了去掉美漫风格，关掉；档位改由脚跟火焰和残影表现。
+   * 下面是原来的数，留着方便对比。
+   */
+  speedLines: {
+    enabled: false,
+    fromGear: 3,
+    /** 每高一档多几条 */
+    perGear: 6,
+    length: 70,
+    alpha: 0.18,
+    /** 离屏幕边缘往里最多多远（px） */
+    inset: 140,
   },
   /**
    * 脚后跟喷火（Jacky 2026-11-23：骑士一直在滑行，滑轮带着前进，带火焰特效）。

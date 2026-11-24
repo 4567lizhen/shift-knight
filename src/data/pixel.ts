@@ -28,6 +28,12 @@ export const WALL = {
   footFrac: 0.35,
   /** 墙画在站立物体下面一点（矮墙，不挡人） */
   depthBelowActors: 0.5,
+  /**
+   * 出入口两侧摆不摆门柱。2026-11-24 关：现在的门柱顶上带灯，看着像路灯，
+   * Jacky 要的是昏暗地牢、「不要出现路灯这种不合时宜的场景设计」。出入口靠墙上的缺口和地上的毒绿光认。
+   * 美术会话重做地牢版出入口后再打开。
+   */
+  gatePosts: false,
 } as const;
 
 /** 地砖：tile_px_ground 是一张精灵条，每帧一种变体，随机铺 */
@@ -52,6 +58,8 @@ export const PROPS = {
   gateClearDeg: 16,
   /** 只摆在离圆心 [内, 外] × 场地半径 的环带里 */
   ring: [0.3, 0.93] as [number, number],
+  /** 不摆的道具。路灯：Jacky 2026-11-24 说地牢里不该有路灯 */
+  exclude: ['prop_px_lamp'] as readonly string[],
 } as const;
 
 /**
@@ -61,8 +69,11 @@ export const PROPS = {
  */
 export const LIGHTING = {
   enabled: true,
-  /** 环境色：越暗越有氛围，但小怪和地面预警要看得清 */
-  ambient: 0x8c8095,
+  /**
+   * 环境色：越暗越有氛围，但小怪和地面预警要看得清。
+   * 2026-11-24 Jacky：「整体环境压暗」，第一关是昏暗地牢。从 0x8c8095（约 55% 亮）压到约 28%（假设，等地牢目标画面定了再对）
+   */
+  ambient: 0x48424f,
   depth: 15,
   /** offsetY：光心离骑士脚底多高（屏幕像素，负数朝上） */
   knight: { radius: 300, color: 0xffe2b0, intensity: 0.9, offsetY: -30 },

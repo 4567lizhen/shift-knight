@@ -147,12 +147,16 @@ export const RANGED = { keepDistance: 320, fireEverySec: 3, telegraphSec: 1.0, b
 /** scale 要让像素素材落在整数倍上（2 × 1.5 = 3）：2026-11-23 从 1.6 改成 1.5，否则精英怪像素忽大忽小 */
 export const ELITE = { scale: 1.5, hpMul: 5, energyMul: 8, everySec: 60 };
 
+/**
+ * 2026-11-24 Jacky：「怪物密度要更大」。刷怪速度和同屏上限都提到 1.5 倍左右（假设，没试玩过）。
+ * 原值：maxAlive 400，baseRate 1.4，perMinute 1.8，maxRate 18。
+ */
 export const SPAWN = {
-  maxAlive: 400,
+  maxAlive: 600,
   /** 每秒刷怪数 = base + perMinute × 分钟数，封顶 max */
-  baseRate: 1.4,
-  perMinute: 1.8,
-  maxRate: 18,
+  baseRate: 2.1,
+  perMinute: 2.7,
+  maxRate: 27,
   /** 刷在镜头外这么远的一圈 */
   ringPadding: 80,
 };

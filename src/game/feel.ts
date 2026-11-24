@@ -293,6 +293,7 @@ export class FeelDirector {
 
   /** 命中星：命中点画一个四角星，持续几帧 */
   hitmark(x: number, y: number, size = 18): void {
+    if (!FEEL.hitmark.enabled) return;
     this.marks.push({ x, y, t: FEEL.hitmark.life, rot: Phaser.Math.FloatBetween(0, Math.PI / 2), size });
   }
 

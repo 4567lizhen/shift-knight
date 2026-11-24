@@ -144,8 +144,12 @@ export const ENEMIES: Record<EnemyId, EnemySpec> = {
 export const CHARGER = { triggerRange: 380, aimSec: 0.6, chargeSpeed: 420, chargeSec: 0.9, recoverSec: 0.6 };
 export const RANGED = { keepDistance: 320, fireEverySec: 3, telegraphSec: 1.0, blastRadius: 60, blastDamage: 12 };
 
-/** scale 要让像素素材落在整数倍上（2 × 1.5 = 3）：2026-11-23 从 1.6 改成 1.5，否则精英怪像素忽大忽小 */
-export const ELITE = { scale: 1.5, hpMul: 5, energyMul: 8, everySec: 60 };
+/**
+ * scale：判定半径的倍数；没有原生大图时也是把普通图放大的倍数（2 × 1.5 = 3，2026-11-23 从 1.6 改成 1.5，否则像素忽大忽小，但和别的怪像素不一样大）。
+ * texSuffix：精英怪原生大图 = 普通图编号 + 这个后缀（动作、发光照旧接在后面，如 enemy_iron_boar_elite_charge_glow），
+ * 有就按普通倍率原样显示（完美像素），判定半径照旧 × scale。2026-11-24 Jacky：「精英怪的大图可以开始做了」「精英怪不放特殊提示」（脚下黄圈已删）。
+ */
+export const ELITE = { scale: 1.5, hpMul: 5, energyMul: 8, everySec: 60, texSuffix: '_elite' };
 
 /**
  * 2026-11-24 Jacky：「怪物密度要更大」。刷怪速度和同屏上限都提到 1.5 倍左右（原值：maxAlive 400，baseRate 1.4，perMinute 1.8，maxRate 18）。

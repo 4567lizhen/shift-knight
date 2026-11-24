@@ -19,7 +19,6 @@ export class HudScene extends Phaser.Scene {
   private game_!: GameScene;
   private g!: Phaser.GameObjects.Graphics;
   private timerText!: PxText;
-  private hintText!: PxText;
   /** 只有网址带 ?debug 才显示 */
   private debugText: Phaser.GameObjects.Text | null = null;
   private bossLabel!: PxText;
@@ -53,8 +52,6 @@ export class HudScene extends Phaser.Scene {
       ? this.add.text(12, height - 8, '', { fontFamily: 'Consolas, monospace', fontSize: '12px', color: '#c8c8c8' }).setOrigin(0, 1)
       : null;
     this.bossLabel = new PxText(this, width / 2, UI.boss.y - 12, '', { color: COLORS.danger, origin: [0.5, 0.5], shadow: true });
-    const H = UI.controlsHint;
-    this.hintText = new PxText(this, width / 2, height * H.y, H.text, { color: UI.text, origin: [0.5, 0.5], shadow: true });
 
     const ev = this.game_.events;
     const onLevel = (choices: UpgradeChoice[]) => this.showCards(choices);
@@ -101,12 +98,6 @@ export class HudScene extends Phaser.Scene {
     // 计时
     const t = Math.floor(gm.elapsed);
     this.timerText.set(`${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`);
-
-    // 操作提示：第一次升档或过了几秒就淡出
-    const hint = this.hintText.obj;
-    if (hint.active && hint.alpha === 1 && (gm.drive.gear > 1 || gm.elapsed > UI.controlsHint.maxSec)) {
-      this.tweens.add({ targets: hint, alpha: 0, duration: 600, onComplete: () => hint.setVisible(false) });
-    }
 
     // BOSS 血条
     const bf = gm.bossFrac;

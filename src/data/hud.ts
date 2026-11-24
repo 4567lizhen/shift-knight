@@ -16,8 +16,7 @@ export const UI = {
   boss: { y: 44, width: 520, height: 8 },
   /** 脚下血条（世界坐标，跟着骑士）：宽、高、离脚底多远；低于 low 变红 */
   hpBar: { width: 48, height: 4, below: 18, color: 0x6fd85a, lowColor: 0xff4a1c, low: 0.3 },
-  /** 开局的操作提示：第一次升档或过了这么多秒就淡出 */
-  controlsHint: { text: 'HOLD SHIFT: GEAR UP  ·  TAP SHIFT: GEAR DOWN', y: 0.86, maxSec: 10 },
+  // 开局底部那行操作提示（HOLD SHIFT: GEAR UP · TAP SHIFT: GEAR DOWN）2026-11-24 Jacky：「操作提示不保留」，已删。
   /**
    * 屏幕中间的大字播报（TOP GEAR!、OVERHEAT!、连击数、BOSS INCOMING! 等）。
    * 2026-11-24 跟着 A 关掉：换挡、过热改由骑士身上的火焰 / 背包光 / 蒸汽表现，连击和 BOSS 有旁白和音效。

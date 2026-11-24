@@ -722,7 +722,10 @@ export class GameScene extends Phaser.Scene {
 
   private spawnEnemy(id: EnemyId | 'boss', elite: boolean, x: number, y: number): Enemy {
     let e = this.enemies.find((x) => !x.active);
-    const tex = id === 'boss' ? 'boss_malvex' : this.pickEnemyTexture(id);
+    const plain = id === 'boss' ? 'boss_malvex' : this.pickEnemyTexture(id);
+    // 精英怪有原生大图（<编号>_elite，动作和发光照旧接在后面）就原样显示；没有才把普通图放大 ELITE.scale 倍
+    const native = elite && this.textures.exists(plain + ELITE.texSuffix);
+    const tex = native ? plain + ELITE.texSuffix : plain;
     if (!e) {
       const sprite = this.add.sprite(x, y, tex).setDepth(5);
       e = {
@@ -761,7 +764,7 @@ export class GameScene extends Phaser.Scene {
     e.baseTex = tex;
     e.sprite.anims.timeScale = 1;
     e.sprite.setTexture(tex).setVisible(true).setActive(true).clearTint();
-    e.baseScale = displayScale(this, tex) * scaleMul;
+    e.baseScale = displayScale(this, tex) * (native ? 1 : scaleMul);
     e.sprite.setScale(e.baseScale).setOrigin(...originOf(tex)).setPosition(x, y).setDepth(ysort(y));
     if (this.anims.exists(`${tex}:loop`)) e.sprite.play(`${tex}:loop`);
     this.active.push(e);
@@ -1634,8 +1637,7 @@ export class GameScene extends Phaser.Scene {
         const len = CHARGER.chargeSpeed * CHARGER.chargeSec;
         this.dashedArrow(gg, e.x, e.y, e.dir, len, COLORS.danger, 0.9 * TG);
       }
-      // 还在墙后、看不见的怪不画脚下的圈
-      if (e.elite && e.sprite.visible) gg.lineStyle(3, COLORS.comicYellow, 0.9).strokeCircle(e.x, e.y, e.r + 6);
+      // 精英怪脚下不画圈（2026-11-24 Jacky：「精英怪不放特殊提示」），只靠体型和大图认
     }
     const b = this.boss;
     if (b && b.e.active) {

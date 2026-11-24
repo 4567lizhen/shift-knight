@@ -54,6 +54,12 @@ def recolor_floor(im, shift=0):
     edge[-2:, :] = True
     edge[:, -2:] = True
     idx[edge & (idx > 1)] = 0
+    # 2026-11-24 游戏里看：每块边上这道 2 像素的缝比块里的缝粗，整片地连成规律的大格子。
+    # 边缝削成 1 像素（倒数第二行 / 列换成往里一行 / 列的石面），比块里的缝细，格子就淡了。
+    idx[-2, :] = idx[-3, :]
+    idx[:, -2] = idx[:, -3]
+    idx[-1, :] = 0
+    idx[:, -1] = 0
     out = ramp[idx]
     g = (_hue_green(a) & ~hole).astype(np.uint8)
     n, lab, stats, _ = cv2.connectedComponentsWithStats(g, connectivity=8)

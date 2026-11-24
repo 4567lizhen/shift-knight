@@ -5,7 +5,7 @@ import { COLORS } from '../data/placeholders';
 import { Hitstop, SlowMo, TraumaShake } from '../rules/feel';
 import { settings } from './settings';
 import { LIGHTING, PIXEL } from '../data/pixel';
-import { PixelLayer } from './pixelLayer';
+import { PixelLayer, even } from './pixelLayer';
 import { DEBRIS } from '../data/sprites';
 
 type HitstopKind = keyof typeof FEEL.hitstop;
@@ -51,6 +51,13 @@ export class FeelDirector {
   private readonly fizzer: Phaser.GameObjects.Particles.ParticleEmitter;
   private readonly markG: Phaser.GameObjects.Graphics;
   private readonly markLayer: PixelLayer;
+  /**
+   * 完美像素（2026-11-24）：所有粒子画进半分辨率图层，颗粒落在美术像素格上。
+   * 按原来的深度和混合方式分层：光照下面的（扬尘、血、蒸汽）、光照上面叠加发光的（火焰、绿烟、齿轮火花）、碎片、打击火花。
+   */
+  private readonly particleLayers: PixelLayer[] = [];
+  /** 光照上面、叠加发光的一层（骑士脚跟火焰也放进来） */
+  readonly glowLayer: PixelLayer;
   private readonly marks: HitMark[] = [];
   private readonly ghosts: Phaser.GameObjects.Image[] = [];
   private ghostT = 0;
@@ -68,7 +75,7 @@ export class FeelDirector {
     const size = (ARENA.radius + 40) * 2;
     const s = FEEL.decals.scale;
     this.decalOrigin = { x: WORLD.cx - size / 2, y: WORLD.cy - size / 2 };
-    this.decals = scene.add.renderTexture(this.decalOrigin.x, this.decalOrigin.y, Math.ceil(size * s), Math.ceil(size * s))
+    this.decals = scene.add.renderTexture(this.decalOrigin.x, this.decalOrigin.y, even(size * s), even(size * s))
       .setOrigin(0)
       .setScale(1 / s)
       .setDepth(-6);
@@ -148,6 +155,16 @@ export class FeelDirector {
 
     this.markG = scene.add.graphics().setDepth(27);
     this.markLayer = new PixelLayer(scene, this.markG, 27);
+
+    const ADD = Phaser.BlendModes.ADD;
+    this.glowLayer = new PixelLayer(scene, [this.fizzer, this.gearSparker], LIGHTING.depth + 1).setBlendMode(ADD);
+    this.particleLayers.push(
+      new PixelLayer(scene, this.dust, 4),
+      new PixelLayer(scene, [this.bloodDrops, this.steamer], LIGHTING.depth - 1),
+      this.glowLayer,
+      new PixelLayer(scene, this.debrisPx ? [this.debris, this.debrisPx] : [this.debris], 24),
+      new PixelLayer(scene, this.sparks, 26).setBlendMode(ADD),
+    );
   }
 
   // ———————————————————————— 时间 ————————————————————————
@@ -324,6 +341,11 @@ export class FeelDirector {
     if (k <= 0) return;
     this.sparks.setConfig({ ...this.sparksBase(), speed: { min: 80, max: 280 }, lifespan: { min: 120, max: 320 }, scale: { start: 0.6, end: 0 }, color: colors, angle: { min: 200, max: 340 } });
     this.sparks.explode(k, x, y);
+  }
+
+  /** 粒子图层：每帧在镜头定下来之后调用 */
+  renderParticles(): void {
+    for (const l of this.particleLayers) l.render();
   }
 
   /** 腐蚀液：脚下冒绿烟（n 缕，占粒子预算） */

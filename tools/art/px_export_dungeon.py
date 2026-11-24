@@ -210,6 +210,37 @@ def export_arch(name='dungeon_arch_4600', cut_bottom=6):
     return im
 
 
+def export_orb_big(name='orb_big_0'):
+    """大能量球：锁 energy 色板，3 帧闪烁（中间一帧亮一级），和小球同一套做法。代码不要再放大。"""
+    base = EX.keep_main(PAL.snap(Image.open(IMG / f'{name}.png').convert('RGBA'), 'energy'))
+    bb = base.getbbox()
+    base = base.crop((bb[0] - 1, bb[1] - 1, bb[2] + 1, bb[3] + 1))
+    # 原图左右各伸出一个小尖，像罐子的耳朵：只留圆里的像素，再补一圈墨色描边
+    a = np.asarray(base).copy()
+    yy, xx = np.mgrid[0:a.shape[0], 0:a.shape[1]]
+    cy, cx = (a.shape[0] - 1) / 2, (a.shape[1] - 1) / 2
+    a[(yy - cy) ** 2 + (xx - cx) ** 2 > (min(a.shape[:2]) / 2 - 1) ** 2] = 0
+    base = EX.ink_ring(Image.fromarray(a, 'RGBA'))
+    bb = base.getbbox()
+    base = base.crop(bb)
+    ramp = [PAL.rgb(h) for h in PAL.SPEC['energy']['orb']]
+    a = np.asarray(base).copy()
+    bright = a.copy()
+    for i in range(len(ramp) - 1, 0, -1):
+        m = np.all(a[..., :3] == ramp[i - 1], axis=-1) & (a[..., 3] > 0)
+        bright[m, :3] = ramp[i]
+    frames = [base, Image.fromarray(bright, 'RGBA'), base]
+    w, h = base.size
+    strip = Image.new('RGBA', (w * 3, h))
+    for i, f in enumerate(frames):
+        strip.paste(f, (i * w, 0))
+    strip.save(ART / 'fx' / 'px' / 'orb_big.png')
+    EX.upsert([{'id': 'orb_big', 'type': 'spritesheet', 'path': 'art/fx/px/orb_big.png', 'frameWidth': w, 'frameHeight': h,
+                'frames': 3, 'fps': 6, 'displayHeight': h * 2, 'origin': [0.5, 0.5], 'pixelArt': True, 'status': 'sample',
+                'note': f'大能量球（值 ≥ 5），{w}×{h} 像素，原生画的，代替「小球放大 1.5 倍」，像素大小和全场一样。3 帧闪烁。'}])
+    print('大能量球', w, h)
+
+
 def export_glow():
     """怪身上的毒绿发光件（只取最亮的毒绿 #7CFF4F）抠成同尺寸的发光图 <编号>_glow，代码画的时候不压暗，黑暗里也看得见。"""
     import json

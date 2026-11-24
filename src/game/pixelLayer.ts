@@ -2,23 +2,44 @@ import Phaser from 'phaser';
 import { PIXEL } from '../data/pixel';
 
 /**
- * 把代码画的图形（刀光、爆炸圈、地面预警、命中星、速度线……）落到美术像素格上：
- * 原来的 Graphics 不直接显示，每帧缩小一半画进一张半分辨率的图，再放大 2 倍（最近邻）显示。
- * 这样线条和圆的颗粒就和像素素材一样大，不用为每种特效单独出图。
+ * 渲染贴图的边长取偶数：奇数边长（比如 641）的贴图在 GPU 上会被补成偶数，显示时整张错开 / 拉伸 1 个像素，
+ * 美术像素就不再是整齐的 2×2（完美像素，2026-11-24 查出来的）。
+ */
+export function even(n: number): number {
+  const k = Math.ceil(n);
+  return k % 2 === 0 ? k : k + 1;
+}
+
+type LayerSource = Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Transform & Phaser.GameObjects.Components.Visible;
+
+/**
+ * 把代码画的图形（刀光、爆炸圈、地面预警……）和粒子（火花、火焰、血、烟）落到美术像素格上：
+ * 原来的对象不直接显示，每帧缩小一半画进一张半分辨率的图，再放大 2 倍（最近邻）显示。
+ * 这样线条、圆和粒子的颗粒就和像素素材一样大（完美像素），不用为每种特效单独出图。
+ * 粒子用自己的混合模式画进来；整层要叠加发光时给这一层 setBlendMode(ADD)。
  */
 export class PixelLayer {
   private readonly rt: Phaser.GameObjects.RenderTexture;
+  private readonly sources: LayerSource[];
 
-  constructor(private readonly scene: Phaser.Scene, private readonly source: Phaser.GameObjects.Graphics, depth: number) {
+  constructor(private readonly scene: Phaser.Scene, source: LayerSource | LayerSource[], depth: number) {
     const s = PIXEL.scale;
     const { width, height } = scene.scale;
     // 多留 1 格，镜头滚动时右下边缘不会露缝
-    this.rt = scene.add.renderTexture(0, 0, Math.ceil(width / s) + 1, Math.ceil(height / s) + 1)
+    this.rt = scene.add.renderTexture(0, 0, even(width / s + 1), even(height / s + 1))
       .setOrigin(0)
       .setScrollFactor(0)
       .setScale(s)
       .setDepth(depth);
+    this.sources = Array.isArray(source) ? source : [source];
+    for (const s of this.sources) s.setVisible(false);
+  }
+
+  /** 再收一个对象进这一层 */
+  add(source: LayerSource): this {
     source.setVisible(false);
+    this.sources.push(source);
+    return this;
   }
 
   /** 每帧在镜头定下来之后调用 */
@@ -26,8 +47,10 @@ export class PixelLayer {
     const cam = this.scene.cameras.main;
     const s = PIXEL.scale;
     this.rt.clear();
-    this.source.setScale(1 / s);
-    this.rt.draw(this.source, -cam.scrollX / s, -cam.scrollY / s);
+    for (const src of this.sources) {
+      src.setScale(1 / s);
+      this.rt.draw(src, -cam.scrollX / s, -cam.scrollY / s);
+    }
   }
 
   setBlendMode(mode: Phaser.BlendModes): this {
@@ -44,7 +67,7 @@ export function bakePixel(scene: Phaser.Scene, g: Phaser.GameObjects.Graphics, x
   const s = PIXEL.scale;
   const left = Math.floor(x0 / s) * s;
   const top = Math.floor(y0 / s) * s;
-  const rt = scene.add.renderTexture(left, top, Math.ceil(w / s) + 1, Math.ceil(h / s) + 1)
+  const rt = scene.add.renderTexture(left, top, even(w / s + 1), even(h / s + 1))
     .setOrigin(0)
     .setScale(s)
     .setDepth(depth);

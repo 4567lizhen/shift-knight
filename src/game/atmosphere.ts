@@ -30,9 +30,10 @@ export class Atmosphere {
     }
     const V = ATMOSPHERE.vignette;
     if (V.enabled) {
-      makeVignetteTexture(scene, 'vignette', V.strength, V.inner);
-      scene.add.image(width / 2, height / 2, 'vignette')
-        .setDisplaySize(width + pad * 2, height + pad * 2)
+      makeVignetteTexture(scene, 'vignette', (width + pad * 2) / PIXEL.scale, (height + pad * 2) / PIXEL.scale, V.strength, V.inner);
+      scene.add.image(-pad, -pad, 'vignette')
+        .setOrigin(0)
+        .setScale(PIXEL.scale)
         .setScrollFactor(0)
         .setDepth(LIGHTING.depth + 0.5);
     }
@@ -44,7 +45,8 @@ export class Atmosphere {
     const cam = this.scene.cameras.main;
     for (const f of this.fog) {
       const s = f.sprite.tileScaleX;
-      f.sprite.setTilePosition((cam.scrollX * f.parallax + this.t * f.driftX) / s, (cam.scrollY * f.parallax + this.t * f.driftY) / s);
+      // 按整格走：雾的格子始终落在美术像素格上
+      f.sprite.setTilePosition(Math.round((cam.scrollX * f.parallax + this.t * f.driftX) / s), Math.round((cam.scrollY * f.parallax + this.t * f.driftY) / s));
     }
   }
 }
@@ -90,11 +92,9 @@ function makeFogTexture(scene: Phaser.Scene, key: string, size: number, seed: nu
   tex.refresh();
 }
 
-/** 暗角：中间透明，往四角渐黑。小图 + 线性过滤放大，不会有台阶 */
-function makeVignetteTexture(scene: Phaser.Scene, key: string, strength: number, inner: number): void {
+/** 暗角：中间透明，往四角渐黑。按美术分辨率生成、放大 2 倍（最近邻），渐变的台阶正好是 1 个美术像素 */
+function makeVignetteTexture(scene: Phaser.Scene, key: string, w: number, h: number, strength: number, inner: number): void {
   if (scene.textures.exists(key)) return;
-  const w = 320;
-  const h = 180;
   const tex = scene.textures.createCanvas(key, w, h);
   if (!tex) return;
   const ctx = tex.getContext();
@@ -104,5 +104,4 @@ function makeVignetteTexture(scene: Phaser.Scene, key: string, strength: number,
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, w, h);
   tex.refresh();
-  tex.setFilter(Phaser.Textures.FilterMode.LINEAR);
 }

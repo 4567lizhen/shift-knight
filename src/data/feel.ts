@@ -58,7 +58,11 @@ export const FEEL = {
   target: {
     /** 闪白 2 帧 */
     flash: 2 * F,
-    /** 挤压：x 1.25 / y 0.8，100ms 弹回 */
+    /**
+     * 挤压：x 1.25 / y 0.8，100ms 弹回。2026-11-24 Jacky 定了「完美像素」（全游戏像素一样大），素材不能缩放显示，
+     * 挤压关掉（squash: false）；受击靠闪白 + 击退 + 抖动（抖动按整格）。
+     */
+    squash: false,
     squashX: 1.25,
     squashY: 0.8,
     squashSec: 0.1,

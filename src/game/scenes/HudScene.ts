@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { COLORS } from '../../data/placeholders';
-import { UI, UI_FONT } from '../../data/hud';
+import { UI } from '../../data/hud';
+import { PxText } from '../pixelFont';
 import type { UpgradeChoice } from '../../rules/upgrades';
 import type { GameScene, RunSummary } from './GameScene';
 import { SettingsPanel } from '../settingsPanel';
@@ -9,7 +10,6 @@ import { applyAudioSettings } from '../audioSettings';
 const ROUTE_COLOR: Record<string, number> = { gearbox: 0xe8a93a, cooler: 0x5fb8ff, blast: 0xff4a1c, base: 0x9aa3ae };
 const ROUTE_LABEL: Record<string, string> = { gearbox: 'GEARBOX', cooler: 'COOLER', blast: 'BLAST', base: 'CORE' };
 
-const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
 
 /**
  * 屏幕上的 UI。2026-11-24 按地牢目标画面 A 减到只剩：顶上细能量条、小计时、BOSS 血条（BOSS 战时）。
@@ -18,11 +18,11 @@ const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
 export class HudScene extends Phaser.Scene {
   private game_!: GameScene;
   private g!: Phaser.GameObjects.Graphics;
-  private timerText!: Phaser.GameObjects.Text;
-  private hintText!: Phaser.GameObjects.Text;
+  private timerText!: PxText;
+  private hintText!: PxText;
   /** 只有网址带 ?debug 才显示 */
   private debugText: Phaser.GameObjects.Text | null = null;
-  private bossLabel!: Phaser.GameObjects.Text;
+  private bossLabel!: PxText;
   private cards: Phaser.GameObjects.Container[] = [];
   private choices: UpgradeChoice[] = [];
   private cursor = 0;
@@ -48,13 +48,13 @@ export class HudScene extends Phaser.Scene {
     const { width } = this.scale;
 
     const { height } = this.scale;
-    this.timerText = this.add.text(width / 2, UI.timer.y, '00:00', this.style(UI.timer.size, UI.text)).setOrigin(0.5);
+    this.timerText = new PxText(this, width / 2, UI.timer.y, '00:00', { color: UI.text, origin: [0.5, 0.5], shadow: true });
     this.debugText = new URLSearchParams(window.location.search).has('debug')
       ? this.add.text(12, height - 8, '', { fontFamily: 'Consolas, monospace', fontSize: '12px', color: '#c8c8c8' }).setOrigin(0, 1)
       : null;
-    this.bossLabel = this.add.text(width / 2, UI.boss.y - 10, '', this.style(UI.boss.labelSize, COLORS.danger)).setOrigin(0.5);
+    this.bossLabel = new PxText(this, width / 2, UI.boss.y - 12, '', { color: COLORS.danger, origin: [0.5, 0.5], shadow: true });
     const H = UI.controlsHint;
-    this.hintText = this.add.text(width / 2, height * H.y, H.text, this.style(H.size, UI.text)).setOrigin(0.5).setAlpha(0.85);
+    this.hintText = new PxText(this, width / 2, height * H.y, H.text, { color: UI.text, origin: [0.5, 0.5], shadow: true });
 
     const ev = this.game_.events;
     const onLevel = (choices: UpgradeChoice[]) => this.showCards(choices);
@@ -86,10 +86,6 @@ export class HudScene extends Phaser.Scene {
 
   }
 
-  private style(size: number, color: number): Phaser.Types.GameObjects.Text.TextStyle {
-    return { fontFamily: UI_FONT, fontSize: `${size}px`, color: hex(color), stroke: hex(UI.track), strokeThickness: Math.max(2, Math.round(size * UI.strokeFrac)) };
-  }
-
   override update(): void {
     const gm = this.game_;
     if (!gm.drive) return;
@@ -104,13 +100,12 @@ export class HudScene extends Phaser.Scene {
 
     // 计时
     const t = Math.floor(gm.elapsed);
-    this.timerText.setText(`${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`);
+    this.timerText.set(`${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`);
 
     // 操作提示：第一次升档或过了几秒就淡出
-    if (this.hintText.visible && (gm.drive.gear > 1 || gm.elapsed > UI.controlsHint.maxSec)) {
-      this.hintText.setVisible(false);
-      const ghost = this.add.text(this.hintText.x, this.hintText.y, this.hintText.text, this.style(UI.controlsHint.size, UI.text)).setOrigin(0.5).setAlpha(this.hintText.alpha);
-      this.tweens.add({ targets: ghost, alpha: 0, duration: 600, onComplete: () => ghost.destroy() });
+    const hint = this.hintText.obj;
+    if (hint.active && hint.alpha === 1 && (gm.drive.gear > 1 || gm.elapsed > UI.controlsHint.maxSec)) {
+      this.tweens.add({ targets: hint, alpha: 0, duration: 600, onComplete: () => hint.setVisible(false) });
     }
 
     // BOSS 血条
@@ -118,9 +113,9 @@ export class HudScene extends Phaser.Scene {
     const B = UI.boss;
     if (bf !== null) {
       this.bar(g, width / 2 - B.width / 2, B.y, B.width, B.height, bf, COLORS.danger, false);
-      this.bossLabel.setText('MALVEX');
+      this.bossLabel.set('MALVEX');
     } else {
-      this.bossLabel.setText('');
+      this.bossLabel.set('');
     }
 
     this.debugText?.setText(`FPS ${this.game.loop.actualFps.toFixed(0)} · enemies ${gm.enemyCount} · gear ${gm.drive.gear} · heat ${gm.drive.heat.toFixed(0)} · hp ${gm.hp.toFixed(0)} · kills ${gm.kills}`);
@@ -138,7 +133,7 @@ export class HudScene extends Phaser.Scene {
   private announce(text: string, color: number, size: number): void {
     if (!UI.announcements) return;
     const { width, height } = this.scale;
-    const t = this.add.text(width / 2, height * 0.28, text, this.style(size, color)).setOrigin(0.5).setAlpha(0);
+    const t = new PxText(this, width / 2, height * 0.28, text, { size: Math.max(1, Math.round(size / 16)), color, origin: [0.5, 0.5], shadow: true }).obj.setAlpha(0);
     this.tweens.add({ targets: t, alpha: 1, duration: 140 });
     this.tweens.add({ targets: t, alpha: 0, y: t.y - 30, delay: 700, duration: 400, onComplete: () => t.destroy() });
   }
@@ -151,7 +146,7 @@ export class HudScene extends Phaser.Scene {
     this.cursor = 0;
     const { width, height } = this.scale;
     const dim = this.add.rectangle(0, 0, width, height, 0x000000, 0.55).setOrigin(0);
-    const title = this.add.text(width / 2, 150, 'LEVEL UP — PICK ONE', this.style(34, COLORS.energy)).setOrigin(0.5);
+    const title = new PxText(this, width / 2, 150, 'LEVEL UP - PICK ONE', { size: 2, color: COLORS.energy, origin: [0.5, 0.5], shadow: true }).obj;
     const holder = this.add.container(0, 0, [dim, title]);
     this.cards.push(holder);
     const cw = 300;
@@ -161,13 +156,15 @@ export class HudScene extends Phaser.Scene {
     choices.forEach((c, i) => {
       const x = x0 + i * (cw + gap);
       const y = 210;
-      const bg = this.add.rectangle(0, 0, cw, ch, 0x241f2a).setOrigin(0).setStrokeStyle(4, COLORS.outline);
+      // 边框用一块大一圈的实心底板（描边的转角会落在半个美术像素上）
+      const border = this.add.rectangle(-2, -2, cw + 4, ch + 4, COLORS.outline).setOrigin(0);
+      const bg = this.add.rectangle(0, 0, cw, ch, 0x241f2a).setOrigin(0);
       const band = this.add.rectangle(0, 0, cw, 40, ROUTE_COLOR[c.route]).setOrigin(0);
-      const route = this.add.text(14, 8, `${ROUTE_LABEL[c.route]}${c.route === 'base' ? '' : `  LV ${c.nextLevel}`}`, this.style(18, 0x1a1420)).setStroke('#ffffff', 0);
-      const name = this.add.text(cw / 2, 100, c.title, this.style(26, 0xffffff)).setOrigin(0.5).setWordWrapWidth(cw - 30).setAlign('center');
-      const desc = this.add.text(cw / 2, 180, c.desc, { fontFamily: 'Arial', fontSize: '18px', color: '#e8e2d6', align: 'center', wordWrap: { width: cw - 40 } }).setOrigin(0.5);
-      const key = this.add.text(cw / 2, ch - 30, `[${i + 1}]`, this.style(18, 0x9aa3ae)).setOrigin(0.5);
-      const card = this.add.container(x, y, [bg, band, route, name, desc, key]);
+      const route = new PxText(this, 14, 20, `${ROUTE_LABEL[c.route]}${c.route === 'base' ? '' : `  LV ${c.nextLevel}`}`, { color: 0x1a1420, origin: [0, 0.5] }).obj;
+      const name = new PxText(this, cw / 2, 100, c.title, { size: 2, color: 0xffffff, origin: [0.5, 0.5], maxWidth: cw - 30, align: 1 }).obj;
+      const desc = new PxText(this, cw / 2, 190, c.desc, { color: 0xe8e2d6, origin: [0.5, 0.5], maxWidth: cw - 40, align: 1 }).obj;
+      const key = new PxText(this, cw / 2, ch - 30, `[${i + 1}]`, { color: 0x9aa3ae, origin: [0.5, 0.5] }).obj;
+      const card = this.add.container(x, y, [border, bg, band, route, name, desc, key]);
       card.setSize(cw, ch);
       bg.setInteractive({ useHandCursor: true })
         .on('pointerover', () => { this.cursor = i; this.highlight(); })
@@ -179,9 +176,9 @@ export class HudScene extends Phaser.Scene {
 
   private highlight(): void {
     this.cards.slice(1).forEach((card, i) => {
-      const bg = card.list[0] as Phaser.GameObjects.Rectangle;
-      bg.setStrokeStyle(i === this.cursor ? 4 : 2, i === this.cursor ? UI.accent : COLORS.outline);
-      card.setScale(i === this.cursor ? 1.04 : 1);
+      // 完美像素：选中只换边框颜色，不放大
+      const border = card.list[0] as Phaser.GameObjects.Rectangle;
+      border.setFillStyle(i === this.cursor ? UI.accent : COLORS.outline);
     });
   }
 
@@ -217,8 +214,8 @@ export class HudScene extends Phaser.Scene {
       this.game_.setDucked(true);
       this.scene.pause('game');
       const dim = this.add.rectangle(0, 0, width, height, 0x000000, 0.6).setOrigin(0);
-      const t = this.add.text(width / 2, 120, 'PAUSED', this.style(56, UI.accent)).setOrigin(0.5);
-      const h = this.add.text(width / 2, 190, 'ESC resume   ·   R restart   ·   M main menu', this.style(20, 0xffffff)).setOrigin(0.5);
+      const t = new PxText(this, width / 2, 120, 'PAUSED', { size: 4, color: UI.accent, origin: [0.5, 0.5], shadow: true }).obj;
+      const h = new PxText(this, width / 2, 190, 'ESC RESUME  ·  R RESTART  ·  M MAIN MENU', { color: 0xffffff, origin: [0.5, 0.5], shadow: true }).obj;
       this.overlay = this.add.container(0, 0, [dim, t, h]);
       this.panel = new SettingsPanel(this, width / 2, 240, () => {
         applyAudioSettings(this.game);
@@ -240,7 +237,7 @@ export class HudScene extends Phaser.Scene {
     this.endShown = true;
     const { width, height } = this.scale;
     const dim = this.add.rectangle(0, 0, width, height, 0x000000, 0.65).setOrigin(0);
-    const title = this.add.text(width / 2, 200, s.victory ? 'VICTORY!' : 'KNIGHT DOWN', this.style(64, s.victory ? UI.accent : COLORS.heat1)).setOrigin(0.5);
+    const title = new PxText(this, width / 2, 200, s.victory ? 'VICTORY!' : 'KNIGHT DOWN', { size: 5, color: s.victory ? UI.accent : COLORS.heat1, origin: [0.5, 0.5], shadow: true }).obj;
     const mm = Math.floor(s.time / 60);
     const ss = Math.floor(s.time % 60);
     const lines = [
@@ -250,8 +247,8 @@ export class HudScene extends Phaser.Scene {
       `BEST COMBO  ${s.maxCombo}`,
       `OVERHEATS  ${s.overheats}`,
     ];
-    const body = this.add.text(width / 2, 340, lines.join('\n'), { ...this.style(26, 0xffffff), align: 'center', lineSpacing: 8 }).setOrigin(0.5, 0);
-    const hint = this.add.text(width / 2, height - 90, 'R / CLICK / (A) TO PLAY AGAIN   ·   M MAIN MENU', this.style(22, COLORS.energy)).setOrigin(0.5);
+    const body = new PxText(this, width / 2, 320, lines.join('\n'), { size: 2, color: 0xffffff, origin: [0.5, 0], align: 1, shadow: true }).obj;
+    const hint = new PxText(this, width / 2, height - 90, 'R / CLICK / (A) TO PLAY AGAIN  ·  M MAIN MENU', { color: COLORS.energy, origin: [0.5, 0.5], shadow: true }).obj;
     this.overlay = this.add.container(0, 0, [dim, title, body, hint]);
     dim.setInteractive().on('pointerdown', () => this.restart());
   }

@@ -6,8 +6,10 @@
     <title>Shift Knight</title>
     <style>
       html, body { margin: 0; height: 100%; background: #120e16; overflow: hidden; }
-      #game { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
-      canvas { display: block; outline: none; }
+      html, body { background: #000; }
+      #game { position: relative; width: 100%; height: 100%; }
+      /* 完美像素：整数倍放大由 main.ts 的 fitInteger 算，这里只管最近邻 */
+      canvas { display: block; outline: none; image-rendering: pixelated; image-rendering: crisp-edges; }
     </style>
   </head>
   <body>

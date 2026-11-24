@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { DEPTH, LIGHTING, PIXEL } from '../data/pixel';
 import { WORLD } from '../data/balance';
+import { even } from './pixelLayer';
 
 /**
  * 光照图：每帧铺一层环境色，在光源处用径向渐变叠亮，再用「乘法」盖在世界上面。
@@ -16,7 +17,7 @@ export class Lighting {
     Lighting.ensureTexture(scene);
     const s = PIXEL.scale;
     const { width, height } = scene.scale;
-    this.rt = scene.add.renderTexture(0, 0, Math.ceil(width / s), Math.ceil(height / s))
+    this.rt = scene.add.renderTexture(0, 0, even(width / s), even(height / s))
       .setOrigin(0)
       .setScrollFactor(0)
       .setScale(s)

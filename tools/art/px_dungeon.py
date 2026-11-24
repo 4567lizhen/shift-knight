@@ -121,7 +121,18 @@ def do_arch(s, seed='4600'):
     return {'arch': p.name if p else None}
 
 
-STEPS = {'floor': (25, do_floor), 'acid': (15, do_acid), 'decals': (4, do_decals), 'wall': (2, do_wall),
+def do_orb_big(s, n='2'):
+    """大能量球（值 ≥ 5 的那种）：原来代码把小球放大 1.5 倍，像素跟着变大；改成原生画一颗大的，像素大小和全场一样。"""
+    got = []
+    for i in range(int(n)):
+        k = PR._next('orb_big')
+        got.append(PR.pixen(f'orb_big_{k}', 'a glowing cyan energy orb, round gem of pure energy with a pale cyan highlight '
+                            'and a few small facets, game pickup, no white, ' + PR.FLAT, 20, 20, seed=4700 + k,
+                            outline='single color black outline').name)
+    return {'files': got}
+
+
+STEPS = {'orb_big': (2, do_orb_big), 'floor': (25, do_floor), 'acid': (15, do_acid), 'decals': (4, do_decals), 'wall': (2, do_wall),
          'gears': (2, do_gears), 'arch': (2, do_arch)}
 
 if __name__ == '__main__':

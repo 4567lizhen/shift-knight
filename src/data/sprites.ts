@@ -21,8 +21,11 @@ export const KNIGHT_DIRS = {
   glideBob: { prefix: 'knight_px_glide_', artPx: 1, hz: 1.6 },
 } as const;
 
-/** 能量球：大球（价值 ≥ bigValue）放大多少。像素图要落在整数倍上：2 × 1.5 = 3 */
-export const ORB_SPRITE = { bigValue: 5, bigScale: 1.5 } as const;
+/**
+ * 能量球：价值 ≥ bigValue 的大球换成原生大图 bigId（16×16，美术会话 2026-11-24 出的；完美像素，不放大）。
+ * bigScale 只在没有 orb_big 时用来放大小球。
+ */
+export const ORB_SPRITE = { bigValue: 5, bigId: 'orb_big', bigScale: 1.5 } as const;
 
 /** 击杀碎片：vfx_px_debris 每帧一种零件，随机挑；另外带几颗毒绿火星（改造件）。数是假设 */
 export const DEBRIS = {

@@ -21,7 +21,7 @@ import { ACID_LOOK, DECALS, DEPTH, ENEMY_GLOW, GROUND, LIGHTING, PIXEL, PROPS, W
 import { Lighting, snap, ysort } from '../lighting';
 import { Flames } from '../flames';
 import { Atmosphere } from '../atmosphere';
-import { PixelLayer, bakePixel } from '../pixelLayer';
+import { PixelLayer, bakePixel, even } from '../pixelLayer';
 import { ART, AUDIO, displayScale, originOf } from '../assets';
 import { AudioBus } from '../audioBus';
 import { Controls } from '../controls';
@@ -331,6 +331,7 @@ export class GameScene extends Phaser.Scene {
     this.flameLight = 0;
     this.overheatFlashT = 0;
     this.feel = new FeelDirector(this, this.kx, this.ky);
+    this.feel.glowLayer.add(this.flames.emitter);
     this.cameras.main.centerOn(this.kx, this.ky).setZoom(1).setRotation(0);
 
     this.controls = new Controls(this, () => this.stats.holdThresholdSec);
@@ -366,6 +367,7 @@ export class GameScene extends Phaser.Scene {
       this.feel.frame(realDt);
       this.feel.camera(realDt, this.kx, this.ky, this.heading, 1);
       this.feel.drawMarks(realDt);
+      this.feel.renderParticles();
       this.groundLayer.render();
       this.fxLayer.render();
       this.renderLights(realDt);
@@ -394,6 +396,7 @@ export class GameScene extends Phaser.Scene {
     this.feel.camera(realDt, this.kx, this.ky, this.heading, this.drive.gear);
     this.atmosphere.update(dt);
     this.feel.drawMarks(realDt);
+    this.feel.renderParticles();
     this.groundLayer.render();
     this.fxLayer.render();
     this.renderLights(realDt);
@@ -845,10 +848,13 @@ export class GameScene extends Phaser.Scene {
         e.flashT -= dt;
         if (e.flashT <= 0) e.sprite.clearTint();
       }
-      // 受击挤压，弹回原样；没挨打时是走动弹跳（素材到位前的「动感」占位）
+      // 受击挤压，弹回原样；没挨打时是走动弹跳（素材到位前的「动感」占位）。
+      // 完美像素（2026-11-24）：FEEL.target.squash 关掉时一律不缩放
       let sx = 1;
       let sy = 1;
-      if (e.squashT > 0) {
+      if (!FEEL.target.squash) {
+        // 不缩放
+      } else if (e.squashT > 0) {
         e.squashT -= dt;
         const p = Math.max(0, e.squashT / FEEL.target.squashSec);
         sx = 1 + (FEEL.target.squashX - 1) * p;
@@ -1120,8 +1126,16 @@ export class GameScene extends Phaser.Scene {
     o.active = true;
     o.magnet = false;
     o.speed = 0;
-    o.sprite.setPosition(snap(x), snap(y)).setVisible(true).setScale(displayScale(this, 'orb') * (value >= ORB_SPRITE.bigValue ? ORB_SPRITE.bigScale : 1));
-    if (this.anims.exists('orb:loop') && !o.sprite.anims.isPlaying) o.sprite.play({ key: 'orb:loop', startFrame: Math.floor(this.rng.next() * 3) % this.anims.get('orb:loop').frames.length });
+    // 大球：有原生大图 orb_big 就换图（完美像素，不放大）；没有才退回放大小球
+    const big = value >= ORB_SPRITE.bigValue;
+    const tex = big && this.textures.exists(ORB_SPRITE.bigId) ? ORB_SPRITE.bigId : 'orb';
+    const scale = displayScale(this, tex) * (big && tex === 'orb' ? ORB_SPRITE.bigScale : 1);
+    o.sprite.setPosition(snap(x), snap(y)).setVisible(true).setScale(scale);
+    const key = `${tex}:loop`;
+    if (o.sprite.texture.key !== tex || !o.sprite.anims.isPlaying) {
+      o.sprite.setTexture(tex);
+      if (this.anims.exists(key)) o.sprite.play({ key, startFrame: Math.floor(this.rng.next() * 3) % this.anims.get(key).frames.length });
+    }
   }
 
   private updateOrbs(dt: number): void {
@@ -1571,7 +1585,7 @@ export class GameScene extends Phaser.Scene {
       if (this.acid.some((p) => Math.hypot(p.x - x, p.y - y) < p.reach + DECALS.acidClear)) continue;
       const id = bag[placed.length];
       placed.push({ x, y });
-      this.add.image(x, y, id).setScale(displayScale(this, id)).setFlip(rng.next() < 0.5, rng.next() < 0.5).setDepth(DECALS.depth);
+      this.add.image(x, y, id).setOrigin(...originOf(id)).setScale(displayScale(this, id)).setFlip(rng.next() < 0.5, rng.next() < 0.5).setDepth(DECALS.depth);
     }
   }
 
@@ -1667,7 +1681,7 @@ export class GameScene extends Phaser.Scene {
     const ext = R + T + Math.max(segW, archH) * s * 2;
     const left = Math.floor((cx - ext) / s) * s;
     const top = Math.floor((cy - ext) / s) * s;
-    const rt = this.add.renderTexture(left, top, Math.ceil((ext * 2) / s) + 1, Math.ceil((ext * 2) / s) + 1)
+    const rt = this.add.renderTexture(left, top, even((ext * 2) / s + 1), even((ext * 2) / s + 1))
       .setOrigin(0)
       .setScale(s)
       .setDepth(DEPTH.actors - WALL.depthBelowActors);

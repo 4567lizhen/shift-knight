@@ -8,7 +8,7 @@ import { FEEL } from '../data/feel';
  * 方向、速度、寿命每颗单独算：Phaser 的粒子 setter 只收单个数字，给范围会算出 NaN。
  */
 export class Flames {
-  private readonly emitter: Phaser.GameObjects.Particles.ParticleEmitter;
+  readonly emitter: Phaser.GameObjects.Particles.ParticleEmitter;
   private carry = 0;
 
   constructor(scene: Phaser.Scene, depth: number) {

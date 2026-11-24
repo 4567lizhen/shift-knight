@@ -157,9 +157,9 @@ export const ACID_LOOK = {
 export const ATMOSPHERE = {
   fog: {
     enabled: true,
-    /** 生成的噪声图边长（格），每格画成 texelArtPx 个美术像素 */
-    textureSize: 128,
-    texelArtPx: 2,
+    /** 生成的噪声图边长（格），每格画成 texelArtPx 个美术像素（完美像素：1 格 = 1 个美术像素，飘动也按整格走） */
+    textureSize: 256,
+    texelArtPx: 1,
     color: 0xc8d2c0,
     /** 比屏幕四边多铺这么多，震屏时不露边 */
     pad: 64,

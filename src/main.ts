@@ -3,20 +3,49 @@ import { BootScene } from './game/scenes/BootScene';
 import { GameScene } from './game/scenes/GameScene';
 import { HudScene } from './game/scenes/HudScene';
 import { MenuScene } from './game/scenes/MenuScene';
+import { PIXEL } from './data/pixel';
+
+const WIDTH = 1280;
+const HEIGHT = 720;
 
 const game = new Phaser.Game({
   type: Phaser.WEBGL,
   parent: 'game',
-  width: 1280,
-  height: 720,
-  backgroundColor: '#2b2a22',
-  scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
+  width: WIDTH,
+  height: HEIGHT,
+  backgroundColor: '#000000',
+  // 完美像素（Jacky 2026-11-24）：不用 FIT 的小数倍缩放，由 fitInteger 按整数倍放大，多出来的地方是黑边
+  scale: { mode: Phaser.Scale.NONE, autoCenter: Phaser.Scale.NO_CENTER },
   input: { gamepad: true },
   // 全游戏原生像素画（2026-11-23）：最近邻缩放、整像素绘制
   render: { pixelArt: true, powerPreference: 'high-performance' },
   fps: { target: 60 },
   scene: [BootScene, MenuScene, GameScene, HudScene],
 });
+
+/**
+ * 完美像素：1 个美术像素 = 屏幕上整数个物理像素。
+ * 美术分辨率 640×360（画布 1280×720 ÷ PIXEL.scale），按窗口算出放得下的最大整数倍 n，
+ * 画布显示成 640n × 360n 个物理像素（除以 devicePixelRatio 换成 CSS 像素），放在物理像素的整数位置上，其余是黑边。
+ * 窗口比 640×360 还小时也按 1 倍显示（会被裁掉一点）。
+ */
+function fitInteger(): void {
+  if (!game.canvas) return;
+  const dpr = window.devicePixelRatio || 1;
+  const artW = WIDTH / PIXEL.scale;
+  const artH = HEIGHT / PIXEL.scale;
+  const n = Math.max(1, Math.floor(Math.min((window.innerWidth * dpr) / artW, (window.innerHeight * dpr) / artH)));
+  game.scale.setZoom((n * artW) / dpr / WIDTH);
+  const c = game.canvas;
+  if (!c) return;
+  c.style.position = 'absolute';
+  c.style.left = `${Math.max(0, Math.floor((window.innerWidth * dpr - n * artW) / 2)) / dpr}px`;
+  c.style.top = `${Math.max(0, Math.floor((window.innerHeight * dpr - n * artH) / 2)) / dpr}px`;
+  game.scale.updateBounds();
+}
+window.addEventListener('resize', fitInteger);
+game.events.once(Phaser.Core.Events.READY, fitInteger);
+fitInteger();
 
 // 调试接口：开发服务器下可以在控制台用 __SK.game / __SK.scene() 检查状态，
 // 用 __SK.run(秒) 手动推进游戏（浏览器标签在后台时 requestAnimationFrame 会停，自动测试靠它）。

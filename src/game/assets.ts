@@ -100,7 +100,15 @@ export function finalizeAssets(scene: Phaser.Scene): void {
     if (!scene.textures.exists(id)) makePlaceholder(scene, id, spec);
   }
   for (const a of ART.values()) {
-    if (a.pixelArt && scene.textures.exists(a.id)) scene.textures.get(a.id).setFilter(Phaser.Textures.FilterMode.NEAREST);
+    if (a.pixelArt && scene.textures.exists(a.id)) {
+      scene.textures.get(a.id).setFilter(Phaser.Textures.FilterMode.NEAREST);
+      // 单张图没写帧大小：记下原图大小，originOf 才能把锚点取整到美术像素上
+      if (a.type === 'image' && !a.frameWidth) {
+        const img = scene.textures.get(a.id).getSourceImage();
+        a.frameWidth = img.width;
+        a.frameHeight = img.height;
+      }
+    }
     if (a.type === 'spritesheet' && scene.textures.exists(a.id) && (a.frames ?? 0) > 1) {
       scene.anims.create({
         key: `${a.id}:loop`,
@@ -179,6 +187,14 @@ export function displayScale(scene: Phaser.Scene, id: string): number {
   return a.displayHeight / h;
 }
 
+/**
+ * 锚点，按整个美术像素取整（完美像素）：比如 11 像素宽的图锚点 0.5 会落在半个像素上，
+ * 放大 2 倍后整张图错开 1 个屏幕像素，像素就不再是整齐的 2×2。取整成 5/11 或 6/11 这样的整格位置。
+ */
 export function originOf(id: string): [number, number] {
-  return ART.get(id)?.origin ?? [0.5, 0.5];
+  const a = ART.get(id);
+  const [ox, oy] = a?.origin ?? [0.5, 0.5];
+  const w = a?.frameWidth;
+  const h = a?.frameHeight;
+  return [w ? Math.round(ox * w) / w : ox, h ? Math.round(oy * h) / h : oy];
 }

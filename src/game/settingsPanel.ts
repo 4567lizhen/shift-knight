@@ -1,10 +1,9 @@
 import Phaser from 'phaser';
 import { COLORS } from '../data/placeholders';
-import { UI, UI_FONT } from '../data/hud';
+import { UI } from '../data/hud';
+import { PxText } from './pixelFont';
 import { SETTING_ROWS, settings, updateSettings, type Settings } from './settings';
 
-const FONT = UI_FONT;
-const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
 
 /**
  * 设置面板：键盘（↑↓ 选行，←→ 改值）、鼠标（点 −/+ 或开关）、手柄（十字键 + A）都能用。
@@ -13,20 +12,23 @@ const hex = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
 export class SettingsPanel {
   readonly container: Phaser.GameObjects.Container;
   private cursor = 0;
-  private readonly rows: { label: Phaser.GameObjects.Text; value: Phaser.GameObjects.Text; bar: Phaser.GameObjects.Graphics }[] = [];
+  private readonly rows: { label: PxText; value: PxText; bar: Phaser.GameObjects.Graphics; y: number }[] = [];
   private readonly keyHandler: (e: KeyboardEvent) => void;
 
   constructor(private readonly scene: Phaser.Scene, x: number, y: number, private readonly onChange: (s: Settings) => void) {
     this.container = scene.add.container(x, y).setDepth(100);
     const w = 560;
     const rowH = 54;
-    const bg = scene.add.rectangle(0, 0, w, SETTING_ROWS.length * rowH + 30, 0x241f2a, 0.96).setOrigin(0.5, 0).setStrokeStyle(4, COLORS.outline);
-    this.container.add(bg);
+    // 边框用一块大一圈的实心底板（描边的转角会落在半个美术像素上）
+    const h = SETTING_ROWS.length * rowH + 30;
+    const border = scene.add.rectangle(0, -2, w + 4, h + 4, COLORS.outline).setOrigin(0.5, 0);
+    const bg = scene.add.rectangle(0, 0, w, h, 0x241f2a).setOrigin(0.5, 0);
+    this.container.add([border, bg]);
     SETTING_ROWS.forEach((row, i) => {
       const ry = 22 + i * rowH;
-      const label = scene.add.text(-w / 2 + 24, ry + 14, row.label, { fontFamily: FONT, fontSize: '18px', color: '#ffffff' }).setOrigin(0, 0.5);
+      const label = new PxText(scene, -w / 2 + 24, ry + 14, row.label, { color: 0xffffff, origin: [0, 0.5] });
       const bar = scene.add.graphics();
-      const value = scene.add.text(w / 2 - 24, ry + 14, '', { fontFamily: FONT, fontSize: '18px', color: hex(UI.accent) }).setOrigin(1, 0.5);
+      const value = new PxText(scene, w / 2 - 24, ry + 14, '', { color: UI.accent, origin: [1, 0.5] });
       const hit = scene.add.rectangle(0, ry + 14, w - 20, rowH - 6, 0xffffff, 0.001).setInteractive({ useHandCursor: true });
       hit.on('pointerover', () => { this.cursor = i; this.render(); });
       hit.on('pointerdown', (p: Phaser.Input.Pointer) => {
@@ -41,8 +43,8 @@ export class SettingsPanel {
           this.render();
         }
       });
-      this.container.add([hit, label, bar, value]);
-      this.rows.push({ label, value, bar });
+      this.container.add([hit, label.obj, bar, value.obj]);
+      this.rows.push({ label, value, bar, y: ry + 14 });
     });
     this.keyHandler = (e: KeyboardEvent) => {
       if (!this.container.visible) return;
@@ -84,16 +86,18 @@ export class SettingsPanel {
     SETTING_ROWS.forEach((row, i) => {
       const r = this.rows[i];
       const sel = i === this.cursor;
-      r.label.setColor(sel ? hex(UI.accent) : '#ffffff');
+      r.label.color(sel ? UI.accent : 0xffffff);
       r.bar.clear();
-      const ry = r.label.y;
+      const ry = r.y;
       if (row.kind === 'slider') {
         const v = s[row.key] as number;
-        r.bar.fillStyle(0x1a1420, 1).fillRect(-50, ry - 7, 220, 14);
-        r.bar.fillStyle(sel ? UI.accent : 0x9aa3ae, 1).fillRect(-50, ry - 7, 220 * v, 14);
-        r.value.setText(`${Math.round(v * 100)}%`);
+        // 完美像素：条的位置和大小都取偶数（1 个美术像素 = 2 屏幕像素）
+        const by = Math.round((ry - 8) / 2) * 2;
+        r.bar.fillStyle(0x1a1420, 1).fillRect(-50, by, 220, 16);
+        r.bar.fillStyle(sel ? UI.accent : 0x9aa3ae, 1).fillRect(-50, by, Math.round((220 * v) / 2) * 2, 16);
+        r.value.set(`${Math.round(v * 100)}%`);
       } else {
-        r.value.setText(s[row.key] ? 'ON' : 'OFF');
+        r.value.set(s[row.key] ? 'ON' : 'OFF');
       }
     });
   }

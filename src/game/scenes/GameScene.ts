@@ -17,7 +17,7 @@ import { UpgradeBook, type UpgradeChoice } from '../../rules/upgrades';
 import { FEEL } from '../../data/feel';
 import { UI } from '../../data/hud';
 import { ENEMY_ACTIONS, KNIGHT_DIRS, ORB_SPRITE } from '../../data/sprites';
-import { ACID_LOOK, DECALS, DEPTH, ENEMY_GLOW, GROUND, HIGH_WALL, LIGHTING, MACHINERY, PIXEL, PROPS, WALL, WALL_GEARS } from '../../data/pixel';
+import { ACID_LOOK, BACK_WALL, CEILING, DECALS, DEPTH, DRAINS, ENEMY_GLOW, GROUND, HIGH_WALL, LIGHTING, MACHINERY, PIXEL, PROPS, WALL, WALL_GEARS } from '../../data/pixel';
 import { Lighting, snap, ysort } from '../lighting';
 import { Flames } from '../flames';
 import { Atmosphere } from '../atmosphere';
@@ -191,6 +191,11 @@ export class GameScene extends Phaser.Scene {
   private bubbles: { x: number; y: number; r: number; t: number }[] = [];
   private bubbleT: number[] = [];
   private fizzT = 0;
+  /** 天花板水管：挂在哪一点的上空、精灵、漏液点（屏幕像素偏移）、下次滴的倒计时 */
+  private ceilPipes: { fx: number; fy: number; sprite: Phaser.GameObjects.Image; leaks: { ox: number; oy: number; t: number }[] }[] = [];
+  /** 正在下落的液滴（起点是漏液点的屏幕偏移，终点是地面）和落地溅开的小圈 */
+  private drops: { pipe: number; leak: number; tx: number; ty: number; t: number }[] = [];
+  private splashes: { x: number; y: number; t: number }[] = [];
   /** 场地边缘的暗光（东西南几面矮墙，LIGHTING.rim） */
   private rimLights: { x: number; y: number }[] = [];
   /** 墙上齿轮的咬合点：下次崩火花的倒计时、灯闪的剩余时间 */
@@ -318,7 +323,10 @@ export class GameScene extends Phaser.Scene {
     this.drawWalls(under, wall);
     this.placeWallSprites();
     this.placeHighWall();
+    this.placeBackWall();
     this.placeGears();
+    this.placeDrains();
+    this.placeCeiling();
     this.placeRimLights();
     const ext = ARENA.radius + ARENA.wallThickness + ARENA.spawnOutside + 160 + ARENA.gateWidth;
     bakePixel(this, under, WORLD.cx - ext, WORLD.cy - ext, ext * 2, ext * 2, -11);
@@ -404,6 +412,7 @@ export class GameScene extends Phaser.Scene {
     this.feel.motion(dt, this.knight, this.drive.gear, this.heading, this.heatColor());
     this.feel.camera(realDt, this.kx, this.ky - this.cameraLift(), this.heading, this.drive.gear);
     this.atmosphere.update(dt);
+    this.updateCeiling(dt);
     this.feel.drawMarks(realDt);
     this.feel.renderParticles();
     this.groundLayer.render();
@@ -1759,6 +1768,154 @@ export class GameScene extends Phaser.Scene {
     return this.textures.exists(HIGH_WALL.faceId);
   }
 
+  /** 按权重挑一帧（权重表比帧少时，多出来的帧权重 1） */
+  private pickWeighted(rng: Rng, n: number, weights: readonly number[]): number {
+    const w = (i: number) => weights[i] ?? 1;
+    let total = 0;
+    for (let i = 0; i < n; i++) total += w(i);
+    let r = rng.next() * total;
+    for (let i = 0; i < n; i++) {
+      r -= w(i);
+      if (r < 0) return i;
+    }
+    return n - 1;
+  }
+
+  /** 北边墙后的后墙砖：平铺成一张美术分辨率的贴图，再把墙脚往上 hideAbove 以下擦掉（底边藏在高墙后面） */
+  private placeBackWall(): void {
+    const B = BACK_WALL;
+    if (!this.hasHighWall() || !this.textures.exists(B.id)) return;
+    const s = PIXEL.scale;
+    const { cx, cy } = WORLD;
+    const rf = ARENA.radius + HIGH_WALL.footOut;
+    const xMax = rf * Math.sin(HIGH_WALL.spanDeg * DEG);
+    const tw = ART.get(B.id)?.frameWidth ?? 44;
+    const th = ART.get(B.id)?.frameHeight ?? 36;
+    const left = Math.floor((cx - xMax) / s) * s;
+    const top = Math.floor((cy - rf - B.height) / s) * s;
+    const bottom = this.wallFootY(cx - xMax);
+    const w = even((cx + xMax - left) / s);
+    const h = even((bottom - top) / s);
+    const rt = this.add.renderTexture(left, top, w, h).setOrigin(0).setScale(s).setDepth(ysort(cy - rf) - 0.02);
+    rt.beginDraw();
+    for (let y = 0; y < h; y += th) for (let x = 0; x < w; x += tw) rt.stamp(B.id, 0, x, y, { originX: 0, originY: 0, skipBatch: true });
+    rt.endDraw();
+    // 墙脚往上 hideAbove 以下擦掉：后墙砖的底边始终藏在高墙后面
+    const g = this.make.graphics({ x: 0, y: 0 }, false);
+    const pts: Phaser.Math.Vector2[] = [];
+    for (let x = 0; x <= w; x += 4) pts.push(new Phaser.Math.Vector2(x, (this.wallFootY(left + x * s) - B.hideAbove - top) / s));
+    pts.push(new Phaser.Math.Vector2(w, h + 2), new Phaser.Math.Vector2(0, h + 2));
+    g.fillStyle(0xffffff, 1).fillPoints(pts, true);
+    rt.erase(g);
+    g.destroy();
+  }
+
+  /** 排水沟：从正上方的下水道出口往下铺几格，到头分成左右两支，两头是带圆箅子的沟尾 */
+  private placeDrains(): void {
+    const D = DRAINS;
+    const conn = ART.get(D.id)?.connections;
+    if (!conn || !this.textures.exists(D.id)) return;
+    const top = this.gates.find((g) => this.gateSprite(g.gate.angle) === HIGH_WALL.outletId);
+    if (!top) return;
+    const s = PIXEL.scale;
+    const t = (ART.get(D.id)?.frameWidth ?? 32) * s;
+    const x0 = snap(WORLD.cx + Math.cos(top.gate.angle) * (ARENA.radius + HIGH_WALL.footOut));
+    const y0 = snap(this.wallFootY(x0) - t * 0.25);
+    const N = 1;
+    const E = 2;
+    const S = 4;
+    const W = 8;
+    const put = (col: number, row: number, c: number) => {
+      const f = conn.indexOf(c);
+      if (f < 0) return;
+      this.add.image(x0 + col * t, y0 + row * t, D.id, f).setOrigin(0.5, 0).setScale(s).setDepth(D.depth);
+    };
+    for (let r = 0; r < D.down; r++) put(0, r, N + S);
+    put(0, D.down, N + E + W);
+    for (let i = 1; i <= D.side; i++) {
+      const end = i === D.side;
+      put(i, D.down, end ? W : E + W);
+      put(-i, D.down, end ? E : E + W);
+    }
+  }
+
+  /** 天花板水管：挂在北边上空，按视差跟镜头走（位置每帧在 updateCeiling 里算），漏液点记成屏幕偏移 */
+  private placeCeiling(): void {
+    this.ceilPipes = [];
+    this.drops = [];
+    this.splashes = [];
+    const C = CEILING;
+    if (!this.textures.exists(C.id)) return;
+    const s = PIXEL.scale;
+    for (const p of C.pipes) {
+      const a = p.deg * DEG;
+      const r = ARENA.radius - p.inset;
+      const sprite = this.add.image(0, 0, C.id).setOrigin(...originOf(C.id)).setScale(displayScale(this, C.id)).setFlipX(p.flip).setTint(C.tint).setScrollFactor(0).setDepth(C.depth);
+      const leaks = (ART.get(C.id)?.drips ?? []).map((d) => ({ ox: (p.flip ? -d.x : d.x) * s, oy: d.y * s, t: Phaser.Math.FloatBetween(...C.drip.everySec) }));
+      this.ceilPipes.push({ fx: WORLD.cx + Math.cos(a) * r, fy: WORLD.cy + Math.sin(a) * r, sprite, leaks });
+    }
+  }
+
+  /** 这根水管现在在屏幕上的位置（按美术像素取整）：挂在 F 上空 heightPx，离镜头中心的距离放大 parallax 倍 */
+  private ceilScreen(fx: number, fy: number): { x: number; y: number } {
+    const cam = this.cameras.main;
+    const k = CEILING.parallax;
+    const ccx = cam.scrollX + cam.width / 2;
+    const ccy = cam.scrollY + cam.height / 2;
+    return { x: snap(k * (fx - ccx) + cam.width / 2), y: snap(k * (fy - CEILING.heightPx - ccy) + cam.height / 2) };
+  }
+
+  /** 每帧镜头定下来之后：挪水管、滴液、落地溅开（液滴和小圈画在特效层，落在美术像素格上） */
+  private updateCeiling(dt: number): void {
+    if (this.ceilPipes.length === 0) return;
+    const C = CEILING;
+    const cam = this.cameras.main;
+    const near2 = LIGHTING.cullDistance * LIGHTING.cullDistance;
+    this.ceilPipes.forEach((p, i) => {
+      const sp = this.ceilScreen(p.fx, p.fy);
+      p.sprite.setPosition(sp.x, sp.y);
+      if ((p.fx - this.kx) ** 2 + (p.fy - this.ky) ** 2 > near2) return;
+      p.leaks.forEach((l, j) => {
+        l.t -= dt;
+        if (l.t > 0) return;
+        l.t = Phaser.Math.FloatBetween(...C.drip.everySec);
+        // 落点：漏液点正下方的那块地（F 加上漏液点的水平偏移），不是屏幕上水管正下方
+        this.drops.push({ pipe: i, leak: j, tx: p.fx + l.ox, ty: p.fy + l.oy * 0.2, t: 0 });
+      });
+    });
+    const g = this.fxG;
+    for (let i = this.drops.length - 1; i >= 0; i--) {
+      const d = this.drops[i];
+      d.t += dt;
+      const u = Math.min(1, d.t / C.drip.fallSec);
+      const p = this.ceilPipes[d.pipe];
+      const l = p.leaks[d.leak];
+      const sp = this.ceilScreen(p.fx, p.fy);
+      // 起点：漏液点此刻在屏幕上的位置换成世界坐标；越往下越快地收向落点
+      const sx = sp.x + l.ox + cam.scrollX;
+      const sy = sp.y + l.oy + cam.scrollY;
+      const e = u * u;
+      const x = sx + (d.tx - sx) * e;
+      const y = sy + (d.ty - sy) * e;
+      g.fillStyle(C.drip.color, 1).fillRect(snap(x), snap(y), C.drip.w, C.drip.h);
+      if (u >= 1) {
+        this.splashes.push({ x: d.tx, y: d.ty, t: 0 });
+        this.drops.splice(i, 1);
+      }
+    }
+    for (let i = this.splashes.length - 1; i >= 0; i--) {
+      const sp = this.splashes[i];
+      sp.t += dt;
+      const u = sp.t / C.drip.splashLife;
+      if (u >= 1) {
+        this.splashes.splice(i, 1);
+        continue;
+      }
+      const r = C.drip.splashR * (0.3 + 0.7 * u);
+      g.lineStyle(2, C.drip.color, 0.9 * (1 - u)).strokeEllipse(sp.x, sp.y, r * 2, r);
+    }
+  }
+
   /** 沿场地边缘摆暗光（北边高墙范围内不摆） */
   private placeRimLights(): void {
     this.rimLights = [];
@@ -1854,7 +2011,7 @@ export class GameScene extends Phaser.Scene {
       // 只跳过整段都被出口盖住的墙段；只盖住一半的照样摆（出口排在它前面），不留缝
       if (gateXs.some((gx) => Math.abs(gx - x) < outletHalf - segW / 2)) continue;
       const y = snap(this.wallFootY(x));
-      const frame = variants > 1 ? Math.floor(rng.next() * variants) : undefined;
+      const frame = variants > 1 ? this.pickWeighted(rng, variants, HIGH_WALL.frameWeights) : undefined;
       this.add.image(x, y, HIGH_WALL.faceId, frame).setOrigin(...originOf(HIGH_WALL.faceId)).setScale(displayScale(this, HIGH_WALL.faceId)).setDepth(ysort(y));
     }
     for (const g of this.gates) {

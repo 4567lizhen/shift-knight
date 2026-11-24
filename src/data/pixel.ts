@@ -46,6 +46,8 @@ export const HIGH_WALL = {
   spanDeg: 55,
   /** 墙脚离圆心 = 场地半径 + footOut（贴着地面的圆边，中间不露出场外的地） */
   footOut: 6,
+  /** 墙面各帧的权重（素墙 / 中间竖管 / 铆钉铁板 = 2:1:1，美术会话建议） */
+  frameWeights: [2, 1, 1] as readonly number[],
   /** 相邻两段最多往下错开多少屏幕像素；太陡的地方段距自动变窄，段和段叠一点 */
   maxStep: 40,
   outletId: 'gate_px_sewer_wall',
@@ -75,12 +77,67 @@ export const MACHINERY = {
   meshArt: 4,
   huge: { x: 520, dy: -24 },
   statics: [
+    { id: 'mach_px_pipe_tall', x: 330, dy: 30 },
+    { id: 'mach_px_pipe_tall', x: 640, dy: 60 },
     { id: 'mach_px_pipe_v', x: 130, dy: 40 },
     { id: 'mach_px_chain', x: 700, dy: -60 },
     { id: 'mach_px_box', x: 760, dy: 30 },
     { id: 'mach_px_piston', x: 880, dy: 50 },
     { id: 'mach_px_pipe_elbow', x: 990, dy: 20 },
   ] as readonly { id: string; x: number; dy: number }[],
+} as const;
+
+/**
+ * 北边高墙和机械后面的后墙砖（wall_px_back，横竖都能无缝平铺，比墙面暗一档）：填满墙后那条黑带，一直往上铺。
+ * 底边藏在高墙后面（离墙脚往上 hideAbove），画在机械后面。
+ */
+export const BACK_WALL = {
+  id: 'wall_px_back',
+  /** 从墙脚往上铺多高（屏幕像素） */
+  height: 1100,
+  hideAbove: 40,
+} as const;
+
+/**
+ * 排水沟（tile_px_drain，32×32，叠在地砖上；manifest 的 connections 写每帧连哪几边）：
+ * 从正上方的下水道出口往场内铺 down 格，到头分成左右各 side 格，两头是带圆箅子的沟尾。
+ */
+export const DRAINS = {
+  id: 'tile_px_drain',
+  down: 3,
+  side: 2,
+  /** 地砖（-10）之上、地面零碎（-9）之下 */
+  depth: -9.5,
+} as const;
+
+/**
+ * 天花板水管（ceil_px_long，近景剪影，画在最上层）：每根挂在场地里某一点 F 的正上方 heightPx 处，
+ * 按 parallax 倍率跟镜头走（越靠近镜头动得越快），所以屏幕上看起来比 F 更靠外；漏液从破口落到 F（地面层）上，下落轨迹往那里收。
+ * 只摆在北边（墙和机械那一带的上空），A3 里水管在画面上沿。位置、高度都是假设。
+ */
+export const CEILING = {
+  id: 'ceil_px_long',
+  parallax: 1.15,
+  /** 挂多高：骑士贴着北墙（镜头上抬）时，水管落在屏幕最上面一条，不挡打斗（A3 里水管只在画面上沿） */
+  heightPx: 560,
+  /** 压成暗剪影（素材本身偏亮，乘上去约 9%） */
+  tint: 0x18161c,
+  depth: 30,
+  pipes: [
+    { deg: -116, inset: 150, flip: false },
+    { deg: -64, inset: 150, flip: true },
+    { deg: -92, inset: 380, flip: false },
+  ] as readonly { deg: number; inset: number; flip: boolean }[],
+  drip: {
+    everySec: [0.8, 1.8] as [number, number],
+    fallSec: 0.55,
+    /** 液滴大小（屏幕像素）和颜色 */
+    w: 4,
+    h: 8,
+    color: 0x7cff4f,
+    splashLife: 0.35,
+    splashR: 12,
+  },
 } as const;
 
 /** 墙上齿轮咬合处的火花、响声和灯 */

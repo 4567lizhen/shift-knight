@@ -271,7 +271,70 @@ def do_cobble(s, seed='5200'):
     return {'cobble': f'{seed}:{len(urls)}'}
 
 
-STEPS = {'slab32': (15, do_slab32), 'cobble': (15, do_cobble), 'a3': (10, do_a3), 'a3_gears': (4, do_a3_gears), 'orb_big': (2, do_orb_big), 'floor': (25, do_floor), 'acid': (15, do_acid), 'decals': (4, do_decals), 'wall': (2, do_wall),
+# ---------------------------------------------------------------- A3 第二批（2026-11-24）：后墙、高竖管、墙面变体、天花板水管、排水沟
+B2 = {  # map-objects：名字: (宽, 高, 视角, 描述)
+    'b2_back_1': (256, 128, 'side',
+                  'a section of a dark old dungeon back wall seen straight from the front: big dark stone blocks, two vertical '
+                  'rusty pipes running up, a riveted iron band across, grime streaks and dripping slime, very dark and gloomy, '
+                  'no doors, no lamps, no windows'),
+    'b2_back_2': (256, 128, 'side',
+                  'a section of a dark old dungeon back wall seen straight from the front: rough dark stone bricks, a few '
+                  'bolted rusty iron plates, thin pipes and conduits running across, moss in the cracks, very dark, no lamps'),
+    'b2_face_2': (256, 96, 'high top-down',
+                  'a long straight tall dungeon wall seen from the front, dark old stone blocks, a thick horizontal rusty pipe '
+                  'along the top edge held by brackets at regular intervals, a second thinner pipe lower down, grime, very dark'),
+    'b2_face_3': (256, 96, 'high top-down',
+                  'a long straight tall dungeon wall seen from the front, dark old stone blocks with rusty riveted iron reinforcement '
+                  'strips at exactly regular intervals, a thick horizontal rusty pipe along the top edge, moss and grime, very dark'),
+}
+
+B2_PIXEN = {  # Pixen：名字: (宽, 高, 描述)
+    'b2_pipe_tall': (32, 256, 'one very tall straight vertical thick rusty iron pipe with riveted flange joints every so often, '
+                              'standing upright, flat colors, no background'),
+    'b2_ceil_long': (256, 64, 'a long thick horizontal rusty iron pipe seen from above, with two riveted flange joints, one joint '
+                              'leaking and dripping toxic green slime, dark and dirty, flat colors, no background'),
+    'b2_ceil_bend': (128, 128, 'a thick rusty iron pipe seen from above that runs in from the left and bends 90 degrees down, '
+                               'a riveted flange joint at the bend leaking toxic green slime, dark and dirty, flat colors, no background'),
+}
+
+DRAIN = 'a narrow stone gutter channel in a dark dungeon floor, old stone edges, murky dark water with a faint green sheen flowing in it'
+
+
+def do_b2(s, *names):
+    got = {}
+    for i, n in enumerate(names or B2):
+        w, h, view, desc = B2[n]
+        p = mapobj2(n, desc, w, h, seed=5400 + i, view=view)
+        got[n] = p.name if p else None
+    return {'b2': got}
+
+
+def do_b2_pixen(s, *names):
+    got = {}
+    for i, n in enumerate(names or B2_PIXEN):
+        w, h, desc = B2_PIXEN[n]
+        got[n] = PR.pixen(n, desc, w, h, seed=5500 + i, outline='single color black outline').name
+    return {'b2_pixen': got}
+
+
+def do_drain(s, seed='5600'):
+    r = P.create_tiles_pro(DRAIN, note='排水沟套件', tile_type='square_topdown', tile_size=32, tile_view='top-down',
+                           tile_feature='roads', outline_mode='segmentation',
+                           target_palette={'colors': PAL.hexes('scene'), 'name': 'scene'}, seed=int(seed))
+    P.wait_job(r['background_job_id'], quiet=True)
+    t = P.get_tiles_pro(r['tile_id'])
+    d = OUT / f'drain_{seed}'
+    d.mkdir(parents=True, exist_ok=True)
+    urls = t.get('storage_urls') or {}
+    for k, url in urls.items():
+        P.download(url, d / f'{k}.png')
+    (d / 'tiles.json').write_text(json.dumps({k: v for k, v in t.items() if k != 'storage_urls'}, ensure_ascii=False,
+                                             indent=2, default=str), encoding='utf-8')
+    print('  排水沟', len(urls), '块 →', d, flush=True)
+    return {'drain': f'{seed}:{len(urls)}'}
+
+
+STEPS = {'b2': (8, do_b2), 'b2_pixen': (6, do_b2_pixen), 'drain': (20, do_drain), 'slab32': (15, do_slab32), 'cobble': (15, do_cobble), 'a3': (10, do_a3), 'a3_gears': (4, do_a3_gears), 'orb_big': (2, do_orb_big), 'floor': (25, do_floor), 'acid': (15, do_acid), 'decals': (4, do_decals), 'wall': (2, do_wall),
          'gears': (2, do_gears), 'arch': (2, do_arch)}
 
 if __name__ == '__main__':

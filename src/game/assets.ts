@@ -18,6 +18,12 @@ export interface ArtEntry {
   /** 会发光的场景道具：x、y 是离锚点的美术像素，radius 是屏幕像素，color 如 "#FFB46A" */
   light?: { x: number; y: number; radius: number; color: string };
   status?: string;
+  /** 齿轮的咬合点（美术像素，相对锚点） */
+  sparks?: { x: number; y: number }[];
+  /** 漏液点（美术像素，相对锚点）：天花板水管从这里滴液 */
+  drips?: { x: number; y: number }[];
+  /** 排水沟套件：第 i 帧连的方向（N=1、E=2、S=4、W=8 相加） */
+  connections?: number[];
 }
 
 export interface AudioEntry {

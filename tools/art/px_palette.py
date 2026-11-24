@@ -31,7 +31,7 @@ def hexes(kind='base'):
         out = SPEC['base']['ink'][:1] + [c for ramp in SPEC['acid'].values() for c in ramp]
     if kind == 'scene':  # 带绿光的场景件（下水道口）：base + 敌人色 + 腐蚀液绿
         out += [c for ramp in SPEC['enemy'].values() for c in ramp] + [c for ramp in SPEC['acid'].values() for c in ramp]
-    return out
+    return list(dict.fromkeys(out))  # 去重（毒绿在 enemy 和 acid 里各有一份，网站不收重复色）
 
 
 def rgb(h):

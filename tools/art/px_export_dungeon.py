@@ -359,6 +359,154 @@ def export_a3_batch1():
     export_gear('a3_gear_mid', 'mach_gear_mid', frames=24, fps=5, full_id='mach_px_gear_mid')
 
 
+BACK_RAMP = ['#1e1517', '#33231f', '#3d3a3a', '#4e4a40', '#575250', '#655f52']  # 后墙比墙面再暗一档
+
+
+def export_backwall(name='b2_back_2', P=44, Q=36):
+    """北边机械上面那条黑带的后墙砖：在砖面里找一块 P×Q（横竖都是花纹周期）、四边接缝差最小的，横竖都能无缝平铺。"""
+    src = Image.open(IMG / f'{name}.png').convert('RGBA')
+    a = np.asarray(src).astype(float)
+    x0, y0, x1, y1 = src.getbbox()
+    best = None
+    for y in range(y0 + 8, y1 - Q - 14):
+        for x in range(x0 + 1, x0 + 130 - P):
+            d = (np.abs(a[y:y + Q, x + P] - a[y:y + Q, x]).mean() + np.abs(a[y + Q, x:x + P] - a[y, x:x + P]).mean())
+            if best is None or d < best[0]:
+                best = (d, x, y)
+    _, x, y = best
+    tile = _ramp_recolor(np.asarray(src.crop((x, y, x + P, y + Q))).copy(), BACK_RAMP)
+    out = Image.fromarray(tile, 'RGBA')
+    out.save(ART / 'tiles' / 'px' / 'wall_back.png')
+    EX.upsert([{'id': 'wall_px_back', 'type': 'spritesheet', 'path': 'art/tiles/px/wall_back.png',
+                'frameWidth': P, 'frameHeight': Q, 'frames': 1, 'displayHeight': Q * 2, 'pixelArt': True, 'status': 'sample',
+                'note': f'后墙砖，每帧 {P}×{Q} 像素，横竖都能无缝平铺；填北边高墙和机械后面、一直到屏幕顶的那片黑。比墙面暗一档，不旋转、不翻转。'}])
+    big = Image.new('RGBA', (P * 6, Q * 4))
+    for yy in range(4):
+        for xx in range(6):
+            big.alpha_composite(out, (xx * P, yy * Q))
+    big.resize((big.width * 3, big.height * 3), Image.NEAREST).save(REVIEW / '后墙砖_平铺.png')
+    print('后墙砖', P, Q, '接缝差', round(best[0], 1))
+
+
+def export_wall_variants():
+    """高墙面加 2 种变体：在原来那段上贴竖管 / 铁板，贴的东西不碰左右两边，所以照样左右自己接自己。"""
+    base = Image.open(ART / 'tiles' / 'px' / 'wall_high.png').convert('RGBA')
+    W, H = 34, base.height
+    base = base.crop((0, 0, W, H))
+    pipe = EX.keep_main(Image.open(IMG / 'b2_pipe_tall.png').convert('RGBA'))
+    pipe = PAL.snap(pipe.crop(pipe.getbbox()), 'base')
+    v2 = base.copy()
+    pw = pipe.width
+    v2.alpha_composite(pipe.crop((0, 0, pw, H - 10)), ((W - pw) // 2, 8))      # 一根竖管从锈管下面一直通到墙脚
+    box = Image.open(ART / 'props' / 'px' / 'mach_px_box.png').convert('RGBA')
+    plate = box.crop((4, 4, 4 + 24, 4 + 22))                                      # 从铁机箱上切一块铆钉铁板
+    v3 = base.copy()
+    v3.alpha_composite(plate, ((W - 24) // 2, 22))
+    sheet = Image.new('RGBA', (W * 3, H))
+    for i, f in enumerate([base, v2, v3]):
+        sheet.alpha_composite(f, (W * i, 0))
+    sheet.save(ART / 'tiles' / 'px' / 'wall_high.png')
+    EX.upsert([{'id': 'wall_px_high', 'type': 'spritesheet', 'path': 'art/tiles/px/wall_high.png',
+                'frameWidth': W, 'frameHeight': H, 'frames': 3, 'displayHeight': H * 2, 'origin': [0.5, 1], 'pixelArt': True,
+                'status': 'sample',
+                'note': f'北半圈的高墙面，每帧 {W}×{H} 像素，3 种变体（素墙 / 中间一根竖管 / 中间一块铆钉铁板），'
+                        '左右自己接自己、互相也接得上，横着平铺；竖直摆、不旋转，底边贴着圆一段段错开出弧度。'
+                        '素墙多放一些（比如 2:1:1）。'}])
+    print('高墙面 3 种变体')
+
+
+def export_drain(folder='drain_5600'):
+    """排水沟路面套件：每帧 32×32，沟以外的地面挖成透明，叠在地砖上用。按连接方向（N=1, E=2, S=4, W=8 相加）排帧。"""
+    import json
+    d = D.OUT / folder
+    rules = json.loads((d / 'tiles.json').read_text(encoding='utf-8'))['tile_rules']['tiles']
+    by_mask = {}
+    for k, v in sorted(rules.items(), key=lambda kv: int(kv[0].split('_')[1])):
+        if v['mask'] and v['mask'] not in by_mask:
+            by_mask[v['mask']] = k
+    lo, hi = 5, 28                                 # 沟（含两边石沿）占的那一条：5..27
+    frames, order = [], []
+    for mask in range(1, 16):
+        k = by_mask.get(mask)
+        if not k:
+            continue
+        a = np.asarray(PAL.snap(Image.open(d / f'{k}.png').convert('RGBA'), 'scene')).copy()
+        keep = np.zeros((32, 32), bool)
+        keep[lo:hi, lo:hi] = True
+        if mask & 1:
+            keep[:hi, lo:hi] = True
+        if mask & 4:
+            keep[lo:, lo:hi] = True
+        if mask & 2:
+            keep[lo:hi, lo:] = True
+        if mask & 8:
+            keep[lo:hi, :hi] = True
+        if mask in (1, 2, 4, 8):                  # 断头：网站画成了带圆箅子的一块，整块留着
+            keep[:] = True if mask in (2, 8) else keep
+        a[~keep] = 0
+        frames.append(Image.fromarray(a, 'RGBA'))
+        order.append(mask)
+    sheet = Image.new('RGBA', (32 * len(frames), 32))
+    for i, f in enumerate(frames):
+        sheet.alpha_composite(f, (32 * i, 0))
+    sheet.save(ART / 'tiles' / 'px' / 'drain.png')
+    names = {1: 'N', 2: 'E', 4: 'S', 8: 'W'}
+    desc = '；'.join(f'第 {i} 帧 = ' + '+'.join(names[b] for b in (1, 2, 4, 8) if m & b) for i, m in enumerate(order))
+    EX.upsert([{'id': 'tile_px_drain', 'type': 'spritesheet', 'path': 'art/tiles/px/drain.png', 'frameWidth': 32,
+                'frameHeight': 32, 'frames': len(frames), 'displayHeight': 64, 'pixelArt': True, 'status': 'sample',
+                'connections': order,
+                'note': f'排水沟套件，每帧 32×32，叠在地砖上（沟以外透明）。connections 是每帧连的方向，N=1、E=2、S=4、W=8 相加。'
+                        f'{desc}。只连一边的是断头：E、W 两个是带圆箅子的整块。不旋转、不翻转。'}])
+    print('排水沟', len(frames), '帧', order)
+
+
+def export_ceil():
+    """天花板水管（近景剪影）：长管一段 + 弯头一个。drips 是漏水点（离锚点的美术像素），锚点在正中。"""
+    out = []
+    for name, gid, find in [('b2_ceil_long', 'ceil_px_long', 'slime'), ('b2_ceil_bend', 'ceil_px_bend', 'slime')]:
+        im = EX.keep_main(Image.open(IMG / f'{name}.png').convert('RGBA'), frac=0.02)
+        im = PAL.snap(im.crop(im.getbbox()), 'scene')
+        a = np.asarray(im).copy()
+        green = (a[..., 1] > a[..., 0] + 40) & (a[..., 1] > a[..., 2] + 20) & (a[..., 3] > 0)
+        if gid == 'ceil_px_bend':
+            # 原图在管口下面画了一摊泼出来的绿液；挂在天花板上会悬在半空，只留管口里的，泼出来的那摊去掉
+            yy = np.arange(a.shape[0])[:, None] * np.ones(a.shape[1])[None, :]
+            a[green & (yy > a.shape[0] * 0.82)] = 0
+            im = Image.fromarray(a, 'RGBA')
+            im = im.crop(im.getbbox())
+            a = np.asarray(im).copy()
+            green = (a[..., 1] > a[..., 0] + 40) & (a[..., 1] > a[..., 2] + 20) & (a[..., 3] > 0)
+            ys, xs = np.nonzero(green)
+            i = int(np.argmax(ys))
+            drips = [{'x': int(xs[i]) - im.width // 2, 'y': int(ys[i]) - im.height // 2}]
+            im.save(ART / 'props' / 'px' / f'{gid}.png')
+            EX.upsert([{'id': gid, 'type': 'image', 'path': f'art/props/px/{gid}.png', 'displayHeight': im.height * 2,
+                        'origin': [0.5, 0.5], 'pixelArt': True, 'status': 'sample', 'drips': drips,
+                        'note': f'天花板上的水管弯头（近景），{im.width}×{im.height} 像素，画在最上层、代码压成暗剪影；'
+                                '管口往外淌绿液，drips 是滴落点（离锚点的美术像素）。锚点在正中。'}])
+            out.append((gid, im.size, drips))
+            continue
+        ys, xs = np.nonzero(green)
+        drips = []
+        if len(xs):
+            # 每一撮绿色取最下面那一点当漏水点
+            for cx in sorted(set((xs // 12).tolist())):
+                sel = (xs // 12) == cx
+                i = np.argmax(ys[sel])
+                drips.append({'x': int(xs[sel][i]) - im.width // 2, 'y': int(ys[sel][i]) - im.height // 2})
+        im.save(ART / 'props' / 'px' / f'{gid}.png')
+        EX.upsert([{'id': gid, 'type': 'image', 'path': f'art/props/px/{gid}.png', 'displayHeight': im.height * 2,
+                    'origin': [0.5, 0.5], 'pixelArt': True, 'status': 'sample', 'drips': drips,
+                    'note': f'天花板上的水管（近景），{im.width}×{im.height} 像素，画在最上层、代码压成暗剪影；'
+                            'drips 是漏绿液的点（离锚点的美术像素）。锚点在正中。'}])
+        out.append((gid, im.size, drips))
+    print(out)
+
+
+def export_pipe_tall():
+    export_piece('b2_pipe_tall', 'mach_px_pipe_tall', 'base', note='一根通到顶的高竖管，摆在后墙前、机械之间。锚点在底边中间。')
+
+
 def export_orb_big(name='orb_big_0'):
     """大能量球：锁 energy 色板，3 帧闪烁（中间一帧亮一级），和小球同一套做法。代码不要再放大。"""
     base = EX.keep_main(PAL.snap(Image.open(IMG / f'{name}.png').convert('RGBA'), 'energy'))

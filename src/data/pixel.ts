@@ -111,9 +111,10 @@ export const GROUND = {
   flip: false,
   /**
    * 每一行整体往右错开 rowShiftArt × (0..rowShiftSteps−1) 个美术像素，像砌砖，竖缝上下不对齐（美术会话 2026-11-24 的建议）。
+   * 2026-11-24 地砖换成 A3 那样的 32×32 小石板（15 种），错开改成 0/8/16/24。
    * 每块石板右边和下边都有一整条直缝，不错开就是一张明显的方格。0 = 不错开
    */
-  rowShiftArt: 16,
+  rowShiftArt: 8,
   rowShiftSteps: 4,
 } as const;
 

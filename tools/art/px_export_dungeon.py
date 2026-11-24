@@ -36,7 +36,7 @@ def _hue_green(a):
     return (h >= 25) & (h <= 50) & (s >= 60) & (v >= 40)
 
 
-def recolor_floor(im, shift=0):
+def recolor_floor(im, shift=0, edges=True):
     """保留原块的石头结构，颜色换成统一的灰阶。缝里一小撮一小撮的苔藓留着，整块绿的石头当普通石头。"""
     a = np.asarray(im.convert('RGBA')).copy()
     hole = a[..., 3] < 128          # 原件每块的四角是透明的圆角，当成石缝
@@ -50,16 +50,41 @@ def recolor_floor(im, shift=0):
     idx = np.clip((t * len(ramp)).astype(int) + shift, 0, len(ramp) - 1)
     # 原件的约定是石缝在右边和下边（上边、左边石头直接顶到边），拼起来每条边界正好一道缝。
     # 少数块右边或下边没缝，补一道 2 像素的，免得两块石头直接粘在一起。
-    edge = np.zeros(idx.shape, bool)
-    edge[-2:, :] = True
-    edge[:, -2:] = True
-    idx[edge & (idx > 1)] = 0
-    # 2026-11-24 游戏里看：每块边上这道 2 像素的缝比块里的缝粗，整片地连成规律的大格子。
-    # 边缝削成 1 像素（倒数第二行 / 列换成往里一行 / 列的石面），比块里的缝细，格子就淡了。
-    idx[-2, :] = idx[-3, :]
-    idx[:, -2] = idx[:, -3]
-    idx[-1, :] = 0
-    idx[:, -1] = 0
+    if edges == 'rb1':
+        # 只留右边、下边各 1 像素的缝（颜色取块里石缝最常见的那一档），左边、上边换成往里的石面。
+        # 拼起来每条边界 1 像素，和块里的细缝一样，格子就看不出来了。不能翻转。
+        inner = idx[3:-3, 3:-3]
+        jc = 1 if (inner == 1).sum() >= (inner == 0).sum() else 0
+        idx[0, :] = idx[2, :]
+        idx[1, :] = idx[2, :]
+        idx[:, 0] = idx[:, 2]
+        idx[:, 1] = idx[:, 2]
+        idx[-2, :] = idx[-3, :]
+        idx[:, -2] = idx[:, -3]
+        idx[-1, :] = jc
+        idx[:, -1] = jc
+    elif edges == 'all1':
+        # 四条边都有缝的那批（32 像素）：每条边只留最外 1 像素的缝，往里那一行 / 列换成再往里的石面。
+        # 两块拼起来边界正好 2 像素，和块里的缝一样粗，看不出格子。
+        idx[1, :] = idx[2, :]
+        idx[-2, :] = idx[-3, :]
+        idx[:, 1] = idx[:, 2]
+        idx[:, -2] = idx[:, -3]
+        idx[0, :] = 0
+        idx[-1, :] = 0
+        idx[:, 0] = 0
+        idx[:, -1] = 0
+    elif edges:
+        edge = np.zeros(idx.shape, bool)
+        edge[-2:, :] = True
+        edge[:, -2:] = True
+        idx[edge & (idx > 1)] = 0
+        # 2026-11-24 游戏里看：每块边上这道 2 像素的缝比块里的缝粗，整片地连成规律的大格子。
+        # 边缝削成 1 像素（倒数第二行 / 列换成往里一行 / 列的石面），比块里的缝细，格子就淡了。
+        idx[-2, :] = idx[-3, :]
+        idx[:, -2] = idx[:, -3]
+        idx[-1, :] = 0
+        idx[:, -1] = 0
     out = ramp[idx]
     g = (_hue_green(a) & ~hole).astype(np.uint8)
     n, lab, stats, _ = cv2.connectedComponentsWithStats(g, connectivity=8)
@@ -109,6 +134,41 @@ def export_floor(folder, drop='9,10,12,14'):
             field.alpha_composite(f, (64 * x, 64 * y))
     field.resize((field.width * 2, field.height * 2), Image.NEAREST).save(REVIEW / '地牢地面_统一色后随机拼.png')
     print('地面', len(frames), '帧 →', out.relative_to(ROOT), '用了原件块号', [k for k, _ in tiles])
+    return frames
+
+
+def export_floor32(folder='slab32_5300', drop='7'):
+    """A3 定稿后的地面（2026-11-24）：32 像素一块，石头 8–20 像素，接近 A3 的不规则暗石板。
+    这批原件四条边都有粗缝，拼起来格子很明显；导出时只留右边、下边各 1 像素的缝（颜色和块里的缝一样），边界就和块里的细缝一样，不能翻转。"""
+    src = D.OUT / folder
+    bad = {int(x) for x in drop.split(',') if x.strip()}
+    tiles = [(int(p.stem.split('_')[1]), Image.open(p).convert('RGBA'))
+             for p in sorted(src.glob('tile_*.png'), key=lambda p: int(p.stem.split('_')[1]))]
+    tiles = [(k, im) for k, im in tiles if k not in bad and im.size == (32, 32)]
+    frames = []
+    for _, im in tiles:
+        cand = [recolor_floor(im, shift=s, edges='rb1') for s in (-1, 0, 1)]
+        means = [_lum(np.asarray(c)).mean() for c in cand]
+        frames.append(cand[int(np.argmin([abs(m - 88) for m in means]))])
+    T = 32
+    sheet = Image.new('RGBA', (T * len(frames), T))
+    for i, f in enumerate(frames):
+        sheet.alpha_composite(f, (T * i, 0))
+    out = ART / 'tiles' / 'px' / 'dungeon_floor.png'
+    sheet.save(out)
+    EX.upsert([{'id': 'tile_px_dungeon_floor', 'type': 'spritesheet', 'path': 'art/tiles/px/dungeon_floor.png',
+                'frameWidth': T, 'frameHeight': T, 'frames': len(frames), 'displayHeight': T * 2, 'pixelArt': True,
+                'status': 'sample',
+                'note': f'地牢地面 {len(frames)} 种变体，每帧 {T}×{T} 像素，大小不一的暗石板（A3 定稿），每格随机挑一种；'
+                        '石缝只在右边、下边各 1 像素，**不要翻转**；每行照旧随机错开。颜色是平的中灰，压暗和打灯交给代码。'}])
+    rnd = random.Random(3)
+    field = Image.new('RGBA', (T * 20, T * 12))
+    for y in range(12):
+        for x in range(20):
+            f = rnd.choice(frames)
+            field.alpha_composite(f, (T * x, T * y))
+    field.resize((field.width * 2, field.height * 2), Image.NEAREST).save(REVIEW / '地牢地面_A3_32像素随机拼.png')
+    print('地面', len(frames), '帧', T, '像素，用了原件块号', [k for k, _ in tiles])
     return frames
 
 
@@ -368,6 +428,8 @@ if __name__ == '__main__':
         raise SystemExit(0)
     if cmd == 'floor':
         export_floor(*sys.argv[2:4])
+    elif cmd == 'floor32':
+        export_floor32(*sys.argv[2:4])
     elif cmd == 'wall':
         export_wall()
     elif cmd == 'gears':

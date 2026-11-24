@@ -232,7 +232,46 @@ def do_a3_gears(s, *names):
     return {'gears': got}
 
 
-STEPS = {'a3': (10, do_a3), 'a3_gears': (4, do_a3_gears), 'orb_big': (2, do_orb_big), 'floor': (25, do_floor), 'acid': (15, do_acid), 'decals': (4, do_decals), 'wall': (2, do_wall),
+COBBLE = ('square top-down floor tiles for a dark wet underground dungeon, flat and evenly lit, no shadows, no lighting, '
+          'SMALL old stone bricks and cobbles, each stone only about a quarter of the tile wide, laid in uneven courses, '
+          'cool dark grey stone, thin dark joints, the stones run out to the tile edges: '
+          '1). small rectangular bricks in uneven rows 2). small cobbles of mixed sizes 3). small bricks with a thin crack '
+          '4). small bricks with dark wet grime in the joints 5). small cobbles with a little moss in the joints '
+          '6). small bricks, one missing leaving a dark hole 7). small bricks with a faint damp stain 8). small mixed cobbles and bricks')
+
+
+def do_slab32(s, seed='5300'):
+    """第一版石板的写法，地砖从 64 缩到 32：石头大约 8–20 像素，接近 A3 的地面（2026-11-24；小砖那批像砖墙，不用）。"""
+    r = P.create_tiles_pro(FLOOR, note='地牢石板 32', tile_type='square_topdown', tile_size=32, tile_view='top-down',
+                           outline_mode='segmentation', target_palette={'colors': DUNGEON, 'name': 'dungeon'},
+                           seed=int(seed))
+    P.wait_job(r['background_job_id'], quiet=True)
+    t = P.get_tiles_pro(r['tile_id'])
+    d = OUT / f'slab32_{seed}'
+    d.mkdir(parents=True, exist_ok=True)
+    urls = t.get('storage_urls') or {}
+    for k, url in urls.items():
+        P.download(url, d / f'{k}.png')
+    print('  石板 32', len(urls), '块 →', d, flush=True)
+    return {'slab32': f'{seed}:{len(urls)}'}
+
+
+def do_cobble(s, seed='5200'):
+    r = P.create_tiles_pro(COBBLE, note='地牢小碎石砖', tile_type='square_topdown', tile_size=32, tile_view='top-down',
+                           outline_mode='segmentation', target_palette={'colors': DUNGEON, 'name': 'dungeon'},
+                           seed=int(seed))
+    P.wait_job(r['background_job_id'], quiet=True)
+    t = P.get_tiles_pro(r['tile_id'])
+    d = OUT / f'cobble_{seed}'
+    d.mkdir(parents=True, exist_ok=True)
+    urls = t.get('storage_urls') or {}
+    for k, url in urls.items():
+        P.download(url, d / f'{k}.png')
+    print('  碎石砖', len(urls), '块 →', d, flush=True)
+    return {'cobble': f'{seed}:{len(urls)}'}
+
+
+STEPS = {'slab32': (15, do_slab32), 'cobble': (15, do_cobble), 'a3': (10, do_a3), 'a3_gears': (4, do_a3_gears), 'orb_big': (2, do_orb_big), 'floor': (25, do_floor), 'acid': (15, do_acid), 'decals': (4, do_decals), 'wall': (2, do_wall),
          'gears': (2, do_gears), 'arch': (2, do_arch)}
 
 if __name__ == '__main__':

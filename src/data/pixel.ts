@@ -155,9 +155,22 @@ export const CEILING = {
   ] as readonly { deg: number; inset: number; flip: boolean }[],
   /**
    * 2026-11-24 Jacky：「在这个场景中加入一些天花板上的一些细节，这样就可以显示出来我们的人物其实是在地底下」（照 A3 的样子）。
-   * 除了北边那几根，再按固定种子在整个场地上空撒 scatter.count 个（manifest 里 ceil_px_ 开头的图随机挑，美术会话出了新的会自动用上）。
+   * 美术会话出了一套（直管、双管、横梁、弯管、三通、电缆、铁链）。直管两头是平切的，不能单独一根悬在半空：
+   * 按固定种子在整个场地上空摆 runs.count 排，每排是同一种直件首尾相接 lengths 节（比一屏还长，像从屏幕外伸进来），
+   * 排尾有时压一个弯管或三通，横梁下面有时挂铁链或一捆电缆。数是假设。
    */
-  scatter: { count: 20, seed: 17, minGap: 900, ring: [0.05, 0.92] as [number, number] },
+  runs: {
+    count: 12,
+    seed: 17,
+    minGap: 1300,
+    ring: [0.05, 0.88] as [number, number],
+    lengths: [3, 5] as [number, number],
+    straight: ['ceil_px_pipe_a', 'ceil_px_pipe_b', 'ceil_px_beam', 'ceil_px_long'] as readonly string[],
+    accents: ['ceil_px_elbow', 'ceil_px_tee'] as readonly string[],
+    accentChance: 0.6,
+    beamHang: ['ceil_px_chain', 'ceil_px_cables'] as readonly string[],
+    beamHangChance: 0.7,
+  },
   /** 挡在骑士头上时变淡：离骑士（屏幕上）fadeDist 以内从 1 降到 minAlpha，不挡打斗 */
   fade: { fadeDist: 180, minAlpha: 0.18 },
   drip: {

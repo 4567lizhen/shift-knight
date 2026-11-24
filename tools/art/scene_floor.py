@@ -251,6 +251,49 @@ def decorate_edge(floor, sid, size, seed, acid_mask, lay, band=18):
     return out
 
 
+def paint_rim(floor, size, seed, r_in=R_FOOT, width=28):
+    """东、西、南三面的矮墙改成一整圈压顶石，直接画进地面图（Jacky：墙不要一个个长方形堆起来）：
+    r_in..r_in+width 之间按角度切成一块块石头（弧长 14–30 像素），里外两层；每块自己的明暗，靠场内那一边亮（上沿），
+    外沿暗；缝是径向和环向的 1 像素；圈外全黑。北边 ±55° 被高墙盖住，画了也看不见。floor 原地改。"""
+    rnd = random.Random(seed + 200)
+    c0 = size // 2
+    yy, xx = np.mgrid[0:size, 0:size]
+    wx, wy = (xx - c0).astype(np.float32), (yy - c0).astype(np.float32)
+    r = np.sqrt(wx ** 2 + wy ** 2)
+    ang = (np.degrees(np.arctan2(wy, wx)) + 360) % 360
+    ring = (r >= r_in) & (r < r_in + width)
+    split = r_in + width * 0.45
+    ramp = S.rgb_arr(S.WALL)
+    out_val = np.zeros((size, size), np.float32)
+    jt = np.zeros((size, size), bool)
+    for layer, (ra, rb) in enumerate(((r_in, split), (split, r_in + width))):
+        sel = ring & (r >= ra) & (r < rb)
+        circ = 2 * math.pi * (ra + rb) / 2
+        cuts, a = [], rnd.uniform(0, 1)
+        while a < 360:
+            cuts.append(a)
+            a += 360 * rnd.uniform(14, 30) / circ
+        cuts = np.array(cuts)
+        seg = np.searchsorted(cuts, ang[sel]) % len(cuts)
+        tones = np.array([0.5 + rnd.gauss(0, 0.07) for _ in cuts], np.float32)
+        v = tones[seg]
+        rr = r[sel]
+        v = v + 0.10 * (rr < ra + 1.5) - 0.12 * (rr > rb - 1.5)        # 靠场内的上沿亮、外沿暗
+        out_val[sel] = v
+        d_cut = np.min(np.abs(((ang[sel][:, None] - cuts[None, :]) + 180) % 360 - 180), axis=1) * np.pi / 180 * rr
+        j = np.zeros(sel.sum(), bool)
+        j |= d_cut < 0.7
+        j |= np.abs(rr - ra) < 0.7
+        jt[sel] = j
+    fine = S.value_noise(size, size, 3, rnd)
+    out_val = out_val + (fine - 0.5) * 0.06
+    idx = np.clip((out_val * len(S.WALL)).astype(int), 2, len(S.WALL) - 1)
+    floor[ring, :3] = ramp[idx[ring]]
+    floor[ring & jt, :3] = ramp[0]
+    floor[r >= r_in + width, :3] = ramp[0]
+    floor[r >= r_in + width + 1, :3] = 0
+
+
 def cmd_acid(layout_path, size=2880, seed=11):
     """按主线的池子表（tools/acid_layout.json，美术像素、原点在场地圆心）把毒液灌进石缝：
     一块石头整块落在这个池子的椭圆们里才算淹了，再把淹了的石头之间的缝闭合进去，所以边缘顺着石缝走，而且严格在池子范围里。
@@ -295,6 +338,7 @@ def cmd_acid(layout_path, size=2880, seed=11):
         crop[wet] = a[wet]
         total += int(m.sum())
     water = decorate_edge(floor, sid, size, seed, acid_rgba[..., 3] > 0, lay)
+    paint_rim(floor, size, seed)
     ART = S.ART / 'tiles' / 'px'
     Image.fromarray(water, 'RGBA').save(ART / 'water_full.png', optimize=True)
     EX.upsert([{'id': 'water_px_full', 'type': 'image', 'path': 'art/tiles/px/water_full.png', 'displayHeight': size * 2,

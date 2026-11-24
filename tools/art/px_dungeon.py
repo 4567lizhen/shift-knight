@@ -300,6 +300,34 @@ B2_PIXEN = {  # Pixen：名字: (宽, 高, 描述)
 DRAIN = 'a narrow stone gutter channel in a dark dungeon floor, old stone edges, murky dark water with a faint green sheen flowing in it'
 
 
+CEIL = {  # 天花板上的东西（Jacky 2026-11-24：加天花板细节，显出在地底下）。Pixen：名字: (宽, 高, 描述)
+    'ceil_pipe_a':   (256, 48, 'a long thick straight horizontal rusty iron pipe seen from above, riveted flange joints, '
+                               'one joint leaking a thin drip of toxic green slime, dark and dirty, flat colors, no background'),
+    'ceil_pipe_b':   (256, 64, 'two long parallel rusty iron pipes of different thickness running side by side, seen from above, '
+                               'held together by riveted iron clamps, dark and dirty, flat colors, no background'),
+    'ceil_elbow':    (128, 128, 'a thick rusty iron pipe seen from above that comes in from the left and bends 90 degrees downward, '
+                                'a riveted flange at the bend, dark and dirty, flat colors, no background'),
+    'ceil_tee':      (128, 96, 'a thick rusty iron pipe T junction seen from above with a round iron valve wheel on top, '
+                               'riveted flanges, one flange leaking a drip of toxic green slime, dark, flat colors, no background'),
+    'ceil_beam':     (320, 48, 'a long heavy riveted iron I-beam girder seen from above, rusty, with bolted plates at the ends, '
+                               'dark, flat colors, no background'),
+    'ceil_truss':    (256, 64, 'a long rusty iron lattice truss beam seen from above, diagonal cross bracing, rivets, dark, '
+                               'flat colors, no background'),
+    'ceil_cables':   (256, 64, 'a bundle of old thick black cables and a thin pipe drooping in a shallow curve, held by two rusty '
+                               'iron brackets at the ends, seen from above, dark, flat colors, no background'),
+    'ceil_chain':    (32, 160, 'a heavy rusty iron chain hanging straight down with a big hook at the bottom, seen from the front, '
+                               'dark, flat colors, no background'),
+}
+
+
+def do_ceil(s, *names):
+    got = {}
+    for i, n in enumerate(names or CEIL):
+        w, h, desc = CEIL[n]
+        got[n] = PR.pixen(n, desc, w, h, seed=5700 + i, outline='single color black outline').name
+    return {'ceil': got}
+
+
 def do_b2(s, *names):
     got = {}
     for i, n in enumerate(names or B2):
@@ -334,7 +362,7 @@ def do_drain(s, seed='5600'):
     return {'drain': f'{seed}:{len(urls)}'}
 
 
-STEPS = {'b2': (8, do_b2), 'b2_pixen': (6, do_b2_pixen), 'drain': (20, do_drain), 'slab32': (15, do_slab32), 'cobble': (15, do_cobble), 'a3': (10, do_a3), 'a3_gears': (4, do_a3_gears), 'orb_big': (2, do_orb_big), 'floor': (25, do_floor), 'acid': (15, do_acid), 'decals': (4, do_decals), 'wall': (2, do_wall),
+STEPS = {'ceil': (18, do_ceil), 'b2': (8, do_b2), 'b2_pixen': (6, do_b2_pixen), 'drain': (20, do_drain), 'slab32': (15, do_slab32), 'cobble': (15, do_cobble), 'a3': (10, do_a3), 'a3_gears': (4, do_a3_gears), 'orb_big': (2, do_orb_big), 'floor': (25, do_floor), 'acid': (15, do_acid), 'decals': (4, do_decals), 'wall': (2, do_wall),
          'gears': (2, do_gears), 'arch': (2, do_arch)}
 
 if __name__ == '__main__':

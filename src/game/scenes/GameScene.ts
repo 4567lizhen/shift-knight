@@ -2147,19 +2147,42 @@ export class GameScene extends Phaser.Scene {
       const r = ARENA.radius - p.inset;
       add(WORLD.cx + Math.cos(a) * r, WORLD.cy + Math.sin(a) * r, main, p.flip);
     }
-    // 整个场地上空再撒一些（避开北边那几根）
-    const S = C.scatter;
-    const rng = new Rng(S.seed);
+    // 整个场地上空摆几排：同一种直件首尾相接（像从屏幕外伸进来），排尾压个弯管或三通，横梁下挂铁链或电缆
+    const RU = C.runs;
+    const has = (id: string) => this.textures.exists(id);
+    const straight = RU.straight.filter(has);
+    if (straight.length === 0) return;
+    const accents = RU.accents.filter(has);
+    const hangs = RU.beamHang.filter(has);
+    const wOf = (id: string) => (ART.get(id)?.frameWidth ?? this.textures.get(id).getSourceImage().width) * s;
+    const hOf = (id: string) => (ART.get(id)?.frameHeight ?? this.textures.get(id).getSourceImage().height) * s;
+    const rng = new Rng(RU.seed);
     const placed = this.ceilPipes.map((p) => ({ x: p.fx, y: p.fy }));
-    for (let tries = 0, n = 0; n < S.count && tries < S.count * 40; tries++) {
+    for (let tries = 0, n = 0; n < RU.count && tries < RU.count * 40; tries++) {
       const a = rng.range(0, TAU);
-      const rr = ARENA.radius * Math.sqrt(rng.range(S.ring[0] ** 2, S.ring[1] ** 2));
-      const x = WORLD.cx + Math.cos(a) * rr;
-      const y = WORLD.cy + Math.sin(a) * rr;
-      if (placed.some((q) => Math.hypot(q.x - x, q.y - y) < S.minGap)) continue;
-      placed.push({ x, y });
-      add(x, y, ids[Math.floor(rng.next() * ids.length)], rng.next() < 0.5);
+      const rr = ARENA.radius * Math.sqrt(rng.range(RU.ring[0] ** 2, RU.ring[1] ** 2));
+      const x0 = WORLD.cx + Math.cos(a) * rr;
+      const y0 = WORLD.cy + Math.sin(a) * rr;
+      if (placed.some((q) => Math.abs(q.y - y0) < RU.minGap * 0.4 && Math.abs(q.x - x0) < RU.minGap)) continue;
+      placed.push({ x: x0, y: y0 });
       n++;
+      const id = straight[Math.floor(rng.next() * straight.length)];
+      const segs = Math.floor(rng.range(RU.lengths[0], RU.lengths[1] + 1));
+      const w = wOf(id);
+      // 整排以 (x0, y0) 为中心，一节接一节，左右翻转错开，接缝不那么整齐
+      const start = x0 - ((segs - 1) * w) / 2;
+      for (let i = 0; i < segs; i++) add(start + i * w, y0, id, rng.next() < 0.5);
+      const end = start + (segs - 1) * w + w / 2;
+      if (accents.length > 0 && rng.next() < RU.accentChance) {
+        const ac = accents[Math.floor(rng.next() * accents.length)];
+        add(end + wOf(ac) * 0.2, y0, ac, false);
+      }
+      if (id === 'ceil_px_beam' && hangs.length > 0 && rng.next() < RU.beamHangChance) {
+        const hg = hangs[Math.floor(rng.next() * hangs.length)];
+        const hx = start + Math.floor(rng.next() * segs) * w + rng.range(-w * 0.3, w * 0.3);
+        // 挂在横梁下面：在天花板那一层往下挪（横梁半高 + 挂件半高）
+        add(hx, y0 + (hOf(id) + hOf(hg)) / 2, hg, rng.next() < 0.5);
+      }
     }
   }
 

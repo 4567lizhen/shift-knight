@@ -503,6 +503,36 @@ def export_ceil():
     print(out)
 
 
+def export_ceil_set(names=('ceil_pipe_a', 'ceil_pipe_b', 'ceil_elbow', 'ceil_tee', 'ceil_beam', 'ceil_cables', 'ceil_chain')):
+    """天花板一套（Jacky 2026-11-24：显出在地底下）：锁色、去散像素；drips = 每撮毒绿最下面那一点（离锚点的美术像素），锚点在正中。
+    桁架那张四边都被画布切断、交叉乱，没用。"""
+    entries, info = [], []
+    for name in names:
+        im = EX.keep_main(Image.open(IMG / f'{name}.png').convert('RGBA'), frac=0.02)
+        im = PAL.snap(im.crop(im.getbbox()), 'scene')
+        a = np.asarray(im)
+        green = (a[..., 1].astype(int) > a[..., 0].astype(int) + 40) & (a[..., 1].astype(int) > a[..., 2].astype(int) + 20) & (a[..., 3] > 0)
+        drips = []
+        if green.any():
+            n, lab, st, _ = cv2.connectedComponentsWithStats(green.astype(np.uint8), connectivity=8)
+            for i in range(1, n):
+                ys, xs = np.nonzero(lab == i)
+                j = int(np.argmax(ys))
+                drips.append({'x': int(xs[j]) - im.width // 2, 'y': int(ys[j]) - im.height // 2})
+        gid = 'ceil_px_' + name.split('_', 1)[1]
+        im.save(ART / 'props' / 'px' / f'{gid}.png')
+        e = {'id': gid, 'type': 'image', 'path': f'art/props/px/{gid}.png', 'displayHeight': im.height * 2,
+             'origin': [0.5, 0.5], 'pixelArt': True, 'status': 'sample',
+             'note': f'天花板上的东西（近景剪影），{im.width}×{im.height} 美术像素，画在最上层、代码压暗；锚点在正中。'
+                     + ('drips 是漏绿液的点。' if drips else '')}
+        if drips:
+            e['drips'] = drips
+        entries.append(e)
+        info.append((gid, im.size, len(drips)))
+    EX.upsert(entries)
+    print(info)
+
+
 def export_pipe_tall():
     export_piece('b2_pipe_tall', 'mach_px_pipe_tall', 'base', note='一根通到顶的高竖管，摆在后墙前、机械之间。锚点在底边中间。')
 

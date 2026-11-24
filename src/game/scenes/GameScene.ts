@@ -2104,6 +2104,7 @@ export class GameScene extends Phaser.Scene {
   /** 排水沟：从正上方的下水道出口往下铺几格，到头分成左右两支，两头是带圆箅子的沟尾 */
   private placeDrains(): void {
     const D = DRAINS;
+    if (!D.enabled) return;
     const conn = ART.get(D.id)?.connections;
     if (!conn || !this.textures.exists(D.id)) return;
     const top = this.gates.find((g) => this.gateSprite(g.gate.angle) === this.outletKey);

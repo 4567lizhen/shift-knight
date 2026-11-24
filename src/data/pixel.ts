@@ -128,6 +128,8 @@ export const BACK_WALL = {
  * 从正上方的下水道出口往场内铺 down 格，到头分成左右各 side 格，两头是带圆箅子的沟尾。
  */
 export const DRAINS = {
+  /** 2026-11-24 Jacky：排水沟「去掉」（他之前说的「去掉那个管道」就是它）。关掉，不再铺 */
+  enabled: false,
   id: 'tile_px_drain',
   down: 3,
   side: 2,

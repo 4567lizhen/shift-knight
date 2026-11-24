@@ -91,6 +91,28 @@ export function inAcid(p: AcidPool, x: number, y: number, inset = 0): boolean {
   return false;
 }
 
+/**
+ * 第 y 行（世界坐标）这摊液体横跨哪几段：每段 [左, 右]，从左到右、相交的已合并。没有就是空数组。
+ * 画倒影、液面反光时用它把线条裁在液面里（以后液体形状换成遮罩，也只要换掉这一个函数）。
+ */
+export function acidSpans(p: AcidPool, y: number): [number, number][] {
+  const raw: [number, number][] = [];
+  for (const b of p.blobs) {
+    const dy = (y - b.y) / b.ry;
+    if (dy <= -1 || dy >= 1) continue;
+    const hw = b.rx * Math.sqrt(1 - dy * dy);
+    raw.push([b.x - hw, b.x + hw]);
+  }
+  raw.sort((a, b) => a[0] - b[0]);
+  const out: [number, number][] = [];
+  for (const s of raw) {
+    const last = out[out.length - 1];
+    if (last && s[0] <= last[1]) last[1] = Math.max(last[1], s[1]);
+    else out.push([s[0], s[1]]);
+  }
+  return out;
+}
+
 export function acidAt(pools: readonly AcidPool[], x: number, y: number, inset = 0): AcidPool | null {
   for (const p of pools) if (inAcid(p, x, y, inset)) return p;
   return null;

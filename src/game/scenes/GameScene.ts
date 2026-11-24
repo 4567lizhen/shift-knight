@@ -4,7 +4,7 @@ import {
   type AttackSpec, type EnemyId, type EnemySpec,
 } from '../../data/balance';
 import { COLORS, ENEMY_TEXTURE } from '../../data/placeholders';
-import { Corrosion, acidAt, layoutAcid, type AcidPool } from '../../rules/acid';
+import { Corrosion, acidAt, acidSpans, layoutAcid, type AcidPool } from '../../rules/acid';
 import { clampToCircle, gateSpawnPoint, makeGates, pickGate, type Gate } from '../../rules/arena';
 import { Drivetrain } from '../../rules/drivetrain';
 import { DEG, TAU, facingSector, inSector, steer, wrapAngle } from '../../rules/geometry';
@@ -17,7 +17,7 @@ import { UpgradeBook, type UpgradeChoice } from '../../rules/upgrades';
 import { FEEL } from '../../data/feel';
 import { UI } from '../../data/hud';
 import { ENEMY_ACTIONS, KNIGHT_DIRS, ORB_SPRITE } from '../../data/sprites';
-import { ACID_LOOK, BACK_WALL, CEILING, DECALS, DEPTH, DRAINS, ENEMY_GLOW, GROUND, HIGH_WALL, LIGHTING, MACHINERY, PIXEL, PROPS, WALL, WALL_GEARS } from '../../data/pixel';
+import { ACID_LOOK, ATMOSPHERE, BACK_WALL, CEILING, DECALS, DEPTH, DRAINS, ENEMY_GLOW, GROUND, HIGH_WALL, LIGHTING, MACHINERY, PIXEL, PROPS, WALL, WALL_GEARS } from '../../data/pixel';
 import { Lighting, snap, ysort } from '../lighting';
 import { Flames } from '../flames';
 import { Atmosphere } from '../atmosphere';
@@ -191,11 +191,16 @@ export class GameScene extends Phaser.Scene {
   private bubbles: { x: number; y: number; r: number; t: number }[] = [];
   private bubbleT: number[] = [];
   private fizzT = 0;
+  /** 在液里跑：下次荡波纹的倒计时，荡开的波纹 */
+  private wadeT = 0;
+  private ripples: { x: number; y: number; t: number }[] = [];
   /** 天花板水管：挂在哪一点的上空、精灵、漏液点（屏幕像素偏移）、下次滴的倒计时 */
   private ceilPipes: { fx: number; fy: number; sprite: Phaser.GameObjects.Image; leaks: { ox: number; oy: number; t: number }[] }[] = [];
   /** 正在下落的液滴（起点是漏液点的屏幕偏移，终点是地面）和落地溅开的小圈 */
   private drops: { pipe: number; leak: number; tx: number; ty: number; t: number }[] = [];
   private splashes: { x: number; y: number; t: number }[] = [];
+  /** 吹雾：离上次在雾里留洞过了多久 */
+  private wakeT = 0;
   /** 场地边缘的暗光（东西南几面矮墙，LIGHTING.rim） */
   private rimLights: { x: number; y: number }[] = [];
   /** 墙上齿轮的咬合点：下次崩火花的倒计时、灯闪的剩余时间 */
@@ -295,6 +300,8 @@ export class GameScene extends Phaser.Scene {
     this.bubbles = [];
     this.bubbleT = this.acid.map(() => Math.random());
     this.fizzT = 0;
+    this.wadeT = 0;
+    this.ripples = [];
     this.steamT = 0;
     this.warnSparkT = 0;
 
@@ -411,6 +418,7 @@ export class GameScene extends Phaser.Scene {
     this.updateBody(dt);
     this.feel.motion(dt, this.knight, this.drive.gear, this.heading, this.heatColor());
     this.feel.camera(realDt, this.kx, this.ky - this.cameraLift(), this.heading, this.drive.gear);
+    this.blowFog(dt);
     this.atmosphere.update(dt);
     this.updateCeiling(dt);
     this.feel.drawMarks(realDt);
@@ -531,6 +539,18 @@ export class GameScene extends Phaser.Scene {
     this.knight.play({ key, startFrame: cur ? (cur.index - 1) % total : 0 });
   }
 
+  /** 骑士跑过的地方把雾吹开：速度越快，洞越大越深 */
+  private blowFog(dt: number): void {
+    const W = ATMOSPHERE.fog.wake;
+    this.wakeT += dt;
+    if (this.wakeT < W.everySec) return;
+    this.wakeT = 0;
+    let speed = GEARS[this.drive.gear - 1].speed;
+    if (this.boostT > 0) speed *= 1 + SHIFT.upshiftBoost;
+    if (this.dashT > 0) speed *= 1 + SHIFT.dashBoost;
+    this.atmosphere.blow(this.kx, this.ky - 20, W.radiusBase + speed * W.radiusPerSpeed, W.strengthBase + speed * W.strengthPerSpeed, W.life);
+  }
+
   /** 按住 Shift 的蓄力进度（0–1）；锁档或已经最高档时不算 */
   private holdForFlames(): number {
     if (this.drive.locked || this.drive.gear >= this.stats.maxGear) return 0;
@@ -608,6 +628,9 @@ export class GameScene extends Phaser.Scene {
       this.hazards.push({ kind: 'burn', x: this.kx, y: this.ky, r: radius * OVERHEAT.burnRadiusFrac, t: OVERHEAT.burnSec, life: OVERHEAT.burnSec, damage: OVERHEAT.burnDps });
     }
     this.addFx({ kind: 'ring', x: this.kx, y: this.ky, r: radius, life: 0.45, color: COLORS.heat1 });
+    // 爆炸把周围的雾吹散一大片
+    const FO = ATMOSPHERE.fog.overheat;
+    this.atmosphere.blow(this.kx, this.ky, radius * FO.radiusMul, FO.strength, FO.life);
     this.addFx({ kind: 'ring', x: this.kx, y: this.ky, r: radius * 0.6, life: 0.3, color: COLORS.heat2 });
     this.addFx({ kind: 'disc', x: this.kx, y: this.ky, r: radius * 0.7, life: 0.25, color: COLORS.heat2 });
     this.feel.burst(this.kx, this.ky, FEEL.particles.overheatSparks, [0xffffff, COLORS.heat0, COLORS.heat1]);
@@ -1039,6 +1062,9 @@ export class GameScene extends Phaser.Scene {
     this.addFx({ kind: 'smear', x: this.kx, y: this.ky, dir, r: reach * 0.75, half: Math.min(half, 75 * DEG), life: 0.11, color: 0xffffff, len: atk.kind === 'thrust' ? 1 : 0 });
     if (atk.wave) this.addFx({ kind: 'smear', x: this.kx, y: this.ky, dir, r: waveReach * 0.8, half: 10 * DEG, life: 0.14, color: COLORS.heat0, len: 1 });
     this.audio.sfx(SLASH_SFX[atk.kind]);
+    // 刀风把刀光那一块的雾吹开
+    const FS = ATMOSPHERE.fog.slash;
+    this.atmosphere.blow(this.kx + Math.cos(dir) * reach * 0.6, this.ky + Math.sin(dir) * reach * 0.6, reach * FS.radiusMul, FS.strength, FS.life);
     // 一次挥刀不管打中几只，只播一声命中，打中越多越响
     if (hits > 0) this.audio.sfx('sfx_hit', { volume: Math.min(1.4, 0.8 + hits * 0.05) });
   }
@@ -1101,6 +1127,8 @@ export class GameScene extends Phaser.Scene {
     const r = this.corrosion.update(dt, inside);
     if (r.entered) {
       this.feel.fizz(this.kx, this.ky, L.splash, 30);
+      this.feel.bleed(this.kx, this.ky - 4, -Math.PI / 2, L.wade.enterSplash, COLORS.toxic, 75);
+      this.ripples.push({ x: this.kx, y: this.ky, t: 0 });
       this.feel.trauma(FEEL.trauma.acidEnter);
       this.audio.sfx('sfx_player_hurt', { volume: 0.5 });
     }
@@ -1110,6 +1138,13 @@ export class GameScene extends Phaser.Scene {
       const n = Math.floor(this.fizzT);
       this.fizzT -= n;
       if (n > 0) this.feel.fizz(this.kx, this.ky, n);
+      // 趟水：脚下一圈圈波纹，溅起水花（往上、落回去）
+      this.wadeT -= dt;
+      if (this.wadeT <= 0) {
+        this.wadeT = L.wade.everySec;
+        this.ripples.push({ x: this.kx, y: this.ky, t: 0 });
+        this.feel.bleed(this.kx, this.ky - 4, -Math.PI / 2 - Math.cos(this.heading) * 0.4, L.wade.splash, COLORS.toxic, 60);
+      }
       this.knight.setTint(Math.floor(this.elapsed * L.tintHz * 2) % 2 === 0 ? L.tint : 0xffffff);
       if (!DEBUG.god) {
         this.hp -= r.damage;
@@ -1135,6 +1170,58 @@ export class GameScene extends Phaser.Scene {
     for (let i = this.bubbles.length - 1; i >= 0; i--) {
       this.bubbles[i].t += dt;
       if (this.bubbles[i].t >= L.bubbleLife) this.bubbles.splice(i, 1);
+    }
+    for (let i = this.ripples.length - 1; i >= 0; i--) {
+      this.ripples[i].t += dt;
+      if (this.ripples[i].t >= L.wade.life) this.ripples.splice(i, 1);
+    }
+  }
+
+  /**
+   * 液面效果（画在地面图层，在液体之上、站着的东西之下）：趟水的波纹、骑士的光在液面上的倒影、慢慢游走的反光。
+   * 都裁在液面里（acidSpans），按行画，落在美术像素格上。
+   */
+  private drawAcidSurface(g: Phaser.GameObjects.Graphics): void {
+    const L = ACID_LOOK;
+    const near2 = LIGHTING.cullDistance * LIGHTING.cullDistance;
+    // 一条横线裁在液面里画
+    const hline = (p: AcidPool, x0: number, x1: number, y: number, h: number) => {
+      for (const [a, b] of acidSpans(p, y)) {
+        const l = Math.max(a, x0);
+        const r = Math.min(b, x1);
+        if (r - l >= 2) g.fillRect(snap(l), snap(y), snap(r - l), h);
+      }
+    };
+    for (const p of this.acid) {
+      if ((p.x - this.kx) ** 2 + (p.y - this.ky) ** 2 > near2) continue;
+      // 慢慢游走的反光短线
+      const S = L.shimmer;
+      for (let i = 0; i < S.count; i++) {
+        const k = i * 1.73 + p.x * 0.001;
+        const x = p.x + p.reach * 0.6 * Math.sin(this.elapsed * 0.23 + k * 2.1);
+        const y = p.y + p.reach * ACID.squash * 0.5 * Math.cos(this.elapsed * 0.17 + k * 1.3);
+        const w = 10 + 14 * (0.5 + 0.5 * Math.sin(this.elapsed * 1.3 + k * 3));
+        g.fillStyle(L.glintColor, S.alpha * (0.4 + 0.6 * (0.5 + 0.5 * Math.sin(this.elapsed * 2.2 + k))));
+        hline(p, x - w / 2, x + w / 2, y, 2);
+      }
+      // 骑士的光的倒影：从脚下往下一道竖光带，越远越窄越淡，一行行轻轻晃
+      const R = L.reflect;
+      if (Math.abs(this.kx - p.x) < p.reach + R.near && this.ky < p.y + p.reach && this.ky + R.length > p.y - p.reach) {
+        for (let d = 0; d < R.length; d += R.rowStep) {
+          const y = this.ky + 6 + d;
+          const f = 1 - d / R.length;
+          const w = R.width * (0.5 + 0.5 * f) + R.wobble * Math.sin(this.elapsed * 9 + d * 0.31);
+          const cx = this.kx + R.wobble * 0.6 * Math.sin(this.elapsed * 5 + d * 0.17);
+          g.fillStyle(LIGHTING.knight.color, R.alpha * f * f);
+          hline(p, cx - w, cx + w, y, 2);
+        }
+      }
+    }
+    // 趟水的波纹：一圈椭圆慢慢胀大变淡
+    for (const rp of this.ripples) {
+      const u = rp.t / L.wade.life;
+      const r = L.wade.radius * (0.25 + 0.75 * u);
+      g.lineStyle(2, L.glintColor, 0.7 * (1 - u)).strokeEllipse(rp.x, rp.y, r * 2, r * 2 * ACID.squash);
     }
   }
 
@@ -1393,6 +1480,8 @@ export class GameScene extends Phaser.Scene {
     const gg = this.groundG;
     g.clear();
     gg.clear();
+
+    this.drawAcidSurface(gg);
 
     // 腐蚀液冒泡：一圈慢慢胀大、变淡
     for (const b of this.bubbles) {

@@ -11,7 +11,7 @@ import { UpgradeBook, UPGRADES } from '../src/rules/upgrades';
 import { Rng } from '../src/rules/rng';
 import { SpatialGrid } from '../src/rules/spatialGrid';
 import { SpawnDirector } from '../src/rules/spawn';
-import { Corrosion, acidAt, inAcid, layoutAcid, type AcidLayout } from '../src/rules/acid';
+import { Corrosion, acidAt, acidSpans, inAcid, layoutAcid, type AcidLayout } from '../src/rules/acid';
 
 function run(dt: Drivetrain, seconds: number, step = 1 / 60) {
   const events = [];
@@ -388,6 +388,19 @@ describe('腐蚀液', () => {
     expect(inAcid(p, 105, 0)).toBe(false);
     expect(inAcid(p, 95, 0, 10)).toBe(false);
     expect(inAcid(p, 85, 0, 10)).toBe(true);
+  });
+
+  it('按行取液面横跨的范围：两个椭圆相交时合成一段，分开时是两段，行外是空的', () => {
+    const p = { x: 0, y: 0, reach: 200, blobs: [{ x: 0, y: 0, rx: 100, ry: 50 }, { x: 150, y: 0, rx: 60, ry: 30 }] };
+    const mid = acidSpans(p, 0);
+    expect(mid).toEqual([[-100, 210]]);
+    const high = acidSpans(p, -40);
+    expect(high.length).toBe(1);
+    expect(high[0][0]).toBeCloseTo(-60);
+    expect(high[0][1]).toBeCloseTo(60);
+    expect(acidSpans(p, 60)).toEqual([]);
+    const apart = { x: 0, y: 0, reach: 400, blobs: [{ x: 0, y: 0, rx: 50, ry: 50 }, { x: 300, y: 0, rx: 50, ry: 50 }] };
+    expect(acidSpans(apart, 0)).toEqual([[-50, 50], [250, 350]]);
   });
 
   it('站在里面按秒掉血，踩进去只报一次', () => {

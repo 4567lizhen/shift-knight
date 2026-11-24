@@ -242,6 +242,18 @@ export const ACID_LOOK = {
   /** 站在里面时骑士身上的绿色闪烁（每秒几次） */
   tint: 0x9cff7a,
   tintHz: 8,
+  /**
+   * 2026-11-24 Jacky：「毒液池需要增加水面反射和一些波纹，人物路过时也会溅起水花」。数都是假设。
+   * wade：骑士在液里跑，每隔 everySec 脚下荡开一圈波纹（radius 屏幕像素、life 秒），溅 splash 滴液（往上，落回去）。
+   */
+  wade: { everySec: 0.09, radius: 46, life: 0.7, splash: 3, enterSplash: 14 },
+  /**
+   * 液面倒影：骑士的光在液面上映出一道竖着的光带（从脚下往下 length，越远越窄越淡、一行行轻轻晃），裁在液面里。
+   * 离池子 near 以内才画。
+   */
+  reflect: { near: 260, length: 150, width: 18, rowStep: 4, alpha: 0.55, wobble: 5 },
+  /** 液面上慢慢游走的反光短线（每摊几条） */
+  shimmer: { count: 6, alpha: 0.35 },
 } as const;
 
 /**
@@ -253,14 +265,23 @@ export const ATMOSPHERE = {
     /** 生成的噪声图边长（格），每格画成 texelArtPx 个美术像素（完美像素：1 格 = 1 个美术像素，飘动也按整格走） */
     textureSize: 256,
     texelArtPx: 1,
-    color: 0xc8d2c0,
+    /** 2026-11-24 雾要会被吹开，原来太淡（骑士周围只差 6/255）看不出来，调浓：颜色更亮、两层透明度 0.6/0.4 → 1/0.8 */
+    color: 0xe2e8dc,
     /** 比屏幕四边多铺这么多，震屏时不露边 */
     pad: 64,
     /** 两层：跟地面滚动的比例（>1 显得更近）、每秒飘多远、透明度 */
     layers: [
-      { seed: 31, parallax: 1, driftX: 7, driftY: -2, alpha: 0.6 },
-      { seed: 47, parallax: 1.12, driftX: -5, driftY: 1.5, alpha: 0.4 },
+      { seed: 31, parallax: 1, driftX: 7, driftY: -2, alpha: 1 },
+      { seed: 47, parallax: 1.12, driftX: -5, driftY: 1.5, alpha: 0.8 },
     ],
+    /**
+     * 雾会被吹开（2026-11-24 Jacky：「飘荡的雾气，会反应人物的动作，人物的速度的提升也会加大吹开雾气的程度」）。
+     * 骑士跑过的地方每隔 everySec 在雾里留一个洞，洞的半径和深浅随速度变大，life 秒内慢慢合上；
+     * 挥刀在刀光那里吹开一块，过热爆炸吹开一大片。数是假设，要试玩调。
+     */
+    wake: { everySec: 0.05, life: 1.6, radiusBase: 50, radiusPerSpeed: 0.35, strengthBase: 0.3, strengthPerSpeed: 0.0015 },
+    slash: { radiusMul: 0.55, strength: 0.55, life: 0.9 },
+    overheat: { radiusMul: 1.3, strength: 1, life: 2.6 },
   },
   /** 暗角：边缘最暗处的不透明度，inner = 从中心多大范围开始变暗（相对半屏高） */
   vignette: { enabled: true, strength: 0.95, inner: 0.45 },

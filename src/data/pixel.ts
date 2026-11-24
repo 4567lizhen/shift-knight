@@ -76,6 +76,12 @@ export const GROUND = {
   baseWeight: 1,
   /** 每块随机水平 / 垂直翻转。地牢石板不能翻（见上） */
   flip: false,
+  /**
+   * 每一行整体往右错开 rowShiftArt × (0..rowShiftSteps−1) 个美术像素，像砌砖，竖缝上下不对齐（美术会话 2026-11-24 的建议）。
+   * 每块石板右边和下边都有一整条直缝，不错开就是一张明显的方格。0 = 不错开
+   */
+  rowShiftArt: 16,
+  rowShiftSteps: 4,
 } as const;
 
 /**
@@ -176,13 +182,14 @@ export const LIGHTING = {
   enabled: true,
   /**
    * 环境色：越暗越有氛围，但小怪和地面预警要看得清。
-   * 2026-11-24 Jacky：「整体环境压暗」，第一关是昏暗地牢。从 0x8c8095（约 55% 亮）压到约 28%（假设，等地牢目标画面定了再对）
+   * 2026-11-24 Jacky：「整体环境压暗」，第一关是昏暗地牢。从 0x8c8095（约 55% 亮）压到约 28%（0x444650）。
+   * 同天第二次：「继续压暗场景的整体亮度，让整个场景的照明由实时光源提供」，再压到约 17%（假设，等第二版目标画面再对）
    */
-  ambient: 0x444650,
+  ambient: 0x2a2a33,
   depth: 15,
   /** offsetY：光心离骑士脚底多高（屏幕像素，负数朝上） */
-  /** 2026-11-24 按目标画面 A：骑士的光更暖、更小、更弱（原来 300 / 0xffe2b0 / 0.9，看着像打了一盏白灯） */
-  knight: { radius: 260, color: 0xffc890, intensity: 0.6, offsetY: -30 },
+  /** 2026-11-24 按目标画面 A：骑士的光更暖、更弱（原来 300 / 0xffe2b0 / 0.9，看着像打了一盏白灯）。环境光再压暗后半径放回 300、亮度 0.7，骑士身边还看得清 */
+  knight: { radius: 300, color: 0xffc890, intensity: 0.7, offsetY: -30 },
   /** 骑士身上的热量光：半径和亮度随热量变大，颜色跟热量色 */
   heat: { radiusMin: 90, radiusMax: 220, intensityMin: 0.25, intensityMax: 0.9, offsetY: -44 },
   gate: { radius: 260, intensity: 0.9 },

@@ -70,9 +70,13 @@ export const FEEL = {
   particles: {
     /** 每帧新粒子预算 */
     perFrameBudget: 60,
-    hitSparks: [4, 7] as [number, number],
-    deathDebris: [6, 10] as [number, number],
-    eliteDebris: 24,
+    /**
+     * 2026-11-24 Jacky：「人物击中怪物时不要出现太多机械元素，也要加一些生物体液」。火花和机械碎片减到四成左右，改出血（见 blood）。
+     * 原值：hitSparks 4–7，deathDebris 6–10，eliteDebris 24。
+     */
+    hitSparks: [2, 3] as [number, number],
+    deathDebris: [2, 4] as [number, number],
+    eliteDebris: 10,
     overheatSparks: 70,
   },
   hitmark: {
@@ -85,12 +89,32 @@ export const FEEL = {
   decals: {
     /** 残骸贴图的分辨率比例（0.5 = 半分辨率，省显存） */
     scale: 0.5,
+    /** 地上残骸里的金属碎片个数（2026-11-24 少出机械元素：3 → 0，只留暗色印子）。血印留不留等第二版目标画面 */
+    scraps: 0,
   },
+  /**
+   * 生物体液（2026-11-24 Jacky：「也要加一些生物体液，比如哥布林的绿色血液」）。
+   * 命中溅几滴、击杀溅一摊，往打击方向喷、落地就没。血色只有哥布林是 Jacky 说的（绿），其余是假设，
+   * 每种怪各用什么颜色、地上留不留血印，等第二版目标画面再定。
+   */
+  blood: {
+    hit: [2, 4] as [number, number],
+    kill: [10, 16] as [number, number],
+    eliteKill: 30,
+    /** 哥布林绿：比毒绿（改造件、绿液、出入口）暗、偏橄榄，免得和危险的东西混 */
+    colors: { goblin_wild: 0x6f9e2a, rivet_goblin: 0x6f9e2a } as Record<string, number>,
+    /** 其余的怪（假设）：暗红 */
+    defaultColor: 0x8f1c1c,
+  },
+  /** 敌人攻击预警（洋红）的透明度倍率。2026-11-24 Jacky：「怪物的攻击预览可以再淡一些」 */
+  telegraph: { alphaMul: 0.55, lightMul: 0.5 },
   speed: {
     /**
      * 2 档起出残影，档位越高残影越多（2026-11-24：去掉档位格以后，档位靠脚跟火焰和残影数看出来）。
      * 残影寿命 = afterimageLifePerGear × (档位 − afterimageFromGear + 1)：2 档约 1 个，4 档 3–4 个，5 档约 5 个。原来 3 档起、固定 0.18 秒。
      */
+    /** 2026-11-24 Jacky：「人物先不要有移动留下的虚影」，关掉。档位现在只靠脚跟火焰看 */
+    afterimages: false,
     afterimageFromGear: 2,
     afterimageEvery: 3 * F,
     afterimageLifePerGear: 0.06,

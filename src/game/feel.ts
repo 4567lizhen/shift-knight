@@ -41,6 +41,8 @@ export class FeelDirector {
   private readonly debrisPx: Phaser.GameObjects.Particles.ParticleEmitter | null;
   private readonly debrisFrames: number[];
   private readonly dust: Phaser.GameObjects.Particles.ParticleEmitter;
+  /** 血滴：往打击方向喷、往下掉，画在光照图下面（暗处看不清，靠灯照亮） */
+  private readonly bloodDrops: Phaser.GameObjects.Particles.ParticleEmitter;
   /** 墙上齿轮咬合处的火花：往外崩、往下掉，自己发光 */
   private readonly gearSparker: Phaser.GameObjects.Particles.ParticleEmitter;
   /** 背包蒸汽、降档灰烟：画在光照图下面，靠骑士自己的光照亮 */
@@ -102,6 +104,15 @@ export class FeelDirector {
       tint: 0x8a8370,
     }).setDepth(4);
 
+    this.bloodDrops = scene.add.particles(0, 0, 'px', {
+      emitting: false,
+      speed: { min: 80, max: 300 },
+      gravityY: 700,
+      lifespan: { min: 220, max: 420 },
+      scale: { min: 1, max: 2 },
+      alpha: { start: 1, end: 0.6 },
+    }).setDepth(LIGHTING.depth - 1);
+
     this.gearSparker = scene.add.particles(0, 0, 'spark', {
       emitting: false,
       speed: { min: 60, max: 260 },
@@ -161,6 +172,7 @@ export class FeelDirector {
     this.fizzer.timeScale = ts;
     this.steamer.timeScale = ts;
     this.gearSparker.timeScale = ts;
+    this.bloodDrops.timeScale = ts;
     return dt;
   }
 
@@ -276,6 +288,24 @@ export class FeelDirector {
     this.sparks.explode(n, x, y);
   }
 
+  /** 溅血：n 滴，朝 dir 方向 ±spread 度喷（占粒子预算） */
+  bleed(x: number, y: number, dir: number, n: number, color: number, spread = 55): void {
+    const k = this.take(n);
+    if (k <= 0) return;
+    const deg = Phaser.Math.RadToDeg(dir);
+    this.bloodDrops.setConfig({
+      emitting: false,
+      speed: { min: 80, max: 300 },
+      gravityY: 700,
+      lifespan: { min: 220, max: 420 },
+      scale: { min: 1, max: 2 },
+      alpha: { start: 1, end: 0.6 },
+      tint: color,
+      angle: { min: deg - spread, max: deg + spread },
+    });
+    this.bloodDrops.explode(k, x, y);
+  }
+
   /** 齿轮咬合处崩火花（n 颗，占粒子预算） */
   gearSparks(x: number, y: number, n: number): void {
     const k = this.take(n);
@@ -350,7 +380,7 @@ export class FeelDirector {
     const rr = r * s;
     g.fillStyle(0x15130f, 0.45).fillEllipse(lx + Math.cos(dir) * rr * 0.6, ly + Math.sin(dir) * rr * 0.6, rr * 2.4, rr * 1.4);
     g.fillStyle(0x0e0d0b, 0.35).fillCircle(lx, ly, rr * 0.7);
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < FEEL.decals.scraps; i++) {
       const a = dir + Phaser.Math.FloatBetween(-1.2, 1.2);
       const d = Phaser.Math.FloatBetween(rr * 0.5, rr * 2);
       g.fillStyle(i === 0 ? 0x6b7280 : 0x4d5562, 0.9).fillRect(lx + Math.cos(a) * d, ly + Math.sin(a) * d, Math.max(1, 3 * s * 2), Math.max(1, 2 * s * 2));
@@ -375,7 +405,7 @@ export class FeelDirector {
       this.dust.setConfig({ emitting: false, speed: { min: 10, max: 40 }, lifespan: { min: 220, max: 380 }, scale: { start: 0.9, end: 1.8 }, alpha: { start: 0.35, end: 0 }, tint: 0x8a8370, angle: { min: Phaser.Math.RadToDeg(heading) + 150, max: Phaser.Math.RadToDeg(heading) + 210 } });
       this.dust.explode(1, knight.x - Math.cos(heading) * 14, knight.y + 16);
     }
-    if (gear < FEEL.speed.afterimageFromGear) return;
+    if (!FEEL.speed.afterimages || gear < FEEL.speed.afterimageFromGear) return;
     const life = FEEL.speed.afterimageLifePerGear * (gear - FEEL.speed.afterimageFromGear + 1);
     this.ghostT -= dt;
     if (this.ghostT > 0) return;

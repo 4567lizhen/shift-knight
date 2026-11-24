@@ -883,6 +883,10 @@ export class GameScene extends Phaser.Scene {
     g.setPosition(s.x, s.y).setOrigin(s.originX, s.originY).setScale(s.scaleX, s.scaleY).setFlipX(s.flipX).setVisible(s.visible && e.flashT <= 0);
   }
 
+  private bloodColor(e: Enemy): number {
+    return FEEL.blood.colors[e.kind] ?? FEEL.blood.defaultColor;
+  }
+
   /** 命中一个敌人。返回是否打死。 */
   private hitEnemy(e: Enemy, dmg: number, dir: number, knock: number = FEEL.target.knockback): boolean {
     if (!e.active) return false;
@@ -891,6 +895,8 @@ export class GameScene extends Phaser.Scene {
     e.squashT = FEEL.target.squashSec;
     e.jitterT = FEEL.hitstop.kill;
     e.sprite.setTintFill(0xffffff);
+    const B = FEEL.blood;
+    this.feel.bleed(e.x, e.y - e.r * 0.5, dir, Phaser.Math.Between(...B.hit), this.bloodColor(e));
     if (e.kind !== 'boss') {
       const k = e.elite ? knock * 0.3 : knock;
       e.kvx += Math.cos(dir) * k;
@@ -927,6 +933,7 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     this.feel.death(e.x, e.y, e.r, dir, e.elite);
+    this.feel.bleed(e.x, e.y - e.r * 0.5, dir, e.elite ? FEEL.blood.eliteKill : Phaser.Math.Between(...FEEL.blood.kill), this.bloodColor(e), 80);
     if (e.elite) {
       this.feel.bigTrauma(FEEL.trauma.eliteKill);
       this.feel.hitstop('eliteKill', true);
@@ -1367,12 +1374,13 @@ export class GameScene extends Phaser.Scene {
       gg.fillCircle(gx, gy, ARENA.gateWidth * 0.75);
     }
 
-    // 地面预警（洋红 = 危险）
+    // 地面预警（洋红 = 危险）；2026-11-24 整体调淡（FEEL.telegraph）
+    const TG = FEEL.telegraph.alphaMul;
     for (const h of this.hazards) {
       if (h.kind === 'shell') {
         const p = 1 - h.t / h.life;
-        gg.fillStyle(COLORS.danger, 0.12 + 0.25 * p).fillCircle(h.x, h.y, h.r);
-        gg.lineStyle(3, COLORS.danger, 0.9).strokeCircle(h.x, h.y, h.r * p);
+        gg.fillStyle(COLORS.danger, (0.12 + 0.25 * p) * TG).fillCircle(h.x, h.y, h.r);
+        gg.lineStyle(3, COLORS.danger, 0.9 * TG).strokeCircle(h.x, h.y, h.r * p);
       } else {
         gg.fillStyle(COLORS.heat1, 0.25 + 0.1 * Math.sin(this.elapsed * 20)).fillCircle(h.x, h.y, h.r);
       }
@@ -1380,7 +1388,7 @@ export class GameScene extends Phaser.Scene {
     for (const e of this.active) {
       if (!e.active) continue;
       if (e.kind === 'iron_boar' && e.state === 'aim') {
-        gg.lineStyle(e.r * 1.4, COLORS.danger, 0.3);
+        gg.lineStyle(e.r * 1.4, COLORS.danger, 0.3 * TG);
         gg.lineBetween(e.x, e.y, e.x + Math.cos(e.dir) * CHARGER.chargeSpeed * CHARGER.chargeSec, e.y + Math.sin(e.dir) * CHARGER.chargeSpeed * CHARGER.chargeSec);
       }
       if (e.elite) gg.lineStyle(3, COLORS.comicYellow, 0.9).strokeCircle(e.x, e.y, e.r + 6);
@@ -1388,9 +1396,9 @@ export class GameScene extends Phaser.Scene {
     const b = this.boss;
     if (b && b.e.active) {
       if (b.mode === 'aimCone') {
-        this.sector(gg, b.e.x, b.e.y, b.aimDir, BOSS.coneRadius, (BOSS.coneArcDeg / 2) * DEG, COLORS.danger, 0.15 + 0.3 * (1 - b.modeT / BOSS.coneTelegraphSec));
+        this.sector(gg, b.e.x, b.e.y, b.aimDir, BOSS.coneRadius, (BOSS.coneArcDeg / 2) * DEG, COLORS.danger, (0.15 + 0.3 * (1 - b.modeT / BOSS.coneTelegraphSec)) * TG);
       } else if (b.mode === 'aimCharge') {
-        gg.lineStyle(b.e.r * 1.6, COLORS.danger, 0.3);
+        gg.lineStyle(b.e.r * 1.6, COLORS.danger, 0.3 * TG);
         gg.lineBetween(b.e.x, b.e.y, b.e.x + Math.cos(b.aimDir) * BOSS.chargeSpeed * BOSS.chargeSec, b.e.y + Math.sin(b.aimDir) * BOSS.chargeSpeed * BOSS.chargeSec);
       }
     }
@@ -1500,35 +1508,44 @@ export class GameScene extends Phaser.Scene {
     g.fillStyle(f.color, Math.min(1, 1.4 * p)).fillPoints(pts, true);
   }
 
-  /** 像素地砖：tile_px_ground 每帧一种变体，按固定种子随机铺满场地。没有这张图就返回 null，退回旧地面 */
-  private makePixelFloor(): Phaser.Tilemaps.TilemapLayer | null {
+  /**
+   * 像素地砖：GROUND.tileId 每帧一种变体，按固定种子随机铺满场地，烤成一张半分辨率贴图（1 格 = 1 个美术像素）。
+   * 每一行整体错开 16 的倍数个美术像素（像砌砖），竖缝上下不对齐。没有这张图就返回 null，退回旧地面
+   */
+  private makePixelFloor(): Phaser.GameObjects.RenderTexture | null {
     if (!this.textures.exists(GROUND.tileId)) return null;
     const t = ART.get(GROUND.tileId)?.frameWidth ?? GROUND.tileSize;
-    const size = t * PIXEL.scale;
+    const s = PIXEL.scale;
+    const size = t * s;
     const half = ARENA.radius + size;
     const x0 = Math.floor((WORLD.cx - half) / size) * size;
     const y0 = Math.floor((WORLD.cy - half) / size) * size;
     const cols = Math.ceil((WORLD.cx + half - x0) / size);
     const rows = Math.ceil((WORLD.cy + half - y0) / size);
-    const map = this.make.tilemap({ tileWidth: t, tileHeight: t, width: cols, height: rows });
-    const ts = map.addTilesetImage(GROUND.tileId, GROUND.tileId, t, t, 0, 0);
-    const layer = ts ? map.createBlankLayer('floor', ts, x0, y0) : null;
-    if (!ts || !layer) return null;
-    const n = Math.max(1, ts.total);
+    const n = Math.max(1, this.textures.get(GROUND.tileId).frameTotal - 1);
+    const rt = this.add.renderTexture(x0, y0, cols * t, rows * t).setOrigin(0).setScale(s).setDepth(-10);
     const rng = new Rng(GROUND.seed);
     const total = GROUND.baseWeight + (n - 1);
+    rt.beginDraw();
     for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
+      const shift = GROUND.rowShiftArt > 0 ? GROUND.rowShiftArt * Math.floor(rng.next() * GROUND.rowShiftSteps) : 0;
+      // 往右错开后左边会空出一截：多铺一块补上
+      for (let c = shift > 0 ? -1 : 0; c < cols; c++) {
         const k = rng.next() * total;
         const i = k < GROUND.baseWeight ? 0 : Math.min(n - 1, 1 + Math.floor(k - GROUND.baseWeight));
-        const tile = layer.putTileAt(ts.firstgid + i, c, r);
-        if (GROUND.flip) {
-          tile.flipX = rng.next() < 0.5;
-          tile.flipY = rng.next() < 0.5;
-        }
+        const fx = GROUND.flip && rng.next() < 0.5;
+        const fy = GROUND.flip && rng.next() < 0.5;
+        rt.stamp(GROUND.tileId, i, c * t + shift + (fx ? t : 0), r * t + (fy ? t : 0), {
+          originX: 0,
+          originY: 0,
+          scaleX: fx ? -1 : 1,
+          scaleY: fy ? -1 : 1,
+          skipBatch: true,
+        });
       }
     }
-    return layer.setScale(PIXEL.scale).setDepth(-10);
+    rt.endDraw();
+    return rt;
   }
 
   /** 地面零碎：decal_px_ 开头的图平贴在地上（不排前后），随机翻转，避开腐蚀液。没有这类图就什么都不做 */
@@ -1620,7 +1637,7 @@ export class GameScene extends Phaser.Scene {
       L.add(WORLD.cx + Math.cos(a) * d, WORLD.cy + Math.sin(a) * d, LIGHTING.gate.radius, s.queue[0]?.id === 'boss' ? COLORS.danger : COLORS.toxic, LIGHTING.gate.intensity * s.glow);
     }
     for (const h of this.hazards) {
-      if (h.kind === 'shell') L.add(h.x, h.y, h.r * LIGHTING.shell.radiusMul, COLORS.danger, LIGHTING.shell.intensity * (1 - h.t / h.life));
+      if (h.kind === 'shell') L.add(h.x, h.y, h.r * LIGHTING.shell.radiusMul, COLORS.danger, LIGHTING.shell.intensity * FEEL.telegraph.lightMul * (1 - h.t / h.life));
       else L.add(h.x, h.y, h.r * LIGHTING.burn.radiusMul, COLORS.heat1, LIGHTING.burn.intensity);
     }
     if (this.overheatFlashT > 0) {

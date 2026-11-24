@@ -47,6 +47,8 @@ export class FeelDirector {
   private readonly gearSparker: Phaser.GameObjects.Particles.ParticleEmitter;
   /** 背包蒸汽、降档灰烟：画在光照图下面，靠骑士自己的光照亮 */
   private readonly steamer: Phaser.GameObjects.Particles.ParticleEmitter;
+  /** 野猪冲锋扬起的烟尘：往身后散开、慢慢胀大变淡 */
+  private readonly dustCloud: Phaser.GameObjects.Particles.ParticleEmitter;
   /** 腐蚀液冒的绿烟：画在光照图上面，自己发光 */
   private readonly fizzer: Phaser.GameObjects.Particles.ParticleEmitter;
   private readonly markG: Phaser.GameObjects.Graphics;
@@ -142,6 +144,15 @@ export class FeelDirector {
       tint: 0xd8d4cc,
     }).setDepth(LIGHTING.depth - 0.5);
 
+    this.dustCloud = scene.add.particles(0, 0, 'spark', {
+      emitting: false,
+      speed: { min: 20, max: 70 },
+      lifespan: { min: 450, max: 850 },
+      scale: { start: 1.2, end: 3.2 },
+      alpha: { start: FEEL.chargeDust.alpha, end: 0 },
+      tint: FEEL.chargeDust.tint,
+    }).setDepth(LIGHTING.depth - 1);
+
     this.fizzer = scene.add.particles(0, 0, 'spark', {
       emitting: false,
       speed: { min: 20, max: 70 },
@@ -161,6 +172,8 @@ export class FeelDirector {
     this.particleLayers.push(
       new PixelLayer(scene, this.dust, 4),
       new PixelLayer(scene, [this.bloodDrops, this.steamer], LIGHTING.depth - 1),
+      // 冲锋烟尘画在光照图上面：A3 里烟尘在暗处也看得清（不发光，只是不被压暗）
+      new PixelLayer(scene, this.dustCloud, LIGHTING.depth + 0.3),
       this.glowLayer,
       new PixelLayer(scene, this.debrisPx ? [this.debris, this.debrisPx] : [this.debris], 24),
       new PixelLayer(scene, this.sparks, 26).setBlendMode(ADD),
@@ -188,6 +201,7 @@ export class FeelDirector {
     this.dust.timeScale = ts;
     this.fizzer.timeScale = ts;
     this.steamer.timeScale = ts;
+    this.dustCloud.timeScale = ts;
     this.gearSparker.timeScale = ts;
     this.bloodDrops.timeScale = ts;
     return dt;
@@ -333,6 +347,23 @@ export class FeelDirector {
   steam(x: number, y: number, n: number, spread = 5): void {
     const k = this.take(n);
     for (let i = 0; i < k; i++) this.steamer.emitParticleAt(x + (Math.random() * 2 - 1) * spread, y + (Math.random() * 2 - 1) * spread, 1);
+  }
+
+  /** 冲锋烟尘：在 (x, y) 往 dir 的反方向散开 n 团（占粒子预算） */
+  chargeDust(x: number, y: number, dir: number, n: number): void {
+    const k = this.take(n);
+    if (k <= 0) return;
+    const back = Phaser.Math.RadToDeg(dir) + 180;
+    this.dustCloud.setConfig({
+      emitting: false,
+      speed: { min: 20, max: 70 },
+      lifespan: { min: 450, max: 850 },
+      scale: { start: 1.2, end: 3.2 },
+      alpha: { start: FEEL.chargeDust.alpha, end: 0 },
+      tint: FEEL.chargeDust.tint,
+      angle: { min: back - 50, max: back + 50 },
+    });
+    this.dustCloud.explode(k, x, y);
   }
 
   /** 小火花：往上半圈崩（过热预警、锁档解除） */

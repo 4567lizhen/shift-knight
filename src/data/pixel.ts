@@ -138,7 +138,7 @@ export const ACID_LOOK = {
   coreScale: 0.45,
   glintColor: 0xc8ff9e,
   /** 一摊发一盏绿光：半径 = 外接圆 × radiusMul，亮度带一点慢慢的起伏 */
-  light: { radiusMul: 1.6, intensity: 0.55, flicker: 0.15, flickerHz: 0.35 },
+  light: { radiusMul: 2, intensity: 0.8, flicker: 0.15, flickerHz: 0.35 },
   /** 冒泡：每摊每隔这么多秒冒一个，泡的半径 */
   bubbleEverySec: [0.35, 1.1] as [number, number],
   bubbleRadius: [5, 12] as [number, number],
@@ -170,7 +170,7 @@ export const ATMOSPHERE = {
     ],
   },
   /** 暗角：边缘最暗处的不透明度，inner = 从中心多大范围开始变暗（相对半屏高） */
-  vignette: { enabled: true, strength: 0.6, inner: 0.55 },
+  vignette: { enabled: true, strength: 0.95, inner: 0.45 },
 } as const;
 
 /**
@@ -183,16 +183,17 @@ export const LIGHTING = {
   /**
    * 环境色：越暗越有氛围，但小怪和地面预警要看得清。
    * 2026-11-24 Jacky：「整体环境压暗」，第一关是昏暗地牢。从 0x8c8095（约 55% 亮）压到约 28%（0x444650）。
-   * 同天第二次：「继续压暗场景的整体亮度，让整个场景的照明由实时光源提供」，再压到约 17%（假设，等第二版目标画面再对）
+   * 同天第二次：「继续压暗场景的整体亮度，让整个场景的照明由实时光源提供」，再压到约 17%。
+   * 风格定稿 A3（2026-11-24）：对比度更高，暗处接近黑、光源更亮更饱和，压到约 15%；骑士的光改橙、更亮，绿液和出入口的光更大更亮，暗角更深（对着 A3 量过亮度分布，假设）
    */
-  ambient: 0x2a2a33,
+  ambient: 0x26262f,
   depth: 15,
   /** offsetY：光心离骑士脚底多高（屏幕像素，负数朝上） */
   /** 2026-11-24 按目标画面 A：骑士的光更暖、更弱（原来 300 / 0xffe2b0 / 0.9，看着像打了一盏白灯）。环境光再压暗后半径放回 300、亮度 0.7，骑士身边还看得清 */
-  knight: { radius: 300, color: 0xffc890, intensity: 0.7, offsetY: -30 },
+  knight: { radius: 300, color: 0xffa860, intensity: 0.85, offsetY: -30 },
   /** 骑士身上的热量光：半径和亮度随热量变大，颜色跟热量色 */
   heat: { radiusMin: 90, radiusMax: 220, intensityMin: 0.25, intensityMax: 0.9, offsetY: -44 },
-  gate: { radius: 260, intensity: 0.9 },
+  gate: { radius: 300, intensity: 1 },
   shell: { radiusMul: 1.6, intensity: 0.8 },
   burn: { radiusMul: 1.3, intensity: 0.6 },
   /** 过热爆炸的闪光，按剩余时间衰减 */

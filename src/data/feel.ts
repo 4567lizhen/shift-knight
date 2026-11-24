@@ -110,8 +110,14 @@ export const FEEL = {
     /** 其余的怪（假设）：暗红 */
     defaultColor: 0x8f1c1c,
   },
-  /** 敌人攻击预警（洋红）的透明度倍率。2026-11-24 Jacky：「怪物的攻击预览可以再淡一些」 */
-  telegraph: { alphaMul: 0.55, lightMul: 0.5 },
+  /**
+   * 敌人攻击预警（洋红）。2026-11-24 Jacky：「怪物的攻击预览可以再淡一些」→ 透明度 × alphaMul、预警光 × lightMul。
+   * 风格定稿 A3：预警画成虚线——炮弹落点是虚线圈（里面一圈细实线随时间长大，表示快落了），野猪冲锋是虚线箭头。
+   * dash / gap 是屏幕像素（会落在美术像素格上），width 是线宽。数是假设。
+   */
+  telegraph: { alphaMul: 0.55, lightMul: 0.5, dash: 12, gap: 8, width: 4, arrowHead: 22 },
+  /** 野猪冲锋时脚下扬起的烟尘（Jacky 看 A3 时点名说好）：每秒几团、团的颜色 */
+  chargeDust: { perSec: 40, tint: 0x9c958a, alpha: 0.4 },
   speed: {
     /**
      * 2 档起出残影，档位越高残影越多（2026-11-24：去掉档位格以后，档位靠脚跟火焰和残影数看出来）。

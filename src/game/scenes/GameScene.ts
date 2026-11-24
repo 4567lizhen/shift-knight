@@ -65,6 +65,8 @@ interface Enemy {
   baseTex: string;
   /** 发光件（<图编号>_glow），没有发光图的怪是 null */
   glow: Phaser.GameObjects.Image | null;
+  /** 冲锋烟尘的累计（每秒 n 团 → 每帧整数团） */
+  dustT: number;
   /** 当前动作图还要保持几秒；到 0 换回走路图 */
   actionT: number;
   /** 卡帧期间受击抖动剩余时间（真实秒） */
@@ -648,7 +650,7 @@ export class GameScene extends Phaser.Scene {
       e = {
         x, y, r: 10, kind: id, spec: null, sprite, hp: 1, maxHp: 1, active: true, elite, speed: 0, contact: 0, energy: 0,
         kvx: 0, kvy: 0, state: 'walk', stateT: 0, dir: 0, phase: 0, fireT: 0, flashT: 0, dashHit: -1, baseScale: 1,
-        entering: false, enterDir: 0, squashT: 0, jitterT: 0, actionT: 0, baseTex: tex, glow: null,
+        entering: false, enterDir: 0, squashT: 0, jitterT: 0, actionT: 0, baseTex: tex, glow: null, dustT: 0,
       };
       this.enemies.push(e);
     }
@@ -677,6 +679,7 @@ export class GameScene extends Phaser.Scene {
     e.squashT = 0;
     e.jitterT = 0;
     e.actionT = 0;
+    e.dustT = 0;
     e.baseTex = tex;
     e.sprite.anims.timeScale = 1;
     e.sprite.setTexture(tex).setVisible(true).setActive(true).clearTint();
@@ -761,6 +764,11 @@ export class GameScene extends Phaser.Scene {
           } else if (e.state === 'charge') {
             vx = Math.cos(e.dir) * CHARGER.chargeSpeed;
             vy = Math.sin(e.dir) * CHARGER.chargeSpeed;
+            // 冲锋烟尘：从后脚往身后散
+            e.dustT += FEEL.chargeDust.perSec * dt;
+            const puffs = Math.floor(e.dustT);
+            e.dustT -= puffs;
+            if (puffs > 0) this.feel.chargeDust(e.x - Math.cos(e.dir) * e.r * 0.6, e.y + e.r * 0.3, e.dir, puffs);
             if (e.stateT <= 0) {
               e.state = 'recover';
               e.stateT = CHARGER.recoverSec;
@@ -1393,8 +1401,9 @@ export class GameScene extends Phaser.Scene {
     for (const h of this.hazards) {
       if (h.kind === 'shell') {
         const p = 1 - h.t / h.life;
-        gg.fillStyle(COLORS.danger, (0.12 + 0.25 * p) * TG).fillCircle(h.x, h.y, h.r);
-        gg.lineStyle(3, COLORS.danger, 0.9 * TG).strokeCircle(h.x, h.y, h.r * p);
+        // A3：虚线圈 + 里面一圈细实线随时间长大
+        this.dashedCircle(gg, h.x, h.y, h.r, COLORS.danger, (0.55 + 0.45 * p) * TG);
+        gg.lineStyle(2, COLORS.danger, 0.7 * TG).strokeCircle(h.x, h.y, Math.max(2, h.r * p));
       } else {
         gg.fillStyle(COLORS.heat1, 0.25 + 0.1 * Math.sin(this.elapsed * 20)).fillCircle(h.x, h.y, h.r);
       }
@@ -1402,8 +1411,9 @@ export class GameScene extends Phaser.Scene {
     for (const e of this.active) {
       if (!e.active) continue;
       if (e.kind === 'iron_boar' && e.state === 'aim') {
-        gg.lineStyle(e.r * 1.4, COLORS.danger, 0.3 * TG);
-        gg.lineBetween(e.x, e.y, e.x + Math.cos(e.dir) * CHARGER.chargeSpeed * CHARGER.chargeSec, e.y + Math.sin(e.dir) * CHARGER.chargeSpeed * CHARGER.chargeSec);
+        // A3：虚线箭头
+        const len = CHARGER.chargeSpeed * CHARGER.chargeSec;
+        this.dashedArrow(gg, e.x, e.y, e.dir, len, COLORS.danger, 0.9 * TG);
       }
       if (e.elite) gg.lineStyle(3, COLORS.comicYellow, 0.9).strokeCircle(e.x, e.y, e.r + 6);
     }
@@ -1412,8 +1422,7 @@ export class GameScene extends Phaser.Scene {
       if (b.mode === 'aimCone') {
         this.sector(gg, b.e.x, b.e.y, b.aimDir, BOSS.coneRadius, (BOSS.coneArcDeg / 2) * DEG, COLORS.danger, (0.15 + 0.3 * (1 - b.modeT / BOSS.coneTelegraphSec)) * TG);
       } else if (b.mode === 'aimCharge') {
-        gg.lineStyle(b.e.r * 1.6, COLORS.danger, 0.3 * TG);
-        gg.lineBetween(b.e.x, b.e.y, b.e.x + Math.cos(b.aimDir) * BOSS.chargeSpeed * BOSS.chargeSec, b.e.y + Math.sin(b.aimDir) * BOSS.chargeSpeed * BOSS.chargeSec);
+        this.dashedArrow(gg, b.e.x, b.e.y, b.aimDir, BOSS.chargeSpeed * BOSS.chargeSec, COLORS.danger, 0.9 * TG, 2);
       }
     }
 
@@ -1824,6 +1833,38 @@ export class GameScene extends Phaser.Scene {
         wall.lineStyle(5, COLORS.outline, 1).strokeCircle(px, py, T * 0.62);
       }
     }
+  }
+
+  /** 虚线圈（预警用，画在半分辨率图层上，段落在美术像素格上） */
+  private dashedCircle(g: Phaser.GameObjects.Graphics, x: number, y: number, r: number, color: number, alpha: number): void {
+    const T = FEEL.telegraph;
+    const n = Math.max(6, Math.round((TAU * r) / (T.dash + T.gap)));
+    const seg = TAU / n;
+    const on = seg * (T.dash / (T.dash + T.gap));
+    g.lineStyle(T.width, color, alpha);
+    for (let i = 0; i < n; i++) {
+      g.beginPath();
+      g.arc(x, y, r, i * seg, i * seg + on, false);
+      g.strokePath();
+    }
+  }
+
+  /** 虚线箭头：从 (x, y) 朝 dir 画 len 长，末端一个实心箭头。wide = 线宽倍数（BOSS 用 2） */
+  private dashedArrow(g: Phaser.GameObjects.Graphics, x: number, y: number, dir: number, len: number, color: number, alpha: number, wide = 1): void {
+    const T = FEEL.telegraph;
+    const cx = Math.cos(dir);
+    const cy = Math.sin(dir);
+    const head = T.arrowHead * wide;
+    g.lineStyle(T.width * wide, color, alpha);
+    for (let d = 0; d < len - head; d += T.dash + T.gap) {
+      const d1 = Math.min(d + T.dash, len - head);
+      g.lineBetween(x + cx * d, y + cy * d, x + cx * d1, y + cy * d1);
+    }
+    const tx = x + cx * len;
+    const ty = y + cy * len;
+    const bx = tx - cx * head;
+    const by = ty - cy * head;
+    g.fillStyle(color, alpha).fillTriangle(tx, ty, bx - cy * head * 0.6, by + cx * head * 0.6, bx + cy * head * 0.6, by - cx * head * 0.6);
   }
 
   private sector(g: Phaser.GameObjects.Graphics, x: number, y: number, dir: number, r: number, half: number, color: number, alpha: number): void {

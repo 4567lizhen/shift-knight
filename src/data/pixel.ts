@@ -36,26 +36,33 @@ export const WALL = {
   gatePosts: false,
 } as const;
 
-/** 地砖：tile_px_ground 是一张精灵条，每帧一种变体，随机铺 */
+/**
+ * 地砖：一张精灵条，每帧一种变体，随机铺。
+ * 2026-11-24 换成地牢石板 tile_px_dungeon_floor（12 种 64×64，每格随机挑一种，平均分配）。
+ * 美术会话说**不要翻转**：石缝只画在每块的右边和下边，翻了会双缝或没缝。旧的 tile_px_ground 留在 manifest 里没删。
+ */
 export const GROUND = {
-  tileId: 'tile_px_ground',
-  /** 帧大小以 manifest 的 frameWidth 为准；这个只是没写时的退路（地牢版是 64） */
-  tileSize: 32,
+  tileId: 'tile_px_dungeon_floor',
+  /** 帧大小以 manifest 的 frameWidth 为准；这个只是没写时的退路 */
+  tileSize: 64,
   seed: 11,
-  /** 第 0 帧（最素的那块）的权重，其余每种 1 */
-  baseWeight: 4,
-  /** 每块随机水平 / 垂直翻转，打破重复（地牢版石板，美术会话 2026-11-24 说翻转没问题） */
-  flip: true,
+  /** 第 0 帧的权重，其余每种 1（旧地砖第 0 帧最素，给 4；地牢石板平均分配，给 1） */
+  baseWeight: 1,
+  /** 每块随机水平 / 垂直翻转。地牢石板不能翻（见上） */
+  flip: false,
 } as const;
 
 /**
  * 地面零碎：manifest 里 decal_px_ 开头的图（碎石、废铁、苔藓斑、排水格……），平贴在地上，
- * 在所有站立的东西下面、不排前后，随机翻转，同一张可以撒很多次。避开腐蚀液。数量是假设。
+ * 在所有站立的东西下面、不排前后，随机翻转，同一张撒很多次。避开腐蚀液。
+ * 每种撒几张 = counts 里写的，没写就 countEach（数量是假设）。
  */
 export const DECALS = {
   prefix: 'decal_px_',
   seed: 13,
-  count: 140,
+  countEach: 25,
+  /** 排水格这种显眼的少放 */
+  counts: { decal_px_drain: 8 } as Record<string, number>,
   minGap: 70,
   /** 只撒在离圆心 [0, 外] × 场地半径 以内 */
   outer: 0.95,

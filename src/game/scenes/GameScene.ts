@@ -1510,15 +1510,21 @@ export class GameScene extends Phaser.Scene {
     const placed: { x: number; y: number }[] = [];
     const gap2 = DECALS.minGap * DECALS.minGap;
     const R = ARENA.radius * DECALS.outer;
-    for (let tries = 0; placed.length < DECALS.count && tries < DECALS.count * 30; tries++) {
+    // 每种要撒几张，排成一个袋子，按顺序取
+    const bag = ids.flatMap((id) => Array<string>(DECALS.counts[id] ?? DECALS.countEach).fill(id));
+    for (let i = bag.length - 1; i > 0; i--) {
+      const j = Math.floor(rng.next() * (i + 1));
+      [bag[i], bag[j]] = [bag[j], bag[i]];
+    }
+    for (let tries = 0; placed.length < bag.length && tries < bag.length * 30; tries++) {
       const a = rng.range(0, TAU);
       const rr = R * Math.sqrt(rng.next());
       const x = snap(WORLD.cx + Math.cos(a) * rr);
       const y = snap(WORLD.cy + Math.sin(a) * rr);
       if (placed.some((p) => (p.x - x) ** 2 + (p.y - y) ** 2 < gap2)) continue;
       if (this.acid.some((p) => Math.hypot(p.x - x, p.y - y) < p.reach + DECALS.acidClear)) continue;
+      const id = bag[placed.length];
       placed.push({ x, y });
-      const id = ids[Math.floor(rng.next() * ids.length)];
       this.add.image(x, y, id).setScale(displayScale(this, id)).setFlip(rng.next() < 0.5, rng.next() < 0.5).setDepth(DECALS.depth);
     }
   }

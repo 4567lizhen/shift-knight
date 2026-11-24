@@ -7,6 +7,7 @@
 只读本地文件，不联网。
 """
 import json
+import math
 import random
 import sys
 import time
@@ -160,6 +161,96 @@ def cmd_floor(size=2880, seed=11):
     return p
 
 
+R_FOOT = 1403            # 墙脚半径（美术像素）
+GATE_ANGLES = (-90, -30, -150, 30, 90, 150)
+
+
+def decorate_edge(floor, sid, size, seed, acid_mask, lay, band=18):
+    """墙和地的衔接（Jacky：「让这个墙和地面衔接的这个部分更加自然」）：沿墙脚一圈往里 band 像素——
+    越靠墙越潮（压暗）、墙根长苔藓、散着碎石子（亮一点的小块 + 右下一个暗像素当影子）、隔一段一小摊积水（顺着石头的形状，
+    暗、上沿一条亮边）；正北出口脚下，绿色污泥顺着石缝渗开一片（只是染色，不伤人）。floor 原地改，返回积水遮罩（RGBA）。"""
+    rnd = random.Random(seed + 100)
+    nrng = np.random.default_rng(seed + 100)
+    c0 = size // 2
+    yy, xx = np.mgrid[0:size, 0:size]
+    wx, wy = xx - c0, yy - c0
+    r = np.sqrt(wx.astype(np.float32) ** 2 + wy.astype(np.float32) ** 2)
+    dist = R_FOOT - r
+    zone = (dist >= -2) & (dist < band)
+    ang = np.degrees(np.arctan2(wy, wx))
+    joint = sid < 0
+    noise = S.value_noise(size, size, 7, rnd)
+    # 1) 潮：越靠墙越暗，带一点斑驳
+    f = np.clip(dist / band, 0, 1)
+    damp = zone & (noise > 0.25 + 0.5 * f)
+    floor[damp, :3] = (floor[damp, :3].astype(np.float32) * (0.62 + 0.3 * f[damp, None])).astype(np.uint8)
+    # 2) 苔藓：墙根 8 像素以内，石头上一撮一撮，缝里更多
+    moss = S.rgb_arr(S.MOSS)
+    mk = zone & (dist < 9) & (noise > 0.55) & (nrng.random((size, size)) < np.where(joint, 0.7, 0.35) * (1 - dist / 9).clip(0, 1))
+    floor[mk, :3] = moss[(nrng.random(int(mk.sum())) < 0.45).astype(int)]
+    # 3) 积水：沿墙每隔一段，挑墙根附近几块石头灌成一小摊（避开出入口和毒液）
+    water = np.zeros((size, size), bool)
+    circ = 2 * math.pi * R_FOOT
+    n = int(circ / 210)
+    for i in range(n):
+        a = 360 * i / n + rnd.uniform(-8, 8) - 180
+        if any(abs(((a - g) + 180) % 360 - 180) < 6 for g in GATE_ANGLES):
+            continue
+        if rnd.random() < 0.35:
+            continue
+        rr = R_FOOT - rnd.uniform(6, 12)
+        px, py = c0 + rr * math.cos(math.radians(a)), c0 + rr * math.sin(math.radians(a))
+        rx, ry = rnd.uniform(10, 22), rnd.uniform(5, 9)
+        x0, x1 = int(px - rx - 2), int(px + rx + 3)
+        y0, y1 = int(py - ry - 2), int(py + ry + 3)
+        sub_s = sid[y0:y1, x0:x1]
+        sy, sx = np.mgrid[y0:y1, x0:x1]
+        ell = ((sx - px) / rx) ** 2 + ((sy - py) / ry) ** 2 < 1
+        m = np.zeros(ell.shape, bool)
+        for k in np.unique(sub_s[(sub_s >= 0) & ell]):
+            st = sub_s == k
+            ys, xs2 = np.nonzero(st)
+            if ell[int(ys.mean()), int(xs2.mean())]:
+                m |= st
+        m = cv2.morphologyEx(m.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8)).astype(bool)
+        m &= ~acid_mask[y0:y1, x0:x1]
+        water[y0:y1, x0:x1] |= m
+    wl = S.rgb_arr(['#1e1517', '#33231f', '#3d3a3a', '#4e4a40'])
+    L = floor[..., :3].astype(np.float32) @ np.array([.299, .587, .114], np.float32)
+    lv = np.clip(((L - 40) / 60 * 3).astype(int), 0, 3)
+    floor[water, :3] = wl[lv[water]]
+    er = cv2.erode(water.astype(np.uint8), np.ones((3, 3), np.uint8)).astype(bool)
+    top_edge = water & ~er & np.roll(~water, 1, axis=0)
+    floor[top_edge, :3] = S.rgb_arr(['#75706b'])[0]
+    # 4) 碎石子：沿墙撒，越靠墙越密
+    light = S.rgb_arr(['#7f7766', '#96908a', '#655f52'])
+    ink = S.rgb_arr(['#1e1517'])[0]
+    for _ in range(int(circ / 4)):
+        a = rnd.uniform(-math.pi, math.pi)
+        d = min(rnd.expovariate(1 / 4.5), band - 1)
+        rr = R_FOOT - 1 - d
+        px, py = int(round(c0 + rr * math.cos(a))), int(round(c0 + rr * math.sin(a)))
+        if water[py, px] or acid_mask[py, px]:
+            continue
+        sz = rnd.choice((1, 1, 2, 2, 3))
+        col = light[rnd.randrange(3)]
+        floor[py:py + sz, px:px + sz, :3] = col
+        floor[py + sz, px + 1:px + sz + 1, :3] = ink
+    # 5) 正北出口脚下：绿色污泥顺着石缝渗开（只染色）
+    acid = S.rgb_arr(S.ACID)
+    ox, oy = c0, c0 - R_FOOT
+    d2 = np.sqrt((xx - ox) ** 2 / 1.0 + ((yy - oy) * 1.8) ** 2)
+    seep = (d2 < 46) & (yy >= oy - 2) & (r <= R_FOOT + 1)
+    js = seep & joint & (nrng.random((size, size)) < (1 - d2 / 46).clip(0, 1) * 1.3)
+    floor[js, :3] = acid[np.where(d2[js] < 18, 3, 2)]
+    ss = seep & ~joint & (d2 < 30) & (nrng.random((size, size)) < 0.5)
+    floor[ss, :3] = (floor[ss, :3].astype(np.float32) * np.array([0.6, 0.85, 0.55])).astype(np.uint8)
+    out = np.zeros((size, size, 4), np.uint8)
+    out[water] = [40, 60, 70, 255]
+    print('积水像素', int(water.sum()))
+    return out
+
+
 def cmd_acid(layout_path, size=2880, seed=11):
     """按主线的池子表（tools/acid_layout.json，美术像素、原点在场地圆心）把毒液灌进石缝：
     一块石头整块落在这个池子的椭圆们里才算淹了，再把淹了的石头之间的缝闭合进去，所以边缘顺着石缝走，而且严格在池子范围里。
@@ -203,7 +294,13 @@ def cmd_acid(layout_path, size=2880, seed=11):
         wet = ~m & np.any(a[..., :3] != crop[..., :3], axis=-1)    # 岸边浸湿压暗的那圈画回地面
         crop[wet] = a[wet]
         total += int(m.sum())
+    water = decorate_edge(floor, sid, size, seed, acid_rgba[..., 3] > 0, lay)
     ART = S.ART / 'tiles' / 'px'
+    Image.fromarray(water, 'RGBA').save(ART / 'water_full.png', optimize=True)
+    EX.upsert([{'id': 'water_px_full', 'type': 'image', 'path': 'art/tiles/px/water_full.png', 'displayHeight': size * 2,
+                'origin': [0.5, 0.5], 'pixelArt': True, 'status': 'sample',
+                'note': f'墙脚积水的遮罩（{size}×{size}，和地面同对齐）：不透明的像素是积水（已经画进地面图了，这张只给代码做倒影 / 波纹用），'
+                        '不伤人。'}])
     Image.fromarray(acid_rgba, 'RGBA').save(ART / 'acid_full.png', optimize=True)
     Image.fromarray(floor, 'RGBA').convert('RGB').quantize(colors=64, method=Image.Quantize.MEDIANCUT,
                                                             dither=Image.Dither.NONE).save(ART / 'floor_full.png', optimize=True)

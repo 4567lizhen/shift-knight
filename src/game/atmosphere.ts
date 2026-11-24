@@ -25,7 +25,7 @@ export class Atmosphere {
     if (F.enabled) {
       F.layers.forEach((L, i) => {
         const key = `fog_noise_${i}`;
-        makeFogTexture(scene, key, F.textureSize, L.seed);
+        makeFogTexture(scene, key, F.textureSize, L.seed, F.threshold);
         const sprite = scene.add.tileSprite(0, 0, width, height, key)
           .setOrigin(0)
           .setScrollFactor(0)
@@ -98,7 +98,7 @@ export class Atmosphere {
 }
 
 /** 可平铺的雾：三层环绕的值噪声叠起来，白色 + 透明度 */
-function makeFogTexture(scene: Phaser.Scene, key: string, size: number, seed: number): void {
+function makeFogTexture(scene: Phaser.Scene, key: string, size: number, seed: number, threshold: number): void {
   if (scene.textures.exists(key)) return;
   const tex = scene.textures.createCanvas(key, size, size);
   if (!tex) return;
@@ -126,7 +126,7 @@ function makeFogTexture(scene: Phaser.Scene, key: string, size: number, seed: nu
         const b = at(x0, y0 + 1) + (at(x0 + 1, y0 + 1) - at(x0, y0 + 1)) * tx;
         v += (a + (b - a) * ty) * o.w;
       }
-      const alpha = Math.pow(Phaser.Math.Clamp((v - 0.3) / 0.5, 0, 1), 1.6);
+      const alpha = Math.pow(Phaser.Math.Clamp((v - threshold) / (0.8 - threshold), 0, 1), 1.6);
       const k = (y * size + x) * 4;
       img.data[k] = 255;
       img.data[k + 1] = 255;

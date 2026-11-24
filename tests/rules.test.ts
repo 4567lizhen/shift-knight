@@ -11,7 +11,7 @@ import { UpgradeBook, UPGRADES } from '../src/rules/upgrades';
 import { Rng } from '../src/rules/rng';
 import { SpatialGrid } from '../src/rules/spatialGrid';
 import { SpawnDirector } from '../src/rules/spawn';
-import { Corrosion, acidAt, acidSpans, inAcid, layoutAcid, type AcidLayout } from '../src/rules/acid';
+import { Corrosion, acidAt, acidSpans, inAcid, layoutAcid, maskAt, maskInset, maskSpans, type AcidLayout, type AlphaMask } from '../src/rules/acid';
 
 function run(dt: Drivetrain, seconds: number, step = 1 / 60) {
   const events = [];
@@ -401,6 +401,22 @@ describe('腐蚀液', () => {
     expect(acidSpans(p, 60)).toEqual([]);
     const apart = { x: 0, y: 0, reach: 400, blobs: [{ x: 0, y: 0, rx: 50, ry: 50 }, { x: 300, y: 0, rx: 50, ry: 50 }] };
     expect(acidSpans(apart, 0)).toEqual([[-50, 50], [250, 350]]);
+  });
+
+  it('按图算的液体：取点、擦边、按行取范围', () => {
+    // 8×4 的图，左上角在世界 (100, 200)，每格 2 世界像素；第 1、2 行第 2–5 格是液体
+    const data = new Uint8Array(32);
+    for (const j of [1, 2]) for (let i = 2; i <= 5; i++) data[j * 8 + i] = 255;
+    data[1 * 8 + 3] = 100; // 不到 128，不算
+    const m: AlphaMask = { w: 8, h: 4, data, x0: 100, y0: 200, scale: 2 };
+    expect(maskAt(m, 105, 203)).toBe(true); // 格子 (2,1)
+    expect(maskAt(m, 107, 203)).toBe(false); // 格子 (3,1) 透明度 100
+    expect(maskAt(m, 99, 203)).toBe(false); // 图外
+    expect(maskSpans(m, 203, 100, 116)).toEqual([[104, 106], [108, 112]]);
+    expect(maskSpans(m, 205, 100, 116)).toEqual([[104, 112]]);
+    expect(maskSpans(m, 201, 100, 116)).toEqual([]);
+    expect(maskInset(m, 109, 205, 0)).toBe(true);
+    expect(maskInset(m, 109, 205, 4)).toBe(false); // 往上走出液体
   });
 
   it('站在里面按秒掉血，踩进去只报一次', () => {

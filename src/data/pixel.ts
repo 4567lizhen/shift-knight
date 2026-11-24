@@ -46,6 +46,21 @@ export const HIGH_WALL = {
   fullId: 'wall_px_full',
   fullArcRadiusArt: 1403,
   fullCenterCol: 1351,
+  /**
+   * 砌进墙里的齿轮（2026-11-24 Jacky 点头的样张 2，美术会话给的接法）：每组一张「床」（拱石 + 齿槽，锚点 = 大齿轮轴心）、
+   * 一个大齿轮、一个中齿轮（倒着播，齿正好咬合），都竖直贴、不跟墙的列错开。
+   * 按墙脚弧长 s（美术像素，正北 0）放，大齿轮轴心比墙脚高 lift；火花在两轴连线上、离大齿轮轴心 sparkR 的地方。
+   */
+  gearGroups: [
+    { s: -640, bed: 'wall_px_gearbed_l' },
+    { s: -215, bed: 'wall_px_gearbed_l' },
+    { s: 215, bed: 'wall_px_gearbed_r' },
+    { s: 640, bed: 'wall_px_gearbed_r' },
+  ] as readonly { s: number; bed: string }[],
+  gearBigId: 'mach_px_gear_solid_huge',
+  gearMidId: 'mach_px_gear_solid_mid',
+  gearLiftArt: 92,
+  gearSparkArt: 79,
   faceId: 'wall_px_high',
   /**
    * 从正上方往两边多少度以内用高墙。72° 时 −30° / −150° 两个出入口那里墙太陡、只剩一条窄柱（美术会话截图看的），
@@ -58,6 +73,8 @@ export const HIGH_WALL = {
   frameWeights: [2, 1, 1] as readonly number[],
   /** 相邻两段最多往下错开多少屏幕像素；太陡的地方段距自动变窄，段和段叠一点 */
   maxStep: 40,
+  /** 墙上的下水道出口：有新版（砌进墙的拱石 + 原来的铆钉铜环 + 涌出的毒液，8 帧动画）就用新版 */
+  outletIds: ['gate_px_sewer_wall2', 'gate_px_sewer_wall'] as readonly string[],
   outletId: 'gate_px_sewer_wall',
   holeId: 'gate_px_sewer_floor',
   /** 地上的下水道口（锚点在图中间）离场地边缘往里多远 */
@@ -178,6 +195,19 @@ export const WALL_GEARS = {
  * 画进地面那张图里：从场地边缘往里 width 屏幕像素，分 steps 圈，每圈叠 alpha。假设，对着截图调。
  */
 export const WALL_FOOT = { width: 90, steps: 12, alpha: 0.085, color: 0x000000 } as const;
+
+/**
+ * 按图算的液体（美术会话画的整张图，和地面同大同对齐）：毒液层 acid_px_full（伤人；判定、倒影、波纹都按它的不透明度）、
+ * 积水层 water_px_full（不伤人，只做倒影和波纹；积水本身已经画在地面里）。
+ */
+export const LIQUID = {
+  acidId: 'acid_px_full',
+  waterId: 'water_px_full',
+  /** 趟积水：波纹颜色、溅起的水花颜色、每次几滴 */
+  waterRipple: 0xaab8c8,
+  waterSplash: 0x8a9aa8,
+  waterSplashN: 2,
+} as const;
 
 export const GROUND = {
   /**
@@ -301,8 +331,8 @@ export const ATMOSPHERE = {
     pad: 64,
     /** 两层：跟地面滚动的比例（>1 显得更近）、每秒飘多远、透明度 */
     layers: [
-      { seed: 31, parallax: 1, driftX: 7, driftY: -2, alpha: 0.65 },
-      { seed: 47, parallax: 1.12, driftX: -5, driftY: 1.5, alpha: 0.45 },
+      { seed: 31, parallax: 1, driftX: 7, driftY: -2, alpha: 0.45 },
+      { seed: 47, parallax: 1.12, driftX: -5, driftY: 1.5, alpha: 0.3 },
     ],
     /**
      * 雾会被吹开（2026-11-24 Jacky：「飘荡的雾气，会反应人物的动作，人物的速度的提升也会加大吹开雾气的程度」）。
@@ -311,6 +341,13 @@ export const ATMOSPHERE = {
      */
     wake: { everySec: 0.05, life: 1.6, radiusBase: 50, radiusPerSpeed: 0.35, strengthBase: 0.18, strengthPerSpeed: 0.0012 },
     slash: { radiusMul: 0.55, strength: 0.55, life: 0.9 },
+    /**
+     * 骑士被灯照亮的那一圈不盖雾（美术会话对照 A3：雾只在暗处飘几缕）：每帧在骑士身上擦一个洞，半径 = 骑士灯光 × radiusMul
+     * 2026-11-24 同时把雾调淡（0.65/0.45 → 0.45/0.3）、噪声的门槛提高，一团一团的，中间留空
+     */
+    knightClear: { radiusMul: 0.6, strength: 0.8 },
+    /** 噪声变成雾的门槛（越高雾越碎、空隙越多），原来 0.3 */
+    threshold: 0.42,
     overheat: { radiusMul: 1.3, strength: 1, life: 2.6 },
   },
   /** 暗角：边缘最暗处的不透明度，inner = 从中心多大范围开始变暗（相对半屏高） */

@@ -225,9 +225,199 @@ def mock2(seed=3):
     print('样张2 →', OUTDIR)
 
 
+# ---------------------------------------------------------------- 正式素材（2026-11-24，Jacky 通过样张 2）
+TILES = S.ART / 'tiles' / 'px'
+PROPS = S.ART / 'props' / 'px'
+GEAR_RAMP = ['#1e1517', '#33231f', '#4a3229', '#5c2f22', '#7d3f28', '#575250', '#75706b']
+
+
+def solidify(g, k_angle=0.0):
+    """一帧齿轮 → 实心暗锈铁盘（辐条间填暗铁板、一圈铆钉跟着转、按亮度换成暗锈铁色阶）。返回 (RGBA, 齿根半径)。"""
+    g = g.copy()
+    fw = g.shape[0]
+    c = (fw - 1) / 2
+    yy, xx = np.mgrid[0:fw, 0:fw]
+    d = np.sqrt((yy - c) ** 2 + (xx - c) ** 2)
+    solid = g[..., 3] > 0
+    r_root = fw / 2
+    for r in np.arange(fw / 2, fw / 4, -0.5):
+        band = (d >= r - 0.5) & (d < r + 0.5)
+        if band.sum() and solid[band].mean() > 0.92:
+            r_root = r
+            break
+    hole = ~solid & (d < r_root)
+    iron = rgb_arr(IRON)
+    g[hole, :3] = iron[0]
+    g[hole, 3] = 255
+    for a in range(0, 360, 30):
+        bx = int(round(c + (r_root * 0.62) * math.cos(math.radians(a + k_angle))))
+        by = int(round(c + (r_root * 0.62) * math.sin(math.radians(a + k_angle))))
+        if hole[by, bx]:
+            g[by, bx, :3] = iron[3]
+    ramp = rgb_arr(GEAR_RAMP)
+    L = g[..., :3].astype(np.float32) @ np.array([.299, .587, .114], np.float32)
+    on = g[..., 3] > 0
+    t = np.clip((L - 30) / 190, 0, 0.999)
+    g[on, :3] = ramp[(t[on] * len(ramp)).astype(int)]
+    return g, r_root
+
+
+def gear_strip(src_sheet, fw, src_frames, out_frames):
+    """实心齿轮转一整圈的帧条。out_frames = src_frames 时直接用原来的 24 帧；不等时从第 0 帧按新角度重新转。"""
+    sheet = Image.open(src_sheet).convert('RGBA')
+    frames = []
+    for k in range(out_frames):
+        if out_frames == src_frames:
+            g = np.asarray(sheet.crop((k * fw, 0, k * fw + fw, fw)))
+        else:
+            g0 = sheet.crop((0, 0, fw, fw))
+            g = np.asarray(g0 if k == 0 else S.rotsprite(g0, 360 * k / out_frames))
+        g, r_root = solidify(g, 360 * k / out_frames)
+        frames.append(g)
+    strip = np.concatenate(frames, axis=1)
+    return strip, r_root
+
+
+def gear_bed(big_r_root, big_fw, mid_r_root, mid_fw, mid_dx, mid_dy, seed):
+    """一对齿轮的「床」：两圈拱石（和墙同料）+ 两道齿槽（最暗），其余透明。返回 (RGBA, 大齿轮轴心在图里的坐标)。
+    齿轮本身不在这张图里，由代码按位置叠上去转。"""
+    rb_out = big_fw / 2 + 9
+    rm_out = mid_fw / 2 + 9
+    pad = 2
+    x0 = min(-rb_out, mid_dx - rm_out) - pad
+    x1 = max(rb_out, mid_dx + rm_out) + pad
+    y0 = min(-rb_out, mid_dy - rm_out) - pad
+    y1 = max(rb_out, mid_dy + rm_out) + pad
+    W, H = int(math.ceil(x1 - x0)), int(math.ceil(y1 - y0))
+    bx, by = -x0, -y0
+    a = np.zeros((H, W, 4), np.uint8)
+    rings = []
+    rings.append(stone_ring(a, bx, by, big_r_root - 2, rb_out, 16, seed=seed))
+    rings.append(stone_ring(a, bx + mid_dx, by + mid_dy, mid_r_root - 2, rm_out, 11, seed=seed + 1))
+    yy, xx = np.mgrid[0:H, 0:W]
+    ink = rgb_arr(['#1e1517'])[0]
+    for (cx, cy, rr, fw) in ((bx, by, big_r_root, big_fw), (bx + mid_dx, by + mid_dy, mid_r_root, mid_fw)):
+        d = np.sqrt((yy - cy) ** 2 + (xx - cx) ** 2)
+        a[(d >= rr - 2) & (d < fw / 2 + 1), :3] = ink
+        rings.append((d >= rr - 2) & (d < fw / 2 + 1))
+    on = np.zeros((H, W), bool)
+    for m in rings:
+        on |= m
+    a[on, 3] = 255
+    return a, (int(round(bx)), int(round(by)))
+
+
+def outlet_unit(frames=8, r_hole=40, seed=3):
+    """顶门出口：墙上开圆洞，外圈拱石（同墙），洞口嵌原来那圈铆钉铜环（gate_px_sewer_wall 的铜环和洞里），
+    毒液从铜环下沿涌出、顺墙往下淌、在墙脚溅开（frames 帧循环）。锚点在底边中间 = 墙脚。返回 (帧条 RGBA, 帧宽, 帧高)。"""
+    old = np.asarray(Image.open(PROPS / 'gate_px_sewer_wall.png').convert('RGBA'))
+    oh, ow = old.shape[:2]
+    acid = rgb_arr(ACID)
+    # 原图里的淌出来的那股（铜环下沿以下）去掉，只留铜环和洞里；淌的那股自己画成动画
+    ring_r = ow / 2
+    ocy = ring_r - 0.5
+    yy0, xx0 = np.mgrid[0:oh, 0:ow]
+    keep = (np.sqrt((yy0 - ocy) ** 2 + (xx0 - (ow - 1) / 2) ** 2) <= ring_r + 0.5)
+    ring_img = old.copy()
+    ring_img[~keep] = 0
+    stone_w = 12
+    W = ow + 2 * stone_w + 8
+    hole_cy = stone_w + ring_r                     # 洞心离图顶
+    foot = int(hole_cy + ring_r + 12)              # 墙脚（铜环下沿往下 12 像素）
+    H = foot + 6                                    # 墙脚以下留 6 行给溅起的水花
+    cx = (W - 1) / 2
+    out = []
+    for f in range(frames):
+        a = np.zeros((H, W, 4), np.uint8)
+        stone_ring(a, cx, hole_cy, ring_r - 1, ring_r + stone_w, 15, seed=seed)
+        yy, xx = np.mgrid[0:H, 0:W]
+        d = np.sqrt((yy - hole_cy) ** 2 + (xx - cx) ** 2)
+        a[(d >= ring_r - 1) & (d < ring_r + stone_w), 3] = 255
+        S.stamp(a, ring_img, int(round(cx - (ow - 1) / 2)), int(round(hole_cy - ocy)))
+        # 涌出来的那股：从铜环下沿（洞里液面）开始，往下越来越宽，亮纹往下走
+        lip = int(hole_cy + ring_r * 0.55)
+        for y in range(lip, foot):
+            k = (y - lip) / max(foot - lip, 1)
+            half = 5 + int(k * 7)
+            for x in range(int(cx - half), int(cx + half) + 1):
+                if not (0 <= x < W):
+                    continue
+                if y < hole_cy + ring_r - 2 and d[y, x] >= ring_r - 3:
+                    continue                              # 铜环挡住的部分
+                ph = (y - f * 3 + (x * 5) % 7) % 9
+                edge = abs(x - cx) >= half - 1
+                col = acid[2] if edge else (acid[5] if ph == 0 else (acid[4] if ph < 3 else acid[3]))
+                a[y, x, :3] = col
+                a[y, x, 3] = 255
+        # 墙脚溅开：几点水花跳起来再落下
+        rnd = random.Random(f)
+        for i in range(6):
+            sx = int(cx + rnd.randint(-14, 14))
+            sy = foot - 1 - abs(int(3 * math.sin((f + i) * math.pi / frames * 2)))
+            if 0 <= sx < W and 0 <= sy < H:
+                a[sy, sx, :3] = acid[5]
+                a[sy, sx, 3] = 255
+        # 墙脚一条亮边（液体落地）
+        for x in range(int(cx - 13), int(cx + 14)):
+            a[foot - 1:foot + 1, x, :3] = acid[3]
+            a[foot - 1:foot + 1, x, 3] = 255
+        out.append(a)
+    return np.concatenate(out, axis=1), W, H, foot
+
+
+GROUPS = [(-640, 'l'), (-215, 'l'), (215, 'r'), (640, 'r')]   # 齿轮组在墙上的弧长位置（美术像素，正北为 0），中齿轮在哪一侧
+BIG_LIFT = 92                                               # 大齿轮轴心比墙脚高多少
+
+
+def export_wall_parts():
+    import px_export_showroom as EX
+    big_strip, rb = gear_strip(PROPS / 'mach_gear_huge.png', 161, 24, 24)
+    mid_strip, rm = gear_strip(PROPS / 'mach_gear_mid.png', 108, 24, 18)   # 18 齿 → 每帧 20°，和大齿轮（24 齿、每帧 15°）同 fps 时咬合正好
+    Image.fromarray(big_strip, 'RGBA').save(PROPS / 'gear_solid_huge.png')
+    Image.fromarray(mid_strip, 'RGBA').save(PROPS / 'gear_solid_mid.png')
+    entries = [
+        {'id': 'mach_px_gear_solid_huge', 'type': 'spritesheet', 'path': 'art/props/px/gear_solid_huge.png',
+         'frameWidth': 161, 'frameHeight': 161, 'frames': 24, 'fps': 4, 'displayHeight': 322, 'origin': [0.5, 0.5],
+         'pixelArt': True, 'status': 'sample',
+         'note': '砌在墙里的大齿轮（实心暗锈铁盘），24 齿，24 帧转一圈（每帧 15°），锚点在轴心。叠在 wall_px_gearbed_* 的大齿槽里。'},
+        {'id': 'mach_px_gear_solid_mid', 'type': 'spritesheet', 'path': 'art/props/px/gear_solid_mid.png',
+         'frameWidth': 108, 'frameHeight': 108, 'frames': 18, 'fps': 4, 'displayHeight': 216, 'origin': [0.5, 0.5],
+         'pixelArt': True, 'status': 'sample',
+         'note': '砌在墙里的中齿轮，18 齿，18 帧转一圈（每帧 20°），和大齿轮同 fps、帧倒着播，齿正好咬合。锚点在轴心。'},
+    ]
+    mid_off = {'l': (-96, -70), 'r': (96, -70)}
+    beds = {}
+    for side, (dx, dy) in mid_off.items():
+        bed, (bx, by) = gear_bed(rb, 161, rm, 108, dx, dy, seed=7 if side == 'l' else 8)
+        Image.fromarray(bed, 'RGBA').save(TILES / f'gearbed_{side}.png')
+        beds[side] = (bed.shape[1], bed.shape[0], bx, by)
+        entries.append({'id': f'wall_px_gearbed_{side}', 'type': 'image', 'path': f'art/tiles/px/gearbed_{side}.png',
+                        'displayHeight': bed.shape[0] * 2, 'origin': [bx / bed.shape[1], by / bed.shape[0]],
+                        'pixelArt': True, 'status': 'sample',
+                        'bigGear': {'x': 0, 'y': 0}, 'midGear': {'x': dx, 'y': dy},
+                        'note': f'一对齿轮的床（两圈拱石 + 两道齿槽，其余透明），{bed.shape[1]}×{bed.shape[0]} 美术像素，'
+                                f'锚点 = 大齿轮轴心；中齿轮轴心在锚点的 ({dx},{dy})（美术像素）。竖直贴在墙上、不随墙列错开；'
+                                '先画床，再叠 mach_px_gear_solid_huge / _mid。'})
+    strip, fw, fh, foot = outlet_unit()
+    Image.fromarray(strip, 'RGBA').save(PROPS / 'gate_sewer_wall2.png')
+    entries.append({'id': 'gate_px_sewer_wall2', 'type': 'spritesheet', 'path': 'art/props/px/gate_sewer_wall2.png',
+                    'frameWidth': fw, 'frameHeight': fh, 'frames': 8, 'fps': 10, 'displayHeight': fh * 2,
+                    'origin': [0.5, foot / fh], 'pixelArt': True, 'status': 'sample',
+                    'light': {'x': 0, 'y': -40, 'radius': 170, 'color': '#7CFF4F'},
+                    'note': f'顶门出口（砌进墙）：外圈拱石同墙，洞口嵌原来那圈铆钉铜环，毒液从下沿涌出、顺墙淌到墙脚溅开，8 帧循环。'
+                            f'{fw}×{fh} 美术像素，锚点 = 墙脚正中（墙脚以下还有 {fh - foot} 行水花）。代替 gate_px_sewer_wall。'})
+    EX.upsert(entries)
+    groups = [{'s': s, 'side': side, 'bigLift': BIG_LIFT} for s, side in GROUPS]
+    (S.ROOT / 'raw' / 'art' / 'scene').mkdir(parents=True, exist_ok=True)
+    print('齿轮组', groups, '床', beds, '出口', fw, fh, foot)
+    return groups
+
+
 if __name__ == '__main__':
     sys.stdout.reconfigure(encoding='utf-8')
     if len(sys.argv) > 1 and sys.argv[1] == 'mock2':
         mock2()
+    elif len(sys.argv) > 1 and sys.argv[1] == 'parts':
+        export_wall_parts()
     else:
         raise SystemExit(__doc__)

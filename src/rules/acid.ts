@@ -134,3 +134,49 @@ export class Corrosion {
     return { damage: inside ? this.dps * dt : 0, entered };
   }
 }
+
+/**
+ * 按图算的液体（美术画的毒液层、积水层）：每个美术像素一个 0–255 的不透明度，≥ 128 算有液体。
+ * x0、y0 是图左上角的世界坐标，scale = 一个格子几个世界像素（像素版是 2）。
+ */
+export interface AlphaMask {
+  w: number;
+  h: number;
+  data: Uint8Array;
+  x0: number;
+  y0: number;
+  scale: number;
+}
+
+export function maskAt(m: AlphaMask, x: number, y: number): boolean {
+  const i = Math.floor((x - m.x0) / m.scale);
+  const j = Math.floor((y - m.y0) / m.scale);
+  if (i < 0 || j < 0 || i >= m.w || j >= m.h) return false;
+  return m.data[j * m.w + i] >= 128;
+}
+
+/** 点在液体里、而且往四周 inset 以内也都是液体（擦边不算，和椭圆版的 inset 一个意思） */
+export function maskInset(m: AlphaMask, x: number, y: number, inset: number): boolean {
+  if (!maskAt(m, x, y)) return false;
+  if (inset <= 0) return true;
+  return maskAt(m, x - inset, y) && maskAt(m, x + inset, y) && maskAt(m, x, y - inset * 0.55) && maskAt(m, x, y + inset * 0.55);
+}
+
+/** 第 y 行（世界坐标）在 [xFrom, xTo] 之间哪几段是液体（世界坐标，左右边界按格子） */
+export function maskSpans(m: AlphaMask, y: number, xFrom: number, xTo: number): [number, number][] {
+  const j = Math.floor((y - m.y0) / m.scale);
+  if (j < 0 || j >= m.h) return [];
+  const i0 = Math.max(0, Math.floor((xFrom - m.x0) / m.scale));
+  const i1 = Math.min(m.w - 1, Math.floor((xTo - m.x0) / m.scale));
+  const out: [number, number][] = [];
+  let start = -1;
+  for (let i = i0; i <= i1 + 1; i++) {
+    const on = i <= i1 && m.data[j * m.w + i] >= 128;
+    if (on && start < 0) start = i;
+    else if (!on && start >= 0) {
+      out.push([m.x0 + start * m.scale, m.x0 + i * m.scale]);
+      start = -1;
+    }
+  }
+  return out;
+}

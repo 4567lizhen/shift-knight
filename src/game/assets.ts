@@ -24,6 +24,9 @@ export interface ArtEntry {
   drips?: { x: number; y: number }[];
   /** 排水沟套件：第 i 帧连的方向（N=1、E=2、S=4、W=8 相加） */
   connections?: number[];
+  /** 齿轮床：大齿轮、中齿轮轴心相对锚点的位置（美术像素） */
+  bigGear?: { x: number; y: number };
+  midGear?: { x: number; y: number };
 }
 
 export interface AudioEntry {

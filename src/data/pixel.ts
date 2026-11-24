@@ -134,8 +134,15 @@ export const CEILING = {
   pipes: [
     { deg: -116, inset: 150, flip: false },
     { deg: -64, inset: 150, flip: true },
-    { deg: -92, inset: 380, flip: false },
+    // 正上方那根横在下水道出口前面、挡住出口，2026-11-24 去掉
   ] as readonly { deg: number; inset: number; flip: boolean }[],
+  /**
+   * 2026-11-24 Jacky：「在这个场景中加入一些天花板上的一些细节，这样就可以显示出来我们的人物其实是在地底下」（照 A3 的样子）。
+   * 除了北边那几根，再按固定种子在整个场地上空撒 scatter.count 个（manifest 里 ceil_px_ 开头的图随机挑，美术会话出了新的会自动用上）。
+   */
+  scatter: { count: 20, seed: 17, minGap: 900, ring: [0.05, 0.92] as [number, number] },
+  /** 挡在骑士头上时变淡：离骑士（屏幕上）fadeDist 以内从 1 降到 minAlpha，不挡打斗 */
+  fade: { fadeDist: 180, minAlpha: 0.18 },
   drip: {
     everySec: [0.8, 1.8] as [number, number],
     fallSec: 0.55,
@@ -165,6 +172,13 @@ export const WALL_GEARS = {
  * 2026-11-24 换成地牢石板 tile_px_dungeon_floor（12 种 64×64，每格随机挑一种，平均分配）。
  * 美术会话说**不要翻转**：石缝只画在每块的右边和下边，翻了会双缝或没缝。旧的 tile_px_ground 留在 manifest 里没删。
  */
+/**
+ * 墙脚暗影（2026-11-24 Jacky 要「墙和地面衔接的这个部分更加自然」，主线想的办法之一）：
+ * 地面靠墙的一圈往外越来越暗，像墙挡住了光、地面贴着墙根有积灰，墙看起来是立在地上的，不是贴上去的。
+ * 画进地面那张图里：从场地边缘往里 width 屏幕像素，分 steps 圈，每圈叠 alpha。假设，对着截图调。
+ */
+export const WALL_FOOT = { width: 90, steps: 12, alpha: 0.085, color: 0x000000 } as const;
+
 export const GROUND = {
   /**
    * 整张地面（2026-11-24 Jacky 点头的改版）：tile_px_floor_full，2880×2880 美术像素、不重复、没有格子，场地圆心在图正中。
@@ -244,7 +258,7 @@ export const ACID_LOOK = {
   coreScale: 0.45,
   glintColor: 0xc8ff9e,
   /** 一摊发一盏绿光：半径 = 外接圆 × radiusMul，亮度带一点慢慢的起伏 */
-  light: { radiusMul: 2, intensity: 0.8, flicker: 0.15, flickerHz: 0.35 },
+  light: { radiusMul: 2.4, intensity: 1, flicker: 0.15, flickerHz: 0.35 },
   /** 冒泡：每摊每隔这么多秒冒一个，泡的半径 */
   bubbleEverySec: [0.35, 1.1] as [number, number],
   bubbleRadius: [5, 12] as [number, number],
@@ -304,6 +318,22 @@ export const ATMOSPHERE = {
 } as const;
 
 /**
+ * 液面实时倒影（src/game/reflections.ts）：站在液面附近的角色上下翻过来画在脚下，带液体颜色、半透明、轻轻晃，只留液面里的部分。
+ * 离液面多近才倒映：横向 near 以内，往上 above 以内（倒影从脚底往下伸）。数是假设。
+ */
+export const REFLECT = {
+  alpha: 0.65,
+  tint: 0xb8e8a0,
+  /** 左右晃：每秒几次、最多几个美术像素 */
+  wobbleHz: 1.2,
+  wobbleArt: 1,
+  near: 60,
+  above: 220,
+  /** 液体之上、地面图层（波纹、反光）之下 */
+  depth: -6.5,
+} as const;
+
+/**
  * 灯光：整屏先铺一层环境色（乘法，压暗），再在光源处叠亮。
  * 光照图用半分辨率画，放大 2 倍后正好对齐美术像素。
  * 光照图之上的东西（刀光、火花、命中星、能量球、骑士核心）不受影响，看起来就是自己在发光。
@@ -320,10 +350,11 @@ export const LIGHTING = {
   depth: 15,
   /** offsetY：光心离骑士脚底多高（屏幕像素，负数朝上） */
   /** 2026-11-24 按目标画面 A：骑士的光更暖、更弱（原来 300 / 0xffe2b0 / 0.9，看着像打了一盏白灯）。环境光再压暗后半径放回 300、亮度 0.7，骑士身边还看得清 */
-  knight: { radius: 250, color: 0xff9440, intensity: 0.9, offsetY: -30 },
+  /** 2026-11-24 第二次（Jacky：「光源稍微有点弱……可见度有点不太够」）：250/0.9 → 330/1 */
+  knight: { radius: 330, color: 0xff9440, intensity: 1, offsetY: -30 },
   /** 骑士身上的热量光：半径和亮度随热量变大，颜色跟热量色 */
   heat: { radiusMin: 90, radiusMax: 220, intensityMin: 0.25, intensityMax: 0.9, offsetY: -44 },
-  gate: { radius: 300, intensity: 1 },
+  gate: { radius: 380, intensity: 1 },
   shell: { radiusMul: 1.6, intensity: 0.8 },
   burn: { radiusMul: 1.3, intensity: 0.6 },
   /** 过热爆炸的闪光，按剩余时间衰减 */
@@ -332,7 +363,7 @@ export const LIGHTING = {
    * 场地边缘的暗光：东、西、南几面矮墙在暗处几乎看不见，看不出场地是圆的，沿边缘每隔 everyDeg 放一盏很暗的冷光
    * （北边高墙范围内不放）。假设
    */
-  rim: { everyDeg: 9, inset: 40, radius: 230, intensity: 0.22, color: 0x8a9ab4 },
+  rim: { everyDeg: 9, inset: 40, radius: 280, intensity: 0.32, color: 0x8a9ab4 },
   /** 离镜头中心超过这么远的光源不画 */
   cullDistance: 1100,
 } as const;

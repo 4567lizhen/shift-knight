@@ -39,8 +39,11 @@ export const WALL = {
  */
 export const HIGH_WALL = {
   faceId: 'wall_px_high',
-  /** 从正上方往两边多少度以内用高墙（北边三个出入口在 −90°、−30°、−150°，要包进来） */
-  spanDeg: 72,
+  /**
+   * 从正上方往两边多少度以内用高墙。72° 时 −30° / −150° 两个出入口那里墙太陡、只剩一条窄柱（美术会话截图看的），
+   * 改成 55°：只有正上方的出入口是墙上的下水道出口，−30° / −150° 改用地上的下水道口（出入口位置不动，不改玩法）。
+   */
+  spanDeg: 55,
   /** 墙脚离圆心 = 场地半径 + footOut（贴着地面的圆边，中间不露出场外的地） */
   footOut: 6,
   /** 相邻两段最多往下错开多少屏幕像素；太陡的地方段距自动变窄，段和段叠一点 */
@@ -51,6 +54,11 @@ export const HIGH_WALL = {
   holeInset: 80,
   /** 下水道口贴在地上：地砖、零碎、腐蚀液之上，地面图层之下 */
   holeDepth: -7.5,
+  /**
+   * 骑士靠近北墙时镜头往上抬，墙和墙后机械整个进画面（A3 里墙加机械占屏幕上面约四成）。
+   * 离北边墙脚 range 以内开始抬，贴墙时抬 max（屏幕像素）。假设，对着截图调
+   */
+  cameraLift: { max: 120, range: 650 },
 } as const;
 
 /**
@@ -223,6 +231,11 @@ export const LIGHTING = {
   burn: { radiusMul: 1.3, intensity: 0.6 },
   /** 过热爆炸的闪光，按剩余时间衰减 */
   overheat: { radius: 520, intensity: 1, sec: 0.35 },
+  /**
+   * 场地边缘的暗光：东、西、南几面矮墙在暗处几乎看不见，看不出场地是圆的，沿边缘每隔 everyDeg 放一盏很暗的冷光
+   * （北边高墙范围内不放）。假设
+   */
+  rim: { everyDeg: 18, inset: 40, radius: 230, intensity: 0.22, color: 0x8a9ab4 },
   /** 离镜头中心超过这么远的光源不画 */
   cullDistance: 1100,
 } as const;

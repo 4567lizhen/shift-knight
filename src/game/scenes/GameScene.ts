@@ -191,6 +191,8 @@ export class GameScene extends Phaser.Scene {
   private bubbles: { x: number; y: number; r: number; t: number }[] = [];
   private bubbleT: number[] = [];
   private fizzT = 0;
+  /** 场地边缘的暗光（东西南几面矮墙，LIGHTING.rim） */
+  private rimLights: { x: number; y: number }[] = [];
   /** 墙上齿轮的咬合点：下次崩火花的倒计时、灯闪的剩余时间 */
   private gearSpots: { x: number; y: number; t: number; flash: number }[] = [];
   /** 怪的图编号 → 发光图编号（没有就是 null），免得每帧拼字符串查 */
@@ -317,6 +319,7 @@ export class GameScene extends Phaser.Scene {
     this.placeWallSprites();
     this.placeHighWall();
     this.placeGears();
+    this.placeRimLights();
     const ext = ARENA.radius + ARENA.wallThickness + ARENA.spawnOutside + 160 + ARENA.gateWidth;
     bakePixel(this, under, WORLD.cx - ext, WORLD.cy - ext, ext * 2, ext * 2, -11);
     bakePixel(this, wall, WORLD.cx - ext, WORLD.cy - ext, ext * 2, ext * 2, 12);
@@ -371,7 +374,7 @@ export class GameScene extends Phaser.Scene {
     if (this.ended) {
       // 结算后镜头和残留特效继续动（BOSS 死亡的慢动作要播完）
       this.feel.frame(realDt);
-      this.feel.camera(realDt, this.kx, this.ky, this.heading, 1);
+      this.feel.camera(realDt, this.kx, this.ky - this.cameraLift(), this.heading, 1);
       this.feel.drawMarks(realDt);
       this.feel.renderParticles();
       this.groundLayer.render();
@@ -399,7 +402,7 @@ export class GameScene extends Phaser.Scene {
     this.flameLight = this.flames.update(dt, this.kx, this.ky, this.heading, this.drive.gear, this.heatColor(), this.drive.locked, this.holdForFlames());
     this.updateBody(dt);
     this.feel.motion(dt, this.knight, this.drive.gear, this.heading, this.heatColor());
-    this.feel.camera(realDt, this.kx, this.ky, this.heading, this.drive.gear);
+    this.feel.camera(realDt, this.kx, this.ky - this.cameraLift(), this.heading, this.drive.gear);
     this.atmosphere.update(dt);
     this.feel.drawMarks(realDt);
     this.feel.renderParticles();
@@ -1396,10 +1399,11 @@ export class GameScene extends Phaser.Scene {
       // 跟着鼓点闪：每拍开头最亮；没有音乐时退回固定频率
       const beat = this.music.beat();
       const pulse = beat !== null ? 1 - (beat % 1) : 0.5 + 0.5 * Math.sin(this.elapsed * 14);
-      const gx = WORLD.cx + Math.cos(a) * (ARENA.radius + ARENA.wallThickness * 0.5);
-      const gy = WORLD.cy + Math.sin(a) * (ARENA.radius + ARENA.wallThickness * 0.5);
+      // 墙上的下水道出口：只加亮出口的灯，不在地上画圈（会画到出口后面，看着像两个出口）
+      if (this.gateSprite(a) === HIGH_WALL.outletId) continue;
+      const gp = this.gateGlowPos(a);
       gg.fillStyle(s.queue[0]?.id === 'boss' ? COLORS.danger : COLORS.toxic, 0.18 * s.glow + 0.12 * pulse * s.glow);
-      gg.fillCircle(gx, gy, ARENA.gateWidth * 0.75);
+      gg.fillCircle(gp.x, gp.y, ARENA.gateWidth * 0.75);
     }
 
     // 地面预警（洋红 = 危险）；2026-11-24 整体调淡（FEEL.telegraph）
@@ -1667,10 +1671,10 @@ export class GameScene extends Phaser.Scene {
     }
     for (const s of this.gates) {
       if (s.glow <= 0) continue;
-      const a = s.gate.angle;
-      const d = ARENA.radius + ARENA.wallThickness * 0.5;
-      L.add(WORLD.cx + Math.cos(a) * d, WORLD.cy + Math.sin(a) * d, LIGHTING.gate.radius, s.queue[0]?.id === 'boss' ? COLORS.danger : COLORS.toxic, LIGHTING.gate.intensity * s.glow);
+      const gp = this.gateGlowPos(s.gate.angle);
+      L.add(gp.x, gp.y, LIGHTING.gate.radius, s.queue[0]?.id === 'boss' ? COLORS.danger : COLORS.toxic, LIGHTING.gate.intensity * s.glow);
     }
+    for (const p of this.rimLights) L.add(p.x, p.y, LIGHTING.rim.radius, LIGHTING.rim.color, LIGHTING.rim.intensity);
     for (const h of this.hazards) {
       if (h.kind === 'shell') L.add(h.x, h.y, h.r * LIGHTING.shell.radiusMul, COLORS.danger, LIGHTING.shell.intensity * FEEL.telegraph.lightMul * (1 - h.t / h.life));
       else L.add(h.x, h.y, h.r * LIGHTING.burn.radiusMul, COLORS.heat1, LIGHTING.burn.intensity);
@@ -1754,6 +1758,19 @@ export class GameScene extends Phaser.Scene {
     return this.textures.exists(HIGH_WALL.faceId);
   }
 
+  /** 沿场地边缘摆暗光（北边高墙范围内不摆） */
+  private placeRimLights(): void {
+    this.rimLights = [];
+    const R = LIGHTING.rim;
+    const span = this.hasHighWall() ? HIGH_WALL.spanDeg * DEG : -1;
+    for (let deg = 0; deg < 360; deg += R.everyDeg) {
+      const a = deg * DEG;
+      if (Math.abs(wrapAngle(a + Math.PI / 2)) < span) continue;
+      const r = ARENA.radius - R.inset;
+      this.rimLights.push({ x: WORLD.cx + Math.cos(a) * r, y: WORLD.cy + Math.sin(a) * r });
+    }
+  }
+
   /** 这个出入口用哪张图：北边（高墙范围内）是墙上的下水道出口，南边是地上的下水道口；没有图返回 null（退回拱门） */
   private gateSprite(angle: number): string | null {
     if (!this.hasHighWall()) return null;
@@ -1762,12 +1779,39 @@ export class GameScene extends Phaser.Scene {
     return this.textures.exists(id) ? id : null;
   }
 
+  /** 骑士靠近北墙时镜头往上抬多少（屏幕像素），让墙和墙后机械进画面 */
+  private cameraLift(): number {
+    if (!this.hasHighWall()) return 0;
+    const C = HIGH_WALL.cameraLift;
+    const d = this.ky - this.wallFootY(this.kx);
+    // 只在高墙那一段抬；走到两侧（矮墙）逐渐放平
+    const xMax = (ARENA.radius + HIGH_WALL.footOut) * Math.sin(HIGH_WALL.spanDeg * DEG);
+    const side = Phaser.Math.Clamp((xMax - Math.abs(this.kx - WORLD.cx)) / 250, 0, 1);
+    return C.max * Phaser.Math.Clamp(1 - d / C.range, 0, 1) * side;
+  }
+
   /** 这个点在北半圈高墙后面（墙外）吗 */
   private behindHighWall(x: number, y: number): boolean {
     if (!this.hasHighWall() || y >= WORLD.cy) return false;
     const rf = ARENA.radius + HIGH_WALL.footOut;
     if (Math.abs(x - WORLD.cx) > rf * Math.sin(HIGH_WALL.spanDeg * DEG)) return false;
     return y < this.wallFootY(x) - 2;
+  }
+
+  /** 出入口来怪时亮的地方：墙上的出口是出口口子，地上的下水道口是口子中间，其余是墙的缺口 */
+  private gateGlowPos(angle: number): { x: number; y: number } {
+    const id = this.gateSprite(angle);
+    const { cx, cy } = WORLD;
+    if (id === HIGH_WALL.outletId) {
+      const x = cx + Math.cos(angle) * (ARENA.radius + HIGH_WALL.footOut);
+      return { x, y: this.wallFootY(x) - 90 };
+    }
+    if (id === HIGH_WALL.holeId) {
+      const r = ARENA.radius - HIGH_WALL.holeInset;
+      return { x: cx + Math.cos(angle) * r, y: cy + Math.sin(angle) * r };
+    }
+    const d = ARENA.radius + ARENA.wallThickness * 0.5;
+    return { x: cx + Math.cos(angle) * d, y: cy + Math.sin(angle) * d };
   }
 
   /** 北半圈墙脚（墙段底边）在 x 处的 y */
@@ -1865,18 +1909,26 @@ export class GameScene extends Phaser.Scene {
       const huge = this.add.sprite(hx, hy, M.hugeId).setOrigin(...originOf(M.hugeId)).setScale(displayScale(this, M.hugeId)).setDepth(depth);
       if (this.anims.exists(`${M.hugeId}:loop`)) huge.play(`${M.hugeId}:loop`);
       let mx = hx;
-      const my = hy;
+      let my = hy;
       if (this.textures.exists(M.midId)) {
         // 中齿轮在靠里那侧（朝顶上出入口），轴心同高，齿咬进去 meshArt
         const inward = -side;
         const d = (M.hugeR + M.midR - M.meshArt) * s;
-        const mid = this.add.sprite(snap(hx + inward * d), hy, M.midId).setOrigin(...originOf(M.midId)).setScale(displayScale(this, M.midId)).setDepth(depth + 1e-4);
+        // 中齿轮靠里，那里墙更高：底边不能露到墙脚下面，必要时沿咬合圆往上挪（轴心距离不变，齿照样咬着）
+        const maxY = this.wallFootY(hx + inward * d) - M.midR * s - 6;
+        const dy = Phaser.Math.Clamp(maxY - hy, -d * 0.8, 0);
+        const dx = Math.sqrt(d * d - dy * dy);
+        const midX = snap(hx + inward * dx);
+        const midY = snap(hy + dy);
+        const mid = this.add.sprite(midX, midY, M.midId).setOrigin(...originOf(M.midId)).setScale(displayScale(this, M.midId)).setDepth(depth + 1e-4);
         if (this.anims.exists(`${M.midId}:loop`)) {
           mid.playReverse(`${M.midId}:loop`);
           // 齿咬在一起：线速度一样，角速度按半径反比
           mid.anims.timeScale = (revPerSec(M.hugeId) * (M.hugeR / M.midR)) / revPerSec(M.midId);
         }
-        mx = hx + inward * M.hugeR * s;
+        const len = Math.hypot(midX - hx, midY - hy) || 1;
+        mx = hx + ((midX - hx) / len) * M.hugeR * s;
+        my = hy + ((midY - hy) / len) * M.hugeR * s;
       }
       this.gearSpots.push({ x: mx, y: my, t: Phaser.Math.FloatBetween(...WALL_GEARS.sparkEverySec), flash: 0 });
     }

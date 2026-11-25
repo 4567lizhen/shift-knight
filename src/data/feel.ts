@@ -150,6 +150,155 @@ export const FEEL = {
    * 档位越高颜色越热：1 档奶白 + 琥珀 … 5 档白 + 橙红。不用洋红（洋红只给敌人的危险）。
    * 突刺（4、5 档）画成矛头形：中间一条白芯、两边暖色、外缘深色，最宽处靠近刀尖。数都是假设，Jacky 看了定。
    */
+  /**
+   * 升档的特效（画法在 src/rules/burstRaster.ts 和 slashRaster.ts，2026-11-25 重做）。Jacky：「玩家升档和过热爆炸的特效重做。
+   * 根据我们最新的这个特效的制作等级来重新制作，然后一定要炫酷」。和刀光同一个等级：按像素算、多个色阶、第一帧最大最亮、碎裂消失。
+   * 两样：脚下一圈冲击环往外扩（外沿最亮，碎成几段弧再碎成点），背后喷一股火（白芯，越远越细）。档位越高越大、越白越红。
+   * 升到最高档时多一圈更大的环，晚 3 帧出。颜色用刀光那五档。单位：美术像素 / 游戏帧。数都是假设
+   */
+  upshiftFx: {
+    ring: {
+      rBase: 26,
+      rPerGear: 7,
+      /** 上下压扁：贴在地上的一圈 */
+      squash: 0.6,
+      look: {
+        frames: [
+          { hold: 2, r: 0.32, w: 0.15, cool: -0.3, erode: 0 },
+          { hold: 2, r: 0.58, w: 0.12, cool: -0.08, erode: 0 },
+          { hold: 2, r: 0.77, w: 0.09, cool: 0.08, erode: 0.22 },
+          { hold: 2, r: 0.9, w: 0.07, cool: 0.22, erode: 0.45 },
+          { hold: 3, r: 1, w: 0.05, cool: 0.38, erode: 0.66 },
+        ],
+        bands: [0.22, 0.45, 0.68, 0.9] as readonly number[],
+        arcs: 7,
+        jag: 0.03,
+      },
+    },
+    /** 最高档多出来的那一圈：半径 × scale，晚 delay 个游戏帧 */
+    top: { scale: 1.45, delay: 3 },
+    /** 往身后崩的火星：base + perGear × 档位 颗 */
+    sparks: { base: 4, perGear: 3 },
+    /** 背后喷的火：离身体 start 开始，长 lenBase + lenPerGear × 档位，最宽 widthBase + widthPerGear × 档位（都是美术像素） */
+    jet: {
+      /** 从脚底往上抬多少美术像素（滑轮的高度） */
+      lift: 3,
+      start: 5,
+      lenBase: 16,
+      lenPerGear: 7,
+      widthBase: 6,
+      widthPerGear: 1.5,
+      look: {
+        frames: [
+          { hold: 2, u0: 0, u1: 1, w: 1, cool: -0.3, erode: 0 },
+          { hold: 2, u0: 0.04, u1: 1, w: 0.85, cool: -0.08, erode: 0.12 },
+          { hold: 2, u0: 0.25, u1: 1, w: 0.7, cool: 0.12, erode: 0.38 },
+          { hold: 2, u0: 0.5, u1: 1, w: 0.5, cool: 0.28, erode: 0.62 },
+        ],
+        bands: [0.22, 0.45, 0.68, 0.9] as readonly number[],
+        tailCool: -0.2,
+        minHot: 1,
+        peakAt: 0.3,
+        teeth: 7,
+        teethDepth: 0.25,
+        teethGrow: 0.3,
+        bandJitter: 0.12,
+        streaks: 3,
+        streakThick: 1.5,
+        shardCell: 2.5,
+        blockMix: 0.35,
+        erodeMaxTone: 3,
+      },
+    },
+  },
+  /**
+   * 过热爆炸的特效（画法在 src/rules/burstRaster.ts，2026-11-25 重做，同上）。分几层，同时出：
+   * - 火球：第 1 帧一整块浅色实心圆（最大最亮），第 2 帧同样大小的深色实心圆，然后一团团圆的火球长出来、往上飘、
+   *   从白变黄变橙变红、外面一圈暗烟，越来越碎，最后剩几点；
+   * - 冲击环：晚 2 帧从中间扩到爆炸的伤害半径（玩家看得出炸到多远），外沿白、往里变红，碎成弧再碎成点；
+   * - 地上一块焦黑的痕迹，上面散着一颗颗灭掉的余烬，几秒后一块块消失。
+   * 关掉闪烁时不画第 1、2 帧的实心圆（设置里的「闪烁」）。半径按爆炸伤害半径算；单位：美术像素 / 游戏帧。数都是假设
+   */
+  overheatFx: {
+    /** 往四面八方崩的火星颗数 */
+    sparks: 40,
+    blast: {
+      /** 火球最大半径 = 伤害半径 × rMul；中心从脚底往上抬 lift 个美术像素（骑士身体中间） */
+      rMul: 0.56,
+      lift: 10,
+      look: {
+        frames: [
+          { hold: 3, kind: 'flash' as const, grow: 1, rise: 0, cool: 0, erode: 0 },
+          { hold: 2, kind: 'dark' as const, grow: 1, rise: 0, cool: 0, erode: 0 },
+          { hold: 3, kind: 'fire' as const, grow: 0.62, rise: 0, cool: -0.32, erode: 0 },
+          { hold: 3, kind: 'fire' as const, grow: 0.82, rise: 0.02, cool: -0.16, erode: 0 },
+          { hold: 3, kind: 'fire' as const, grow: 0.96, rise: 0.05, cool: -0.02, erode: 0 },
+          { hold: 3, kind: 'fire' as const, grow: 1, rise: 0.09, cool: 0.1, erode: 0.08 },
+          { hold: 3, kind: 'fire' as const, grow: 1, rise: 0.13, cool: 0.22, erode: 0.18 },
+          { hold: 4, kind: 'fire' as const, grow: 0.98, rise: 0.17, cool: 0.34, erode: 0.3 },
+          { hold: 4, kind: 'fire' as const, grow: 0.95, rise: 0.21, cool: 0.46, erode: 0.42 },
+          { hold: 5, kind: 'fire' as const, grow: 0.92, rise: 0.25, cool: 0.58, erode: 0.55 },
+          { hold: 6, kind: 'fire' as const, grow: 0.88, rise: 0.29, cool: 0.7, erode: 0.68 },
+          { hold: 8, kind: 'fire' as const, grow: 0.84, rise: 0.33, cool: 0.8, erode: 0.8 },
+        ],
+        /** 前 5 段是火，后 2 段是烟 */
+        bands: [0.16, 0.3, 0.44, 0.58, 0.7, 0.86, 1.0] as readonly number[],
+        puffs: 8,
+        spread: 0.46,
+        puffR: [0.26, 0.42] as [number, number],
+        core: 0.55,
+        jag: 0.14,
+        flashR: 0.7,
+        coreMix: 0.6,
+        coreReach: 0.85,
+      },
+      /** 色板：5 级火（白 → 暗红）+ 2 级烟 + 第 2 帧的深色实心 */
+      tones: [0xffffff, 0xffe6a0, 0xffb040, 0xf0601e, 0xa82814, 0x4a3a34, 0x2c2220, 0x140a08] as readonly number[],
+    },
+    ring: {
+      delay: 2,
+      look: {
+        frames: [
+          { hold: 2, r: 0.3, w: 0.16, cool: -0.3, erode: 0 },
+          { hold: 2, r: 0.5, w: 0.12, cool: -0.15, erode: 0 },
+          { hold: 2, r: 0.66, w: 0.09, cool: 0, erode: 0.12 },
+          { hold: 3, r: 0.8, w: 0.07, cool: 0.12, erode: 0.3 },
+          { hold: 3, r: 0.91, w: 0.05, cool: 0.26, erode: 0.5 },
+          { hold: 4, r: 1, w: 0.04, cool: 0.42, erode: 0.7 },
+        ],
+        bands: [0.22, 0.45, 0.68, 0.9] as readonly number[],
+        arcs: 11,
+        jag: 0.02,
+      },
+      tones: [0xffffff, 0xffe6a0, 0xffb040, 0xf0601e, 0xa82814] as readonly number[],
+    },
+    scorch: {
+      rMul: 0.42,
+      /** 留多久（秒），最后 fadeSec 秒一块块消失 */
+      sec: 6,
+      fadeSec: 1.6,
+      look: { levels: [0.5, 0.25, 0.08] as readonly number[], jag: 0.16, speckle: 0.42, squash: 1 },
+      tones: [0x0c0807, 0x1a1210, 0x2a1e18] as readonly number[],
+    },
+    embers: {
+      count: 54,
+      rMul: 0.5,
+      sec: 3.8,
+      tones: [0xffb040, 0xa82814] as readonly number[],
+    },
+  },
+  /**
+   * 烧着的地（过热的「烧地」升级、油桶爆炸烧地）：一条条火舌往上舔（rules/burstRaster.ts 的 groundFireRuns）。
+   * 原来是一个半透明的圆在闪，2026-11-25 跟着爆炸一起改成按像素画。每秒换 stepsPerSec 张新画；最后 fadeSec 秒火势减弱
+   */
+  groundFire: {
+    stepsPerSec: 12,
+    fadeSec: 0.8,
+    /** 这片地自己的光：半径 = 火的半径 × radiusMul */
+    light: { radiusMul: 1.6, intensity: 0.55 },
+    look: { perArea: 260, width: 5, height: 16, sway: 4, bands: [0.18, 0.42, 0.7, 1.01] as readonly number[], squash: 1, embers: 0.05 },
+    tones: [0xfff2c8, 0xffc050, 0xf0701e, 0xa83016] as readonly number[],
+  },
   slash: {
     /** 弧形刀光的半径 = 判定半径 × radiusMul；最粗处 = 半径 × widthMul */
     radiusMul: 1,

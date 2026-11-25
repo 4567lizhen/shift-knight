@@ -12,6 +12,7 @@ import { Rng } from '../src/rules/rng';
 import { TurnTracker } from '../src/rules/turning';
 import { slashFrameAt, slashRuns, slashTotalFrames, type SlashLook, type SlashSpec } from '../src/rules/slashRaster';
 import { Breakable, type BreakableSpec } from '../src/rules/breakables';
+import { DARK_TONE, blastRuns, emberPoints, emberRuns, frameAt, groundFireRuns, ringRuns, scorchRuns, totalHold, type BlastLook, type RingLook } from '../src/rules/burstRaster';
 import { CogTicker, Morph, arcFrame, chargeHeight, digitFrame, gearBars, heatLevel, litSegments } from '../src/rules/gauge';
 import { PixelFire, fireTone } from '../src/rules/pixelFire';
 import { SkateTrail, type TrailLook } from '../src/rules/skateTrail';
@@ -984,5 +985,108 @@ describe('档位表：齿轮烧红、剑变枪', () => {
     // 暂停（dt = 0）时不动
     m.update(0, true, 8, 24);
     expect(m.pos).toBe(0);
+  });
+});
+
+describe('升档、过热爆炸的像素画法', () => {
+  const count = (runs: { len: number }[]) => runs.reduce((n, r) => n + r.len, 0);
+  const ringLook: RingLook = {
+    frames: [
+      { hold: 2, r: 0.3, w: 0.16, cool: -0.3, erode: 0 },
+      { hold: 2, r: 0.6, w: 0.12, cool: 0, erode: 0 },
+      { hold: 3, r: 1, w: 0.05, cool: 0.4, erode: 0.7 },
+    ],
+    bands: [0.22, 0.45, 0.68, 0.9],
+    arcs: 9,
+    jag: 0.03,
+  };
+
+  it('帧表：按每帧停几个游戏帧走，播完返回 -1', () => {
+    expect(totalHold(ringLook.frames)).toBe(7);
+    expect([0, 1, 2, 3, 6, 7].map((e) => frameAt(ringLook.frames, e))).toEqual([0, 0, 1, 1, 2, -1]);
+  });
+
+  it('冲击环：每个像素都在这一帧的环里（外沿以内、环粗以内）；最后一帧碎得只剩一部分', () => {
+    const spec = { r: 60, seed: 3 };
+    for (let f = 0; f < ringLook.frames.length; f++) {
+      const F = ringLook.frames[f];
+      for (const r of ringRuns(spec, f, ringLook)) {
+        for (const x of [r.x, r.x + r.len - 1]) {
+          const rho = Math.hypot(x + 0.5, r.y + 0.5);
+          expect(rho).toBeLessThanOrEqual(spec.r * F.r * (1 + ringLook.jag) + 0.01);
+          expect(rho).toBeGreaterThanOrEqual(spec.r * F.r * (1 - ringLook.jag) - Math.max(1.2, spec.r * F.w) - 0.01);
+        }
+      }
+    }
+    const full = count(ringRuns(spec, 1, ringLook));
+    const last = count(ringRuns(spec, 2, ringLook));
+    expect(full).toBeGreaterThan(100);
+    expect(last).toBeLessThan(full * 0.6);
+    expect(ringRuns(spec, 1, ringLook)).toEqual(ringRuns(spec, 1, ringLook));
+  });
+
+  const blastLook: BlastLook = {
+    frames: [
+      { hold: 3, kind: 'flash', grow: 1, rise: 0, cool: 0, erode: 0 },
+      { hold: 2, kind: 'dark', grow: 1, rise: 0, cool: 0, erode: 0 },
+      { hold: 3, kind: 'fire', grow: 0.9, rise: 0, cool: -0.2, erode: 0 },
+      { hold: 6, kind: 'fire', grow: 0.85, rise: 0.3, cool: 0.8, erode: 0.8 },
+    ],
+    bands: [0.16, 0.3, 0.44, 0.58, 0.7, 0.86, 1.0],
+    puffs: 8,
+    spread: 0.46,
+    puffR: [0.26, 0.42],
+    core: 0.55,
+    jag: 0.14,
+    flashR: 0.7,
+    coreMix: 0.6,
+    coreReach: 0.85,
+  };
+
+  it('火球：第 1 帧整块浅色实心、第 2 帧整块深色实心；火球最热的白芯在正中，最后一帧没有白、只剩零星', () => {
+    const spec = { r: 60, seed: 5 };
+    const flash = blastRuns(spec, 0, blastLook);
+    const dark = blastRuns(spec, 1, blastLook);
+    expect(flash.every((r) => r.tone === 0)).toBe(true);
+    expect(dark.every((r) => r.tone === DARK_TONE)).toBe(true);
+    expect(count(flash)).toBe(count(dark));
+    const fire = blastRuns(spec, 2, blastLook);
+    const white = fire.filter((r) => r.tone === 0);
+    expect(white.length).toBeGreaterThan(0);
+    // 白芯都在中间那一块
+    for (const r of white) expect(Math.hypot(r.x + r.len / 2, r.y)).toBeLessThan(spec.r * 0.6);
+    const late = blastRuns(spec, 3, blastLook);
+    expect(late.some((r) => r.tone === 0)).toBe(false);
+    expect(count(late)).toBeLessThan(count(fire) * 0.4);
+  });
+
+  it('焦痕：消失时一块块被吃掉；余烬一颗一颗地灭，最后全灭', () => {
+    const look = { levels: [0.5, 0.25, 0.08], jag: 0.16, speckle: 0.42, squash: 1 };
+    const spec = { r: 48, seed: 8 };
+    const a = count(scorchRuns(spec, 0, look));
+    const b = count(scorchRuns(spec, 0.6, look));
+    expect(a).toBeGreaterThan(500);
+    expect(b).toBeLessThan(a * 0.7);
+    const embers = emberPoints({ r: 57, seed: 8 }, 50, 1);
+    expect(embers.length).toBe(50);
+    const n = [0, 0.4, 0.8, 1].map((t) => emberRuns(embers, t).length);
+    expect(n[0]).toBe(50);
+    expect(n[1]).toBeLessThan(n[0]);
+    expect(n[2]).toBeLessThan(n[1]);
+    expect(n[3]).toBe(0);
+  });
+
+  it('烧地：火舌都在这片地上（往上最多窜一根火舌高）；快烧完时火变少；同一步算两次一样', () => {
+    const look = { perArea: 260, width: 5, height: 16, sway: 4, bands: [0.18, 0.42, 0.7, 1.01], squash: 1, embers: 0.05 };
+    const spec = { r: 69, seed: 4 };
+    const runs = groundFireRuns(spec, 3, 0, look);
+    for (const r of runs) {
+      expect(r.y).toBeGreaterThanOrEqual(-spec.r - look.height - 2);
+      expect(r.y).toBeLessThanOrEqual(spec.r + 2);
+      expect(Math.abs(r.x)).toBeLessThanOrEqual(spec.r + look.width + look.sway + 2);
+    }
+    const hot = (rs: { tone: number; len: number }[]) => rs.filter((r) => r.tone < 3).reduce((n, r) => n + r.len, 0);
+    expect(hot(groundFireRuns(spec, 3, 0.8, look))).toBeLessThan(hot(runs) * 0.6);
+    expect(groundFireRuns(spec, 7, 0, look)).toEqual(groundFireRuns(spec, 7, 0, look));
   });
 });

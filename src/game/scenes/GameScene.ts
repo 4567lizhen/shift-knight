@@ -23,6 +23,8 @@ import { ACID_LOOK, ATMOSPHERE, BACK_WALL, LIQUID, REFLECT, WALL_FOOT, CEILING, 
 import { Lighting, OLD_LIGHT, snap, ysort } from '../lighting';
 import { TurnTracker, type TurnSnapshot } from '../../rules/turning';
 import { BreakProps, type Prop } from '../breakProps';
+import { RasterFx } from '../rasterFx';
+import { blastRuns, emberPoints, emberRuns, groundFireRuns, ringRuns, scorchRuns } from '../../rules/burstRaster';
 import { SkateTrailFx } from '../skateTrailFx';
 import { Flames } from '../flames';
 import { Atmosphere } from '../atmosphere';
@@ -285,6 +287,12 @@ export class GameScene extends Phaser.Scene {
   private fxLayer!: PixelLayer;
   private flamesBehind!: PixelLayer;
   private trailFx!: SkateTrailFx;
+  /** 按像素算的升档 / 爆炸 / 焦痕 / 烧地特效，和它们自己的两层（骑士正下面、角色下面） */
+  private rasterFx = new RasterFx();
+  private underG!: Phaser.GameObjects.Graphics;
+  private underLayer!: PixelLayer;
+  private floorG!: Phaser.GameObjects.Graphics;
+  private fxSeed = 0;
   private breakProps!: BreakProps;
   /** 爆炸的闪光：亮一下就灭 */
   private blastLights: { x: number; y: number; t: number }[] = [];
@@ -447,6 +455,12 @@ export class GameScene extends Phaser.Scene {
     this.feel.glowLayer.add(this.flames.emitter);
     // 朝屏幕下方跑时的火：画在骑士下面一点（被身体挡住），同样叠加发光。骑士的前后每帧按位置排，这一层每帧跟着（见 faceKnight 前面那行）
     this.flamesBehind = this.feel.addLayer(new PixelLayer(this, this.flames.behind, this.knight.depth).setBlendMode(Phaser.BlendModes.ADD));
+    // 升档的冲击环、喷火画在骑士正下面（跟着骑士的前后）；烧地的火画在所有角色下面
+    this.rasterFx = new RasterFx();
+    this.underG = this.add.graphics();
+    this.underLayer = this.feel.addLayer(new PixelLayer(this, this.underG, this.knight.depth));
+    this.floorG = this.add.graphics();
+    this.feel.addLayer(new PixelLayer(this, this.floorG, DEPTH.actors - 0.004));
     this.cameras.main.centerOn(this.kx, this.ky).setZoom(1).setRotation(0);
 
     this.controls = new Controls(this, () => this.stats.holdThresholdSec);
@@ -612,6 +626,7 @@ export class GameScene extends Phaser.Scene {
     const bob = this.knightTex.startsWith(B.prefix) && !this.knight.anims.isPlaying ? Math.round(Math.sin(this.elapsed * Math.PI * 2 * B.hz)) * B.artPx * PIXEL.scale : 0;
     this.knight.setPosition(snap(this.kx), snap(this.ky) + bob).setDepth(ysort(this.ky));
     this.flamesBehind.setDepth(this.knight.depth - 2e-4);
+    this.underLayer.setDepth(this.knight.depth - 3e-4);
     this.faceKnight();
     // 滑行循环按档位放慢 / 加快（别的姿势照原速）
     const SR = KNIGHT_DIRS.poses.skateRate;
@@ -892,8 +907,11 @@ export class GameScene extends Phaser.Scene {
     this.shiftPulseT = FEEL.shiftBeat.pulse.sec;
     const SF = FEEL.shiftBeat.fog;
     this.atmosphere.blow(this.kx, this.ky - 20, SF.base + SF.perGear * this.drive.gear, SF.strength, SF.life);
-    this.feel.burst(this.kx - Math.cos(this.heading) * 20, this.ky - Math.sin(this.heading) * 20, 10 + this.drive.gear * 4, [0xffffff, COLORS.heat0, COLORS.heat1]);
-    this.addFx({ kind: 'ring', x: this.kx, y: this.ky, r: 46 + this.drive.gear * 8, life: 0.22, color: COLORS.heat0 });
+    // 火星往身后崩（和刀光碎掉时的火星同一种：小、白 → 黄 → 橙 → 暗红；原来是一把圆圆的大光点，像泡泡）
+    const back = this.heading + Math.PI;
+    const sparks = FEEL.upshiftFx.sparks.base + FEEL.upshiftFx.sparks.perGear * this.drive.gear;
+    for (let i = 0; i < sparks; i++) this.feel.embers(this.kx - Math.cos(this.heading) * 10, this.ky - 6 - Math.sin(this.heading) * 10, back + (this.rng.next() - 0.5) * 1.2, 1);
+    this.upshiftFx(top);
     if (this.stats.upshiftDash) {
       this.dashT = SHIFT.dashSec;
       this.dashId++;
@@ -905,6 +923,76 @@ export class GameScene extends Phaser.Scene {
       this.lastShiftVoiceAt = this.elapsed;
       this.audio.voice(VO.shiftUp, VO_PRIORITY.low);
     }
+  }
+
+  /** 升档的像素特效（FEEL.upshiftFx）：脚下一圈冲击环往外扩 + 背后喷一股火；最高档多一圈更大的环 */
+  private upshiftFx(top: boolean): void {
+    const U = FEEL.upshiftFx;
+    const S = PIXEL.scale;
+    const gear = this.drive.gear;
+    const tones = FEEL.slash.tones[Phaser.Math.Clamp(gear - 1, 0, FEEL.slash.tones.length - 1)];
+    const r = U.ring.rBase + U.ring.rPerGear * gear;
+    const ring = (radius: number, delay: number): void => {
+      const seed = ++this.fxSeed;
+      this.rasterFx.add({ x: this.kx, y: this.ky, layer: 'under', holds: U.ring.look.frames, tones, delay, build: (f) => ringRuns({ r: radius, seed, squash: U.ring.squash }, f, U.ring.look) });
+    };
+    ring(r, 0);
+    if (top) ring(r * U.top.scale, U.top.delay);
+    const seed = ++this.fxSeed;
+    const len = U.jet.lenBase + U.jet.lenPerGear * gear;
+    const dir = this.heading + Math.PI;
+    this.rasterFx.add({
+      x: this.kx, y: this.ky - U.jet.lift * S, layer: 'under', holds: U.jet.look.frames, tones,
+      build: (f) => slashRuns({ kind: 'thrust', dir, r: U.jet.start + len, half: 0, side: 1, width: U.jet.widthBase + U.jet.widthPerGear * gear, start: U.jet.start, seed }, f, U.jet.look),
+    });
+  }
+
+  /**
+   * 过热爆炸的像素特效（FEEL.overheatFx）：火球（第 1 帧浅色实心、第 2 帧深色实心，然后火球长出来、往上飘、变冷、碎掉）、
+   * 晚 2 帧的冲击环（扩到伤害半径）、地上的焦痕和余烬。设置里关了闪烁就不画那两帧实心圆
+   */
+  private overheatFx(radius: number): void {
+    const O = FEEL.overheatFx;
+    const S = PIXEL.scale;
+    const R = radius / S;
+    const x = this.kx;
+    const y = this.ky;
+    const seed = ++this.fxSeed;
+    const blastSpec = { r: R * O.blast.rMul, seed };
+    const skip = settings().flashes ? 0 : 2;
+    const frames = O.blast.look.frames.slice(skip);
+    // 火球和冲击环按真实时间播：过热的卡帧会让第一帧的白色实心圆停太久
+    this.rasterFx.add({ x, y: y - O.blast.lift * S, layer: 'fx', holds: frames, tones: O.blast.tones, realtime: true, build: (f) => blastRuns(blastSpec, f + skip, O.blast.look) });
+    this.rasterFx.add({ x, y, layer: 'fx', holds: O.ring.look.frames, tones: O.ring.tones, delay: O.ring.delay, realtime: true, build: (f) => ringRuns({ r: R, seed: seed + 1 }, f, O.ring.look) });
+    // 焦痕：先整块留着，最后 fadeSec 秒分几步一块块消失
+    const SC = O.scorch;
+    const steps = 4;
+    const stay = Math.round((SC.sec - SC.fadeSec) * 60);
+    const fadeHold = Math.round((SC.fadeSec * 60) / steps);
+    const scorchHolds = [{ hold: stay }, ...Array.from({ length: steps }, () => ({ hold: fadeHold }))];
+    const scorchSpec = { r: R * SC.rMul, seed: seed + 2 };
+    this.rasterFx.add({ x, y, layer: 'ground', holds: scorchHolds, tones: SC.tones, build: (f) => scorchRuns(scorchSpec, f / (steps + 1), SC.look) });
+    // 余烬：每 6 个游戏帧看一次哪些灭了
+    const EM = O.embers;
+    const points = emberPoints({ r: R * EM.rMul, seed: seed + 3 }, EM.count, SC.look.squash);
+    const n = Math.max(1, Math.round((EM.sec * 60) / 6));
+    this.rasterFx.add({ x, y, layer: 'fx', holds: Array.from({ length: n }, () => ({ hold: 6 })), tones: EM.tones, delay: 8, build: (f) => emberRuns(points, f / n) });
+  }
+
+  /** 一片烧着的地：伤害照旧（hazards），画面是一根根往上舔的火舌（FEEL.groundFire） */
+  private addBurn(x: number, y: number, r: number, sec: number, dps: number): void {
+    this.hazards.push({ kind: 'burn', x, y, r, t: sec, life: sec, damage: dps });
+    const GF = FEEL.groundFire;
+    const S = PIXEL.scale;
+    const hold = Math.max(1, Math.round(60 / GF.stepsPerSec));
+    const n = Math.max(1, Math.round(sec * GF.stepsPerSec));
+    const fadeSteps = Math.max(1, Math.round(GF.fadeSec * GF.stepsPerSec));
+    const seed = ++this.fxSeed;
+    const spec = { r: r / S, seed };
+    this.rasterFx.add({
+      x, y, layer: 'floor', holds: Array.from({ length: n }, () => ({ hold })), tones: GF.tones,
+      build: (f) => groundFireRuns(spec, f, Math.max(0, (f - (n - fadeSteps)) / fadeSteps), GF.look),
+    });
   }
 
   private overheat(gear: number): void {
@@ -923,20 +1011,17 @@ export class GameScene extends Phaser.Scene {
       this.hp -= this.stats.maxHp * OVERHEAT.selfDamageFrac * this.stats.selfDamageMul;
       if (this.hp <= 0) this.endRun(false);
     }
-    if (this.stats.burnZone) {
-      this.hazards.push({ kind: 'burn', x: this.kx, y: this.ky, r: radius * OVERHEAT.burnRadiusFrac, t: OVERHEAT.burnSec, life: OVERHEAT.burnSec, damage: OVERHEAT.burnDps });
-    }
-    this.addFx({ kind: 'ring', x: this.kx, y: this.ky, r: radius, life: 0.45, color: COLORS.heat1 });
+    if (this.stats.burnZone) this.addBurn(this.kx, this.ky, radius * OVERHEAT.burnRadiusFrac, OVERHEAT.burnSec, OVERHEAT.burnDps);
+    this.overheatFx(radius);
     // 爆炸把周围的雾吹散一大片
     const FO = ATMOSPHERE.fog.overheat;
     this.atmosphere.blow(this.kx, this.ky, radius * FO.radiusMul, FO.strength, FO.life);
-    this.addFx({ kind: 'ring', x: this.kx, y: this.ky, r: radius * 0.6, life: 0.3, color: COLORS.heat2 });
-    this.addFx({ kind: 'disc', x: this.kx, y: this.ky, r: radius * 0.7, life: 0.25, color: COLORS.heat2 });
-    this.feel.burst(this.kx, this.ky, FEEL.particles.overheatSparks, [0xffffff, COLORS.heat0, COLORS.heat1]);
+    // 火星往四面八方崩（和刀光碎掉时的火星同一种；原来是一大把圆圆的光点，慢动作里像一锅泡泡）
+    for (let i = 0; i < FEEL.overheatFx.sparks; i++) this.feel.embers(this.kx, this.ky - 20, (i / FEEL.overheatFx.sparks) * TAU + this.rng.next() * 0.5, 1);
     this.feel.bigTrauma(FEEL.trauma.overheat);
     this.feel.hitstop('overheat');
     this.feel.slowmo('overheat');
-    this.flash(90, 255, 230, 200);
+    // 原来这里整屏闪白 90 毫秒；2026-11-25 换成火球第一帧的白色实心圆，整屏闪白去掉（实测两个叠在一起，前 10 帧整屏发白）
     this.audio.sfx('sfx_overheat_boom');
     this.audio.voice(VO.overheat, VO_PRIORITY.high);
     this.time.delayedCall(VO_RULES.coolingDelaySec * 1000, () => {
@@ -1453,7 +1538,7 @@ export class GameScene extends Phaser.Scene {
       if (Math.hypot(e.x - x, e.y - y) > E.radius + e.r) return;
       this.hitEnemy(e, dmg, Math.atan2(e.y - y, e.x - x), E.knockback);
     });
-    if (E.burnSec > 0) this.hazards.push({ kind: 'burn', x, y, r: E.radius * E.burnRadiusFrac, t: E.burnSec, life: E.burnSec, damage: E.burnDps });
+    if (E.burnSec > 0) this.addBurn(x, y, E.radius * E.burnRadiusFrac, E.burnSec, E.burnDps);
     // 画面：有爆炸图就播图（画在光照图上面，自己发光），没有就用冲击环顶着
     const tex = 'vfx_px_explosion';
     if (this.textures.exists(tex)) {
@@ -1465,7 +1550,10 @@ export class GameScene extends Phaser.Scene {
       this.addFx({ kind: 'disc', x, y, r: E.radius * 0.6, life: 0.2, color: COLORS.heat2 });
       this.addFx({ kind: 'ring', x, y, r: E.radius * 0.7, life: 0.3, color: COLORS.heat0 });
     }
-    this.addFx({ kind: 'ring', x, y, r: E.radius, life: 0.35, color: COLORS.heat1 });
+    // 冲击环：和过热爆炸同一种按像素算的环，扩到爆炸半径
+    const ringSeed = ++this.fxSeed;
+    const RL = FEEL.overheatFx.ring;
+    this.rasterFx.add({ x, y, layer: 'fx', holds: RL.look.frames, tones: RL.tones, delay: 1, build: (f) => ringRuns({ r: E.radius / PIXEL.scale, seed: ringSeed }, f, RL.look) });
     this.feel.burst(x, y, FEEL.particles.propBlastSparks, [0xffffff, COLORS.heat0, COLORS.heat1]);
     this.feel.punch(Math.atan2(y - this.ky, x - this.kx), FEEL.punch.kill2);
     this.blastLights.push({ x, y, t: E.lightSec });
@@ -1970,9 +2058,13 @@ export class GameScene extends Phaser.Scene {
     const gg = this.groundG;
     g.clear();
     gg.clear();
+    this.underG.clear();
+    this.floorG.clear();
 
     this.drawAcidSurface(gg);
     this.drawSkids(gg);
+    this.rasterFx.update(dt, this.realDt);
+    this.rasterFx.draw({ fx: g, under: this.underG, floor: this.floorG, ground: gg });
 
     // 腐蚀液冒泡：一圈慢慢胀大、变淡
     for (const b of this.bubbles) {
@@ -2003,9 +2095,8 @@ export class GameScene extends Phaser.Scene {
         // A3：虚线圈 + 里面一圈细实线随时间长大
         this.dashedCircle(gg, h.x, h.y, h.r, COLORS.danger, (0.55 + 0.45 * p) * TG);
         gg.lineStyle(2, COLORS.danger, 0.7 * TG).strokeCircle(h.x, h.y, Math.max(2, h.r * p));
-      } else {
-        gg.fillStyle(COLORS.heat1, 0.25 + 0.1 * Math.sin(this.elapsed * 20)).fillCircle(h.x, h.y, h.r);
       }
+      // 烧地的火由 rasterFx 画（addBurn）
     }
     for (const e of this.active) {
       if (!e.active) continue;
@@ -2335,6 +2426,14 @@ export class GameScene extends Phaser.Scene {
     }
     for (const p of this.propLights) L.add(p.x, p.y, p.r, p.color);
     for (const p of this.breakProps.lights()) L.add(p.x, p.y, p.r, p.color);
+    // 烧着的地自己发光，一跳一跳地闪
+    const FL = FEEL.groundFire.light;
+    for (const h of this.hazards) {
+      if (h.kind !== 'burn') continue;
+      const k = Math.min(1, h.t / FEEL.groundFire.fadeSec);
+      const flick = 0.85 + 0.15 * Math.sin(this.elapsed * 23 + h.x);
+      L.add(h.x, h.y, h.r * FL.radiusMul, COLORS.heat1, FL.intensity * k * flick);
+    }
     // 爆炸的闪光
     const EX = BREAK.explosion;
     for (let i = this.blastLights.length - 1; i >= 0; i--) {

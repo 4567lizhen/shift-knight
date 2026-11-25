@@ -1,4 +1,4 @@
-import { hash, noise1, noise2, noiseLoop, type PixelRun } from './pixelNoise';
+import { band, hash, noise1, noise2, noiseLoop, rasterize, type PixelRun } from './pixelNoise';
 
 /**
  * 地上的两样东西，都按美术像素算（不依赖 Phaser）：
@@ -320,4 +320,65 @@ export function craterGlowRuns(R: number, seed: number, t: number, look: CraterL
     }
   }
   return out;
+}
+
+// ———————————————————————— 落地扬尘 ————————————————————————
+
+export interface DustFrame {
+  /** 停几个游戏帧；这一帧土团多大（乘半径）、往上飘了多少（占半径）、被吃掉多少（0 = 实心，1 = 全没） */
+  hold: number;
+  grow: number;
+  rise: number;
+  erode: number;
+}
+
+export interface DustLook {
+  frames: readonly DustFrame[];
+  /** 几团、横着铺多开（占半径）、压多扁（竖直方向乘这个）、往滑出去的方向偏多少（占半径） */
+  puffs: number;
+  spread: number;
+  squash: number;
+  lead: number;
+  /** 色阶分界：上面受光亮、下面暗，再加一点噪声；超过最后一道不画 */
+  bands: readonly number[];
+}
+
+/**
+ * 被炸飞的怪砸到地上扬起的一团土（2026-11-25，Jacky 要的「被冲击波冲飞出去」的落地那一下）。
+ * 原来用的是冲锋烟尘的粒子（软边圆团），和刀光、爆炸的逐像素画法不搭；这里是一团扁扁的土：几团拼成的疙瘩边、
+ * 上亮下暗三个色阶，往两边铺开、往上飘一点，后几帧一小团一小团地被吃掉（像素画里的「散开」，不淡出）。
+ * dir：怪滑出去的方向，土团往那边多偏一点。r：美术像素
+ */
+export function dustRuns(r: number, dir: number, seed: number, frame: number, look: DustLook): PixelRun[] {
+  const F = look.frames[frame];
+  if (!F) return [];
+  const lx = Math.cos(dir) * look.lead * r;
+  const ly = Math.sin(dir) * look.lead * r * look.squash;
+  const puffs: { x: number; y: number; r: number }[] = [];
+  for (let i = 0; i < look.puffs; i++) {
+    const k = look.puffs === 1 ? 0 : (i / (look.puffs - 1)) * 2 - 1;
+    puffs.push({
+      x: lx + k * look.spread * r * F.grow + (hash(i, 1, seed) - 0.5) * r * 0.4,
+      y: ly + (hash(i, 2, seed) - 0.5) * r * 0.3 * look.squash,
+      r: r * F.grow * (0.5 + 0.3 * hash(i, 3, seed)) * (1 - Math.abs(k) * 0.3),
+    });
+  }
+  const lift = F.rise * r;
+  const ext = Math.ceil(r * (look.spread * F.grow + look.lead + 1)) + 2;
+  return rasterize(ext, (x, y) => {
+    const yy = y + lift;
+    const wob = 1 + 0.35 * (noise2(x / 3, yy / 3, seed + 4) * 2 - 1);
+    let shape = 0;
+    for (const p of puffs) {
+      const d = (Math.hypot(x - p.x, (yy - p.y) / look.squash) / p.r) * wob;
+      if (1 - d > shape) shape = 1 - d;
+    }
+    if (shape <= 0) return -1;
+    // 散开：按一小团一小团的噪声吃掉（不是整齐的棋盘格），边上先没
+    if (F.erode > 0 && noise2(x / 1.8, y / 1.8, seed + 11) * 0.75 + hash(x, y, seed + 12) * 0.25 < F.erode * (1.3 - shape)) return -1;
+    // 上面亮、下面暗：竖直位置占一半，鼓包占一半
+    const top = Math.max(-1, Math.min(1, (yy - ly) / Math.max(1, r * F.grow * look.squash)));
+    const v = 0.5 * (top * 0.5 + 0.5) + 0.5 * (1 - shape) + (noise2(x / 2, y / 2, seed + 7) - 0.5) * 0.2;
+    return band(v, look.bands);
+  });
 }

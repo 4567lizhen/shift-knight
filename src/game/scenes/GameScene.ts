@@ -25,9 +25,9 @@ import { TurnTracker, type TurnSnapshot } from '../../rules/turning';
 import { BreakProps, type Prop } from '../breakProps';
 import { RasterFx } from '../rasterFx';
 import { DeathFx } from '../deathFx';
-import { deathDelay } from '../../rules/deaths';
+import { deathDelay, launchFor } from '../../rules/deaths';
 import { blastRuns, emberPoints, emberRuns, groundFireRuns, ringRuns } from '../../rules/burstRaster';
-import { craterGlowRuns, craterRuns } from '../../rules/groundMarks';
+import { craterGlowRuns, craterRuns, dustRuns } from '../../rules/groundMarks';
 import { SkateTrailFx } from '../skateTrailFx';
 import { Flames } from '../flames';
 import { Atmosphere } from '../atmosphere';
@@ -294,7 +294,7 @@ export class GameScene extends Phaser.Scene {
   private rasterFx = new RasterFx();
   /** 敌人倒下的动画；deathWave = 正在结算的爆炸中心（这一刻炸死的按离它的远近依次倒） */
   private deaths!: DeathFx;
-  private deathWave: { x: number; y: number } | null = null;
+  private deathWave: { x: number; y: number; r: number; power: number } | null = null;
   /** 倒地声：攒着的只数、上一声的时刻（毫秒） */
   private fallAcc = { small: 0, big: 0 };
   private fallAt = -1e9;
@@ -536,7 +536,9 @@ export class GameScene extends Phaser.Scene {
     this.maxCombo = Math.max(this.maxCombo, this.combo.count);
     this.draw(dt);
     this.flushKillSfx();
-    this.playFallSfx(this.deaths.update(dt, this.realDt));
+    const fell = this.deaths.update(dt, this.realDt);
+    this.playFallSfx(fell);
+    for (const p of fell.dust) this.landDust(p.x, p.y, p.r, p.dir);
     this.flameLight = this.flames.update(dt, this.knight.x, this.knight.y, this.heading, this.drive.gear, this.drive.locked, this.holdForFlames());
     this.trailFx.update(this.elapsed, this.skatePos(), this.drive.gear, !this.drive.locked);
     this.trailFx.draw(this.elapsed, this.drive.gear);
@@ -819,6 +821,14 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  /** 被炸飞的怪砸到地上扬起的一团土（FEEL.landDust，逐像素画） */
+  private landDust(x: number, y: number, r: number, dir: number): void {
+    const L = FEEL.landDust;
+    const rr = Math.max(4, (r * L.rMul) / PIXEL.scale);
+    const seed = Math.floor(Math.random() * 100000);
+    this.rasterFx.add({ x, y, layer: 'floor', holds: L.look.frames, tones: L.tones, build: (f) => dustRuns(rr, dir, seed, f, L.look) });
+  }
+
   /** 物件脚下的接地影子和碎土（PROPS.grounding；每件物件算一次存着，只画镜头里、还立着的） */
   private drawGrounding(gg: Phaser.GameObjects.Graphics): void {
     const S = PIXEL.scale;
@@ -1087,7 +1097,7 @@ export class GameScene extends Phaser.Scene {
     this.overheatFlashT = LIGHTING.overheat.sec;
     const radius = OVERHEAT.radius * this.stats.blastRadiusMul * radiusMul;
     const dmg = OVERHEAT.damagePerGear * gear * this.stats.damageMul * damageMul;
-    this.deathWave = { x: this.kx, y: this.ky };
+    this.deathWave = { x: this.kx, y: this.ky, r: radius, power: radiusMul > 1 ? ENEMY_DEATH.missilePower : 1 };
     this.grid.forEachNear(this.kx, this.ky, radius + MAX_ENEMY_R, (e) => {
       if (!e.active) return;
       const d = Math.hypot(e.x - this.kx, e.y - this.ky);
@@ -1466,12 +1476,24 @@ export class GameScene extends Phaser.Scene {
       this.time.delayedCall(900, () => this.endRun(true));
       return;
     }
-    // 倒下的动画（有死亡图的怪才有）：爆炸炸死的按离爆心远近依次倒，砍死的随机晚一两帧
+    // 倒下的动画（有死亡图的怪才有）：爆炸炸死的按离爆心远近依次被掀飞出去，砍死的原地倒、随机晚一两帧
+    const W = this.deathWave;
+    let launch = null;
+    let fly = dir;
+    if (W) {
+      fly = Math.atan2(e.y - W.y, e.x - W.x);
+      launch = launchFor(Math.hypot(e.x - W.x, e.y - W.y) / Math.max(1, W.r), W.power, e.elite, ENEMY_DEATH.launch);
+      // 不飞出场地：落点夹回场地圆里，距离跟着缩
+      const tx = e.x + Math.cos(fly) * launch.dist;
+      const ty = e.y + Math.sin(fly) * launch.dist;
+      const c = clampToCircle(tx, ty, e.r, WORLD.cx, WORLD.cy, ARENA.radius);
+      if (c.hit) launch.dist = Math.max(0, Math.hypot(c.x - e.x, c.y - e.y));
+    }
     this.deaths.spawn({
-      base: e.baseTex, x: e.x, y: e.y, flipX: e.sprite.flipX, scale: e.baseScale, dir,
+      base: e.baseTex, x: e.x, y: e.y, flipX: e.sprite.flipX, scale: e.baseScale, dir: fly,
       slide: ENEMY_DEATH.slidePx * (e.elite ? ENEMY_DEATH.slideEliteMul : 1),
-      delay: deathDelay(e.x, e.y, this.deathWave, Math.random(), ENEMY_DEATH.timing),
-      big: e.elite || e.r > 28, flash: settings().flashes,
+      delay: deathDelay(e.x, e.y, W, Math.random(), ENEMY_DEATH.timing),
+      big: e.elite || e.r > 28, flash: settings().flashes, launch, r: e.r,
     });
     this.feel.death(e.x, e.y, e.r, dir, e.elite);
     this.feel.bleed(e.x, e.y - e.r * 0.5, dir, e.elite ? FEEL.blood.eliteKill : Phaser.Math.Between(...FEEL.blood.kill), this.bloodColor(e), 80);
@@ -1647,7 +1669,7 @@ export class GameScene extends Phaser.Scene {
   private explodeProp(x: number, y: number, source: Prop): void {
     const E = BREAK.explosion;
     const dmg = E.damage * this.stats.damageMul;
-    this.deathWave = { x, y };
+    this.deathWave = { x, y, r: E.radius, power: ENEMY_DEATH.barrelPower };
     this.grid.forEachNear(x, y, E.radius + MAX_ENEMY_R, (e) => {
       if (!e.active) return;
       if (Math.hypot(e.x - x, e.y - y) > E.radius + e.r) return;
@@ -2180,6 +2202,12 @@ export class GameScene extends Phaser.Scene {
     this.drawAcidSurface(gg);
     this.drawSkids(gg);
     this.drawGrounding(gg);
+    // 被炸飞的怪在空中时，地上一块影子（越高越小）
+    const AS = ENEMY_DEATH.airShadow;
+    this.deaths.airborne((x, y, r, h) => {
+      const w = Math.max(4, r * AS.widthMul * (1 - Math.min(0.6, h / 160)));
+      gg.fillStyle(0x000000, AS.alpha).fillEllipse(snap(x), snap(y), snap(w * 2), snap(w * 0.7));
+    });
     this.rasterFx.update(dt, this.realDt);
     this.rasterFx.draw({ fx: g, under: this.underG, floor: this.floorG, ground: gg });
 

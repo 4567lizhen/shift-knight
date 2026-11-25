@@ -322,6 +322,28 @@ export const FEEL = {
     look: { perArea: 260, width: 5, height: 16, sway: 4, bands: [0.18, 0.42, 0.7, 1.01] as readonly number[], squash: 1, embers: 0.05 },
     tones: [0xfff2c8, 0xffc050, 0xf0701e, 0xa83016] as readonly number[],
   },
+  /**
+   * 被炸飞的怪落地扬起的土（rules/groundMarks.ts 的 dustRuns）：半径 = 这只怪的半径 × rMul（换成美术像素）。
+   * 画在角色下面、地面上面（被光照压暗，像地上的土，不发光）。帧和色阶都是假设
+   */
+  landDust: {
+    rMul: 1.9,
+    look: {
+      frames: [
+        { hold: 3, grow: 0.6, rise: 0, erode: 0 },
+        { hold: 4, grow: 0.85, rise: 0.1, erode: 0 },
+        { hold: 5, grow: 1, rise: 0.2, erode: 0.25 },
+        { hold: 6, grow: 1.1, rise: 0.3, erode: 0.5 },
+        { hold: 7, grow: 1.18, rise: 0.38, erode: 0.78 },
+      ],
+      puffs: 4,
+      spread: 0.7,
+      squash: 0.6,
+      lead: 0.35,
+      bands: [0.42, 0.68, 1.01] as readonly number[],
+    },
+    tones: [0xb3a184, 0x857559, 0x55493a] as readonly number[],
+  },
   slash: {
     /** 弧形刀光的半径 = 判定半径 × radiusMul；最粗处 = 半径 × widthMul */
     radiusMul: 1,

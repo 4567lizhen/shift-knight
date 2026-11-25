@@ -3,7 +3,9 @@
  * 只管时间和位置，不依赖 Phaser：
  * - 什么时候开始倒：被爆炸炸死的按离爆心的远近依次倒（像冲击波一圈圈推过去）；被刀砍死的随机晚 0–几帧，同一刀砍倒的一排不会整齐划一；
  * - 倒的时候顺着被打的方向滑多远（先快后慢，停住）；
- * - 尸体留多久、怎么一步步消失（不是平滑淡出）。
+ * - 尸体留多久、怎么一步步消失（不是平滑淡出）；
+ * - 被爆炸炸死的不是原地倒，而是被冲击波掀飞（2026-11-25 Jacky：「被过热爆炸或者是火箭冲刺这样爆炸影响的敌人，应该实体受到冲击波的影响，
+ *   向爆炸源的反方向飞出去」；刀和枪杀的照旧原地倒）：离爆心越近飞得越远、越高，画面上是一条抛物线，落地停住。
  */
 
 export interface DeathTiming {
@@ -40,4 +42,37 @@ export function corpseAlpha(t: number, look: CorpseLook): number {
   if (t < look.stay) return 1;
   const i = Math.floor((t - look.stay) / look.stepSec);
   return i < look.steps.length ? look.steps[i] : 0;
+}
+
+export interface LaunchLook {
+  /** 离爆心最近（0）、最远（爆炸半径处）各飞多远、多高（屏幕像素）、在空中多久（秒） */
+  dist: [number, number];
+  height: [number, number];
+  sec: [number, number];
+  /** 精英重，飞的距离和高度乘这个 */
+  eliteMul: number;
+}
+
+export interface Launch {
+  dist: number;
+  height: number;
+  sec: number;
+}
+
+/** 被炸飞多远多高：near = 离爆心的距离 / 爆炸半径（0–1），power = 这次爆炸的力度倍数（导弹冲刺更猛） */
+export function launchFor(near: number, power: number, elite: boolean, look: LaunchLook): Launch {
+  const k = Math.max(0, Math.min(1, near));
+  const m = power * (elite ? look.eliteMul : 1);
+  return {
+    dist: (look.dist[0] + (look.dist[1] - look.dist[0]) * k) * m,
+    height: (look.height[0] + (look.height[1] - look.height[0]) * k) * m,
+    sec: look.sec[0] + (look.sec[1] - look.sec[0]) * k,
+  };
+}
+
+/** 飞了 t 秒：沿地面走了多远（先快后慢）、离地多高（抛物线，起飞和落地是 0） */
+export function launchAt(t: number, l: Launch): { d: number; h: number; landed: boolean } {
+  if (t >= l.sec) return { d: l.dist, h: 0, landed: true };
+  const k = Math.max(0, t / l.sec);
+  return { d: l.dist * (1 - (1 - k) * (1 - k)), h: l.height * 4 * k * (1 - k), landed: false };
 }

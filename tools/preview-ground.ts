@@ -1,19 +1,20 @@
 // 爆炸坑、物件接地影子的对照图（不开游戏就能看画法）。用法：
 //   npx esbuild tools/preview-ground.ts --bundle --platform=node --outfile=<临时目录>/preview-ground.cjs
 //   node <临时目录>/preview-ground.cjs <输出.ppm>
-// 第 1 行：6 个种子的过热爆炸坑（一样大，看每次是不是不一样）；第 2 行：同一个坑消失的几步 + 发红的裂缝；第 3 行：几种宽度的接地影子。放大 3 倍
+// 第 1 行：6 个种子的过热爆炸坑（一样大，看每次是不是不一样）；第 2 行：同一个坑消失的几步 + 发红的裂缝；第 3 行：几种宽度的接地影子；
+// 第 4 行：被炸飞的怪落地扬起的土，左边 5 格是一团土的 5 帧（往右滑），最右是精英那么大的第 3 帧。放大 3 倍
 import { writeFileSync } from 'node:fs';
 import { OVERHEAT } from '../src/data/balance';
 import { FEEL } from '../src/data/feel';
 import { PIXEL, PROPS } from '../src/data/pixel';
-import { craterGlowRuns, craterRuns, groundingRuns } from '../src/rules/groundMarks';
+import { craterGlowRuns, craterRuns, dustRuns, groundingRuns } from '../src/rules/groundMarks';
 import type { PixelRun } from '../src/rules/pixelNoise';
 
 const out = process.argv[2] ?? 'preview-ground.ppm';
 const ZOOM = 3;
 const CELL = 170;
 const COLS = 6;
-const ROWS = 3;
+const ROWS = 4;
 const W = CELL * COLS * ZOOM;
 const H = CELL * ROWS * ZOOM;
 const buf = Buffer.alloc(W * H * 3);
@@ -58,5 +59,12 @@ const G = PROPS.grounding;
   // 物件的大概位置（底边在 cy）
   for (let y = -Math.round(w * 1.1); y < 0; y++) for (let x = -Math.floor(w / 2); x < Math.ceil(w / 2); x++) blend(cx + x, cy + y, 0x8a5a30, 1);
 });
+const LD = FEEL.landDust;
+for (let i = 0; i < 6; i++) {
+  const cx = i * CELL + CELL / 2;
+  const cy = 3 * CELL + CELL / 2;
+  const r = ((i < 5 ? 16 : 40) * LD.rMul) / PIXEL.scale;
+  draw(dustRuns(r, 0, 9, i < 5 ? i : 2, LD.look), cx, cy, (t) => [LD.tones[t], 1]);
+}
 writeFileSync(out, Buffer.concat([Buffer.from(`P6\n${W} ${H}\n255\n`), buf]));
 console.log(out, W, H);

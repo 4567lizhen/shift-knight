@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { ENEMY_DEATH } from '../data/sprites';
 import { DEPTH, ENEMY_GLOW, LIGHTING, PIXEL } from '../data/pixel';
 import { ART } from './assets';
-import { corpseAlpha, slideAt } from '../rules/deaths';
+import { corpseAlpha, launchAt, slideAt, type Launch } from '../rules/deaths';
 import { ysort } from './lighting';
 
 interface Body {
@@ -25,6 +25,10 @@ interface Body {
   done: boolean;
   corpseT: number;
   flashT: number;
+  /** 被炸飞：抛物线；null = 原地倒（只滑一小段） */
+  launch: Launch | null;
+  /** 这只多宽（屏幕像素，给空中的影子用） */
+  r: number;
 }
 
 export interface DeathSpawn {
@@ -42,6 +46,10 @@ export interface DeathSpawn {
   big: boolean;
   /** 倒下前白闪一下（设置里关了闪烁就不闪） */
   flash: boolean;
+  /** 被炸飞（爆炸杀死的）；不给就是原地倒 */
+  launch?: Launch | null;
+  /** 这只怪的判定半径（屏幕像素），给空中的影子用 */
+  r?: number;
 }
 
 /**
@@ -90,6 +98,8 @@ export class DeathFx {
     b.done = false;
     b.corpseT = 0;
     b.flashT = ENEMY_DEATH.flashSec;
+    b.launch = o.launch ?? null;
+    b.r = o.r ?? 16;
     b.spr.anims.stop();
     b.spr.setTexture(tex, 0).setOrigin(ox, oy).setScale(o.scale).setFlipX(o.flipX).setAlpha(1).setVisible(true).setActive(true);
     b.spr.setPosition(snapTo(o.x), snapTo(o.y)).setDepth(ysort(o.y));
@@ -108,7 +118,7 @@ export class DeathFx {
 
   private make(tex: string): Body {
     const spr = this.scene.add.sprite(0, 0, tex);
-    return { spr, glow: null, tex, x: 0, y: 0, dir: 0, slide: 0, wait: 0, t: 0, land: 0, landed: false, big: false, done: false, corpseT: 0, flashT: 0 };
+    return { spr, glow: null, tex, x: 0, y: 0, dir: 0, slide: 0, wait: 0, t: 0, land: 0, landed: false, big: false, done: false, corpseT: 0, flashT: 0, launch: null, r: 16 };
   }
 
   private release(i: number): void {
@@ -121,9 +131,12 @@ export class DeathFx {
     this.pool.push(b);
   }
 
-  /** dt：世界时间（卡帧、慢动作跟着停 / 慢）；realDt：真实时间（白闪用）。返回这一帧砸到地上的小怪、大怪各几只（给声音用） */
-  update(dt: number, realDt: number = dt): { small: number; big: number } {
-    const landed = { small: 0, big: 0 };
+  /**
+   * dt：世界时间（卡帧、慢动作跟着停 / 慢）；realDt：真实时间（白闪用）。
+   * 返回这一帧砸到地上的小怪、大怪各几只（给声音用），以及被炸飞的落地点（给扬尘用）
+   */
+  update(dt: number, realDt: number = dt): { small: number; big: number; dust: { x: number; y: number; r: number; dir: number }[] } {
+    const landed = { small: 0, big: 0, dust: [] as { x: number; y: number; r: number; dir: number }[] };
     const S = PIXEL.scale;
     for (let i = this.bodies.length - 1; i >= 0; i--) {
       const b = this.bodies[i];
@@ -145,6 +158,25 @@ export class DeathFx {
       }
       if (!b.done) {
         b.t += step;
+        if (b.launch) {
+          // 被炸飞：沿地面走一条先快后慢的线，同时往上抛一条抛物线
+          const p = launchAt(b.t, b.launch);
+          const x = b.x + Math.cos(b.dir) * p.d;
+          const y = b.y + Math.sin(b.dir) * p.d;
+          b.spr.setPosition(Math.round(x / S) * S, Math.round((y - p.h) / S) * S).setDepth(ysort(y));
+          if (p.landed && !b.landed) {
+            b.landed = true;
+            if (b.big) landed.big++;
+            else landed.small++;
+            landed.dust.push({ x, y, r: b.r, dir: b.dir });
+          }
+          if (p.landed && !b.spr.anims.isPlaying) {
+            b.done = true;
+            b.spr.setDepth(DEPTH.actors - 0.003);
+          }
+          if (b.glow?.visible) b.glow.setPosition(b.spr.x, b.spr.y);
+          continue;
+        }
         const d = slideAt(b.t, b.slide, ENEMY_DEATH.slideSec);
         const x = b.x + Math.cos(b.dir) * d;
         const y = b.y + Math.sin(b.dir) * d;
@@ -179,6 +211,16 @@ export class DeathFx {
       if (b.glow?.visible) b.glow.setPosition(b.spr.x, b.spr.y);
     }
     return landed;
+  }
+
+  /** 还在空中的那些：地上影子的位置（地面坐标）、宽、离地多高（给调用方画影子） */
+  airborne(each: (x: number, y: number, r: number, h: number) => void): void {
+    for (const b of this.bodies) {
+      if (!b.launch || b.done || b.wait > 0) continue;
+      const p = launchAt(b.t, b.launch);
+      if (p.landed) continue;
+      each(b.x + Math.cos(b.dir) * p.d, b.y + Math.sin(b.dir) * p.d, b.r, p.h);
+    }
   }
 
   clear(): void {

@@ -12,8 +12,8 @@ import { Rng } from '../src/rules/rng';
 import { TurnTracker } from '../src/rules/turning';
 import { slashFrameAt, slashRuns, slashTotalFrames, type SlashLook, type SlashSpec } from '../src/rules/slashRaster';
 import { Breakable, type BreakableSpec } from '../src/rules/breakables';
-import { corpseAlpha, deathDelay, slideAt } from '../src/rules/deaths';
-import { craterGlowRuns, craterRuns, groundingRuns } from '../src/rules/groundMarks';
+import { corpseAlpha, deathDelay, launchAt, launchFor, slideAt } from '../src/rules/deaths';
+import { craterGlowRuns, craterRuns, dustRuns, groundingRuns } from '../src/rules/groundMarks';
 import { DARK_TONE, blastRuns, emberPoints, emberRuns, frameAt, groundFireRuns, ringRuns, scorchRuns, totalHold, type BlastLook, type RingLook } from '../src/rules/burstRaster';
 import { CogTicker, Morph, arcFrame, chargeHeight, digitFrame, gearBars, heatLevel, litSegments } from '../src/rules/gauge';
 import { PixelFire, fireTone } from '../src/rules/pixelFire';
@@ -1204,5 +1204,66 @@ describe('爆炸坑和物件的接地影子', () => {
     const cx = shade.reduce((s, r) => s + (r.x + r.len / 2) * r.len, 0) / count(shade);
     expect(cx).toBeGreaterThan(0);
     expect(runs.some((r) => r.tone === 2)).toBe(true);
+  });
+});
+
+describe('被爆炸掀飞', () => {
+  const look = { dist: [300, 110] as [number, number], height: [80, 34] as [number, number], sec: [0.62, 0.42] as [number, number], eliteMul: 0.55 };
+
+  it('离爆心越近飞得越远越高；精英重、飞得近；导弹冲刺力度大、飞得远', () => {
+    const near = launchFor(0, 1, false, look);
+    const far = launchFor(1, 1, false, look);
+    expect(near.dist).toBe(300);
+    expect(far.dist).toBe(110);
+    expect(near.height).toBeGreaterThan(far.height);
+    expect(launchFor(0, 1, true, look).dist).toBeCloseTo(300 * 0.55);
+    expect(launchFor(0.5, 1.3, false, look).dist).toBeGreaterThan(launchFor(0.5, 1, false, look).dist);
+    // 超出范围的按边上算
+    expect(launchFor(2, 1, false, look)).toEqual(far);
+  });
+
+  it('抛物线：起飞和落地离地都是 0，中间最高；地面上先快后慢，到时间正好落在终点', () => {
+    const l = { dist: 200, height: 60, sec: 0.5 };
+    expect(launchAt(0, l)).toEqual({ d: 0, h: 0, landed: false });
+    const mid = launchAt(0.25, l);
+    expect(mid.h).toBeCloseTo(60);
+    expect(mid.d).toBeGreaterThan(100);
+    expect(launchAt(0.5, l)).toEqual({ d: 200, h: 0, landed: true });
+    expect(launchAt(1, l).landed).toBe(true);
+    const a = launchAt(0.1, l).d;
+    const b = launchAt(0.2, l).d - a;
+    expect(a).toBeGreaterThan(b);
+  });
+});
+
+describe('落地扬尘', () => {
+  const look = {
+    frames: [
+      { hold: 3, grow: 0.6, rise: 0, erode: 0 },
+      { hold: 4, grow: 1, rise: 0.2, erode: 0.25 },
+      { hold: 7, grow: 1.18, rise: 0.38, erode: 0.78 },
+    ],
+    puffs: 4, spread: 0.7, squash: 0.6, lead: 0.35, bands: [0.42, 0.68, 1.01] as readonly number[],
+  };
+  const px = (runs: { len: number }[]) => runs.reduce((n, r) => n + r.len, 0);
+
+  it('同一个种子画出来一样；换种子不一样；超出帧数什么都不画', () => {
+    expect(dustRuns(14, 0, 5, 1, look)).toEqual(dustRuns(14, 0, 5, 1, look));
+    expect(dustRuns(14, 0, 5, 1, look)).not.toEqual(dustRuns(14, 0, 6, 1, look));
+    expect(dustRuns(14, 0, 5, 3, look)).toEqual([]);
+  });
+
+  it('扁的（宽比高大），往滑出去的方向偏', () => {
+    const runs = dustRuns(14, 0, 5, 0, look);
+    const xs = runs.flatMap((r) => [r.x, r.x + r.len - 1]);
+    const ys = runs.map((r) => r.y);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan((Math.max(...ys) - Math.min(...ys)) * 1.5);
+    const mid = (rs: typeof runs) => rs.reduce((n, r) => n + (r.x + r.len / 2) * r.len, 0) / px(rs);
+    expect(mid(runs)).toBeGreaterThan(mid(dustRuns(14, Math.PI, 5, 0, look)));
+  });
+
+  it('最后一帧被吃掉大半（散开），色阶不超出色板', () => {
+    expect(px(dustRuns(14, 0, 5, 2, look))).toBeLessThan(px(dustRuns(14, 0, 5, 1, look)));
+    for (let f = 0; f < 3; f++) for (const r of dustRuns(14, 0.7, 5, f, look)) expect(r.tone).toBeLessThan(3);
   });
 });

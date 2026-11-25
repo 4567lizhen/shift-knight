@@ -90,6 +90,15 @@ export const ENEMY_DEATH = {
   slideEliteMul: 0.4,
   slideSec: 0.22,
   timing: { waveSpeed: 800, maxWaveDelay: 0.45, staggerFrames: 3 },
+  /**
+   * 被爆炸炸死的掀飞出去（2026-11-25 Jacky）：离爆心最近 / 在爆炸半径边上各飞多远、多高（屏幕像素）、在空中多久（秒）；
+   * 精英乘 eliteMul；油桶爆炸力度 barrelPower、导弹冲刺力度 missilePower（普通过热 = 1）。落地扬的土见 FEEL.landDust。数都是假设
+   */
+  launch: { dist: [300, 110] as [number, number], height: [80, 34] as [number, number], sec: [0.62, 0.42] as [number, number], eliteMul: 0.55 },
+  barrelPower: 0.75,
+  missilePower: 1.3,
+  /** 空中那段时间地上的影子：宽（屏幕像素，乘这只怪的半径倍数）、不透明度 */
+  airShadow: { widthMul: 1.6, alpha: 0.35 },
   corpse: { stay: 3.5, stepSec: 0.1, steps: [0.66, 0.33] as readonly number[] },
   sfx: { small: 'sfx_fall_small', big: 'sfx_fall_big' },
 } as const;

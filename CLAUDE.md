@@ -39,8 +39,9 @@ GitHub Game Off 2026 参赛作品（主题 SHIFT，**截止 2026-12-01 13:37 PST
 - 授权：代码许可证待 Jacky 定；**美术和音频一律「保留所有权利」**，不随代码开源（ElevenLabs 条款禁止把输出做成供他人再用的素材库）。
 
 ## 常用命令
-- `npm run dev`：开发服务器 http://localhost:5173 ；URL 调试参数：`?god` 无敌、`?t=530` 跳到第 530 秒、`?stress=500` 开局刷 500 只、`?gear5` 解锁 5 档、`?seed=1` 固定随机；带这些调试参数都会跳过主菜单。`?mute` 全程静音（不跳过主菜单）、`?debug` 左下角显示帧率和状态。
+- `npm run dev`：开发服务器 http://localhost:5173 ；URL 调试参数：`?god` 无敌、`?t=530` 跳到第 530 秒、`?stress=500` 开局刷 500 只、`?gear5` 解锁 5 档、`?seed=1` 固定随机；带这些调试参数都会跳过主菜单。`?mute` 全程静音（不跳过主菜单）、`?debug` 左下角显示帧率和状态。`?dirs4` 骑士只用东南西北四张朝向图（对比四向 / 八向用）。
 - `npm test`：规则层测试。
+- 看刀光每一帧长什么样（不用开游戏）：见 `tools/preview-slash.ts` 文件头的两行命令。
 - `npm run pack`：打 itch 网页版 zip 到 `builds/shift-knight-web.zip`，并检查 index.html 在根目录、路径是正斜杠。
 - `tools/save-pixellab-key.cmd`：存钥匙用。Jacky 先在网站上点复制，再在文件夹里双击它；它把剪贴板里的钥匙存进用户环境变量并清空剪贴板，全程不显示钥匙。别的网站用 `tools/save-key.ps1 -Name 变量名 -Prefix 钥匙前缀`。
 - 浏览器面板在后台时页面不刷新：开发版控制台里用 `__SK.run(秒)` 手动推进游戏来测。

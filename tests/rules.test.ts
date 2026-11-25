@@ -10,6 +10,8 @@ import { Progression, Combo } from '../src/rules/progression';
 import { UpgradeBook, UPGRADES } from '../src/rules/upgrades';
 import { Rng } from '../src/rules/rng';
 import { TurnTracker } from '../src/rules/turning';
+import { slashFrameAt, slashRuns, slashTotalFrames, type SlashLook, type SlashSpec } from '../src/rules/slashRaster';
+import { SkateTrail, type TrailLook } from '../src/rules/skateTrail';
 import { SpatialGrid } from '../src/rules/spatialGrid';
 import { SpawnDirector } from '../src/rules/spawn';
 import { Corrosion, acidAt, acidSpans, inAcid, layoutAcid, maskAt, maskInset, maskSpans, type AcidLayout, type AlphaMask } from '../src/rules/acid';
@@ -564,5 +566,148 @@ describe('TurnTracker：转弯分级', () => {
       if (s.entered) enters++;
     }
     expect(enters).toBeLessThanOrEqual(3);
+  });
+});
+
+describe('刀光的像素画法', () => {
+  const look: SlashLook = {
+    frames: [
+      { hold: 1, u0: 0, u1: 0.6, w: 0.3, cool: -0.3, erode: 0 },
+      { hold: 2, u0: 0, u1: 1, w: 1, cool: 0, erode: 0 },
+      { hold: 1, u0: 0.3, u1: 1, w: 0.9, cool: 0.2, erode: 0.5 },
+      { hold: 1, u0: 0.6, u1: 1, w: 0.7, cool: 0.35, erode: 0.7 },
+    ],
+    bands: [0.26, 0.5, 0.76, 0.93],
+    tailCool: 0.42, minHot: 1.2, peakAt: 0.7, teeth: 9, teethDepth: 0.22, teethGrow: 0.3, bandJitter: 0.1,
+    streaks: 3.5, streakThick: 1.7, shardCell: 3.2, blockMix: 0.3, erodeMaxTone: 3,
+  };
+  const arc: SlashSpec = { kind: 'arc', dir: 0.4, r: 60, half: 60 * DEG, side: 1, width: 22, start: 13, seed: 5 };
+  const count = (runs: { len: number }[]) => runs.reduce((n, r) => n + r.len, 0);
+
+  it('帧表：按每帧停几个游戏帧走，播完返回 -1', () => {
+    expect(slashTotalFrames(look)).toBe(5);
+    expect([0, 1, 2, 3, 4, 5].map((e) => slashFrameAt(look, e))).toEqual([0, 1, 1, 2, 3, -1]);
+  });
+
+  it('挥砍：每个像素都在半径以内、在扇形里，色阶在范围内', () => {
+    const runs = slashRuns(arc, 1, look);
+    expect(count(runs)).toBeGreaterThan(300);
+    for (const r of runs) {
+      expect(r.tone).toBeGreaterThanOrEqual(0);
+      expect(r.tone).toBeLessThan(look.bands.length + 1);
+      for (const x of [r.x, r.x + r.len - 1]) {
+        const cx = x + 0.5;
+        const cy = r.y + 0.5;
+        expect(Math.hypot(cx, cy)).toBeLessThanOrEqual(arc.r);
+        expect(Math.abs(wrapAngle(Math.atan2(cy, cx) - arc.dir))).toBeLessThanOrEqual(arc.half + 1e-6);
+      }
+    }
+  });
+
+  it('最亮的那一帧有最热的色阶；越往后剩的像素越少，最后几乎没了', () => {
+    const peak = slashRuns(arc, 1, look);
+    expect(peak.some((r) => r.tone === 0)).toBe(true);
+    const n = [1, 2, 3].map((f) => count(slashRuns(arc, f, look)));
+    expect(n[1]).toBeLessThan(n[0] * 0.8);
+    expect(n[2]).toBeLessThan(n[1] * 0.6);
+    expect(n[2]).toBeLessThan(n[0] * 0.2);
+  });
+
+  it('碎的帧里不用最冷的色阶；同一刀同一帧每次算出来一样', () => {
+    const late = slashRuns(arc, 3, look);
+    expect(late.every((r) => r.tone <= look.erodeMaxTone)).toBe(true);
+    expect(slashRuns(arc, 2, look)).toEqual(slashRuns(arc, 2, look));
+    expect(slashRuns({ ...arc, seed: 6 }, 2, look)).not.toEqual(slashRuns(arc, 2, look));
+  });
+
+  it('突刺：沿朝向从起点到矛尖，宽度不超过给的最宽处', () => {
+    const thrust: SlashSpec = { kind: 'thrust', dir: 0, r: 110, half: 0, side: 1, width: 18, start: 13, seed: 9 };
+    const runs = slashRuns(thrust, 1, look);
+    expect(count(runs)).toBeGreaterThan(200);
+    for (const r of runs) {
+      expect(r.x + 0.5).toBeGreaterThan(thrust.start);
+      expect(r.x + r.len - 0.5).toBeLessThan(thrust.r);
+      // 齿最多把半宽撑大 teethDepth
+      expect(Math.abs(r.y + 0.5)).toBeLessThanOrEqual((thrust.width / 2) * (1 + look.teethDepth) + 1e-6);
+    }
+  });
+});
+
+describe('滑轮身后的火带', () => {
+  const look: TrailLook = {
+    gears: [
+      { fireSec: 0.1, width: 2, tongues: 0, emberSec: 1, emberDensity: 0.3 },
+      { fireSec: 0.4, width: 6, tongues: 1, emberSec: 3, emberDensity: 0.45 },
+    ],
+    flickerHz: 20, flicker: 0.25,
+    coreStart: [0.4, 0.62, 0.84, 1], coreEnd: [-0.5, -0.1, 0.4, 0.9],
+    breakFrom: 0.55, breakMax: 0.75, tongueRise: 3,
+  };
+  /** 以 speed（像素 / 秒）往右直跑 seconds 秒 */
+  const runStraight = (t: SkateTrail, gear: number, speed: number, seconds: number, from = 0, emit = true) => {
+    let now = from;
+    for (let i = 0; i <= Math.round(seconds * 60); i++) {
+      now = from + i / 60;
+      t.update(now, speed * now, 100, gear, emit);
+    }
+    return now;
+  };
+
+  it('沿路每隔一个美术像素留一个点；不喷的时候不留；烧完加余烬的时间一过就删', () => {
+    const t = new SkateTrail(look, 2, 0);
+    const now = runStraight(t, 1, 120, 0.5);
+    // 0.5 秒跑 60 像素 = 30 个点，全都还没过期（寿命 1.1 秒）
+    expect(t.length).toBeGreaterThanOrEqual(29);
+    expect(t.length).toBeLessThanOrEqual(31);
+    const quiet = new SkateTrail(look, 2, 0);
+    runStraight(quiet, 1, 120, 0.5, 0, false);
+    expect(quiet.length).toBe(0);
+    t.update(now + 2, 60, 100, 1, false);
+    expect(t.length).toBe(0);
+  });
+
+  it('高档的火带比低档长、粗；最热的白芯只在刚喷出来的那一小段', () => {
+    const lo = new SkateTrail(look, 2, 0);
+    const hi = new SkateTrail(look, 2, 0);
+    const nowLo = runStraight(lo, 1, 150, 1);
+    const nowHi = runStraight(hi, 2, 440, 1);
+    const fire = (b: { tone: number }) => b.tone < look.coreStart.length;
+    const bl = lo.blobs(nowLo).filter(fire);
+    const bh = hi.blobs(nowHi).filter(fire);
+    const span = (bs: { x: number }[]) => Math.max(...bs.map((b) => b.x)) - Math.min(...bs.map((b) => b.x));
+    expect(span(bh)).toBeGreaterThan(span(bl) * 5);
+    expect(Math.max(...bh.map((b) => b.d))).toBeGreaterThan(Math.max(...bl.map((b) => b.d)));
+    expect(Math.max(...bh.map((b) => b.d))).toBeLessThanOrEqual(Math.round(6 * 1.25));
+    // 白芯（色阶 0）只在离滑轮近的那一段：烧 0.4 秒 × 440 像素 / 秒 = 176 像素长的火带，白芯不超过前 45%
+    const head = Math.max(...bh.map((b) => b.x));
+    const white = bh.filter((b) => b.tone === 0);
+    expect(white.length).toBeGreaterThan(0);
+    expect(Math.min(...white.map((b) => b.x))).toBeGreaterThan(head - 176 * 0.45);
+  });
+
+  it('余烬是单个像素，一颗一颗地灭，最后全没；同一时刻算两次结果一样', () => {
+    const t = new SkateTrail(look, 2, 0);
+    const now = runStraight(t, 2, 300, 0.6);
+    const embers = (at: number) => t.blobs(at).filter((b) => b.tone >= look.coreStart.length);
+    const a = embers(now + 0.5).length;
+    const b = embers(now + 1.5).length;
+    const c = embers(now + 2.5).length;
+    expect(a).toBeGreaterThan(10);
+    expect(b).toBeLessThan(a);
+    expect(c).toBeLessThan(b);
+    expect(embers(now + 0.5).every((e) => e.d === 1)).toBe(true);
+    expect(t.blobs(now + 0.5)).toEqual(t.blobs(now + 0.5));
+    expect(embers(now + 3.4).length).toBe(0);
+  });
+
+  it('打光只取还在烧的那一段', () => {
+    const t = new SkateTrail(look, 2, 0);
+    const now = runStraight(t, 2, 440, 1);
+    const pts = t.lightPoints(now, 20);
+    expect(pts.length).toBeGreaterThanOrEqual(3);
+    expect(pts.every((p) => p.k > 0 && p.k <= 1)).toBe(true);
+    // 0.4 秒 × 440 像素 / 秒 = 176 像素以内
+    expect(Math.min(...pts.map((p) => p.x))).toBeGreaterThan(440 * now - 180);
+    expect(t.lightPoints(now + 1, 20).length).toBe(0);
   });
 });

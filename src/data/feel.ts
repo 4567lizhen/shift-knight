@@ -149,27 +149,62 @@ export const FEEL = {
    * 突刺（4、5 档）画成矛头形：中间一条白芯、两边暖色、外缘深色，最宽处靠近刀尖。数都是假设，Jacky 看了定。
    */
   slash: {
-    frames: 5,
-    frameSec: 2 * F,
     /** 弧形刀光的半径 = 判定半径 × radiusMul；最粗处 = 半径 × widthMul */
     radiusMul: 1,
-    widthMul: 0.38,
-    /** 刀锋近白那条、内缘深色那条的宽度（屏幕像素，会落在美术像素格上） */
-    edgePx: 4,
-    innerPx: 6,
+    widthMul: 0.42,
     /** 刀光画在骑士身体的高度（判定还是按脚底算）：离脚底往上多少屏幕像素。原来画在脚底，矛像是从脚下戳出去的 */
     liftPx: 26,
     /** 突刺：从骑士身前 startPx 开始；最宽处（屏幕像素） */
     thrustStartPx: 26,
-    thrustWidth: [32, 36] as [number, number],
-    /** 每档的颜色：刀锋、身体、内缘 */
+    thrustWidth: [34, 40] as [number, number],
+    /** 5 档的冲击波：比突刺细长 */
+    waveWidth: 18,
+    /**
+     * 画法（规则在 src/rules/slashRaster.ts，按美术像素一格格算）。2026-11-25 重做，Jacky：原来「留在屏幕上的时间太久」「像一个色块铺在屏幕上」。
+     * 每帧：hold 停几个游戏帧、[u0, u1] 露出哪一段（0 起手，1 挥完）、w 粗细、cool 整体变冷多少、erode 被吃掉多少。
+     * cool 是负数 = 整体更热（白的那一条更宽）。
+     * 现在一共 5 个游戏帧（0.083 秒，原来 0.17 秒）：第 1 帧就是整道月牙、发白（最大最亮）→ 1 帧整道月牙、正常色 → 3 帧撕成细条散掉。
+     * 依据（2026-11-25 拆解，笔记在 _reference/）：Hyper Light Drifter 的刀光只有 3 张画，第一张就最大，之后面积掉到 15–45%、1–13%，靠变细消失，不淡出；
+     * Children of Morta 是 5 张画：实心月牙 → 裂开 → 只剩轮廓线 → 碎点，同样没有起手、没有渐隐。
+     * 两家都没有「先出一条细线」这一步，所以原来的起手白线去掉了。数是假设，Jacky 看了定
+     */
+    look: {
+      frames: [
+        { hold: 1, u0: 0, u1: 1, w: 1, cool: -0.22, erode: 0 },
+        { hold: 1, u0: 0.04, u1: 1, w: 1, cool: 0, erode: 0 },
+        { hold: 1, u0: 0.15, u1: 1, w: 0.95, cool: 0.08, erode: 0.34 },
+        { hold: 1, u0: 0.4, u1: 1, w: 0.85, cool: 0.2, erode: 0.52 },
+        { hold: 1, u0: 0.62, u1: 1, w: 0.7, cool: 0.34, erode: 0.68 },
+      ],
+      /** 5 个色阶：离刀锋 26% 以内最热（近白），然后一级级变冷 */
+      bands: [0.26, 0.5, 0.76, 0.93] as readonly number[],
+      tailCool: 0.42,
+      minHot: 1.2,
+      peakAt: 0.7,
+      teeth: 9,
+      teethDepth: 0.22,
+      teethGrow: 0.3,
+      bandJitter: 0.1,
+      streaks: 3.5,
+      streakThick: 1.7,
+      shardCell: 3.2,
+      blockMix: 0.3,
+      erodeMaxTone: 3,
+    },
+    /** 刀光开始碎的那一帧崩火星：base + 每档 perGear 颗，从刀头那一段（from–1）崩出来，速度（屏幕像素 / 秒）、寿命、张角、大小。假设 */
+    embers: { base: 3, perGear: 1, from: 0.45, speed: [90, 300] as [number, number], lifeMs: [110, 240] as [number, number], spreadDeg: 22, scale: 0.6 },
+    /** 最亮的那几帧刀光跟着骑士走（高档时骑士 0.1 秒能跑出 40 多像素，刀光留在原地会掉到身后）；之后的碎片留在原地散掉 */
+    followFrames: 2,
+    /** 每档的 5 个色阶，从最热到最冷：档位越高越白、越红 */
     tones: [
-      [0xfff1d6, 0xe6b04a, 0x6a3a16],
-      [0xfff4dc, 0xeea03c, 0x6c3212],
-      [0xffffff, 0xf2872c, 0x6e2a0e],
-      [0xffffff, 0xf2672a, 0x66200c],
-      [0xffffff, 0xe84a1e, 0x5a160a],
-    ] as readonly (readonly [number, number, number])[],
+      [0xffffff, 0xffeaa4, 0xf4b446, 0xc07a24, 0x6a3c14],
+      [0xffffff, 0xffe290, 0xf6a238, 0xc0621e, 0x66300f],
+      [0xffffff, 0xffd878, 0xf8882c, 0xbe481a, 0x5e200c],
+      [0xffffff, 0xffca68, 0xf66a28, 0xb83018, 0x56160a],
+      [0xffffff, 0xffbc5c, 0xee4c1e, 0xae2014, 0x4e0e08],
+    ] as readonly (readonly number[])[],
+    /** 冲击波的色阶（热量色那一路） */
+    waveTones: [0xffffff, 0xffe6a8, 0xffb238, 0xc8741c, 0x6a3410] as readonly number[],
   },
   /**
    * 换挡的招牌节拍（2026-11-24「打击感」）：升档 = 光圈瞬间撑大再回落 + 一圈雾被吹开 + 世界顿 2 帧 + 镜头往后推，档位越高越猛；
@@ -284,28 +319,58 @@ export const FEEL = {
     /** 锁档解除（又能换挡了）：背包崩一圈火花 */
     readySparks: 16,
   },
+  /**
+   * 滑轮身后的火带（规则在 src/rules/skateTrail.ts，2026-11-25 重做）。Jacky：脚下火花要随档位变——
+   * 低档「只在地上留下一点点的痕迹，然后慢慢消失」，高档「更长、更劲爆的痕迹」。
+   * 每档：fireSec 烧多久（× 这一档的速度 = 火带多长）、width 最粗处直径（美术像素）、tongues 火舌多不多、
+   * emberSec 地上的余烬留多久、emberDensity 余烬多密。数都是假设，Jacky 看了定。
+   * 按现在的速度算，火带长度约为：1 档 12、2 档 29、3 档 62、4 档 115、5 档 194 屏幕像素
+   */
+  trail: {
+    gears: [
+      { fireSec: 0.08, width: 2, tongues: 0, emberSec: 1.1, emberDensity: 0.3 },
+      { fireSec: 0.14, width: 3, tongues: 0.2, emberSec: 1.5, emberDensity: 0.34 },
+      { fireSec: 0.22, width: 4, tongues: 0.45, emberSec: 2, emberDensity: 0.38 },
+      { fireSec: 0.32, width: 5, tongues: 0.7, emberSec: 2.6, emberDensity: 0.42 },
+      { fireSec: 0.44, width: 6, tongues: 1, emberSec: 3.2, emberDensity: 0.46 },
+    ],
+    /** 边缘每秒跳几次、跳多大 */
+    flickerHz: 20,
+    flicker: 0.28,
+    /** 从里到外 4 级各占多粗：刚喷出来时白芯占 4 成；烧到头时只剩最外两级（负数 = 没烧到头就已经没了：白芯只在前三分之一，黄到七成） */
+    coreStart: [0.4, 0.62, 0.84, 1] as readonly number[],
+    coreEnd: [-0.5, -0.1, 0.4, 0.9] as readonly number[],
+    breakFrom: 0.55,
+    breakMax: 0.75,
+    tongueRise: 3,
+    /** 火带上的灯：每隔几个点一盏（1 点 = 1 个美术像素），半径 = base + perGear × 档位（屏幕像素），亮度 × 还剩多少火 */
+    light: { everyPts: 22, base: 34, perGear: 8, intensity: 0.5, fromGear: 2 },
+  },
+  /** 滑轮崩出来的火星（粒子）：比火带少得多，是点缀 */
   flame: {
     /** 两只脚的喷口：离脚底锚点往后多远、左右分开多远、往上抬多高 */
     back: 8,
     side: 7,
     lift: -4,
     /**
-     * 朝屏幕下方跑（朝向的 sin 大于这个值，约等于贴图用南 / 东南 / 西南那三张）时，火是往屏幕上方喷的，本该被身体挡住：
-     * 这时新喷的火画在骑士下面。2026-11-25 查出来的：5 档朝下冲时火星盖在骑士脸上。0.38 ≈ sin 22.5°
+     * 朝屏幕下方跑（朝向的 sin 大于这个值，约等于贴图用南 / 东南 / 西南那三张）时，火星是往屏幕上方崩的，本该被身体挡住：
+     * 这时新崩的火星画在骑士下面。2026-11-25 查出来的：5 档朝下冲时火星盖在骑士脸上。0.38 ≈ sin 22.5°
      */
     behindFromSin: 0.38,
-    /** 每只脚每秒喷多少颗，按档位 1–5 */
-    ratePerGear: [30, 45, 65, 90, 120],
-    /** 喷出速度：基数 + 每档加多少 */
-    speedBase: 50,
-    speedPerGear: 40,
-    /** 喷射张角（度，单边） */
-    spreadDeg: 14,
-    lifeBaseMs: 110,
-    lifePerGearMs: 28,
-    /** 粒子大小（px 贴图是 4×4，1 = 两个美术像素见方），从 start 缩到 end */
-    scaleStart: 1.5,
-    scaleEnd: 0.5,
+    /** 每只脚每秒崩多少颗，按档位 1–5 */
+    ratePerGear: [4, 8, 14, 24, 38],
+    /** 崩出速度：基数 + 每档加多少 */
+    speedBase: 70,
+    speedPerGear: 50,
+    /** 张角（度，单边） */
+    spreadDeg: 34,
+    lifeBaseMs: 140,
+    lifePerGearMs: 45,
+    /** 粒子大小（px 贴图是 4×4，0.5 = 一个美术像素见方），从 start 缩到 end */
+    scaleStart: 0.75,
+    scaleEnd: 0.4,
+    /** 一颗火星一辈子的颜色：白 → 黄 → 橙 → 暗红 */
+    colors: [0xffffff, 0xffe27a, 0xff9a3c, 0xb8401a],
     /** 锁档时：火很小，颜色发灰（冒烟） */
     lockedRate: 10,
     lockedTint: 0x6f6a66,

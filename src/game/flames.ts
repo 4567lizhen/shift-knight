@@ -2,8 +2,8 @@ import Phaser from 'phaser';
 import { FEEL } from '../data/feel';
 
 /**
- * 骑士脚后跟的喷火：两只脚各一股，朝运动方向的反方向喷。
- * 档位越高喷得越多、越快、拖得越长；颜色跟热量色；锁档时只冒一点灰烟。
+ * 滑轮崩出来的火星：两只脚各一股，朝运动方向的反方向崩。大块的火由火带（skateTrailFx.ts）负责，这里只是点缀。
+ * 档位越高崩得越多、越快、飞得越远；颜色白 → 黄 → 橙 → 暗红；锁档时只冒一点灰烟。
  * 画在光照图上面（depth 由调用方给），看起来是自己在发光。
  * 朝屏幕下方跑时火往屏幕上方喷，本该被身体挡住：这时新喷的火改进 behind（由调用方放到骑士下面那一层），已经喷出去的留在原来那层烧完。
  * 方向、速度、寿命每颗单独算：Phaser 的粒子 setter 只收单个数字，给范围会算出 NaN。
@@ -22,7 +22,8 @@ export class Flames {
       speed: 0,
       lifespan: 200,
       scale: { start: F.scaleStart, end: F.scaleEnd },
-      alpha: { start: 1, end: 0 },
+      color: F.colors,
+      colorEase: 'quad.out',
       blendMode: Phaser.BlendModes.ADD,
     }).setDepth(depth);
     this.emitter = make();
@@ -30,11 +31,13 @@ export class Flames {
   }
 
   /** 每帧调用。x、y 是骑士脚底（世界坐标）。返回脚下火光的半径（0 = 不发光） */
-  update(dt: number, x: number, y: number, heading: number, gear: number, color: number, locked: boolean, hold = 0): number {
+  update(dt: number, x: number, y: number, heading: number, gear: number, locked: boolean, hold = 0): number {
     const F = FEEL.flame;
     const g = Math.max(1, Math.min(F.ratePerGear.length, gear));
     for (const em of [this.emitter, this.behind]) {
-      em.setParticleTint(locked ? F.lockedTint : color);
+      // 平时走「白 → 黄 → 橙 → 暗红」那条颜色；锁档时关掉它，整股变成灰烟
+      em.ops.color.active = !locked;
+      if (locked) em.setParticleTint(F.lockedTint);
       em.setBlendMode(locked ? Phaser.BlendModes.NORMAL : Phaser.BlendModes.ADD);
     }
     const out = Math.sin(heading) > F.behindFromSin ? this.behind : this.emitter;

@@ -10,6 +10,7 @@ import { Drivetrain } from '../../rules/drivetrain';
 import { DEG, TAU, facingSector, inSector, steer, wrapAngle } from '../../rules/geometry';
 import { Combo, Progression } from '../../rules/progression';
 import { Rng } from '../../rules/rng';
+import { slashFrameAt, slashRuns, slashTotalFrames, type SlashRun, type SlashSpec } from '../../rules/slashRaster';
 import { SpatialGrid } from '../../rules/spatialGrid';
 import { SpawnDirector } from '../../rules/spawn';
 import { baseStats, type PlayerStats } from '../../rules/stats';
@@ -20,6 +21,7 @@ import { ENEMY_ACTIONS, KNIGHT_DIRS, ORB_SPRITE } from '../../data/sprites';
 import { ACID_LOOK, ATMOSPHERE, BACK_WALL, LIQUID, REFLECT, WALL_FOOT, CEILING, DECALS, DEPTH, ENEMY_GLOW, GROUND, HIGH_WALL, LIGHTING, MACHINERY, PIXEL, PROPS, WALL, WALL_GEARS } from '../../data/pixel';
 import { Lighting, OLD_LIGHT, snap, ysort } from '../lighting';
 import { TurnTracker, type TurnSnapshot } from '../../rules/turning';
+import { SkateTrailFx } from '../skateTrailFx';
 import { Flames } from '../flames';
 import { Atmosphere } from '../atmosphere';
 import { Reflections } from '../reflections';
@@ -95,28 +97,19 @@ interface Fx {
   life: number;
   color: number;
   len: number;
-  /** 刀光：从哪一侧挥向哪一侧（+1 / −1），用哪一档的颜色（0–4），突刺最宽处（屏幕像素） */
+  /** 刀光：从哪一侧挥向哪一侧（+1 / −1），用哪一档的颜色（0–4；-1 = 冲击波那一套），突刺最宽处（屏幕像素） */
   side: number;
   tone: number;
   width: number;
+  /** 刀光：这一刀的锯齿和碎块长什么样；已经算好的那一帧（按色阶分好的横条），换帧才重算 */
+  seed: number;
+  runsFrame: number;
+  runs: SlashRun[][];
 }
-
-/** 刀光的 5 帧：露出的那一段 [u0, u1]（0 = 起手，1 = 挥完）、粗细倍率、要不要画刀锋白条。最大最亮在第 2–3 帧 */
-interface SlashFrame {
-  u0: number;
-  u1: number;
-  w: number;
-  edge: boolean;
-}
-const SLASH_FRAMES: readonly SlashFrame[] = [
-  { u0: 0, u1: 0.35, w: 0.55, edge: true },
-  { u0: 0, u1: 0.85, w: 1, edge: true },
-  { u0: 0.12, u1: 1, w: 1, edge: true },
-  { u0: 0.5, u1: 1, w: 0.7, edge: true },
-  { u0: 0.78, u1: 1, w: 0.4, edge: false },
-];
 
 const PARTIAL_POSES = new URLSearchParams(window.location.search).has('partialposes');
+/** 调试对比用（?dirs4）：骑士只用东、南、西、北四张朝向图，看四向和八向差多少。2026-11-25 Jacky 在考虑要不要改四向 */
+const DIRS4 = new URLSearchParams(window.location.search).has('dirs4');
 const TURN_IDLE: TurnSnapshot = { kind: 'none', side: 0, lead: 0, entered: false, t: 0, fromHeading: 0, exited: false, recover: 0, recoverSide: 0 };
 
 interface Hazard {
@@ -234,6 +227,7 @@ export class GameScene extends Phaser.Scene {
   private knightBaseScale = 1;
   /** 有 8 朝向像素骑士时 = 当前扇区号（见 KNIGHT_DIRS）；没有时 = null，退回单张 + 左右翻转 */
   private knightFacing: number | null = null;
+  private knightFacing4: number | null = null;
   /** 用的是哪一套 8 朝向素材（KNIGHT_DIRS.prefixes 之一） */
   private knightPrefix: string | null = null;
   private flames!: Flames;
@@ -288,6 +282,8 @@ export class GameScene extends Phaser.Scene {
   private groundLayer!: PixelLayer;
   private fxLayer!: PixelLayer;
   private flamesBehind!: PixelLayer;
+  private trailFx!: SkateTrailFx;
+  private slashSeed = 0;
   private groundG!: Phaser.GameObjects.Graphics;
   private fxG!: Phaser.GameObjects.Graphics;
   private feel!: FeelDirector;
@@ -435,6 +431,8 @@ export class GameScene extends Phaser.Scene {
     this.fxLayer = new PixelLayer(this, this.fxG, 20);
     this.lighting = LIGHTING.enabled ? new Lighting(this) : null;
     this.flames = new Flames(this, LIGHTING.depth + 1);
+    // 火带：地面光照图之上、所有角色之下
+    this.trailFx = new SkateTrailFx(this, DEPTH.actors - 0.005);
     this.atmosphere = new Atmosphere(this, this.lighting);
     this.flameLight = 0;
     this.overheatFlashT = 0;
@@ -501,7 +499,9 @@ export class GameScene extends Phaser.Scene {
     this.maxCombo = Math.max(this.maxCombo, this.combo.count);
     this.draw(dt);
     this.flushKillSfx();
-    this.flameLight = this.flames.update(dt, this.knight.x, this.knight.y, this.heading, this.drive.gear, this.heatColor(), this.drive.locked, this.holdForFlames());
+    this.flameLight = this.flames.update(dt, this.knight.x, this.knight.y, this.heading, this.drive.gear, this.drive.locked, this.holdForFlames());
+    this.trailFx.update(this.elapsed, this.skatePos(), this.drive.gear, !this.drive.locked);
+    this.trailFx.draw(this.elapsed, this.drive.gear);
     this.updateBody(dt);
     this.feel.motion(dt, this.knight, this.drive.gear, this.heading, this.heatColor());
     this.feel.camera(realDt, this.kx, this.ky, this.heading, this.drive.gear, this.cameraLift());
@@ -513,6 +513,7 @@ export class GameScene extends Phaser.Scene {
     this.feel.renderParticles();
     this.groundLayer.render();
     this.fxLayer.render();
+    this.trailFx.layer.render();
     this.renderLights(realDt);
     this.music.apply({ gear: this.drive.gear, heatFrac: this.drive.heatFrac, locked: this.drive.locked, timeScale: this.feel.timeScale, ducked: false });
     this.updateLoops();
@@ -664,7 +665,13 @@ export class GameScene extends Phaser.Scene {
     }
     const n = KNIGHT_DIRS.names.length;
     // 画面朝向 = 行进方向 + 转弯时的超前量（急转时身体先转过去）
-    this.knightFacing = facingSector(this.heading + (this.sliding() ? this.turn.lead : 0), n, this.knightFacing, KNIGHT_DIRS.hysteresisDeg * DEG);
+    const face = this.heading + (this.sliding() ? this.turn.lead : 0);
+    if (DIRS4) {
+      this.knightFacing4 = facingSector(face, 4, this.knightFacing4, KNIGHT_DIRS.hysteresisDeg * DEG);
+      this.knightFacing = this.knightFacing4 * (n / 4);
+    } else {
+      this.knightFacing = facingSector(face, n, this.knightFacing, KNIGHT_DIRS.hysteresisDeg * DEG);
+    }
     const dirName = KNIGHT_DIRS.names[this.knightFacing];
     const pose = this.knightPosePrefix(dirName);
     const tex = `${pose ?? this.knightPrefix}${dirName}`;
@@ -1365,17 +1372,19 @@ export class GameScene extends Phaser.Scene {
       this.feel.punch(dir, killed >= 5 ? P.kill5 : killed >= 2 ? P.kill2 : killed === 1 ? P.kill1 : P.hit);
       this.feel.hitstop(killed > 0 ? 'kill' : bossHit ? 'bossHit' : 'hit');
     }
-    // 刀光：三色月牙（突刺是矛头形），左右交替挥，颜色按档位变热。不画判定范围
+    // 刀光：按像素算的月牙 / 矛头（规则在 rules/slashRaster.ts），左右交替挥，颜色按档位变热。不画判定范围
     const SL = FEEL.slash;
     const tone = this.drive.gear - 1;
     const thrust = atk.kind === 'thrust';
+    // 多留半帧：减到 0 的那一帧不画，不多留的话最后一帧画不出来
+    const life = (slashTotalFrames(SL.look) + 0.5) / 60;
     this.slashSide = -this.slashSide;
     this.addFx({
       kind: 'smear', x: this.kx, y: this.ky - SL.liftPx, dir, r: thrust ? reach : reach * SL.radiusMul, half: Math.min(half, 80 * DEG),
-      life: SL.frames * SL.frameSec, color: 0xffffff, len: thrust ? 1 : 0, side: this.slashSide, tone,
-      width: SL.thrustWidth[Math.min(1, Math.max(0, tone - 3))],
+      life, color: 0xffffff, len: thrust ? 1 : 0, side: this.slashSide, tone,
+      width: thrust ? SL.thrustWidth[Math.min(1, Math.max(0, tone - 3))] : reach * SL.radiusMul * SL.widthMul, seed: ++this.slashSeed,
     });
-    if (atk.wave) this.addFx({ kind: 'smear', x: this.kx, y: this.ky - SL.liftPx, dir, r: waveReach, half: 10 * DEG, life: SL.frames * SL.frameSec * 1.2, color: COLORS.heat0, len: 1, side: 1, tone: 4, width: 14 });
+    if (atk.wave) this.addFx({ kind: 'smear', x: this.kx, y: this.ky - SL.liftPx, dir, r: waveReach, half: 0, life, color: 0xffffff, len: 1, side: 1, tone: -1, width: SL.waveWidth, seed: ++this.slashSeed });
     this.audio.sfx(SLASH_SFX[atk.kind]);
     // 刀风把刀光那一块的雾吹开
     const FS = ATMOSPHERE.fog.slash;
@@ -1859,7 +1868,7 @@ export class GameScene extends Phaser.Scene {
   // ———————————————————————————— 画面 ————————————————————————————
 
   private addFx(f: Partial<Fx> & Pick<Fx, 'kind' | 'x' | 'y' | 'r' | 'life' | 'color'>): void {
-    this.fx.push({ dir: 0, half: 0, t: f.life, len: 0, side: 1, tone: 0, width: 0, ...f });
+    this.fx.push({ dir: 0, half: 0, t: f.life, len: 0, side: 1, tone: 0, width: 0, seed: 0, runsFrame: -1, runs: [], ...f });
   }
 
   announce(text: string, color: number, size: number): void {
@@ -1985,7 +1994,8 @@ export class GameScene extends Phaser.Scene {
     // 一次性特效
     for (let i = this.fx.length - 1; i >= 0; i--) {
       const f = this.fx[i];
-      f.t -= dt;
+      // 刀光按真实时间走：命中的卡帧会把世界时间压到接近停，刀光跟着停的话最亮那一帧要多留 4–5 帧（2026-11-25 Jacky：刀光留太久）
+      f.t -= f.kind === 'smear' ? this.realDt : dt;
       if (f.t <= 0) {
         this.fx[i] = this.fx[this.fx.length - 1];
         this.fx.pop();
@@ -1996,78 +2006,64 @@ export class GameScene extends Phaser.Scene {
       // 冲击环：不透明的细环往外扩，按三档变细后消失（原来是 12 像素粗、半透明淡出的实心圈，像界面元素）
       else if (f.kind === 'ring') g.lineStyle(p > 0.6 ? 6 : p > 0.3 ? 4 : 2, f.color, 1).strokeCircle(f.x, f.y, f.r * (1.3 - 0.6 * p));
       else if (f.kind === 'disc') g.fillStyle(f.color, 0.6 * p).fillCircle(f.x, f.y, f.r);
-      else if (f.kind === 'smear') this.smear(g, f, p);
+      else if (f.kind === 'smear') this.smear(g, f);
     }
   }
 
   /**
-   * 刀光（FEEL.slash）：不透明的三色月牙，按 5 帧一跳（不是平滑淡出），画进半分辨率特效层，每个像素都在美术像素格上。
-   * 月牙：外弧是刀锋（近白一条），往里是身体（暖色），最里一条深色；前端（刀扫到的地方）最粗，尾端收尖。
-   * 突刺（len=1）：矛头形，中间白芯、两边暖色、外缘深色，最宽处在刀尖前面一点。
+   * 刀光（FEEL.slash）：形状、色阶、怎么碎都在 rules/slashRaster.ts 里按美术像素算好，这里只负责把横条画进半分辨率特效层
+   * （一个美术像素 = 2×2 屏幕像素，位置落在美术像素格上）。
+   * 最亮的头几帧跟着骑士走；开始碎的那一帧起留在原地，同时顺着刀的去向崩几颗火星。
    */
-  private smear(g: Phaser.GameObjects.Graphics, f: Fx, p: number): void {
+  private smear(g: Phaser.GameObjects.Graphics, f: Fx): void {
     const SL = FEEL.slash;
-    const frame = Math.min(SL.frames - 1, Math.floor((1 - p) * SL.frames));
-    const [edgeC, bodyC, innerC] = SL.tones[Phaser.Math.Clamp(f.tone, 0, SL.tones.length - 1)];
-    const tint = f.color !== 0xffffff ? f.color : 0;
-    // 每帧：露出的那一段 [u0, u1]（0 = 起手，1 = 挥完）、粗细倍率、要不要画刀锋白条
-    const FR = SLASH_FRAMES[frame];
-    if (f.len === 1) {
-      this.thrustShape(g, f, FR, edgeC, tint || bodyC, innerC);
-      return;
+    const S = PIXEL.scale;
+    // 这里已经先减过一次时间：第一次画是「过了 1 帧」，所以退半帧再取整
+    const elapsed = Math.max(0, Math.floor((f.life - f.t) * 60 - 0.5));
+    const frame = slashFrameAt(SL.look, elapsed);
+    if (frame < 0) return;
+    if (elapsed < SL.followFrames) {
+      f.x = this.kx;
+      f.y = this.ky - SL.liftPx;
     }
-    const steps = 18;
-    const a0 = f.dir - f.side * f.half;
-    const span = f.side * f.half * 2;
-    const maxW = f.r * SL.widthMul * FR.w;
-    const band = (thick: (w: number) => number, color: number) => {
-      const outer: Phaser.Math.Vector2[] = [];
-      const inner: Phaser.Math.Vector2[] = [];
-      for (let i = 0; i <= steps; i++) {
-        const v = i / steps;
-        const u = FR.u0 + (FR.u1 - FR.u0) * v;
-        const a = a0 + span * u;
-        // v=0 是尾端（细），v=1 是前端（粗，最后一小段收圆）
-        const w = maxW * Math.pow(v, 0.75) * (v > 0.9 ? 0.4 + 6 * (1 - v) : 1);
-        const r1 = f.r - Math.max(0, thick(w));
-        outer.push(new Phaser.Math.Vector2(f.x + Math.cos(a) * f.r, f.y + Math.sin(a) * f.r));
-        inner.push(new Phaser.Math.Vector2(f.x + Math.cos(a) * r1, f.y + Math.sin(a) * r1));
-      }
-      g.fillStyle(color, 1).fillPoints(outer.concat(inner.reverse()), true);
-    };
-    // 先整块深色，再身体，再刀锋：后画的盖前面的
-    band((w) => w, innerC);
-    band((w) => w - SL.innerPx, tint || bodyC);
-    if (FR.edge) band((w) => Math.min(SL.edgePx, w - SL.innerPx), edgeC);
+    const tones = f.tone < 0 ? SL.waveTones : SL.tones[Phaser.Math.Clamp(f.tone, 0, SL.tones.length - 1)];
+    if (frame !== f.runsFrame) {
+      const thrust = f.len === 1;
+      const spec: SlashSpec = {
+        kind: thrust ? 'thrust' : 'arc', dir: f.dir, r: f.r / S, half: f.half, side: f.side > 0 ? 1 : -1,
+        width: f.width / S, start: SL.thrustStartPx / S, seed: f.seed,
+      };
+      f.runs = tones.map(() => []);
+      for (const r of slashRuns(spec, frame, SL.look)) f.runs[r.tone].push(r);
+      // 刚开始碎：火星
+      if (f.runsFrame >= 0 && SL.look.frames[frame].erode > 0 && SL.look.frames[f.runsFrame].erode <= 0) this.slashEmbers(f, thrust);
+      f.runsFrame = frame;
+    }
+    const ox = snap(f.x);
+    const oy = snap(f.y);
+    for (let t = 0; t < f.runs.length; t++) {
+      const list = f.runs[t];
+      if (list.length === 0) continue;
+      g.fillStyle(tones[t], 1);
+      for (const r of list) g.fillRect(ox + r.x * S, oy + r.y * S, r.len * S, S);
+    }
   }
 
-  /** 突刺的矛头形（见 smear） */
-  private thrustShape(g: Phaser.GameObjects.Graphics, f: Fx, FR: SlashFrame, edgeC: number, bodyC: number, innerC: number): void {
-    const SL = FEEL.slash;
-    const nx = Math.cos(f.dir + Math.PI / 2);
-    const ny = Math.sin(f.dir + Math.PI / 2);
-    const start = SL.thrustStartPx;
-    const steps = 12;
-    const shape = (scale: number, color: number) => {
-      const left: Phaser.Math.Vector2[] = [];
-      const right: Phaser.Math.Vector2[] = [];
-      for (let i = 0; i <= steps; i++) {
-        const v = i / steps;
-        const u = FR.u0 + (FR.u1 - FR.u0) * v;
-        const along = start + (f.r - start) * u;
-        // 按露出来的这一段算：尾端细、往前慢慢变宽，最宽处在前面 80%，然后收成尖（每一帧都是两头尖的矛头，不是平头的光束）
-        const prof = v < 0.8 ? Math.pow(v / 0.8, 0.7) : (1 - v) / 0.2;
-        const w = (f.width * FR.w * prof * scale) / 2;
-        const bx = f.x + Math.cos(f.dir) * along;
-        const by = f.y + Math.sin(f.dir) * along;
-        left.push(new Phaser.Math.Vector2(bx + nx * w, by + ny * w));
-        right.push(new Phaser.Math.Vector2(bx - nx * w, by - ny * w));
+  /** 刀光碎的那一下：从刀头那一段往刀的去向崩几颗火星（档位越高越多） */
+  private slashEmbers(f: Fx, thrust: boolean): void {
+    const E = FEEL.slash.embers;
+    const n = E.base + E.perGear * Math.max(0, f.tone);
+    for (let i = 0; i < n; i++) {
+      const u = E.from + (1 - E.from) * ((i + 0.5) / n);
+      if (thrust) {
+        const along = FEEL.slash.thrustStartPx + (f.r - FEEL.slash.thrustStartPx) * u;
+        this.feel.embers(f.x + Math.cos(f.dir) * along, f.y + Math.sin(f.dir) * along, f.dir, 1);
+      } else {
+        const a = f.dir + f.side * f.half * (2 * u - 1);
+        const rr = f.r - f.width * 0.3;
+        this.feel.embers(f.x + Math.cos(a) * rr, f.y + Math.sin(a) * rr, a + f.side * Math.PI * 0.42, 1);
       }
-      g.fillStyle(color, 1).fillPoints(left.concat(right.reverse()), true);
-    };
-    shape(1, innerC);
-    shape(0.72, bodyC);
-    if (FR.edge) shape(0.28, edgeC);
+    }
   }
 
   /**
@@ -2238,6 +2234,12 @@ export class GameScene extends Phaser.Scene {
     if (this.flameLight > 0) {
       const F = FEEL.flame;
       L.add(this.kx - Math.cos(this.heading) * F.back, this.ky - Math.sin(this.heading) * F.back + F.lift, this.flameLight, this.heatColor(), F.lightIntensity);
+    }
+    // 火带自己照亮地面（它画在光照图下面，不打灯的话离骑士远的那一段是暗的）
+    const TL = FEEL.trail.light;
+    if (this.drive.gear >= TL.fromGear) {
+      const tr = TL.base + TL.perGear * this.drive.gear;
+      this.trailFx.lights(this.elapsed, (x, y, k) => L.add(x, y, tr, COLORS.heat0, TL.intensity * k));
     }
     for (const p of this.propLights) L.add(p.x, p.y, p.r, p.color);
     const GI = WALL_GEARS.idle;

@@ -319,6 +319,22 @@ export class FeelDirector {
     this.sparks.explode(n, x, y);
   }
 
+  /** 刀光碎掉时崩出来的火星：比命中火花慢、少，顺着 dir 飞一小段就灭 */
+  embers(x: number, y: number, dir: number, n: number): void {
+    const k = this.take(n);
+    if (k <= 0) return;
+    const E = FEEL.slash.embers;
+    const deg = Phaser.Math.RadToDeg(dir);
+    this.sparks.setConfig({
+      ...this.sparksBase(),
+      speed: { min: E.speed[0], max: E.speed[1] },
+      lifespan: { min: E.lifeMs[0], max: E.lifeMs[1] },
+      scale: { start: E.scale, end: 0 },
+      angle: { min: deg - E.spreadDeg, max: deg + E.spreadDeg },
+    });
+    this.sparks.explode(k, x, y);
+  }
+
   private sparksBase(): Phaser.Types.GameObjects.Particles.ParticleEmitterConfig {
     return {
       emitting: false,

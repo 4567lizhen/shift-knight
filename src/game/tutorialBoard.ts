@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { TUTORIAL_UI } from '../data/tutorial';
 import { PxText } from './pixelFont';
+import { ART, displayScale, originOf } from './assets';
 
 const g2 = (v: number): number => Math.round(v / 2) * 2;
 
@@ -27,9 +28,30 @@ export class TutorialBoard {
   private done = 0;
   private t = 0;
   private dropT = 0;
+  /** 美术的木牌和图标（ui_tut_*）：有就用，木牌、键帽、鼠标、印章都是图；剑、箭头、进度宝石还是代码画 */
+  private readonly art: {
+    board: Phaser.GameObjects.Image;
+    slot: [number, number, number, number];
+    shift: Phaser.GameObjects.Sprite;
+    mouse: Phaser.GameObjects.Sprite;
+    keys: Phaser.GameObjects.Sprite[];
+    stamp: Phaser.GameObjects.Sprite;
+  } | null = null;
 
   constructor(private readonly scene: Phaser.Scene) {
-    this.g = scene.add.graphics().setDepth(30);
+    if (scene.textures.exists('ui_tut_board')) {
+      const mk = (id: string): Phaser.GameObjects.Sprite => scene.add.sprite(0, 0, id).setOrigin(...originOf(id)).setScale(displayScale(scene, id)).setDepth(31);
+      const slot = ((ART.get('ui_tut_board') as unknown as { slot?: [number, number, number, number] } | undefined)?.slot ?? [37, 20, 155, 24]) as [number, number, number, number];
+      this.art = {
+        board: scene.add.image(0, 0, 'ui_tut_board').setOrigin(...originOf('ui_tut_board')).setScale(displayScale(scene, 'ui_tut_board')).setDepth(30),
+        slot,
+        shift: mk('ui_tut_key_shift'),
+        mouse: mk('ui_tut_mouse'),
+        keys: ['w', 'a', 's', 'd'].map((k) => mk(`ui_tut_key_${k}`)),
+        stamp: mk('ui_tut_stamp').setDepth(32),
+      };
+    }
+    this.g = scene.add.graphics().setDepth(31);
     this.label = new PxText(scene, 0, 0, '', { size: 2, color: TUTORIAL_UI.text, origin: [0, 0.5], shadow: true, font: 'title' });
     this.keyText = new PxText(scene, 0, 0, '', { color: 0x2a1a10, origin: [0.5, 0.5] });
     this.label.obj.setDepth(31);
@@ -40,7 +62,12 @@ export class TutorialBoard {
   private setVisible(v: boolean): void {
     this.g.setVisible(v);
     this.label.obj.setVisible(v);
-    this.keyText.obj.setVisible(v && !!this.step?.key?.includes('SHIFT'));
+    this.keyText.obj.setVisible(v && !this.art && !!this.step?.key?.includes('SHIFT'));
+    if (this.art) {
+      const A = this.art;
+      A.board.setVisible(v);
+      for (const o of [A.shift, A.mouse, ...A.keys, A.stamp]) o.setVisible(false);
+    }
   }
 
   show(st: BoardStep): void {
@@ -58,6 +85,8 @@ export class TutorialBoard {
     if (!this.step) return;
     this.stampT = 0;
     this.done = this.step.index + 1;
+    // 美术的印章：5 帧砸下去、回弹、停在最后一帧
+    if (this.art && this.scene.anims.exists('ui_tut_stamp:loop')) this.art.stamp.setVisible(true).play({ key: 'ui_tut_stamp:loop', repeat: 0 });
   }
 
   hide(): void {
@@ -65,8 +94,11 @@ export class TutorialBoard {
     this.setVisible(false);
   }
 
+  private holdFrac = 0;
+
   update(dt: number, held: boolean, hold: number): void {
     this.t += dt;
+    this.holdFrac = hold;
     const st = this.step;
     const g = this.g;
     g.clear();
@@ -76,6 +108,10 @@ export class TutorialBoard {
     // 牌子从上面掉下来晃一下（几格一跳，不是平滑滑动）
     this.dropT = Math.max(0, this.dropT - dt);
     const drop = this.dropT > 0 ? -Math.round((this.dropT / U.dropSec) * 6) * 8 : 0;
+    if (this.art) {
+      this.updateArt(g, st, width, drop, held);
+      return;
+    }
     const iconW = 96;
     const textW = Math.ceil(this.label.width);
     const w = g2(Math.max(U.minW, 24 + iconW + 16 + textW + 28));
@@ -104,6 +140,66 @@ export class TutorialBoard {
       const k = this.stampT < 0.05 ? 3 : this.stampT < 0.1 ? 2 : 1;
       this.check(g, x + w - 44, y + h / 2, k);
     }
+  }
+
+  /**
+   * 美术木牌：牌子在屏幕上方正中（锚点 = 顶边中点），图标 + 一行字整组放在 slot 空位里居中；
+   * Shift 键按住停在按下那帧、点按那步自己一按一按；鼠标两帧来回（动线）、WASD 轮着亮；剑和箭头还是代码画
+   */
+  private updateArt(g: Phaser.GameObjects.Graphics, st: BoardStep, width: number, drop: number, held: boolean): void {
+    const A = this.art!;
+    const S = 2;
+    const bx = g2(width / 2);
+    const by = g2(TUTORIAL_UI.y + drop);
+    A.board.setPosition(bx, by);
+    const left = bx - A.board.displayWidth * A.board.originX;
+    const [sx0, sy0, sw0, sh0] = A.slot;
+    const sx = left + sx0 * S;
+    const sy = by + sy0 * S;
+    const sw = sw0 * S;
+    const cy = sy + (sh0 * S) / 2;
+    const key = st.key;
+    const shift = !!key?.includes('SHIFT');
+    const steer = !!key && !shift;
+    const keyW = A.keys[0].displayWidth;
+    const iconW = shift ? A.shift.displayWidth : steer ? A.mouse.displayWidth + 8 + keyW * 4 + 2 * 3 : st.id === 'exit' ? 56 : 84;
+    const textW = Math.ceil(this.label.width);
+    const gap = 14;
+    const x0 = g2(sx + Math.max(0, (sw - iconW - gap - textW) / 2));
+    this.label.at(x0 + iconW + gap, cy);
+    A.shift.setVisible(shift);
+    A.mouse.setVisible(steer);
+    for (const k of A.keys) k.setVisible(steer);
+    if (shift) {
+      const tap = key!.startsWith('TAP');
+      const down = held || (tap && Math.floor(this.t * 2.5) % 2 === 0);
+      A.shift.setFrame(down ? 1 : 0).setPosition(g2(x0 + A.shift.displayWidth / 2), g2(cy));
+      if (!tap) {
+        // 按住：键帽下面一条细进度条（按住多久）
+        const bw = A.shift.displayWidth;
+        g.fillStyle(0x1a1008, 1).fillRect(x0, cy + 22, bw, 4);
+        g.fillStyle(TUTORIAL_UI.pip.done, 1).fillRect(x0, cy + 22, g2(bw * Math.min(1, held ? this.holdFrac : 0)), 4);
+      }
+    } else if (steer) {
+      A.mouse.setFrame(Math.floor(this.t * 2.5) % 2).setPosition(g2(x0 + A.mouse.displayWidth / 2), g2(cy));
+      const lit = Math.floor(this.t * 3) % 4;
+      A.keys.forEach((k, i) => k.setFrame(i === lit ? 1 : 0).setPosition(g2(x0 + A.mouse.displayWidth + 8 + i * (keyW + 2) + keyW / 2), g2(cy)));
+    } else {
+      this.icon(g, key, st.id, x0, cy, held, 0);
+    }
+    // 印章盖在图标上
+    A.stamp.setPosition(g2(x0 + Math.min(iconW, 80) / 2), g2(cy));
+    // 进度宝石：木牌下面一排
+    const pipY = by + A.board.displayHeight + 10;
+    for (let i = 0; i < st.total; i++) {
+      const px = g2(width / 2 + (i - (st.total - 1) / 2) * 22);
+      const cur = i === this.done && this.stampT < 0;
+      const U = TUTORIAL_UI;
+      const color = i < this.done ? U.pip.done : cur ? (Math.floor(this.t * 4) % 2 ? U.pip.cur : U.pip.dim) : U.pip.dim;
+      g.fillStyle(0x1a1008, 1).fillRect(px - 6, pipY - 2, 12, 8).fillRect(px - 2, pipY - 6, 4, 16);
+      g.fillStyle(color, 1).fillRect(px - 4, pipY, 8, 4).fillRect(px - 2, pipY - 4, 4, 12);
+    }
+    if (this.stampT >= 0) this.stampT += 1 / 60;
   }
 
   /** 木牌：深色描边、几块木板（上亮下暗、板缝）、黄铜包角 + 铆钉、上面两个挂环 */
@@ -233,6 +329,7 @@ export class TutorialBoard {
   }
 
   destroy(): void {
+    if (this.art) for (const o of [this.art.board, this.art.shift, this.art.mouse, ...this.art.keys, this.art.stamp]) o.destroy();
     this.g.destroy();
     this.label.obj.destroy();
     this.keyText.obj.destroy();

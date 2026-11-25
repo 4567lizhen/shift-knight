@@ -174,7 +174,7 @@ export const FEEL = {
     kill: [5, 8] as [number, number],
     eliteKill: 18,
     /** 哥布林绿：比毒绿（改造件、绿液、出入口）暗、偏橄榄，免得和危险的东西混 */
-    colors: { goblin_wild: 0x6f9e2a, rivet_goblin: 0x6f9e2a } as Record<string, number>,
+    colors: { goblin_wild: 0x6f9e2a, rivet_goblin: 0x6f9e2a, dummy: 0xd8b45a } as Record<string, number>,
     /** 其余的怪（假设）：暗红 */
     defaultColor: 0x8f1c1c,
   },

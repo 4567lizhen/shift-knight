@@ -47,7 +47,8 @@ export const TUTORIAL = {
   /** 每完成一步：停多久再出下一步（秒） */
   stepPause: 0.6,
   /** 地上的目标圈：颜色、一圈几个点、闪的频率 */
-  marker: { color: 0xffe6a0, dots: 28, blinkHz: 3 },
+  /** 地上的目标：白灰圈的颜色、旗子（现在要去的 / 后面的）、指路箭头的颜色、闪的频率 */
+  marker: { color: 0xffe6a0, chalk: 0xf4efe0, flag: 0xd8402a, flagDim: 0x7a4a3a, dots: 28, blinkHz: 3 },
 } as const;
 
 /**
@@ -55,23 +56,83 @@ export const TUTORIAL = {
  * 屏幕像素，相对练武场圆心。groundHalf：草地铺多大（半宽、半高）；depth：草地、泥地在地牢地面上面、角色下面。
  * decor：栅栏外面的景，美术的图到了按这里摆（编号没有图就跳过）。位置照定稿概念图估的，图到了再对
  */
+export interface VillageDecor {
+  id: string;
+  x: number;
+  y: number;
+  depth?: number;
+  on?: string;
+  above?: boolean;
+  ground?: boolean;
+}
+
 export const VILLAGE = {
   groundHalf: [1600, 1300] as [number, number],
   depth: { grass: -9.7, yard: -9.6 },
+  /**
+   * x, y = 锚点（茅屋、风车、树都是底边中点）；depth 不写 = 按锚点 y 和骑士比前后。
+   * on：叠在另一件上（风车扇叶的轴心对准塔身 manifest 里的 hub）；above：永远在骑士上面（树冠）；ground：贴地（树荫，锚点 + manifest offset）。
+   * 2026-11-25 照定稿图摆：左上两间茅屋 + 风车，右上长农舍，东北角大橡树（树荫落进练武场东北角），北门那条土路两边留空。
+   */
   decor: [
-    { id: 'village_px_cottage_1', x: -820, y: -520 },
-    { id: 'village_px_cottage_2', x: -560, y: -760 },
-    { id: 'village_px_cottage_3', x: 640, y: -760 },
-    { id: 'village_px_windmill', x: -180, y: -900 },
-    { id: 'village_px_windmill_blades', x: -180, y: -1000, depth: 6 },
-    { id: 'village_px_oak_trunk', x: 860, y: -260 },
-    { id: 'village_px_oak_canopy', x: 860, y: -420, depth: 30 },
+    { id: 'village_px_cottage_a', x: -820, y: -380 },
+    { id: 'village_px_cottage_b', x: -520, y: -780 },
+    { id: 'village_px_windmill', x: -230, y: -900 },
+    { id: 'village_px_windmill_blades', x: 0, y: 0, on: 'village_px_windmill' },
+    { id: 'village_px_cottage_c', x: 430, y: -900 },
+    { id: 'village_px_oak_shade', x: 700, y: -400, ground: true },
+    { id: 'village_px_oak_trunk', x: 700, y: -400 },
+    { id: 'village_px_oak_canopy', x: 700, y: -400, above: true },
     { id: 'village_px_well', x: -760, y: 260 },
     { id: 'village_px_haystack', x: 720, y: 380 },
     { id: 'village_px_bench', x: -620, y: 560 },
     { id: 'village_px_barrel', x: -700, y: 520 },
-    { id: 'village_px_creek', x: 820, y: 700, depth: -9.5 },
+    { id: 'village_px_creek', x: 820, y: 700, ground: true },
     { id: 'village_px_bridge', x: 820, y: 700 },
     { id: 'village_px_backdrop', x: 0, y: -1150, depth: -9.65 },
-  ] as readonly { id: string; x: number; y: number; depth?: number }[],
+  ] as readonly VillageDecor[],
+  /** 贴地的（树荫、小溪）、在骑士上面的（树冠）放哪一层 */
+  layers: { ground: -9.55, above: 18 },
+} as const;
+
+/**
+ * 村庄白天的「活气」（src/game/villageFx.ts；2026-11-25 Jacky：教学关「根本没法看……多用多维度的提升一下这个质感，别随便做几个敷衍了事」）。
+ * 参考：Sea of Stars / Eastward 白天的村子——暖光、地上掠过的云影、风吹草、蝴蝶、鸟影、空中的光尘，都让画面「活」起来。
+ * area：铺多大（相对练武场圆心的半宽、半高，屏幕像素）。数都是假设
+ */
+export const VILLAGE_FX = {
+  area: [1500, 1200] as [number, number],
+  depth: { flowers: -9.45, clouds: -9.3, tufts: -9.4, air: 19, warm: 14.95 },
+  /** 整屏乘一层很淡的暖色（白天的阳光） */
+  warm: { color: 0xfff6ea },
+  /** 云影：几团、每团多大（美术像素）、多淡、每秒飘多远 */
+  clouds: { count: 3, size: [420, 190] as [number, number], color: 0x2a3a5a, alpha: 0.09, speed: 16 },
+  /** 草丛：多少丛、练武场里离栅栏多近才长（像素）、几种颜色（深 → 浅）、草尖颜色、风每秒几阵 */
+  tufts: { count: 1100, yard: 22, edge: 70, colors: [0x2f5a24, 0x3f7a2c, 0x56923a] as readonly number[], tip: 0x9acb5a, windHz: 0.35 },
+  /** 练武场泥地上的小石子：多少颗、颜色（暗边、本体、亮面） */
+  pebbles: { count: 140, colors: [0x6a4a2c, 0xb89a74, 0xe8d8b8] as readonly number[] },
+  /**
+   * 栅栏上挂的彩色三角旗（照定稿：东北、东南、西北各一串）：挂在第几段栅栏（manifest layout 的段号）、桩顶离地多高、
+   * 绳子往下垂多少、旗子间距、颜色（美术像素）。美术的 village_px_bunting 到了就不画这个
+   */
+  bunting: { segments: [[1, 2], [14, 16], [33, 35]] as readonly [number, number][], postH: 22, sag: 7, gap: 8, rope: 0x4a3420, colors: [0xd8402a, 0xf2a23a, 0xf2d04a, 0xf4ecd8, 0x4a8ad8, 0x6ab04a] as readonly number[] },
+  flowers: { clusters: 160, colors: [0xf2c84a, 0xe86a6a, 0xf4f0e6, 0xb48ae0] as readonly number[], stem: 0x2f5a24, center: 0xfff4c8 },
+  /** 光尘：同时几颗、往上飘多快、活多久、亮 / 暗两档颜色 */
+  motes: { count: 36, rise: 10, life: [2.5, 5] as [number, number], colors: [0xfff4c8, 0xd8c890] as readonly number[] },
+  butterflies: { count: 7, speed: 46, height: 18, colors: [0xf8f4e8, 0xf2c84a, 0xe8a0c8] as readonly number[], body: 0x3a2a20 },
+  /** 鸟影：每隔多少秒一群、飞多快、影子多深 */
+  birds: { everySec: [9, 16] as [number, number], speed: 320, alpha: 0.22 },
+} as const;
+
+/** 教学关屏幕上方的木牌（src/game/tutorialBoard.ts）。屏幕像素。颜色：木头深浅、黄铜、键帽。数都是假设 */
+export const TUTORIAL_UI = {
+  y: 40,
+  h: 72,
+  minW: 300,
+  dropSec: 0.25,
+  text: 0xf3e6c8,
+  wood: { base: 0x7a4a24, base2: 0x6e4220, light: 0x9a6a3a, seam: 0x3a2412, grain: 0x5a3418, outline: 0x1e120a, brass: 0xc8a050, brassDark: 0x7a5a28, rivet: 0xf0d890, wood: 0x6e4220 },
+  key: { face: 0xece4d2, down: 0xf3d9a4, side: 0x4a4038, light: 0xffffff },
+  pip: { done: 0xffd27a, cur: 0xfff4c8, dim: 0x4a3a2a },
+  stamp: { color: 0x9ad84a, edge: 0x1e3a12 },
 } as const;

@@ -8,6 +8,10 @@ import { ysort } from './lighting';
 interface YardArt {
   radius?: number;
 }
+interface DecorArt {
+  hub?: [number, number];
+  offset?: [number, number];
+}
 interface FenceArt {
   layout?: [number, number, number][];
   radius?: number;
@@ -19,6 +23,8 @@ interface FenceArt {
  * 铺在地牢那块地上面（地牢的东西由 GameScene 藏起来）：草地大块随机铺满一片，正中是圆形练武场（泥地），一圈木栅栏，北边留门口。
  * 骑士只在栅栏里面跑，从北门出去就算练完（confine）。其余的景（茅屋、风车、橡树、小溪、远景……）美术到了按 VILLAGE.decor 摆。
  */
+const snapS = (v: number): number => Math.round(v / PIXEL.scale) * PIXEL.scale;
+
 export class Village {
   private readonly objs: Phaser.GameObjects.GameObject[] = [];
   /** 练武场内圈半径（屏幕像素，骑士脚底不能超过）、北门半宽 */
@@ -72,11 +78,36 @@ export class Village {
       });
     }
     // 其余的景：有图才摆
+    const placed = new Map<string, Phaser.GameObjects.Sprite>();
     for (const d of V.decor) {
       if (!sc.textures.exists(d.id)) continue;
-      const img = sc.add.sprite(this.cx + d.x, this.cy + d.y, d.id).setOrigin(...originOf(d.id)).setScale(displayScale(sc, d.id));
-      img.setDepth(d.depth ?? ysort(this.cy + d.y));
+      const meta = ART.get(d.id) as unknown as DecorArt | undefined;
+      let x = this.cx + d.x;
+      let y = this.cy + d.y;
+      let depth = d.depth ?? ysort(y);
+      if (d.on) {
+        // 叠在另一件上：轴心对准那件的 hub（美术像素、相对那张图左上）
+        const base = placed.get(d.on);
+        const hub = (ART.get(d.on) as unknown as DecorArt | undefined)?.hub;
+        if (!base || !hub) continue;
+        x = base.x - base.displayWidth * base.originX + hub[0] * S;
+        y = base.y - base.displayHeight * base.originY + hub[1] * S;
+        depth = base.depth + 0.0001;
+      } else if (d.ground) {
+        if (meta?.offset) {
+          x += meta.offset[0] * S;
+          y += meta.offset[1] * S;
+        }
+        depth = d.depth ?? V.layers.ground;
+      } else if (d.above) {
+        depth = V.layers.above;
+      }
+      const img = sc.add.sprite(snapS(x), snapS(y), d.id).setOrigin(...originOf(d.id)).setScale(displayScale(sc, d.id));
+      // 锚点落在半个美术像素上时（比如 273 宽 × 0.4817），整张往回挪成整格
+      img.setPosition(snapS(img.x - img.displayWidth * img.originX) + img.displayWidth * img.originX, img.y);
+      img.setDepth(depth);
       if (sc.anims.exists(`${d.id}:loop`)) img.play(`${d.id}:loop`);
+      placed.set(d.id, img);
       this.objs.push(img);
     }
   }

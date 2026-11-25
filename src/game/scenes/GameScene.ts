@@ -11,6 +11,8 @@ import { Drivetrain } from '../../rules/drivetrain';
 import { MAP } from '../../data/map';
 import { TUTORIAL } from '../../data/tutorial';
 import { Village } from '../village';
+import { hash } from '../../rules/pixelNoise';
+import { VillageFx } from '../villageFx';
 import type { MapNode } from '../../rules/runMap';
 import { attackIntervalMul, chainNext, inChainZone, recallAt, zeroRange } from '../../rules/mods';
 import { DEG, TAU, facingSector, inSector, steer, wrapAngle } from '../../rules/geometry';
@@ -337,6 +339,7 @@ export class GameScene extends Phaser.Scene {
   private acidOff = false;
   /** 村庄场景（教学关）；进村时藏起来的地牢的东西（出村时再显示） */
   private village: Village | null = null;
+  private villageFx: VillageFx | null = null;
   private hiddenForVillage: Phaser.GameObjects.GameObject[] = [];
   /** 零档（零档射击改造）：现在的速度（降到 0 档后慢慢停）；按住 Shift 多久了、扫射了多久（-1 = 没在扫，真实秒）；子弹时间开着没 */
   private zeroV = 0;
@@ -612,6 +615,7 @@ export class GameScene extends Phaser.Scene {
     this.elapsed += dt;
     if (this.intro) this.updateIntro(dt);
     if (this.tut && !this.intro) this.updateTutorial(dt);
+    this.villageFx?.update(realDt);
     if (this.stage && !this.clearing && !this.dying && this.stage.t1 !== null && this.elapsed >= this.stage.t1) this.stageClear();
     if (this.clearing) this.updateClearing(dt);
 
@@ -1321,6 +1325,8 @@ export class GameScene extends Phaser.Scene {
     if (!on) {
       this.village?.destroy();
       this.village = null;
+      this.villageFx?.destroy();
+      this.villageFx = null;
       for (const o of this.hiddenForVillage) (o as unknown as { setVisible: (v: boolean) => void }).setVisible(true);
       this.hiddenForVillage = [];
       return;
@@ -1348,6 +1354,26 @@ export class GameScene extends Phaser.Scene {
       }
     }
     this.village = new Village(this, WORLD.cx, WORLD.cy);
+    this.villageFx = new VillageFx(this, WORLD.cx, WORLD.cy, this.village.innerR);
+  }
+
+  /** 村庄换村庄的曲子和环境音（鸟叫、风、远处的羊）；出村换回地牢的分层音乐。音频没到就照旧放地牢的 */
+  private villageAudioOn = false;
+  private setVillageAudio(on: boolean): void {
+    if (on) {
+      if (AUDIO.has('music_village')) {
+        this.music.stop();
+        this.villageAudioOn = this.audio.playMusic('music_village');
+      }
+      if (AUDIO.has('amb_village')) this.audio.setLoop('amb_village', true);
+      return;
+    }
+    if (AUDIO.has('amb_village')) this.audio.setLoop('amb_village', false);
+    if (this.villageAudioOn) {
+      this.villageAudioOn = false;
+      this.audio.stopMusic();
+      if (!this.music.start('music_main')) this.audio.playMusic('music_main');
+    }
   }
 
   private setAcidOff(off: boolean): void {
@@ -1364,23 +1390,33 @@ export class GameScene extends Phaser.Scene {
     const r = (x: number, y: number, w: number, h: number, c: number): void => {
       g.fillStyle(c, 1).fillRect(x * S, y * S, w * S, h * S);
     };
-    // 木桩
-    r(6, 10, 3, 14, 0x3a2414);
-    r(7, 10, 1, 14, 0x6a4424);
-    // 横木（两只胳膊）
-    r(1, 13, 13, 2, 0x3a2414);
-    r(1, 13, 13, 1, 0x8a5a30);
-    // 草袋身子
-    r(4, 9, 7, 8, 0x5a4428);
-    r(4, 9, 7, 1, 0x9a7a48);
-    r(5, 12, 5, 1, 0x3a2a18);
-    // 头：草袋 + 一道红布
-    r(5, 2, 5, 6, 0x9a7a48);
-    r(5, 2, 5, 1, 0xc8a868);
-    r(5, 5, 5, 1, 0xa82814);
-    // 底座
-    r(3, 23, 9, 1, 0x2a1a10);
-    g.generateTexture(id, 15 * S, 24 * S);
+    // 底下的木桩（插在地上）、身子是捆起来的草袋、两只横木胳膊、头是倒扣的铁桶（照村庄样图）
+    r(9, 26, 4, 8, 0x3a2414);
+    r(10, 26, 1, 8, 0x6a4424);
+    r(6, 33, 10, 1, 0x2a1a10);
+    // 胳膊
+    r(0, 16, 22, 3, 0x3a2414);
+    r(0, 16, 22, 1, 0x8a5a30);
+    r(0, 15, 2, 5, 0x3a2414);
+    r(20, 15, 2, 5, 0x3a2414);
+    // 草袋：暗边、亮面、两道麻绳、底下漏出来的草
+    r(5, 12, 12, 15, 0x5a4428);
+    r(6, 12, 10, 14, 0xb08a52);
+    r(6, 12, 4, 14, 0xc8a468);
+    r(5, 17, 12, 1, 0x6a4a24);
+    r(5, 23, 12, 1, 0x6a4a24);
+    r(6, 27, 1, 2, 0xd8b45a);
+    r(9, 27, 1, 3, 0xe8c870);
+    r(14, 27, 1, 2, 0xd8b45a);
+    // 铁桶头：暗边、灰面、亮的一道、桶箍、提手
+    r(5, 2, 12, 11, 0x2a2a30);
+    r(6, 3, 10, 9, 0x8a909a);
+    r(6, 3, 3, 9, 0xb8bec8);
+    r(6, 6, 10, 1, 0x5a6068);
+    r(6, 10, 10, 1, 0x5a6068);
+    r(4, 1, 14, 2, 0x3a3a42);
+    r(10, 0, 2, 1, 0x5a6068);
+    g.generateTexture(id, 22 * S, 34 * S);
     g.destroy();
   }
 
@@ -1413,8 +1449,10 @@ export class GameScene extends Phaser.Scene {
       this.stats.heatMul *= C.heatMul;
     }
     // 晚一点发：第一步时 HUD 刚建，发早了收不到
+    const total = TUTORIAL.steps.length;
+    const index = T.step;
     this.time.delayedCall(300, () => {
-      if (this.tutStep === st) this.events.emit('tutorial', st);
+      if (this.tutStep === st) this.events.emit('tutorial', { ...st, index, total });
     });
   }
 
@@ -1495,8 +1533,8 @@ export class GameScene extends Phaser.Scene {
     T.respawn.length = 0;
     const c = this.corePos();
     this.feel.sparkle(c.x, c.y, 16, [0xffffff, COLORS.heat0, 0xffe6a0]);
-    this.sfxOr('sfx_ui_confirm', 'sfx_levelup');
-    this.events.emit('tutorial', null);
+    this.sfxOr('sfx_tut_step', 'sfx_ui_confirm');
+    this.events.emit('tutorial', { done: true });
   }
 
   private tutorialDummyDown(e: Enemy): void {
@@ -1525,27 +1563,73 @@ export class GameScene extends Phaser.Scene {
     } catch {
       // 浏览器不让存就算了，下次再练一遍
     }
+    this.events.emit('tutorial', null);
     this.announce('READY!', COLORS.heat0, 48);
-    this.sfxOr('sfx_stage_clear', 'sfx_levelup');
+    this.sfxOr('sfx_tut_done', 'sfx_stage_clear');
     this.time.delayedCall(1200, () => this.leaveToMap());
   }
 
-  /** 教学关的地上标记：目标点一圈闪的点；目标在屏幕外时，骑士身边一个指过去的小箭头 */
+  private tutGround: Phaser.GameObjects.Graphics | null = null;
+  private tutFlags: Phaser.GameObjects.Graphics | null = null;
+
+  /**
+   * 教学关的地上标记：目标用白灰画在泥地上的一圈（抖点断续，像手画的）；转向那几个圈各插一根小旗杆（三角旗按列一格格飘），
+   * 现在要去的那根亮、后面的暗；目标在屏幕外时，骑士身边一个指路的三角
+   */
   private drawTutorial(g: Phaser.GameObjects.Graphics): void {
-    if (!this.tut || this.tut.pause > 0 || this.intro) return;
-    const tgt = this.tutorialTarget();
-    if (!tgt) return;
+    if (!this.tutGround) this.tutGround = this.add.graphics().setDepth(-9.35);
+    if (!this.tutFlags) this.tutFlags = this.add.graphics().setDepth(5);
+    const gr = this.tutGround;
+    const fl = this.tutFlags;
+    gr.clear();
+    fl.clear();
+    if (!this.tut || this.intro) return;
     const S = PIXEL.scale;
     const M = TUTORIAL.marker;
-    const on = Math.floor(this.elapsed * M.blinkHz * 2) % 2 === 0;
-    g.fillStyle(M.color, on ? 1 : 0.5);
-    for (let i = 0; i < M.dots; i++) {
-      const a = (i / M.dots) * Math.PI * 2 + this.elapsed * 0.8;
-      g.fillRect(snap(tgt.x + Math.cos(a) * tgt.r), snap(tgt.y + Math.sin(a) * tgt.r * 0.8), S * 2, S * 2);
+    const st = this.tutStep;
+    const tgt = this.tutorialTarget();
+    const chalk = (x: number, y: number, r: number, alpha: number): void => {
+      const n = Math.round((r * Math.PI * 2) / (S * 2));
+      gr.fillStyle(M.chalk, alpha);
+      for (let i = 0; i < n; i++) {
+        if (hash(i, 1, 7) < 0.18) continue;
+        const a = (i / n) * Math.PI * 2;
+        const w = hash(i, 2, 7) < 0.5 ? 2 : 1;
+        gr.fillRect(snap(x + Math.cos(a) * r), snap(y + Math.sin(a) * r * 0.8), S * w, S);
+      }
+    };
+    const flag = (x: number, y: number, lit: boolean): void => {
+      const px = snap(x);
+      const py = snap(y);
+      // 地上一点影子、杆子、三角旗（每一列按风错开一格）
+      fl.fillStyle(0x000000, 0.2).fillRect(px - S * 2, py, S * 6, S);
+      fl.fillStyle(0x3a2414, 1).fillRect(px, py - S * 22, S, S * 22);
+      fl.fillStyle(0x8a5a30, 1).fillRect(px, py - S * 22, S, S);
+      const col = lit ? M.flag : M.flagDim;
+      for (let c = 0; c < 10; c++) {
+        const wave = Math.round(Math.sin(this.elapsed * 6 - c * 0.7) * (c / 10) * 1.5);
+        const hgt = Math.max(1, 6 - Math.floor(c * 0.6));
+        fl.fillStyle(col, 1).fillRect(px + S * (1 + c), py - S * 21 + wave * S, S, hgt * S);
+        if (c === 0) fl.fillStyle(0xffffff, 0.6).fillRect(px + S, py - S * 21 + wave * S, S, S);
+      }
+    };
+    if (st?.id === 'steer') {
+      TUTORIAL.waypoints.forEach((w, i) => {
+        if (i < this.tut!.wp) return;
+        const x = WORLD.cx + w[0];
+        const y = WORLD.cy + w[1];
+        chalk(x, y, TUTORIAL.waypointR, i === this.tut!.wp ? 0.95 : 0.4);
+        flag(x, y, i === this.tut!.wp);
+      });
+    } else if (tgt && this.tut.pause <= 0) {
+      chalk(tgt.x, tgt.y, tgt.r, Math.floor(this.elapsed * M.blinkHz * 2) % 2 === 0 ? 0.95 : 0.6);
+      if (st?.id === 'exit') flag(tgt.x - 70, tgt.y, true);
     }
+    if (!tgt || this.tut.pause > 0) return;
     const v = this.cameras.main.worldView;
     if (!v.contains(tgt.x, tgt.y)) {
       // 指路箭头：骑士身边一个实心三角，尖朝目标
+      const on = Math.floor(this.elapsed * M.blinkHz * 2) % 2 === 0;
       const a = Math.atan2(tgt.y - this.ky, tgt.x - this.kx);
       const d = 80;
       g.fillStyle(M.color, on ? 1 : 0.6);
@@ -1692,6 +1776,7 @@ export class GameScene extends Phaser.Scene {
     this.setAcidOff(node.kind === 'start');
     this.tut = null;
     this.setVillage(node.kind === 'start');
+    this.setVillageAudio(node.kind === 'start');
     if (node.kind === 'start') this.startTutorial();
     // 开场：骑士躺着 → 站起来 → 起跑。这段时间不刷怪、不能操作
     this.controls.cancelHold();
@@ -1788,6 +1873,8 @@ export class GameScene extends Phaser.Scene {
     this.controls.cancelHold();
     this.audio.stopLoops();
     this.music.stop(MUSIC_FADE.end);
+    // 村庄的曲子是单轨放的，不在分层引擎里，单独停
+    if (this.villageAudioOn) this.audio.stopMusic();
     this.scene.sleep('hud');
     this.scene.launch('map');
     this.scene.sleep();
@@ -2559,7 +2646,12 @@ export class GameScene extends Phaser.Scene {
     e.sprite.setTintFill(bright && settings().flashes ? 0xffffff : FEEL.target.dimFill);
     const B = FEEL.blood;
     this.feel.bleed(e.x, e.y - e.r * 0.5, dir, Phaser.Math.Between(...B.hit), this.bloodColor(e));
-    if (e.kind !== 'boss') {
+    if (e.kind === 'dummy') {
+      // 木头人：每下崩几根草和木屑，铁桶头「当」一声
+      this.feel.burst(e.x, e.y - e.r, 5, [0xd8b45a, 0xe8c870, 0x8a5a30]);
+      this.sfxOr('sfx_dummy_hit', 'sfx_prop_hit', { volume: 0.7 });
+    }
+    if (e.kind !== 'boss' && e.kind !== 'dummy') {
       const k = e.elite ? knock * 0.3 : knock;
       e.kvx += Math.cos(dir) * k;
       e.kvy += Math.sin(dir) * k;
@@ -2675,7 +2767,12 @@ export class GameScene extends Phaser.Scene {
       this.feel.slowmo('eliteKill');
     }
     if (this.feel.noteKill()) this.announce('MULTI KILL!', COLORS.comicYellow, 38);
-    if (e.kind === 'dummy') this.tutorialDummyDown(e);
+    if (e.kind === 'dummy') {
+      this.tutorialDummyDown(e);
+      // 打碎：草和木屑崩一大把，铁桶滚出去
+      this.feel.burst(e.x, e.y - e.r, 22, [0xd8b45a, 0xe8c870, 0x8a5a30, 0x5a3418, 0x8a909a]);
+      this.sfxOr('sfx_dummy_break', 'sfx_prop_break', { volume: 0.9 });
+    }
     // 关卡结束清场杀的不掉零件（2026-11-25 Jacky：清场「所有的这个钱都吸到我身上……就会疯狂的升级」）
     if (this.clearing) return;
     // 掉能量：小于 5 拆成多颗小球，大于等于 5 掉一颗大球

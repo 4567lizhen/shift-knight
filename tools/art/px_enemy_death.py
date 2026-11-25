@@ -92,9 +92,17 @@ def anim_folder(cfg, kind):
                      if ((a.get('display_name') or '').startswith(kind) or kind in a['folder']) and cfg['dir'] in a['directions']]
     if not hits:
         raise SystemExit(f'{cfg["key"]} 没有 {kind} {cfg["dir"]}')
+    pick = ANIM_PICK.get((cfg['key'], kind))
+    if pick:
+        return f'{pick}'
     # 同一种动作出过几次时取最新的（接口返回的列表是新的在前，不能取最后一个）：按文件夹修改时间
     hits.sort(key=lambda a: (store_dir(cfg) / a['folder']).stat().st_mtime)
     return hits[-1]['folder'].split('/', 1)[1]
+
+
+# 同一种动作出过几次、要用的不是最新那次：(角色 key, 动作) -> 文件夹名
+ANIM_PICK = {('beetle_elite', 'deathi2'): 'deathi2_east__45d6bedb',      # 第一版（后两版喷绿更厉害），绿色特效后处理删掉
+             ('beetle_elite', 'deathi5'): 'deathi5_east__703f6f53'}
 
 
 def gen3d(eid):
@@ -130,8 +138,8 @@ def manifest_entry(eid):
     return next(a for a in m['assets'] if a['id'] == eid)
 
 
-def placed(eid, kind):
-    """按走路图的放法把某段动作的帧放进格子：返回 [68 格子 RGBA 数组], cell, base。"""
+def placed(eid, kind, pad=0):
+    """按走路图的放法把某段动作的帧放进格子：返回 [格子 RGBA 数组], cell, base。pad > 0：格子四周各多 pad 格（先别切）。"""
     cfg = ENEMIES[eid]
     e = manifest_entry(eid)
     cell = e['frameWidth']
@@ -147,8 +155,8 @@ def placed(eid, kind):
     out = []
     for f in src:
         g = PAL.snap(f, 'enemy')
-        c = Image.new('RGBA', (cell, cell), (0, 0, 0, 0))
-        c.paste(g, (dx, dy), g)
+        c = Image.new('RGBA', (cell + 2 * pad, cell + 2 * pad), (0, 0, 0, 0))
+        c.paste(g, (dx + pad, dy + pad), g)
         out.append(np.asarray(c))
     return out, cell, base
 
@@ -304,7 +312,7 @@ def gen_skel(eid, seed=8101):
     return {'enemy': eid, 'frames': len(imgs)}
 
 
-def skel_frames(eid, n=1):
+def skel_frames(eid, n=1, pad=0):
     """骨架出的 C×C 帧 → 走路图那个格子（同一个偏移）。"""
     import glob
     cfg = ENEMIES[eid]
@@ -319,8 +327,8 @@ def skel_frames(eid, n=1):
     out = []
     for fp in sorted(glob.glob(str(skel_dir(eid, n) / '[0-9][0-9].png'))):
         g = PAL.snap(Image.open(fp).convert('RGBA'), 'enemy')
-        c = Image.new('RGBA', (cell, cell), (0, 0, 0, 0))
-        c.paste(g, (ox, oy), g)
+        c = Image.new('RGBA', (cell + 2 * pad, cell + 2 * pad), (0, 0, 0, 0))
+        c.paste(g, (ox + pad, oy + pad), g)
         out.append(np.asarray(c))
     return out, cell, base
 
@@ -616,13 +624,30 @@ VARIANTS = {
 }
 
 
+# 精英单独改的（普通版试过没问题、精英出了毛病的）
+_NO_GREEN = (' Nothing green flies out of it: no green sparks, no green particles, no green burst, no green smoke, no green '
+             'lines. Any smoke is grey.')
+ELITE_OVR = {
+    ('enemy_iron_boar', 5): dict(start='crouch'),                 # 第一版第 1 帧就直接躺平
+    # 精英甲虫 ②⑤：第一版喷绿尖刺 / 甩绿线；第二版写明不要绿还是喷；第三版起止帧亮绿先压暗，反而喷出大股绿流 / 墨绿爆团
+    # → 用第一版（ANIM_PICK），身体外面的绿色特效后处理删掉（clean）
+    ('enemy_mortar_beetle', 2): dict(extra=_NO_GREEN, dim=True, clean=True),
+    ('enemy_mortar_beetle', 4): dict(extra=_NO_GREEN, clean=True),  # 第二版：第 0 帧一团绿色爆闪、之后灰烟；身体外的绿闪也删掉
+    ('enemy_mortar_beetle', 5): dict(extra=_NO_GREEN, dim=True, clean=True),
+}
+
+
 def vcfg(eid, n):
-    return VARIANTS[base_id(eid)][n]
+    v = dict(VARIANTS[base_id(eid)][n])
+    if eid.endswith('_elite'):
+        v.update(ELITE_OVR.get((base_id(eid), n), {}))
+    return v
 
 
 def vwhat(eid, n):
     v = vcfg(eid, n)
-    return v['what'] + (' No liquid, no splashes, no green fluid.' if eid.endswith('_elite') else '') + ' ' + VPACE
+    return (v['what'] + v.get('extra', '') + (' No liquid, no splashes, no green fluid.' if eid.endswith('_elite') else '') + ' '
+            + VPACE)
 
 
 def gen_text_n(eid, ns, seed=None):
@@ -643,11 +668,12 @@ def gen_text_n(eid, ns, seed=None):
     return {'death_n': eid, 'ns': list(ns), 'failed_jobs': len(bad)}
 
 
-def pose_plan(name, M):
-    """人形姿势表。hy = 胯离地高（像素）；legs = ((膝 x, 膝离地), (踝 x, 踝离地)) 相对胯 x；arms = ((肘), (手)) 相对肩，手的 y 写 None = 贴地。"""
+def pose_plan(name, M, k=1.0):
+    """人形姿势表（按普通怪的像素写，build_poses 再统一乘精英倍数 k）。hy = 胯离地高；legs = ((膝 x, 膝离地), (踝 x, 踝离地)) 相对胯 x；
+    arms = ((肘), (手)) 相对肩，手的 y 写 None = 贴地。H = 站姿胯高，先除以 k 换回普通怪的尺子，免得精英被放大两次。"""
     G = max(M['LEFT LEG'][1], M['RIGHT LEG'][1])
     hip0 = (np.array(M['LEFT HIP']) + np.array(M['RIGHT HIP'])) / 2
-    H = G - hip0[1]
+    H = (G - hip0[1]) / k
     if name == 'curl':      # 中招弯腰 → 膝盖一软 → 跪下 → 往前趴、手撑地 → 往右歪倒 → 蜷着侧躺 ×2
         return [
             dict(lean=22, hy=H - 1, sx=1, legs=(((2, H * 0.5), (1, 0)), ((-1, H * 0.5), (-2, 0))), arms=(((2, 3), (4, 5)), ((2, 3), (5, 4)))),
@@ -695,7 +721,7 @@ def build_poses(M, name, k=1.0):
     G = max(M['LEFT LEG'][1], M['RIGHT LEG'][1])
     hip0 = (np.array(M['LEFT HIP']) + np.array(M['RIGHT HIP'])) / 2
     out = []
-    for q in pose_plan(name, M):
+    for q in pose_plan(name, M, k):
         o, h = KS.body(M, lean=q['lean'], drop=(G - q['hy'] * k) - hip0[1], shift=(q['sx'] * k, 0))
         hx, _ = h
         for side, (kn, an) in zip(('LEFT', 'RIGHT'), q['legs']):
@@ -785,7 +811,11 @@ def end_belly_up(eid):
     bys2, bxs2 = np.where(barrel[..., 3] > 0)
     bb = barrel[bys2.min():bys2.max() + 1, bxs2.min():bxs2.max() + 1]
     oxs = np.where(out[..., 3].any(0))[0]
-    x0 = max(0, oxs.min() - bb.shape[1] // 2)
+    x0 = oxs.min() - bb.shape[1] // 2
+    if x0 < 0:                                                  # 左边放不下炮管（精英画布）：身子整张往右挪
+        out = np.roll(out, -x0, axis=1)
+        out[:, :-x0] = 0
+        x0 = 0
     y0 = feet - bb.shape[0] + 1
     m = bb[..., 3] > 0
     reg = out[y0:y0 + bb.shape[0], x0:x0 + bb.shape[1]]
@@ -915,6 +945,27 @@ def end_armor_off(eid):
         grow = cv2.dilate((lab == i).astype(np.uint8), np.ones((3, 3), np.uint8)).astype(bool) & (a[..., 3] > 0) & (lab == 0)
         lab[grow] = i
     pieces = sorted(range(1, n), key=lambda i: -st[i, 4])[:5]
+    # 铁甲常常连成一整块：最大那块按 2 列 × 3 行切开当甲片（每片带原来的描边），切出来的按大小排在前面
+    big = pieces[0]
+    ys_, xs_ = np.where(lab == big)
+    ycut = np.linspace(ys_.min(), ys_.max() + 1, 4).astype(int)
+    xcut = np.linspace(xs_.min(), xs_.max() + 1, 3).astype(int)
+    nxt = n
+    chunks = []
+    for r in range(3):
+        for c_ in range(2):
+            m = (lab == big)
+            m[:ycut[r]] = False
+            m[ycut[r + 1]:] = False
+            m[:, :xcut[c_]] = False
+            m[:, xcut[c_ + 1]:] = False
+            if m.sum() >= 30:
+                lab[m] = nxt
+                st = np.vstack([st, [0, 0, 0, 0, int(m.sum())]])
+                chunks.append(nxt)
+                nxt += 1
+    if chunks:
+        pieces = sorted(chunks, key=lambda i: -st[i, 4])[:4]
     out = _k1_last(eid)                                         # 身子用第 1 种的尸体（趴着），甲换成暗皮
     gm2 = _grey_mask(out)
     n2, lab2, st2, _ = cv2.connectedComponentsWithStats(gm2.astype(np.uint8), connectivity=8)
@@ -924,8 +975,13 @@ def end_armor_off(eid):
             out[lab2 == i, :3] = skin
     _, _, ox0, ox1 = _content(out)
     W_ = out.shape[1]
-    spots = [(max(6, ox0 - 2), 1), (min(W_ - 6, ox1 + 1), 0), ((ox0 + ox1) // 2 - 6, 2)]
-    for (sx, dy), i in zip(spots, pieces[:3]):
+    front = ox0 < 14 or ox1 > W_ - 14                          # 尸体占满画布（精英）：甲片改放在身子前面的地上，盖住身子下沿
+    if front:
+        w_ = ox1 - ox0
+        spots = [(ox0 + w_ * 0.2, 2), (ox0 + w_ * 0.74, 1), (ox0 + w_ * 0.46, 3), (ox0 + w_ * 0.06, 0)]
+    else:
+        spots = [(max(6, ox0 - 2), 1), (min(W_ - 6, ox1 + 1), 0), ((ox0 + ox1) // 2 - 6, 2)]
+    for (sx, dy), i in zip(spots, pieces[:len(spots)]):
         ys, xs = np.where(lab == i)
         pc = np.zeros((ys.max() - ys.min() + 1, xs.max() - xs.min() + 1, 4), np.uint8)
         pc[ys - ys.min(), xs - xs.min()] = a[ys, xs]
@@ -936,7 +992,7 @@ def end_armor_off(eid):
         for y in range(pc.shape[0]):
             for x in range(pc.shape[1]):
                 Y, X = Y0 + y, X0 + x
-                if pc[y, x, 3] and 0 <= Y < out.shape[0] and 0 <= X < out.shape[1] and not out[Y, X, 3]:
+                if pc[y, x, 3] and 0 <= Y < out.shape[0] and 0 <= X < out.shape[1] and (front or not out[Y, X, 3]):
                     out[Y, X] = pc[y, x]
     return Image.fromarray(out)
 
@@ -994,8 +1050,10 @@ def end_barrel_burst(eid):
     return Image.fromarray(out)
 
 
-def end_flat_wings(eid, h=9):
-    """蝙蝠翅膀张平趴着：走路（飞）第 0 帧本来就是张翅，整只压到 h 高。"""
+def end_flat_wings(eid, h=None):
+    """蝙蝠翅膀张平趴着：走路（飞）第 0 帧本来就是张翅，整只压到 h 高（默认 = 第 1 种尸体高：普通 9、精英 15）。"""
+    if h is None:
+        h = corpse_h1(eid)
     im, feet = walk0(eid)
     a = np.asarray(im)
     y0, y1, x0, x1 = _content(a)
@@ -1050,6 +1108,18 @@ def start_crouch(eid, hk=0.8):
 START_N = {'crouch': start_crouch}
 
 
+def _dim_green(im):
+    """亮绿（色相 80–160、饱和 > 0.4、亮度 > 0.5）压成熄火的暗绿 #2b5e22，其余不动。"""
+    import colorsys
+    a = np.asarray(im.convert('RGBA')).copy()
+    dark = np.array(PAL.rgb('#2b5e22'), np.uint8)
+    for y, x in zip(*np.where(a[..., 3] > 0)):
+        h, s_, v_ = colorsys.rgb_to_hsv(*(a[y, x, :3] / 255.0))
+        if 80 <= h * 360 <= 160 and s_ > 0.4 and v_ > 0.5:
+            a[y, x, :3] = dark
+    return Image.fromarray(a)
+
+
 ENDS_N = {'side': end_side, 'split': end_split, 'belly_up': end_belly_up, 'flip': end_flip, 'flip_boar': lambda e: end_flip(e, 0.68),
           'pancake': end_pancake, 'pancake_boar': lambda e: end_pancake(e, 0.55, 1.1),
           'pancake_crack': lambda e: end_pancake(e, 0.6, 1.12, crack=True), 'ball': end_ball, 'mirror1': end_mirror1,
@@ -1078,15 +1148,53 @@ def gen_interp_n(eid, n, seed=None):
     return {'deathi_n': eid, 'n': n, 'failed_jobs': len(bad)}
 
 
-def _variant_raw(eid, n):
+def _variant_raw(eid, n, pad=0):
     v = vcfg(eid, n)
     if v['m'] == 'skel':
-        frames, cell, base = skel_frames(eid, n)
+        frames, cell, base = skel_frames(eid, n, pad)
         return frames[:-1] + [frames[-2]], cell, base       # 最后两帧一模一样：躺着不动
     if v['m'] == 'interp':
-        return placed(eid, f'deathi{n}')                     # keep_first_frame=False：8 帧全是生成的
-    frames, cell, base = placed(eid, f'death{n}')
+        return placed(eid, f'deathi{n}', pad)                # keep_first_frame=False：8 帧全是生成的
+    frames, cell, base = placed(eid, f'death{n}', pad)
     return frames[1:], cell, base                            # v3 第 0 帧是起始姿势（站着），不要
+
+
+def _clean_green(frames):
+    """删身体外面的绿色特效：绿（色相 70–170、饱和 > 0.3）只留在身体轮廓（非绿像素填洞、外扩 1 格）里面；
+    删完以后不连着大块身体的零碎小块（< 8 格）也删。"""
+    import colorsys
+    import cv2
+    out = []
+    for f in frames:
+        f = f.copy()
+        al = f[..., 3] > 0
+        g = np.zeros(al.shape, bool)
+        for y, x in zip(*np.where(al)):
+            h, s_, v_ = colorsys.rgb_to_hsv(*(f[y, x, :3] / 255.0))
+            g[y, x] = 70 <= h * 360 <= 170 and s_ > 0.3
+        body = (al & ~g).astype(np.uint8)
+        n, lab, st, _ = cv2.connectedComponentsWithStats(body, connectivity=8)
+        if n > 1:
+            main = 1 + int(np.argmax(st[1:, 4]))
+            keep = np.zeros_like(body)
+            for i in range(1, n):
+                if st[i, 4] >= 30:
+                    keep[lab == i] = 1
+            body = keep
+        ff = body.copy()
+        h_, w_ = ff.shape
+        mask = np.zeros((h_ + 2, w_ + 2), np.uint8)
+        cv2.floodFill(ff, mask, (0, 0), 2)
+        filled = (ff != 2).astype(np.uint8)                      # 填洞
+        sil = cv2.dilate(filled, np.ones((3, 3), np.uint8)).astype(bool)
+        f[g & ~sil] = 0
+        al2 = (f[..., 3] > 0).astype(np.uint8)
+        n, lab, st, _ = cv2.connectedComponentsWithStats(al2, connectivity=8)
+        for i in range(1, n):
+            if st[i, 4] < 8:
+                f[lab == i] = 0
+        out.append(f)
+    return out
 
 
 def _cx(f):
@@ -1094,22 +1202,47 @@ def _cx(f):
     return (xs.min() + xs.max()) / 2 if len(xs) else None
 
 
+PAD = 48
+
+
 def variant_frames(eid, n):
-    """第 0 帧（中招）和走路第 0 帧横向对齐：差 2 格以上就整段一起挪（脚底线不动）。"""
-    frames, cell, base = _variant_raw(eid, n)
-    walk, _, _ = placed(eid, ENEMIES[eid]['walk'])
+    """第 0 帧（中招）和走路第 0 帧横向对齐：差 2 格以上就整段一起挪（脚底线不动）。
+    在四周各多 PAD 格的大画布上挪，挪完再切回格子；切的时候整段左右多挪几格，尽量让每一帧都不出格子
+    （对齐差 ≤ 3 格就算对上；实在放不下的记在 CLIP 里，自检时看）。"""
+    frames, cell, base = _variant_raw(eid, n, PAD)
+    if vcfg(eid, n).get('clean'):
+        frames = _clean_green(frames)
+    walk, _, _ = placed(eid, ENEMIES[eid]['walk'], PAD)
     dx = int(round(_cx(walk[0]) - _cx(frames[0])))
-    if abs(dx) >= 2:
-        out = []
-        for f in frames:
-            g = np.zeros_like(f)
-            if dx > 0:
-                g[:, dx:] = f[:, :-dx]
-            else:
-                g[:, :dx] = f[:, -dx:]
-            out.append(g)
-        frames = out
-    SHIFT[(eid, n)] = dx
+    if abs(dx) < 2:
+        dx = 0
+    xs = [np.where(f[..., 3].any(0))[0] for f in frames]
+    lo = min(x.min() for x in xs if len(x)) + dx              # 整段内容的最左、最右（挪完以后，大画布坐标）
+    hi = max(x.max() for x in xs if len(x)) + dx
+    extra = 0
+    if lo < PAD and hi <= PAD + cell - 1 - (PAD - lo):         # 左边出格、右边有地方：往右挪
+        extra = PAD - lo
+    elif hi > PAD + cell - 1 and lo >= PAD + (hi - (PAD + cell - 1)):
+        extra = -(hi - (PAD + cell - 1))
+    elif lo < PAD or hi > PAD + cell - 1:                      # 两边都放不下：居中，两边各切一点
+        extra = int(round((PAD + (cell - 1) / 2) - (lo + hi) / 2))
+    extra = int(np.clip(extra, -3, 3))                         # 为了不出格最多多挪 3 格（第 0 帧和走路差 ≤ 3 格看不出跳）
+    tot = dx + extra
+    out = []
+    lost = 0
+    for f in frames:
+        g = np.roll(f, tot, axis=1)
+        if tot > 0:
+            g[:, :tot] = 0
+        elif tot < 0:
+            g[:, tot:] = 0
+        crop = g[PAD:PAD + cell, PAD:PAD + cell]
+        lost += int((g[..., 3] > 0).sum() - (crop[..., 3] > 0).sum())
+        out.append(np.ascontiguousarray(crop))
+    frames = out
+    SHIFT[(eid, n)] = tot
+    if lost:
+        CLIP[(eid, n)] = lost
     try:
         lim = corpse_h1(eid)
     except StopIteration:
@@ -1134,6 +1267,7 @@ FLAT = {}
 
 
 SHIFT = {}
+CLIP = {}
 
 
 LAND = {}   # (编号, n) -> 手动指定砸地帧（自动判断不对时）
@@ -1235,6 +1369,8 @@ def _submit(eid, n, seed=None):
     if v['m'] == 'interp':
         start = START_N[v['start']](eid) if 'start' in v else walk0(eid)[0]
         end = ENDS_N[v['end']](eid)
+        if v.get('dim'):                                          # 起止帧里的亮绿先压暗（精英甲虫：亮绿核心一炸就喷绿）
+            start, end = _dim_green(start), _dim_green(end)
         d = store_dir(cfg) / f'death_interp{n}'
         d.mkdir(parents=True, exist_ok=True)
         start.save(d / 'start.png')

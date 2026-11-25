@@ -61,6 +61,8 @@ export class ShiftGauge {
   private cogImg: Phaser.GameObjects.Image | null = null;
   private arcImg: Phaser.GameObjects.Image | null = null;
   private digitImg: Phaser.GameObjects.Image | null = null;
+  /** 零档（零档射击改造）：美术的数字图只有 1–5，0 档时藏起图、用像素字写一个 0 */
+  private zeroText: PxText | null = null;
   private gearsImg: Phaser.GameObjects.Image | null = null;
   private sealImgs: Phaser.GameObjects.Image[] = [];
   private lockSpr: Phaser.GameObjects.Sprite | null = null;
@@ -138,7 +140,12 @@ export class ShiftGauge {
         this.gBlade = scene.add.graphics();
       }
       if (has(`${G.id}_arc`)) this.arcImg = img(`${G.id}_arc`, ...at(a!.arc));
-      if (has(`${G.id}_digit`)) this.digitImg = img(`${G.id}_digit`, ...at(a!.digit));
+      if (has(`${G.id}_digit`)) {
+        this.digitImg = img(`${G.id}_digit`, ...at(a!.digit));
+        const d = this.digitImg;
+        this.zeroText = new PxText(scene, d.x + (d.displayWidth / 2), d.y + d.displayHeight / 2, '0', { size: 2, color: 0xf0e2b8, origin: [0.5, 0.5], font: 'title', shadow: true });
+        this.zeroText.obj.setVisible(false);
+      }
       if (has(`${G.id}_gears`)) this.gearsImg = img(`${G.id}_gears`, ...at(a!.gears));
       if (has(`${G.id}_plugs`)) {
         for (let i = 0; i < G.gears; i++) this.sealImgs.push(img(`${G.id}_plugs`, ...at(a!.gears)).setFrame(i).setVisible(false));
@@ -416,6 +423,9 @@ export class ShiftGauge {
       this.arcImg.setFrame(Math.min(total - 1, arcFrame(st.heatFrac, segments, flash)));
     }
     if (this.digitImg) {
+      const zero = st.gear === 0 && !st.locked;
+      this.digitImg.setVisible(!zero);
+      this.zeroText?.obj.setVisible(zero);
       const total = this.digitImg.texture.frameTotal - 1;
       this.digitImg.setFrame(digitFrame(st.gear, total, { locked: st.locked, blink: lockBlink, rolling: this.rollT > 0, from: this.rollFrom }));
     }

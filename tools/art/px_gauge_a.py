@@ -613,22 +613,30 @@ def blade_frames(U, Lo):
     for t in range(len(LIFT)):
         f = np.zeros((H, W, 4), np.uint8)
         lift = LIFT[t]
-        bar = barrel_img(H, W, BARREL[t])
-        f[bar[..., 3] > 0] = bar[bar[..., 3] > 0]              # 枪管在刃后面
         u = shear(U, lift, -1)
         lo = shear(Lo, lift, +1)
         sh = SHIFT[t]
         if sh:
             u = np.roll(u, -sh, axis=0)
             lo = np.roll(lo, sh, axis=0)
+        bar = barrel_img(H, W, BARREL[t])
         for part in (u, lo):
             f[part[..., 3] > 0] = part[part[..., 3] > 0]
-        if lift >= 3:                                          # 刃和脊之间露出两根伸缩撑杆
+        gap = gap_fill(f, u, lo)                               # 刃和脊之间露出来的空当：暗钢机关
+        f[bar[..., 3] > 0] = bar[bar[..., 3] > 0]              # 枪管盖在空当上
+        for part in (u, lo):                                   # 刃再盖回最上面
+            f[part[..., 3] > 0] = part[part[..., 3] > 0]
+        if lift >= 3:                                          # 刃和脊之间露出两根伸缩撑杆（画在空当上）
             for sx in (100, 112):
                 k = (sx - HINGE_X) / (BLADE_X1 - HINGE_X)
                 d = int(round(lift * k)) + SHIFT[t]
-                strut(f, sx, SPINE[1] - d + 1, SPINE[1] - 1)   # 上刃下沿 → 脊上沿
-                strut(f, sx, SPINE[3] + 1, SPINE[3] + d - 1)   # 脊下沿 → 下刃上沿
+                for y_top, y_bot in ((SPINE[1] - d + 1, SPINE[1] - 1), (SPINE[3] + 1, SPINE[3] + d - 1)):
+                    for y in range(y_top, y_bot + 1):
+                        if gap[y, sx]:
+                            f[y, sx] = IRON[3] if (y % 2) else IRON[2]
+                            for xx in (sx - 1, sx + 1):
+                                if gap[y, xx]:
+                                    f[y, xx] = INK
         out.append(f[y0:y1, x0:x1].copy())
     return out
 
@@ -761,6 +769,147 @@ def save(name, frames):
     Image.fromarray(np.concatenate(frames, axis=1) if isinstance(frames, list) else frames).save(OUT / f'{name}.png')
 
 
+# ───────────────────────── 2026-11-25 Jacky：「过热挡位条的中间镂空部分需要被填满」 ─────────────────────────
+# ①剑身：原图上下刃之间有一行行透空，张开以后中间整块透出地面 → 上下两半按列重画成实心钢材（外描边 → 亮刃口 → 钢 → 一道深血槽 → 斜面亮边 → 贴脊的暗线），
+#   张开那几帧，刃和脊之间露出来的空当填暗钢机关（竖肋 + 贴刃一圈阴影），撑杆、枪管照旧盖在上面。
+# ②底图：外框里封闭的小透空（花饰之间、剑格那几根竖杆之间）用描边暗色补上，外轮廓不动；左上那对齿轮在底图后面转，齿缝不补（补了会盖住转动的齿）。
+GAP_DARK = (IRON[0], IRON[1])
+
+
+def repaint_blade(U, Lo):
+    """上下两半按列重画成实心钢材，轮廓（每列最外那一格）不动。返回新的 (U, Lo)。"""
+    U2, L2 = U.copy(), Lo.copy()
+    sx0, sy0, sx1, sy1 = SPINE
+    mid = (sy0 + sy1) / 2.0
+    for x in range(BLADE_X0, BLADE_X1 + 1):
+        cu = np.where(U[:, x, 3] > 0)[0]
+        if len(cu):
+            t = cu.min()
+            inner = sy0 - 1 if x <= sx1 else int(np.floor(mid))
+            n = inner - t + 1
+            g = max(2, int(round(n * 0.5)))
+            for y in range(t, inner + 1):
+                k = y - t
+                if k == 0:
+                    c = U[y, x] if U[y, x, 3] and U[y, x, :3].sum() < 200 else INK2
+                elif y == inner and x <= sx1:
+                    c = INK2                                       # 贴宝石脊的一道暗线
+                elif k == 1:
+                    c = IRON[4]                                    # 刃口亮边
+                elif k == g and n >= 5:
+                    c = IRON[0]                                    # 血槽
+                elif k == g + 1 and n >= 5:
+                    c = IRON[3]                                    # 血槽下沿的斜面亮边
+                elif k == 2:
+                    c = IRON[3]
+                else:
+                    c = IRON[2]
+                U2[y, x] = c
+        cl = np.where(Lo[:, x, 3] > 0)[0]
+        if len(cl):
+            b = cl.max()
+            inner = sy1 + 1 if x <= sx1 else int(np.ceil(mid))
+            n = b - inner + 1
+            g = max(2, int(round(n * 0.5)))
+            for y in range(inner, b + 1):
+                k = b - y                                          # 从外沿往里数
+                if k == 0:
+                    c = Lo[y, x] if Lo[y, x, 3] and Lo[y, x, :3].sum() < 200 else INK2
+                elif y == inner and x <= sx1:
+                    c = INK2
+                elif k == 1:
+                    c = IRON[2]                                    # 下半在背光面：整体暗一档
+                elif k == g and n >= 5:
+                    c = INK2                                       # 血槽
+                elif k == g - 1 and n >= 5:
+                    c = IRON[2]
+                else:
+                    c = IRON[1]
+                L2[y, x] = c
+    return U2, L2
+
+
+def gap_fill(f, u, lo):
+    """张开后刃和脊之间的空当：暗钢机关（每 3 列一道亮一点的竖肋），贴着刃的那一行压成墨色阴影。返回填过的格子。"""
+    H, W = f.shape[:2]
+    sx0, sy0, sx1, sy1 = SPINE
+    m = np.zeros((H, W), bool)
+    for x in range(BLADE_X0, min(W, BLADE_X1 + 3)):
+        cu = np.where(u[:, x, 3] > 0)[0]
+        cl = np.where(lo[:, x, 3] > 0)[0]
+        if not len(cu) or not len(cl):
+            continue
+        ub, lt = cu.max(), cl.min()
+        spans = [(ub + 1, sy0 - 1), (sy1 + 1, lt - 1)] if x <= sx1 else [(ub + 1, lt - 1)]
+        for y0, y1 in spans:
+            for y in range(y0, y1 + 1):
+                if f[y, x, 3]:
+                    continue
+                c = GAP_DARK[1] if (x - BLADE_X0) % 3 == 0 else GAP_DARK[0]
+                if y == y0 and y0 == ub + 1:
+                    c = INK                                         # 上刃下沿的阴影
+                f[y, x] = c
+                m[y, x] = True
+    return m
+
+
+def fill_holes(base, blade0, cog_frames_, cog_xy):
+    """底图 + 合拢的剑叠起来以后，外框里封闭的透空（四连通、碰不到图边）补成描边暗色；挨着齿轮（任一帧）的不补。"""
+    import cv2
+    H, W = base.shape[:2]
+    al = base[..., 3] > 0
+    x0, y0 = BLADE_BOX[0], BLADE_BOX[1]
+    bh, bw = blade0.shape[:2]
+    comp = np.zeros((H, max(W, x0 + bw)), bool)
+    comp[:, :W] = al
+    sub = comp[y0:y0 + bh, x0:x0 + bw]
+    sub |= blade0[:sub.shape[0], :sub.shape[1], 3] > 0
+    cog = np.zeros_like(comp)
+    cx, cy = cog_xy
+    for fr in cog_frames_:
+        ch, cw = fr.shape[:2]
+        cog[cy:cy + ch, cx:cx + cw] |= fr[:min(ch, H - cy), :cw, 3] > 0
+    cog = cv2.dilate(cog.astype(np.uint8), np.ones((3, 3), np.uint8)).astype(bool)
+    inv = (~comp).astype(np.uint8)
+    n, lab, st, _ = cv2.connectedComponentsWithStats(inv, connectivity=4)
+    out = base.copy()
+    filled = 0
+    Hc, Wc = comp.shape
+    for i in range(1, n):
+        x, y, w, h, a = st[i]
+        if x == 0 or y == 0 or x + w >= Wc or y + h >= Hc:
+            continue
+        m = lab == i
+        if (m & cog).any():
+            continue
+        m = m[:, :W]
+        out[m] = INK2
+        filled += int(m.sum())
+    return out, filled
+
+
+GRIP_BOX = (12, 36, 34, 42)            # 剑柄那排竖杆（配重球和表圈之间）那几行，左、上、右、下（不含）
+
+
+def hull_fill(base, box):
+    """框里的透空：同一行左右都有实心的补成描边暗色（竖杆之间的缝下面是开口的，封闭洞那一步补不到）。"""
+    x0, y0, x1, y1 = box
+    out = base.copy()
+    al = base[..., 3] > 0
+    n = 0
+    for y in range(y0, y1):
+        for x in range(x0, x1):
+            if al[y, x]:
+                continue
+            if al[y, x0:x].any() and al[y, x + 1:x1].any():           # 同一行左右都有实心（竖杆之间的缝）
+                out[y, x] = INK2
+                n += 1
+    return out, n
+
+
+HOLES = [0, 0]
+
+
 def build(manifest=False):
     img = frame()
     H, W = img.shape[:2]
@@ -772,6 +921,7 @@ def build(manifest=False):
     bx1, by1 = max(xs.max() + 1, cog_box[2]), max(ys.max() + 1, cog_box[3])
     base_full = img[by0:by1, bx0:bx1]
     base, BU, BL = split_blade(base_full)                      # 剑身拆出去单独一层（宝石脊留在底图）
+    BU, BL = repaint_blade(BU, BL)                             # 上下刃之间填实心钢材 + 血槽
     arc_box = (int(CX - R_LAMP - 3), int(CY - R_LAMP - 3), int(CX + R_LAMP + 4), int(CY + R_LAMP + 4))
     dg = (int(round(CX - DW / 2)), int(round(CY - DH / 2)))
     parts = {
@@ -786,6 +936,9 @@ def build(manifest=False):
     lock, lock_xy = lock_frames()
     parts['lock'] = lock
     parts['blade'] = blade_frames(BU, BL)
+    base, HOLES[0] = fill_holes(base, parts['blade'][0], parts['cog'], (cog_box[0] - bx0, cog_box[1] - by0))
+    base, HOLES[1] = hull_fill(base, GRIP_BOX)
+    parts['glow'] = [glow_frame(np.pad(base, ((2, 2), (2, 2), (0, 0))), bx0 - 2, by0 - 2)[2:-2, 2:-2]]   # 补过洞再算一遍烧红边
     parts['glint'] = glint_frames(BU, BL)
     parts['muzzle'] = muzzle_frames()
     parts['cog_hot'] = cog_hot_frames(cog_box)

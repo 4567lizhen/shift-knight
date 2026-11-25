@@ -219,6 +219,8 @@ export const FEEL = {
    * - 地上一块焦黑的痕迹，上面散着一颗颗灭掉的余烬，几秒后一块块消失。
    * 关掉闪烁时不画第 1、2 帧的实心圆（设置里的「闪烁」）。半径按爆炸伤害半径算；单位：美术像素 / 游戏帧。数都是假设
    */
+  /** 导弹冲刺路上的样子（玩法数值在 balance.ts 的 MISSILE）：每 jetEverySec 秒往身后喷一股火（长、宽是美术像素）、崩几颗火星。假设 */
+  missileFx: { jetEverySec: 0.05, jetLen: 46, jetWidth: 14, sparks: 2 },
   overheatFx: {
     /** 往四面八方崩的火星颗数 */
     sparks: 40,

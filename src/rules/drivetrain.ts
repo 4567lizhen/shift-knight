@@ -17,6 +17,7 @@ export type DrivetrainEvent =
  *   这样从最高档一路点 Shift 降回 1 档的路上不会炸（2026-11-25 Jacky）。升档取消是为了堵住「降一档、升一档」来回刷保护的打法。
  *   降档是松手才算的（按住久了是升档），所以「已经按下、还没到升档时长」的那一小段（bracing）也算在保护里：
  *   玩家按下去的时候没炸，就不会在手指抬起来之前炸。按住到了升档时长就不再算（最高档一直按着也刷不了保护）。
+ * - 导弹冲刺：热量到了过热提醒时升档 = launch()，冲刺期间热量停在快满、不会自己炸，冲完由 detonate() 引爆（等于一次过热）。
  */
 export class Drivetrain {
   gear = 1;
@@ -25,6 +26,8 @@ export class Drivetrain {
   private warned = false;
   /** 降档保护还剩几秒 */
   private graceT = 0;
+  /** 导弹冲刺中（launch 到 detonate 之间） */
+  missile = false;
 
   constructor(private readonly stats: () => PlayerStats) {}
 
@@ -37,25 +40,50 @@ export class Drivetrain {
     return this.graceT > 0;
   }
 
-  /** bracing：Shift 已经按下、还没到升档时长（松手就会降档），这一帧也不会过热 */
+  /** 能不能发射导弹冲刺：没锁档、没在冲、热量到了过热提醒 */
+  canLaunch(): boolean {
+    return !this.locked && !this.missile && this.heat >= HEAT.warnAt;
+  }
+
+  /** 发射：能升就顺手升一档（伤害按档位算），然后进入冲刺；冲刺期间不会自己过热 */
+  launch(): boolean {
+    if (!this.canLaunch()) return false;
+    if (this.canShiftUp()) this.gear += 1;
+    this.missile = true;
+    this.graceT = 0;
+    return true;
+  }
+
+  /** 冲完引爆：等于一次过热（报出引爆时的档位，强制 1 档并锁档） */
+  detonate(): DrivetrainEvent {
+    const gear = this.gear;
+    this.missile = false;
+    this.heat = HEAT.max;
+    this.gear = 1;
+    this.locked = true;
+    this.warned = false;
+    return { type: 'overheat', gear };
+  }
+
   canShiftUp(): boolean {
     return !this.locked && this.gear < this.stats().maxGear;
   }
 
   shiftUp(): boolean {
-    if (!this.canShiftUp()) return false;
+    if (!this.canShiftUp() || this.missile) return false;
     this.gear += 1;
     this.graceT = 0;
     return true;
   }
 
   shiftDown(): boolean {
-    if (this.locked || this.gear <= 1) return false;
+    if (this.locked || this.missile || this.gear <= 1) return false;
     this.gear -= 1;
     this.graceT = HEAT.downshiftGraceSec;
     return true;
   }
 
+  /** bracing：Shift 已经按下、还没到升档时长（松手就会降档），这一帧也不会过热 */
   update(dt: number, bracing = false): DrivetrainEvent[] {
     const s = this.stats();
     const events: DrivetrainEvent[] = [];
@@ -73,7 +101,7 @@ export class Drivetrain {
       const rate = base >= 0 ? base * s.heatMul : base * (this.gear === 1 ? s.gear1CoolMul : 1);
       this.heat = Math.max(0, this.heat + rate * dt);
       // 降档保护：停在快满的地方，不爆
-      if (this.heat >= HEAT.max && (this.graceT > 0 || (bracing && this.gear > 1))) this.heat = HEAT.max - GRACE_MARGIN;
+      if (this.heat >= HEAT.max && (this.missile || this.graceT > 0 || (bracing && this.gear > 1))) this.heat = HEAT.max - GRACE_MARGIN;
       if (this.heat >= HEAT.max) {
         const gear = this.gear;
         this.heat = HEAT.max;

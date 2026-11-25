@@ -71,6 +71,20 @@ export const HEAT = {
   lockedCoolPerSec: 25,
 };
 
+/**
+ * 导弹冲刺（2026-11-25 Jacky：「在玩家马上要过热，就比如说过热提醒的时候，玩家升档的话，玩家不是直接原地爆炸，而是先冲出去，
+ * 然后再原地爆炸。也就是说，玩家像一个导弹一样飞出去，然后在原地爆炸，然后这样的爆炸范围会更大一点，伤害也会更高」）。
+ * 热量到了过热提醒（HEAT.warnAt）时按住 Shift 升档（最高档也算）：骑士以 speed 冲 sec 秒，只能稍微拐一点（turnDegPerSec），
+ * 路上不挨打、不出刀；冲完（或撞墙）就地引爆：爆炸半径 × radiusMul、伤害 × damageMul，之后照常过热锁档。数都是假设
+ */
+export const MISSILE = {
+  speed: 980,
+  sec: 0.42,
+  turnDegPerSec: 70,
+  radiusMul: 1.45,
+  damageMul: 1.6,
+};
+
 export const OVERHEAT = {
   radius: 230,
   damagePerGear: 30,

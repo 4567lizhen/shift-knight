@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import {
-  BREAK,
+  BREAK, MISSILE,
   ACID, ARENA, BOSS, CHARGER, ELITE, ENEMIES, GEARS, HEAT, OVERHEAT, PLAYER, RANGED, SHIFT, WORLD,
   type AttackSpec, type EnemyId, type EnemySpec,
 } from '../../data/balance';
@@ -298,6 +298,9 @@ export class GameScene extends Phaser.Scene {
   private underLayer!: PixelLayer;
   private floorG!: Phaser.GameObjects.Graphics;
   private fxSeed = 0;
+  /** 导弹冲刺还剩几秒；冲刺时每隔几帧往身后喷一股火 */
+  private missileT = 0;
+  private missileJetT = 0;
   private breakProps!: BreakProps;
   /** 爆炸的闪光：亮一下就灭 */
   private blastLights: { x: number; y: number; t: number }[] = [];
@@ -464,6 +467,7 @@ export class GameScene extends Phaser.Scene {
     this.rasterFx = new RasterFx();
     this.deaths = new DeathFx(this);
     this.deathWave = null;
+    this.missileT = 0;
     this.underG = this.add.graphics();
     this.underLayer = this.feel.addLayer(new PixelLayer(this, this.underG, this.knight.depth));
     this.floorG = this.add.graphics();
@@ -609,7 +613,8 @@ export class GameScene extends Phaser.Scene {
     const target = this.controls.targetAngle(this.kx, this.ky);
     // 转弯分级要看转之前还差多少度
     this.turn = this.turnTracker.update(dt, this.heading, target);
-    if (target !== null) this.heading = steer(this.heading, target, gear.turnDegPerSec * DEG, dt);
+    const turnRate = this.missileT > 0 ? MISSILE.turnDegPerSec : gear.turnDegPerSec;
+    if (target !== null) this.heading = steer(this.heading, target, turnRate * DEG, dt);
 
     let speed = gear.speed;
     if (this.boostT > 0) {
@@ -620,11 +625,13 @@ export class GameScene extends Phaser.Scene {
       this.dashT -= dt;
       speed *= 1 + SHIFT.dashBoost;
     }
+    if (this.missileT > 0) speed = MISSILE.speed;
     const nx = this.kx + Math.cos(this.heading) * speed * dt;
     const ny = this.ky + Math.sin(this.heading) * speed * dt;
     const c = clampToCircle(nx, ny, PLAYER.radius, WORLD.cx, WORLD.cy, ARENA.radius);
     this.kx = c.x;
     this.ky = c.y;
+    if (this.missileT > 0) this.flyMissile(dt, c.hit);
 
     if (this.iframes > 0) this.iframes -= dt;
     if (this.stats.regenPerSec > 0) this.hp = Math.min(this.stats.maxHp, this.hp + this.stats.regenPerSec * dt);
@@ -905,6 +912,11 @@ export class GameScene extends Phaser.Scene {
   }
 
   private onUpshift(): void {
+    // 快过热时升档 = 导弹冲刺：先冲出去，再就地引爆
+    if (this.drive.canLaunch() && !this.ended && !this.winning) {
+      this.launchMissile();
+      return;
+    }
     if (!this.drive.shiftUp()) return;
     this.boostT = SHIFT.upshiftBoostSec;
     this.audio.sfx('sfx_upshift', { detune: (this.drive.gear - 2) * 120 });
@@ -930,6 +942,45 @@ export class GameScene extends Phaser.Scene {
     } else if (this.elapsed - this.lastShiftVoiceAt >= VO_RULES.shiftUpCooldownSec) {
       this.lastShiftVoiceAt = this.elapsed;
       this.audio.voice(VO.shiftUp, VO_PRIORITY.low);
+    }
+  }
+
+  /** 发射导弹冲刺（MISSILE）：升档的特效全上、最高档那一圈也出，然后冲 MISSILE.sec 秒 */
+  private launchMissile(): void {
+    if (!this.drive.launch()) return;
+    this.missileT = MISSILE.sec;
+    this.missileJetT = 0;
+    this.attackT = Math.max(this.attackT, MISSILE.sec);
+    this.pendingHits.length = 0;
+    this.audio.sfx('sfx_upshift', { detune: 600 });
+    this.feel.hitstop('upshift', true);
+    this.feel.punch(this.heading + Math.PI, FEEL.punch.upshiftTop);
+    this.shiftPulseT = FEEL.shiftBeat.pulse.sec;
+    this.upshiftFx(true);
+  }
+
+  /** 冲刺中：每隔几帧往身后喷一股火；时间到或撞到场地边缘就引爆 */
+  private flyMissile(dt: number, hitWall: boolean): void {
+    this.missileT -= dt;
+    this.missileJetT -= dt;
+    if (this.missileJetT <= 0) {
+      this.missileJetT = FEEL.missileFx.jetEverySec;
+      const U = FEEL.upshiftFx;
+      const S = PIXEL.scale;
+      const tones = FEEL.slash.tones[FEEL.slash.tones.length - 1];
+      const seed = ++this.fxSeed;
+      const dir = this.heading + Math.PI;
+      const M = FEEL.missileFx;
+      this.rasterFx.add({
+        x: this.kx, y: this.ky - U.jet.lift * S, layer: 'under', holds: U.jet.look.frames, tones,
+        build: (f) => slashRuns({ kind: 'thrust', dir, r: U.jet.start + M.jetLen, half: 0, side: 1, width: M.jetWidth, start: U.jet.start, seed }, f, U.jet.look),
+      });
+      for (let i = 0; i < M.sparks; i++) this.feel.embers(this.kx - Math.cos(this.heading) * 12, this.ky - 8 - Math.sin(this.heading) * 12, dir + (Math.random() - 0.5) * 0.9, 1);
+    }
+    if (this.missileT <= 0 || hitWall) {
+      this.missileT = 0;
+      const ev = this.drive.detonate();
+      if (ev.type === 'overheat') this.overheat(ev.gear, MISSILE.radiusMul, MISSILE.damageMul);
     }
   }
 
@@ -1003,11 +1054,12 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
-  private overheat(gear: number): void {
+  /** 过热爆炸。导弹冲刺引爆时 radiusMul / damageMul 更大（MISSILE） */
+  private overheat(gear: number, radiusMul = 1, damageMul = 1): void {
     this.overheats++;
     this.overheatFlashT = LIGHTING.overheat.sec;
-    const radius = OVERHEAT.radius * this.stats.blastRadiusMul;
-    const dmg = OVERHEAT.damagePerGear * gear * this.stats.damageMul;
+    const radius = OVERHEAT.radius * this.stats.blastRadiusMul * radiusMul;
+    const dmg = OVERHEAT.damagePerGear * gear * this.stats.damageMul * damageMul;
     this.deathWave = { x: this.kx, y: this.ky };
     this.grid.forEachNear(this.kx, this.ky, radius + MAX_ENEMY_R, (e) => {
       if (!e.active) return;
@@ -1041,7 +1093,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   private damageKnight(amount: number): void {
-    if (this.iframes > 0 || this.ended || this.winning || DEBUG.god) return;
+    if (this.iframes > 0 || this.missileT > 0 || this.ended || this.winning || DEBUG.god) return;
     this.hp -= amount;
     this.iframes = PLAYER.iframesSec;
     this.feel.bigTrauma(FEEL.trauma.playerHurt);
@@ -1437,6 +1489,8 @@ export class GameScene extends Phaser.Scene {
   // ———————————————————————————— 攻击 ————————————————————————————
 
   private updateAttack(dt: number): void {
+    // 导弹冲刺中不出刀（冲完就炸）
+    if (this.missileT > 0) return;
     // 连斩的第二下
     for (let i = this.pendingHits.length - 1; i >= 0; i--) {
       const h = this.pendingHits[i];

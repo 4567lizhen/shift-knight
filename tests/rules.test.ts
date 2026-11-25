@@ -186,6 +186,35 @@ describe('Drivetrain：热量只看档位', () => {
     expect(events.find((e) => e.type === 'overheat')).toEqual({ type: 'overheat', gear: 5 });
   });
 
+  it('导弹冲刺：没到过热提醒不能发射；发射时顺手升一档；冲的时候不会自己过热，引爆等于一次过热', () => {
+    const d = make({ maxGear: 5 });
+    for (let i = 0; i < 3; i++) d.shiftUp(); // 4 档
+    d.heat = HEAT.warnAt - 1;
+    expect(d.launch()).toBe(false);
+    d.heat = HEAT.warnAt + 5;
+    expect(d.launch()).toBe(true);
+    expect(d.gear).toBe(5);
+    expect(d.missile).toBe(true);
+    // 冲刺中：换不了档，也不会自己炸
+    expect(d.shiftUp()).toBe(false);
+    expect(d.shiftDown()).toBe(false);
+    expect(run(d, 2).some((e) => e.type === 'overheat')).toBe(false);
+    expect(d.locked).toBe(false);
+    expect(d.detonate()).toEqual({ type: 'overheat', gear: 5 });
+    expect(d.gear).toBe(1);
+    expect(d.locked).toBe(true);
+    expect(d.missile).toBe(false);
+    expect(d.launch()).toBe(false);
+  });
+
+  it('导弹冲刺：最高档升不上去也能发射', () => {
+    const d = make();
+    for (let i = 0; i < 3; i++) d.shiftUp(); // 4 档是基础最高档
+    d.heat = HEAT.warnAt;
+    expect(d.launch()).toBe(true);
+    expect(d.gear).toBe(4);
+  });
+
   it('85% 热量时发出警报，过热后关掉警报', () => {
     const d = make();
     d.shiftUp(); d.shiftUp(); d.shiftUp();

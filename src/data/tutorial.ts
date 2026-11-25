@@ -108,9 +108,9 @@ export const VILLAGE_FX = {
   /** 云影：几团、每团多大（美术像素）、多淡、每秒飘多远 */
   clouds: { count: 3, size: [420, 190] as [number, number], color: 0x2a3a5a, alpha: 0.09, speed: 16 },
   /** 草丛：多少丛、练武场里离栅栏多近才长（像素）、几种颜色（深 → 浅）、草尖颜色、风每秒几阵 */
-  tufts: { count: 1100, yard: 22, edge: 70, colors: [0x2f5a24, 0x3f7a2c, 0x56923a] as readonly number[], tip: 0x9acb5a, windHz: 0.35 },
-  /** 练武场泥地上的小石子：多少颗、颜色（暗边、本体、亮面） */
-  pebbles: { count: 140, colors: [0x6a4a2c, 0xb89a74, 0xe8d8b8] as readonly number[] },
+  tufts: { count: 1100, yard: 0, edge: 70, colors: [0x2f5a24, 0x3f7a2c, 0x56923a] as readonly number[], tip: 0x9acb5a, windHz: 0.35 },
+  /** 练武场泥地上的小石子：多少颗、颜色（暗边、本体、亮面）。2026-11-25 美术重出的泥地图里已经画了草丛和石子，这里和 tufts.yard 都设 0 */
+  pebbles: { count: 0, colors: [0x6a4a2c, 0xb89a74, 0xe8d8b8] as readonly number[] },
   /**
    * 栅栏上挂的彩色三角旗（照定稿：东北、东南、西北各一串）：挂在第几段栅栏（manifest layout 的段号）、桩顶离地多高、
    * 绳子往下垂多少、旗子间距、颜色（美术像素）。美术的 village_px_bunting 到了就不画这个

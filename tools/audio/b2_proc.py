@@ -11,11 +11,13 @@ import sys
 from pathlib import Path
 
 import numpy as np
+from scipy.signal import butter, resample, sosfilt
 
 import b2_defs as D
 import beat
 import el
 import ff
+import pitch
 import process as P
 
 SR = P.SR
@@ -95,8 +97,53 @@ def loop_cut(y: np.ndarray, seconds: float, xfade_ms: float = 20.0) -> tuple[np.
     return body, info
 
 
+def mix_layers(y: np.ndarray, layers: list) -> tuple[np.ndarray, list]:
+    """破坏音、厚一点的拾取音：在主体下面垫别的原始文件（撞击那一下 + 身体 + 碎屑的做法）。
+    主体和每一层都先各自卡紧开头、峰值归一，再按 gain_db 叠上去。"""
+    out = y / max(float(np.abs(y).max()), 1e-9)
+    info = []
+    for L in layers:
+        wav = P.WORK / SUB / "sfx" / f"_{L['raw']}.layer.wav"
+        ff.to_wav(RAW / "sfx" / f"{L['raw']}.mp3", wav, channels=1)
+        z, _ = ff.read(wav)
+        wav.unlink(missing_ok=True)
+        z, _, _ = P.trim(z, head_db=L.get("head_db", -30), tail_db=-48, pre_ms=2, post_ms=15)
+        if L.get("skip_ms"):
+            # 只要这一层后面的部分：跳过开头，再用 30 ms 淡入接上
+            z = P.fade(z[int(float(L["skip_ms"]) / 1000 * SR):], int(0.03 * SR), 0)
+        z = z / max(float(np.abs(z).max()), 1e-9)
+        if L.get("hp_hz"):
+            z = sosfilt(butter(2, float(L["hp_hz"]), "highpass", fs=SR, output="sos"), z, axis=0)
+        z = z * 10 ** (float(L.get("gain_db", 0.0)) / 20)
+        d = int(float(L.get("delay_ms", 0.0)) / 1000 * SR)
+        lead = max(-d, 0)  # delay_ms 为负：这一层先响，主体往后挪
+        d = max(d, 0)
+        buf = np.zeros((max(lead + len(out), d + len(z)), out.shape[1]))
+        buf[lead: lead + len(out)] += out
+        buf[d: d + len(z)] += z
+        out = buf
+        info.append({k: L[k] for k in L})
+    return out, info
+
+
+def shape(y: np.ndarray, max_ms: float, hold_ms: float | None) -> tuple[np.ndarray, dict]:
+    """接口最短只能要 0.5 秒，要更短就自己收：hold_ms 之前原样，之后按 dB 线性压到 −40 dB，像被手按住一样。"""
+    n = int(max_ms / 1000 * SR)
+    if len(y) <= n:
+        return y, {}
+    h = min(int((max_ms / 3 if hold_ms is None else hold_ms) / 1000 * SR), n - 1)
+    y = y[:n].copy()
+    y[h:] *= (10 ** (np.linspace(0, -40, n - h) / 20))[:, None]
+    return y, {"max_ms": max_ms, "hold_ms": round(h / SR * 1000)}
+
+
+def wanted(file: str, only: str) -> bool:
+    """only 可以是一个文件名、带 * 的前缀，或用逗号隔开的几个。"""
+    return any(file == o or (o.endswith("*") and file.startswith(o[:-1])) for o in only.split(","))
+
+
 def proc_sfx(only: str = "") -> None:
-    """only：只处理这一个文件，其余沿用 data2/sfx.json 里已有的结果（不重新编码，免得已提交的文件无故变样）。"""
+    """only：只处理这些文件，其余沿用 data2/sfx.json 里已有的结果（不重新编码，免得已提交的文件无故变样）。"""
     cost = ledger_cost()
     old = {}
     f_old = DATA / "sfx.json"
@@ -104,11 +151,14 @@ def proc_sfx(only: str = "") -> None:
         old = {r["file"]: r for r in json.loads(f_old.read_text(encoding="utf-8"))}
     rows = []
     for s in D.SFX:
-        if only and not (s["file"] == only or (only.endswith("*") and s["file"].startswith(only[:-1]))):
+        if s.get("layer_only"):
+            continue  # 只给别的条目当垫层，不单独出成品
+        if only and not wanted(s["file"], only):
             if s["file"] in old:
                 rows.append(old[s["file"]])
             continue
-        mp3 = RAW / "sfx" / f"{s['file']}.mp3"
+        src = s.get("from")  # 从别的原始文件里切一段出来用
+        mp3 = RAW / "sfx" / f"{src['raw'] if src else s['file']}.mp3"
         if not mp3.exists():
             print("缺", mp3.name)
             continue
@@ -118,6 +168,10 @@ def proc_sfx(only: str = "") -> None:
         y, _ = ff.read(wav)
         raw_len = len(y) / SR
         extra = {}
+        if src:
+            a0 = max(int((src["at_ms"] - src.get("pre_ms", 4)) / 1000 * SR), 0)
+            y = y[a0: int((src["at_ms"] + src.get("len_ms", 200)) / 1000 * SR)]
+            extra["from"] = dict(src)
         prebuilt = RAW / "sfx" / f"{s['file']}.loop.wav"
         if s.get("loop") and prebuilt.exists():
             # 自己截取并交叉淡化好的循环，原样使用
@@ -133,6 +187,39 @@ def proc_sfx(only: str = "") -> None:
             long_build = (not s.get("round1")) and s.get("seconds", 0) >= 1.4
             head_db = s.get("head_db", -50 if long_build else -36)  # 清单里可以单独指定开头卡多紧
             y, a, b = P.trim(y, head_db=head_db, tail_db=-48, pre_ms=2, post_ms=15)
+            if s.get("speed"):
+                # 整体变速变调：speed 0.33 = 放慢到三分之一，低 1900 音分、长 3 倍。小棘轮放慢就是大棘轮
+                y = resample(np.concatenate([y, np.zeros((int(0.01 * SR), y.shape[1]))]),
+                             int(round((len(y) + int(0.01 * SR)) / float(s["speed"]))), axis=0)
+                extra["speed"] = s["speed"]
+            if s.get("layers"):
+                y, extra["layers"] = mix_layers(y, s["layers"])
+            if s.get("tune_hz"):
+                # 拾取音：整体变调，把 tune_from 这个范围里最强的谱峰对到指定音高
+                # （同一编号的变体必须一样高，代码要逐个升调）
+                lo, hi = s.get("tune_from", (250.0, 9000.0))
+                probe = shape(y, s["max_ms"], s.get("hold_ms"))[0] if s.get("max_ms") else None
+                y, extra["tune"] = pitch.retune(y, float(s["tune_hz"]), float(lo), float(hi), probe=probe)
+            if s.get("tail_lift"):
+                # 撞击那一下之后的碎屑声太小时，把后半段整体抬起来
+                T = s["tail_lift"]
+                a0 = int(T["from_ms"] / 1000 * SR)
+                r0 = int(T.get("ramp_ms", 40) / 1000 * SR)
+                g = np.zeros(len(y))
+                g[a0: a0 + r0] = np.linspace(0, T["db"], min(r0, max(len(y) - a0, 0)))[: max(len(y) - a0, 0)]
+                g[a0 + r0:] = T["db"]
+                y = y * (10 ** (g / 20))[:, None]
+                extra["tail_lift"] = T
+            if s.get("hp_hz"):
+                # 小而密的声音不占低频。用因果滤波，不会在起音前面多出预振铃
+                y = sosfilt(butter(2, float(s["hp_hz"]), "highpass", fs=SR, output="sos"), y, axis=0)
+            if s.get("lp_hz"):
+                # 比同编号别的变体亮太多时，把高频收一点（同样用因果滤波）
+                y = sosfilt(butter(int(s.get("lp_order", 2)), float(s["lp_hz"]), "lowpass", fs=SR, output="sos"), y, axis=0)
+            if s.get("max_ms"):
+                y, sh = shape(y, s["max_ms"], s.get("hold_ms"))
+                if sh:
+                    extra["shaped"] = sh
             y = P.fade(y, int(0.001 * SR), min(int(0.012 * SR), len(y) // 4))
         g = -1.0 - P.db(np.abs(y).max()) + float(s.get("gain_db", 0.0))  # gain_db：同一编号的变体之间拉平响度用
         y = P.apply_gain(y, g)

@@ -30,7 +30,7 @@ def feats(name: str) -> dict:
     m = y[:, 0]
     pk = np.abs(m).max()
     k = int(0.025 * SR)
-    head = [round(float(20 * np.log10(max(np.abs(m[i:i + k]).max(), 1e-6) / pk))) for i in range(0, k * 10, k)]
+    head = [round(float(20 * np.log10(max(np.abs(m[i:i + k]).max(), 1e-6) / pk))) for i in range(0, min(k * 10, len(m)), k)]
     S = np.abs(np.fft.rfft(m)) ** 2
     f = np.fft.rfftfreq(len(m), 1 / SR)
     tot = S.sum() + 1e-20

@@ -47,8 +47,8 @@ def gen_sfx() -> None:
     out.mkdir(parents=True, exist_ok=True)
     for s in D.SFX:
         dst = out / f"{s['file']}.mp3"
-        if dst.exists():
-            continue
+        if dst.exists() or s.get("from"):
+            continue  # from：从别的原始文件里切出来的，不单独生成
         if s.get("round1"):
             shutil.copyfile(el.RAW / "sfx" / f"{s['file']}.mp3", dst)
             print("  沿用第一批", s["file"])

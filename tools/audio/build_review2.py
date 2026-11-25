@@ -443,8 +443,10 @@ TEMPLATE = r"""<!doctype html>
 
   // ---------- 音效 ----------
   const gnames = [...new Set(SK.sfx.map(s => s.group))];
-  const idName = {sfx_slash_1: '单斩', sfx_slash_2: '横扫', sfx_slash_3: '连斩', sfx_slash_4: '突刺', sfx_hit: '受击', sfx_kill_small: '小怪击杀'};
-  const rapid = {sfx_slash_1: 170, sfx_slash_2: 170, sfx_slash_3: 120, sfx_slash_4: 170, sfx_hit: 90, sfx_kill_small: 130};
+  const idName = {sfx_slash_1: '单斩', sfx_slash_2: '横扫', sfx_slash_3: '连斩', sfx_slash_4: '突刺', sfx_hit: '受击', sfx_kill_small: '小怪击杀',
+                  sfx_prop_hit: '砍物件', sfx_crate_break: '碎木箱', sfx_barrel_explode: '炸油桶'};
+  const rapid = {sfx_slash_1: 170, sfx_slash_2: 170, sfx_slash_3: 120, sfx_slash_4: 170, sfx_hit: 90, sfx_kill_small: 130,
+                 sfx_prop_hit: 110, sfx_crate_break: 260, sfx_barrel_explode: 300};
   for (const gname of gnames) {
     const card = el('div', {class: 'card'}, `<h3>${gname}</h3>`);
     const items = SK.sfx.filter(s => s.group === gname);
@@ -472,6 +474,29 @@ TEMPLATE = r"""<!doctype html>
       b.onclick = async () => { await preload(['sfx_orb']); const t0 = ctx.currentTime + 0.05;
         for (let i = 0; i < 10; i++) shot('sfx_orb', t0 + i * 0.11, i * 60, 0.6); live(); };
       row.append(b); card.append(row); }
+    // 零件拾取：和游戏里一样逐个升调（每颗 +60 音分，最多 24 颗），再加 ±85 音分的随机
+    if (items.some(s => s.id === 'sfx_part')) { const row = el('div', {class: 'row'});
+      const mk = (label, n, step) => { const b = el('button', {}, label);
+        b.onclick = async () => { await preload(['sfx_part', 'sfx_part_big']); const t0 = ctx.currentTime + 0.05;
+          for (let i = 0; i < n; i++) shot('sfx_part', t0 + i * 0.08, step(i), 0.6);
+          if (label.includes('大零件')) shot('sfx_part_big', t0 + n * 0.08 + 0.05); live(); };
+        row.append(b); };
+      mk('连捡 24 颗（逐个升调）', 24, i => Math.min(i + 1, 24) * 60);
+      mk('升到顶以后再捡 12 颗', 12, () => 1440);
+      mk('捡 6 颗小的 + 1 个大零件', 6, i => (i + 1) * 60);
+      card.append(row); }
+    // 档位表的嘎哒声：和游戏里一样，1 档每秒 3 次（代码音量 0.5）、2 档每秒 5 次（0.32），随机挑变体 + 随机音高
+    if (items.some(s => s.id === 'sfx_gauge_tick')) { const row = el('div', {class: 'row'});
+      const mk = (label, perSec, gain, secs) => { const b = el('button', {}, label);
+        b.onclick = async () => { await preload(['sfx_gauge_tick']); const t0 = ctx.currentTime + 0.05;
+          for (let i = 0; i < perSec * secs; i++) shot('sfx_gauge_tick', t0 + i / perSec, 0, gain); live(); };
+        row.append(b); };
+      mk('1 档的嘎哒：每秒 3 次，响 15 秒', 3, 0.5, 15);
+      mk('2 档的嘎哒：每秒 5 次，响 15 秒', 5, 0.32, 15);
+      const b = el('button', {}, '升到 3 档：升档声 + 点火');
+      b.onclick = async () => { await preload(['sfx_upshift', 'sfx_gauge_ignite']); const t0 = ctx.currentTime + 0.05;
+        shot('sfx_upshift', t0, 120); shot('sfx_gauge_ignite', t0); live(); };
+      row.append(b); card.append(row); }
     $('#sfx').append(card);
   }
   sync();
@@ -498,6 +523,8 @@ TEMPLATE = r"""<!doctype html>
     <li>「模拟打斗」的出刀间隔按设计规范各档的攻击间隔，音量按 manifest 里的假设值，只是让你预览叠在音乐上的感觉，不等于游戏里的实际节奏。</li>
     <li>音效和音乐的音量平衡没在游戏里听过。</li>
     <li>循环音（引擎、冷却）游戏代码还没接；过热警报代码现在是一次性播放，所以我做成了一次性的。</li>
+    <li>档位表的嘎哒声要一直当背景响：连着听 15 秒烦不烦、叠在音乐上（先点上面的主战斗曲再点嘎哒的按钮）抢不抢戏，要你听。点火声很低调，和升档声叠在一起还听不听得出来，也要你听。</li>
+    <li>2026-11-25 新增的三组（零件拾取、可破坏物件、档位热量表）：我只量了音高、起音、频谱和响度，没人听过。小零件的三个变体量出来是同一个音（G6），连捡升调好不好听、升到顶刺不刺耳要你听。</li>
     <li>Safari 和 Firefox 下的循环没测。</li>
   </ul>`;
 })();

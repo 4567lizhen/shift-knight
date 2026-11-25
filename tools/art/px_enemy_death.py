@@ -58,6 +58,16 @@ ENEMIES = {
                                      'a thin wisp of grey smoke rises, then it lies flat and still.'),
 }
 
+ELITE_KEYS = {'enemy_cog_rat': 'rat_elite', 'enemy_goblin_wild': 'goblin_wild_elite', 'enemy_goblin_wild_armed': 'goblin_wild_armed_elite',
+              'enemy_rivet_goblin': 'goblin_mod_elite', 'enemy_steel_bat': 'bat_elite', 'enemy_iron_boar': 'boar_elite',
+              'enemy_mortar_beetle': 'beetle_elite'}
+for _base, _key in ELITE_KEYS.items():
+    ENEMIES[_base + '_elite'] = dict(ENEMIES[_base], store='production', key=_key)
+
+
+def base_id(eid):
+    return eid[:-len('_elite')] if eid.endswith('_elite') else eid
+
 
 def store_dir(cfg):
     return PIX / cfg['store'] / cfg['key']
@@ -124,6 +134,9 @@ def placed(eid, kind):
     cw = walk[0].size[0]
     dx, dy = (cell - cw) // 2, base - feet
     src = walk if kind == cfg['walk'] else S.anim_frames(store_dir(cfg), anim_folder(cfg, kind))[cfg['dir']]
+    if src[0].size[0] != cw:                                   # 这段动作的画布和走路不一样大（精英野猪 132 / 168）：按它自己的画布居中、第 0 帧（站姿）脚底对地面线
+        dx = (cell - src[0].size[0]) // 2
+        dy = base - S.bbox_of(src[0])[3]
     out = []
     for f in src:
         g = PAL.snap(f, 'enemy')
@@ -138,15 +151,32 @@ def placed(eid, kind):
 # v3 文字动作两次都往前扑、脸朝下（模型习惯），所以人形改用骨架：姿势全由我定，往后（画面左边）仰面倒。
 import px_knight_skel as KS  # noqa: E402
 
-SKEL_OFF = (16, 12)              # 56 的原图放进 80 画布的位置（左边多留给往后倒）
-HUMAN = {'enemy_goblin_wild', 'enemy_goblin_wild_armed', 'enemy_rivet_goblin'}
+SKEL_OFF = (16, 12)              # 原图放进画布的位置（左边多留给往后倒）
+HUMAN_BASE = {'enemy_goblin_wild', 'enemy_goblin_wild_armed', 'enemy_rivet_goblin'}
+HUMAN = HUMAN_BASE | {e + '_elite' for e in HUMAN_BASE}
+
+
+def canvas_of(eid):
+    cfg = ENEMIES[eid]
+    walk = S.anim_frames(store_dir(cfg), anim_folder(cfg, cfg['walk']))[cfg['dir']]
+    return walk[0].size[0] + 24
+
+
+def kp_px_c(kps, C):
+    return {k['label']: (k['x'] * C, k['y'] * C) for k in kps}
+
+
+def kp_frac_c(pts, C):
+    return [{'label': j, 'x': float(np.clip(pts[j][0] / C, 0, 1)), 'y': float(np.clip(pts[j][1] / C, 0, 1))} for j in KS.JOINTS]
 
 
 def mother80(eid):
+    """原图（走路第 0 帧）放进 C×C 画布（C = 原图边长 + 24；普通 56 → 80，精英 76 → 100）。"""
     cfg = ENEMIES[eid]
     walk = S.anim_frames(store_dir(cfg), anim_folder(cfg, cfg['walk']))[cfg['dir']]
     f = PAL.snap(walk[0], 'enemy')
-    c = Image.new('RGBA', (80, 80), (0, 0, 0, 0))
+    C = walk[0].size[0] + 24
+    c = Image.new('RGBA', (C, C), (0, 0, 0, 0))
     c.paste(f, SKEL_OFF, f)
     return c
 
@@ -164,11 +194,10 @@ def estimate(eid):
     d = skel_dir(eid)
     (d / 'mother.json').write_text(json.dumps(r['keypoints'], ensure_ascii=False, indent=1), encoding='utf-8')
     m.save(d / 'mother80.png')
-    KS.draw_skel(np.asarray(m), KS.kp_px(r['keypoints']), d / 'mother_skel.png')
     return r['keypoints']
 
 
-def fall_back_poses(M):
+def fall_back_poses(M, k=1.0):
     """往后（画面左边）仰面倒的 7 个姿势：中招后仰 → 踉跄 → 倒下 → 砸地 → 弹一下 → 躺平 → 躺平。"""
     G = max(M['LEFT LEG'][1], M['RIGHT LEG'][1])
     hip0 = (np.array(M['LEFT HIP']) + np.array(M['RIGHT HIP'])) / 2
@@ -183,6 +212,11 @@ def fall_back_poses(M):
         dict(lean=-90, drop=H - 1.0, sx=-5, feet=((13, 0), (14, 0)), hands=((5, 2), (6, 1))),     # 躺平：两手顺着身体搭在地上、腿伸直
         dict(lean=-90, drop=H - 1.0, sx=-5, feet=((13, 0), (14, 0)), hands=((5, 2), (6, 1))),
     ]
+    if k != 1.0:                                               # 精英：位移按身高比例放大（角度、胯下沉不放大）
+        for q in plan:
+            q['sx'] *= k
+            q['feet'] = tuple((fx * k, lift * k) for fx, lift in q['feet'])
+            q['hands'] = tuple((hx_ * k, hy_ * k) for hx_, hy_ in q['hands'])
     for q in plan:
         o, h = KS.body(M, lean=q['lean'], drop=q['drop'], shift=(q['sx'], 0))
         hx, hy = h
@@ -199,15 +233,32 @@ def fall_back_poses(M):
     return P_
 
 
+def body_scale(eid):
+    """精英比普通高多少（按走路最高身高比）。"""
+    if not eid.endswith('_elite'):
+        return 1.0
+
+    def tall(e):
+        cfg = ENEMIES[e]
+        walk = S.anim_frames(store_dir(cfg), anim_folder(cfg, cfg['walk']))[cfg['dir']]
+        return max(S.bbox_of(f)[3] - S.bbox_of(f)[1] for f in walk)
+    return tall(eid) / tall(base_id(eid))
+
+
 def preview_poses(eid):
     d = skel_dir(eid)
-    M = KS.kp_px(json.loads((d / 'mother.json').read_text(encoding='utf-8')))
-    poses = fall_back_poses(M)
-    m = np.asarray(Image.open(d / 'mother80.png').convert('RGBA'))
+    C = canvas_of(eid)
+    M = kp_px_c(json.loads((d / 'mother.json').read_text(encoding='utf-8')), C)
+    poses = fall_back_poses(M, body_scale(eid))
+    m = Image.open(d / 'mother80.png').convert('RGB')
+    from PIL import ImageDraw
     tiles = []
     for i, pz in enumerate(poses):
-        KS.draw_skel(m, pz, d / f'pose_{i}.png', S=4)
-        tiles.append(Image.open(d / f'pose_{i}.png'))
+        im = m.resize((C * 4, C * 4), Image.NEAREST)
+        dr = ImageDraw.Draw(im)
+        for a_, b_ in KS.BONES:
+            dr.line([(pz[a_][0] * 4, pz[a_][1] * 4), (pz[b_][0] * 4, pz[b_][1] * 4)], fill=(255, 80, 80) if 'RIGHT' in a_ + b_ else (80, 200, 255), width=2)
+        tiles.append(im)
     W = sum(t.width for t in tiles)
     out = Image.new('RGB', (W, tiles[0].height))
     x = 0
@@ -222,13 +273,14 @@ def preview_poses(eid):
 def gen_skel(eid, seed=8101):
     cfg = ENEMIES[eid]
     d = skel_dir(eid)
-    M = KS.kp_px(json.loads((d / 'mother.json').read_text(encoding='utf-8')))
-    poses = fall_back_poses(M)
+    C = canvas_of(eid)
+    M = kp_px_c(json.loads((d / 'mother.json').read_text(encoding='utf-8')), C)
+    poses = fall_back_poses(M, body_scale(eid))
     info = json.loads((store_dir(cfg) / 'character.json').read_text(encoding='utf-8'))
     desc = (info.get('prompt') or '') + ' ' + cfg['what'] + ' Crisp pixel art, no motion blur, no blood.'
     body_ = {'description': desc[:1900], 'action': 'death', 'direction': 'east', 'view': 'low top-down',
-             'first_frame': KS.b64(Image.open(d / 'mother80.png')), 'first_frame_keypoints': KS.kp_frac(M),
-             'keypoints': [KS.kp_frac(pz) for pz in poses], 'template_id': 'mannequin', 'seed': seed, 'no_background': True}
+             'first_frame': KS.b64(Image.open(d / 'mother80.png')), 'first_frame_keypoints': kp_frac_c(M, C),
+             'keypoints': [kp_frac_c(pz, C) for pz in poses], 'template_id': 'mannequin', 'seed': seed, 'no_background': True}
     r = P.call('POST', '/animate-with-skeleton-v3', body_, timeout=300)
     P.log_usage('/animate-with-skeleton-v3', {'enemy': eid, 'frames': len(poses)}, r, f'死亡动画（骨架）{eid}')
     j = P.wait_job(r['background_job_id'], quiet=True)
@@ -349,10 +401,10 @@ def end_beetle(eid):
     return Image.fromarray(out)
 
 
-END = {'enemy_cog_rat': end_rat, 'enemy_mortar_beetle': end_beetle}
+END = {'enemy_cog_rat': end_rat, 'enemy_mortar_beetle': end_beetle, 'enemy_mortar_beetle_elite': end_beetle}
 
 
-def gen_interp(eid, seed=8201):
+def gen_interp(eid, seed=None):
     cfg = ENEMIES[eid]
     cid = char_id(cfg)
     start, _ = walk0(eid)
@@ -361,7 +413,9 @@ def gen_interp(eid, seed=8201):
     d.mkdir(parents=True, exist_ok=True)
     start.save(d / 'start.png')
     end.save(d / 'end.png')
-    r = P.animate(cid, note=f'死亡动画（起止帧插值）：{eid}', mode='v3', frame_count=8, action_description=cfg['what'] + ' ' + PACE,
+    seed = seed if seed is not None else (8211 if eid.endswith('_elite') else 8201)
+    what = cfg['what'] + (' No liquid, no splashes, no green fluid.' if eid.endswith('_elite') else '')
+    r = P.animate(cid, note=f'死亡动画（起止帧插值）：{eid}', mode='v3', frame_count=8, action_description=what + ' ' + PACE,
                   directions=[cfg['dir']], animation_name=f'deathi {cfg["dir"]}', custom_start_frame=KS.b64(start),
                   end_frame=KS.b64(end), keep_first_frame=False, target_palette=PAL.target_palette('enemy'), seed=seed)
     done = P.wait_jobs(r.get('background_job_ids') or [])
@@ -375,7 +429,7 @@ def gen_interp(eid, seed=8201):
 GLOW_ON = [1.0, 1.0, 0.0, 0.5, 0.0, 0.0, 0.0, 0.0]          # 发光件：亮、亮、灭、暗亮一下、灭……
 
 
-USE = {'enemy_mortar_beetle': 'deathi'}   # 编号 -> 用哪段（默认 'death' 文字 v3；'deathi' 起止帧插值；'death3d' 3D 运动）；人形一律骨架
+USE = {'enemy_mortar_beetle': 'deathi', 'enemy_mortar_beetle_elite': 'deathi'}   # 编号 -> 用哪段（默认 'death' 文字 v3；'deathi' 起止帧插值；'death3d' 3D 运动）；人形一律骨架
 # 2026-11-25 试过的：鼠 3D 运动变成一团、起止帧插值最后又站回去 → 用文字 v3；野猪 3D 运动不侧翻 → 用文字 v3；甲虫文字 v3 没死 → 起止帧插值
 
 

@@ -9,8 +9,9 @@ from PIL import Image, ImageDraw
 ROOT = Path(__file__).resolve().parents[2]
 SHOT = ROOT / 'docs' / '调研' / 'research_notes' / 'Shift Knight 开发学习调研' / '现状截图' / '04_120s.png'
 OUT = ROOT / 'review' / '美术样张' / '死亡动画'
-IDS = ['enemy_cog_rat', 'enemy_goblin_wild', 'enemy_goblin_wild_armed', 'enemy_rivet_goblin', 'enemy_steel_bat',
+IDS0 = ['enemy_cog_rat', 'enemy_goblin_wild', 'enemy_goblin_wild_armed', 'enemy_rivet_goblin', 'enemy_steel_bat',
        'enemy_iron_boar', 'enemy_mortar_beetle']
+IDS = [i + '_elite' for i in IDS0] if 'elite' in sys.argv else IDS0
 
 
 def main():
@@ -29,11 +30,12 @@ def main():
             gx = x + j * (cell * 0.75)
             gy = 150 + (i % 2) * 110 + (j % 2) * 8
             shot.alpha_composite(Image.fromarray(f), (int(gx - cell * ox), int(gy - cell * oy)))
-        x += int(cell * 1.9)
+        x += int(cell * 1.9 * (0.75 if 'elite' in sys.argv else 1))
         if x > 560:
             x = 30
-    shot.resize((1280, 720), Image.NEAREST).convert('RGB').save(OUT / '自检_游戏大小.png')
-    print(OUT / '自检_游戏大小.png')
+    name = '自检_游戏大小_精英.png' if 'elite' in sys.argv else '自检_游戏大小.png'
+    shot.resize((1280, 720), Image.NEAREST).convert('RGB').save(OUT / name)
+    print(OUT / name)
 
 
 if __name__ == '__main__':

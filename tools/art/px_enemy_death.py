@@ -3,6 +3,13 @@
     python tools/art/px_enemy_death.py gen <编号...>        # 给 PixelLab 角色加一段 v3 文字动作「death」（朝右；蝙蝠朝右下），下载
     python tools/art/px_enemy_death.py export <编号...> [--manifest]   # 放进走路图同一个格子、同一个脚底偏移，出 <编号>_death（+ _death_glow）
 
+第 2–5 种死法（做法表 VARIANTS，精英沿用）：
+    python tools/art/px_enemy_death.py end-preview-n <编号> flip,ball,...      # 先看本地做的尸体结束帧（不花次数）
+    python tools/art/px_enemy_death.py skel-preview-n <编号> 3                 # 先看人形骨架姿势（不花次数）
+    python tools/art/px_enemy_death.py queue <编号>:2,3,4,5 ... [--seed=N]     # 排队交 PixelLab（同时最多 8 个，满了自动等）
+    python tools/art/px_enemy_death.py export-n <编号> 2,3,4,5 [--manifest]    # 出 <编号>_death2..5（+ _glow）、逐帧条、五种尸体图
+    python tools/art/px_enemy_death_check.py crowd                              # 成片倒下实机图 + 五种尸体总览
+
 做法：敌人都是 PixelLab 的「角色」（编号存在 production/state.json，普通鼠在 showroom/state.json），死亡动作直接加在同一个角色上，
 造型不会跑偏。导出时**沿用走路那段的放法**（画布水平居中、纵向用走路那段的脚底偏移），所以帧大小、锚点、地面线和走路图一样。
 发光件（毒绿 #7cff4f）抠成 _death_glow：前两帧亮、第 3 帧灭、第 4 帧暗亮一下、之后灭；灭了以后本体上的毒绿也压暗（「熄火」）。
@@ -181,8 +188,8 @@ def mother80(eid):
     return c
 
 
-def skel_dir(eid):
-    d = store_dir(ENEMIES[eid]) / 'death_skel'
+def skel_dir(eid, n=1):
+    d = store_dir(ENEMIES[eid]) / ('death_skel' if n == 1 else f'death_skel{n}')
     d.mkdir(parents=True, exist_ok=True)
     return d
 
@@ -297,8 +304,8 @@ def gen_skel(eid, seed=8101):
     return {'enemy': eid, 'frames': len(imgs)}
 
 
-def skel_frames(eid):
-    """骨架出的 80×80 帧 → 走路图那个格子（同一个偏移）。"""
+def skel_frames(eid, n=1):
+    """骨架出的 C×C 帧 → 走路图那个格子（同一个偏移）。"""
     import glob
     cfg = ENEMIES[eid]
     e = manifest_entry(eid)
@@ -310,7 +317,7 @@ def skel_frames(eid):
     dx, dy = (cell - cw) // 2, base - feet
     ox, oy = dx - SKEL_OFF[0], dy - SKEL_OFF[1]
     out = []
-    for fp in sorted(glob.glob(str(skel_dir(eid) / '[0-9][0-9].png'))):
+    for fp in sorted(glob.glob(str(skel_dir(eid, n) / '[0-9][0-9].png'))):
         g = PAL.snap(Image.open(fp).convert('RGBA'), 'enemy')
         c = Image.new('RGBA', (cell, cell), (0, 0, 0, 0))
         c.paste(g, (ox, oy), g)
@@ -433,8 +440,10 @@ USE = {'enemy_mortar_beetle': 'deathi', 'enemy_mortar_beetle_elite': 'deathi'}  
 # 2026-11-25 试过的：鼠 3D 运动变成一团、起止帧插值最后又站回去 → 用文字 v3；野猪 3D 运动不侧翻 → 用文字 v3；甲虫文字 v3 没死 → 起止帧插值
 
 
-def export(eid, manifest=False, fps=14, hold=None):
-    if eid not in HUMAN and USE.get(eid) == 'deathi':
+def export(eid, manifest=False, fps=14, hold=None, n=1):
+    if n != 1:
+        frames, cell, base = variant_frames(eid, n)
+    elif eid not in HUMAN and USE.get(eid) == 'deathi':
         frames, cell, base = placed(eid, 'deathi')             # keep_first_frame=False：8 帧全是生成的
     elif eid not in HUMAN and USE.get(eid) == 'death3d':
         frames, cell, base = placed(eid, 'death3d')
@@ -462,9 +471,10 @@ def export(eid, manifest=False, fps=14, hold=None):
             if k < 1.0:
                 f[m] = list(DEAD_GLOW) + [255]               # 灭了：本体上的毒绿也压暗
         glow_frames.append(g)
-    fname = eid.replace('enemy_', '')
+    suf = '_death' if n == 1 else f'_death{n}'
+    fname = eid.replace('enemy_', '') + suf
     ART.mkdir(parents=True, exist_ok=True)
-    Image.fromarray(np.concatenate(frames, axis=1)).save(ART / f'{fname}_death.png')
+    Image.fromarray(np.concatenate(frames, axis=1)).save(ART / f'{fname}.png')
     we = manifest_entry(eid)
     hs = []
     for f in frames:
@@ -472,22 +482,27 @@ def export(eid, manifest=False, fps=14, hold=None):
         hs.append(int(ys.max() - ys.min() + 1) if len(ys) else 0)
     walk_frames, _, _ = placed(eid, ENEMIES[eid]['walk'])
     wh = max(int(np.ptp(np.where(w[..., 3].any(1))[0]) + 1) for w in walk_frames)
-    ent = [{'id': f'{eid}_death', 'type': 'spritesheet', 'path': f'art/enemies/px/{fname}_death.png', 'frameWidth': cell,
+    ent = [{'id': f'{eid}{suf}', 'type': 'spritesheet', 'path': f'art/enemies/px/{fname}.png', 'frameWidth': cell,
             'frameHeight': cell, 'frames': len(frames), 'fps': fps, 'hold': list(hold[:len(frames)]), 'loop': False,
             'displayHeight': we['displayHeight'], 'origin': we['origin'], 'pixelArt': True, 'status': 'sample',
             'note': f'{eid} 的死亡动画（朝右，往后 = 往画面左边倒；最后一帧是尸体，代码留在地上几秒）。'
                     f'{len(frames)} 帧，高 {hs[0]}→{hs[-1]}（走路最高 {wh}）。帧大小、锚点和走路图一样。'}]
+    if n != 1:
+        land = LAND[(eid, n)] if (eid, n) in LAND else land_of(frames, base, hs)
+        ent[0]['land'] = land
+        ent[0]['note'] = (f'{eid} 的第 {n} 种死法：{VARIANTS[base_id(eid)][n]["name"]}（朝右画；最后一帧是尸体）。'
+                          f'{len(frames)} 帧，高 {hs[0]}→{hs[-1]}（走路最高 {wh}），第 {land} 帧砸地。帧大小、锚点和走路图一样。')
     if has_glow:
-        Image.fromarray(np.concatenate(glow_frames, axis=1)).save(ART / f'{fname}_death_glow.png')
-        ent.append(dict(ent[0], id=f'{eid}_death_glow', path=f'art/enemies/px/{fname}_death_glow.png',
-                        note=f'{eid}_death 的发光件（毒绿）：前两帧亮、第 3 帧灭、第 4 帧暗亮一下、之后灭（本体上的毒绿同时压暗）。'))
+        Image.fromarray(np.concatenate(glow_frames, axis=1)).save(ART / f'{fname}_glow.png')
+        ent.append(dict(ent[0], id=f'{eid}{suf}_glow', path=f'art/enemies/px/{fname}_glow.png',
+                        note=f'{eid}{suf} 的发光件（毒绿）：前两帧亮、第 3 帧灭、第 4 帧暗亮一下、之后灭（本体上的毒绿同时压暗）。'))
     if manifest:
         import px_export_showroom as EX
         EX.upsert(ent)
     return frames, glow_frames, walk_frames, hs, wh
 
 
-def review(eid, frames, walk_frames, hs, wh):
+def review(eid, frames, walk_frames, hs, wh, n=1, land=None):
     """逐帧条（4 倍）：第一格是走路第 0 帧，后面是死亡 8 帧；格子底下画脚底线。"""
     from PIL import ImageDraw
     REVIEW.mkdir(parents=True, exist_ok=True)
@@ -506,9 +521,775 @@ def review(eid, frames, walk_frames, hs, wh):
         x = i * (cell * S_ + 6)
         im.paste(z, (x, 16))
         d.line([(x, 16 + base * S_), (x + cell * S_, 16 + base * S_)], fill=(90, 200, 90))
-        d.text((x + 2, 2), 'walk' if i == 0 else f'{i - 1} h{hs[i - 1]}', fill=(255, 220, 120))
-    im.save(REVIEW / f'{eid}_逐帧.png')
-    return REVIEW / f'{eid}_逐帧.png'
+        d.text((x + 2, 2), 'walk' if i == 0 else f'{i - 1} h{hs[i - 1]}' + (' LAND' if land == i - 1 else ''), fill=(255, 220, 120))
+    name = f'{eid}_逐帧.png' if n == 1 else f'{eid}_death{n}_逐帧.png'
+    im.save(REVIEW / name)
+    return REVIEW / name
+
+
+
+# ───────────────────────── 第 2–5 种死法（2026-11-25 Jacky：「每个怪物至少有五种死亡姿态」） ─────────────────────────
+# 每种怪 4 段：text = v3 文字动作；skel = 骨架摆姿势（人形）；interp = 起止帧插值（结束帧本地做）。精英沿用同一张表。
+VPACE = ('Death animation. In the first frame it is clearly hit (a big, obvious silhouette change). Then it dies exactly as described '
+         'and ends lying low and flat on the ground, completely motionless, a corpse, in the last two frames. It stays on the same spot '
+         '(no walking, no running away) and never gets back up. No blood, no gore, no liquid, no splashes, no extra particles except '
+         'what is described. Crisp pixel art, no motion blur.')
+
+_G2 = ('The goblin is hit hard in the back and pitches FORWARD toward the RIGHT: it stumbles one step, its knees hit the ground and it '
+       'falls flat on its face. It ends lying face-DOWN on its belly, head on the RIGHT, both arms stretched out on the ground in front '
+       'of its head, legs straight out behind it.')
+_G4 = ('The hit spins the goblin around half a turn, it wobbles with its arms flailing, then its legs fold and it collapses sideways '
+       'onto its side, ending curled on its side with both knees bent, lying still.')
+VARIANTS = {
+    'enemy_goblin_wild': {
+        2: dict(m='text', name='往前扑、脸朝下', what=_G2),
+        3: dict(m='skel', name='跪下、往前蜷成一团侧躺', plan='curl'),
+        4: dict(m='skel', name='一屁股坐地上、再往后仰躺，膝盖弓着', plan='sitback'),
+        5: dict(m='skel', name='膝盖一软跪下、往前栽、脸着地撅着', plan='faceplant'),
+    },
+    'enemy_goblin_wild_armed': {
+        2: dict(m='text', name='往前扑、脸朝下，武器飞到前面', what=_G2 + ' Its weapon flies out of its hand far ahead and lands on the '
+                                                                        'ground in front of its outstretched hands.'),
+        3: dict(m='skel', name='跪下、往前蜷成一团侧躺（武器还攥着）', plan='curl'),
+        4: dict(m='skel', name='一屁股坐地上、再往后仰躺，膝盖弓着（武器还攥着）', plan='sitback'),
+        5: dict(m='skel', name='膝盖一软跪下、往前栽、脸着地撅着（武器还攥着）', plan='faceplant'),
+    },
+    'enemy_rivet_goblin': {
+        2: dict(m='text', name='往前扑、脸朝下，背上铁片崩到脚后', what=_G2 + ' One riveted iron plate pops off its back with a small spark '
+                                                                           'and lands on the ground behind its feet.'),
+        3: dict(m='skel', name='跪下、往前蜷成一团侧躺', plan='curl'),
+        4: dict(m='skel', name='一屁股坐地上、再往后仰躺，膝盖弓着', plan='sitback'),
+        5: dict(m='skel', name='膝盖一软跪下、往前栽、脸着地撅着', plan='faceplant'),
+    },
+    'enemy_cog_rat': {
+        2: dict(m='interp', name='翻成四脚朝天、腿乱蹬', end='flip', what='The cog rat is flipped over onto its back by the hit: it flips '
+                'upside down, its four legs kick wildly in the air twice, then stick up stiffly, and it lies belly-up, still.'),
+        3: dict(m='interp', name='往前翻一个跟头、拍扁在地上', end='pancake', what='The cog rat is launched into a forward somersault, '
+                'tumbles once and slams down flat on its belly, squashed flat with all four legs splayed out to the sides, then lies still.'),
+        4: dict(m='interp', name='缩成一团', end='ball', start='crouch', what='The cog rat curls up into a tight ball, its tail wrapped around its body and '
+                'its head tucked in, rocks once and then lies still as a small round lump on the ground.'),
+        5: dict(m='interp', name='背上的机关被打飞、掉在身后，身子趴扁', end='split', what="The hit knocks the mechanical pack off the cog "
+                "rat's back: the pack flies off and lands on the ground behind it, and the rat slumps flat on its belly in front of it, "
+                'still.'),
+    },
+    'enemy_steel_bat': {
+        2: dict(m='interp', name='翅膀张平、滑下来趴着', end='flat_wings', what="The steel bat's wings lock stiff and wide open, it glides "
+                'down at a slant, crash-lands belly-down and lies spread flat on the ground with both steel wings stretched out wide, '
+                'completely flat, still.'),
+        3: dict(m='text', name='一边翅膀折断、歪着砸地', what='One steel wing snaps and crumples; the bat spirals down lopsided, hits the '
+                'ground on its side and lies crooked on the ground, the broken wing folded under it and the other wing lying bent '
+                'flat across the ground, still.'),
+        4: dict(m='text', name='头朝下直直掉、翻成肚皮朝天', what='The steel bat goes limp in mid-air and drops straight down head-first '
+                'like a stone, its nose hits the ground, it flops over onto its back and lies belly-up with its wings folded against its '
+                'body, still.'),
+        5: dict(m='text', name='翅膀裹住身子翻滚、摔成一小卷', what='The steel bat wraps its wings tightly around its body like a cocoon and '
+                'tumbles end over end as it falls, hits the ground, rolls once and lies still as a small tightly wrapped bundle on the '
+                'ground.'),
+    },
+    'enemy_iron_boar': {
+        2: dict(m='interp', name='翻成四脚朝天', end='flip_boar', what='The armored boar is knocked over onto its back: it rolls over, '
+                'its four armored legs kick in the air twice, then stick up stiffly, and it lies belly-up, still.'),
+        3: dict(m='interp', name='四腿往两边一摊、拍扁在地上', end='pancake_boar', what="The armored boar's legs splay out to the sides "
+                'and it belly-flops flat onto the ground, squashed flat with all four legs sticking out sideways, chin on the ground, '
+                'then lies still.'),
+        4: dict(m='interp', name='侧翻、四条腿往一边伸', end='side', what='The armored boar is knocked over onto its side: it tips '
+                'sideways and falls on its flank, its four armored legs stick out sideways, kick twice, then go limp; it lies on its side '
+                'with its head on the ground, still.'),
+        5: dict(m='interp', name='护甲一片片掉下来、光身子瘫在甲片中间', end='armor_off', what="The armored boar's iron armor plates "
+                'come loose and fall off its body one by one, dropping onto the ground around it as solid grey metal plates; the bare boar '
+                'slumps down flat among the fallen plates and lies still. No flash, no white light.'),
+    },
+    'enemy_mortar_beetle': {
+        2: dict(m='interp', name='翻成肚皮朝天、腿乱蹬', end='belly_up',
+                what='The mortar beetle is flipped over onto its back: its belly faces up, its legs flail in the air, the mortar barrel '
+                     'breaks off and lies on the ground beside it, then the legs curl up and it lies still.'),
+        3: dict(m='interp', name='往一边歪倒、侧躺，腿朝一边伸', end='side', what='The mortar beetle tips over onto its side: its whole '
+                'body rolls sideways, its legs stick out sideways and twitch, the heavy barrel slams into the ground, then it lies on its '
+                'side, still.'),
+        4: dict(m='interp', name='炮管炸成几截、冒烟趴下', end='barrel_burst', what="The mortar barrel on the beetle's back bursts apart "
+                "with a puff of grey smoke and a few small sparks; the broken barrel pieces fall onto the ground beside it, the beetle's "
+                'legs fold and its body drops flat, smoke rising from the stump, then it lies still.'),
+        5: dict(m='interp', name='腿往两边摊平、壳裂成两半', end='pancake_crack', what="All of the beetle's legs splay out flat sideways "
+                'like a squashed bug, its body drops flat onto the ground and a big crack splits its shell down the middle, then it lies '
+                'flat and still.'),
+    },
+}
+
+
+def vcfg(eid, n):
+    return VARIANTS[base_id(eid)][n]
+
+
+def vwhat(eid, n):
+    v = vcfg(eid, n)
+    return v['what'] + (' No liquid, no splashes, no green fluid.' if eid.endswith('_elite') else '') + ' ' + VPACE
+
+
+def gen_text_n(eid, ns, seed=None):
+    """同一个角色的几段文字动作一起提交、一起等，最后只下载一次（并发下载同一个角色会互相覆盖）。"""
+    cfg = ENEMIES[eid]
+    cid = char_id(cfg)
+    jobs = []
+    for n in ns:
+        kw = dict(seed=seed + n) if seed is not None else {}
+        r = P.animate(cid, note=f'死亡动画第 {n} 种：{eid}', mode='v3', frame_count=8, action_description=vwhat(eid, n),
+                      directions=[cfg['dir']], animation_name=f'death{n} {cfg["dir"]}', target_palette=PAL.target_palette('enemy'), **kw)
+        jobs += r.get('background_job_ids') or []
+    done = P.wait_jobs(jobs)
+    bad = [j for j, v in done.items() if v.get('status') != 'completed']
+    for j in bad:
+        print('失败', eid, json.dumps(done[j].get('last_response'), ensure_ascii=False)[:300])
+    P.fetch_character(cid, store_dir(cfg))
+    return {'death_n': eid, 'ns': list(ns), 'failed_jobs': len(bad)}
+
+
+def pose_plan(name, M):
+    """人形姿势表。hy = 胯离地高（像素）；legs = ((膝 x, 膝离地), (踝 x, 踝离地)) 相对胯 x；arms = ((肘), (手)) 相对肩，手的 y 写 None = 贴地。"""
+    G = max(M['LEFT LEG'][1], M['RIGHT LEG'][1])
+    hip0 = (np.array(M['LEFT HIP']) + np.array(M['RIGHT HIP'])) / 2
+    H = G - hip0[1]
+    if name == 'curl':      # 中招弯腰 → 膝盖一软 → 跪下 → 往前趴、手撑地 → 往右歪倒 → 蜷着侧躺 ×2
+        return [
+            dict(lean=22, hy=H - 1, sx=1, legs=(((2, H * 0.5), (1, 0)), ((-1, H * 0.5), (-2, 0))), arms=(((2, 3), (4, 5)), ((2, 3), (5, 4)))),
+            dict(lean=12, hy=H * 0.6, sx=1, legs=(((4, 2.5), (-1, 0)), ((3, 2), (-3, 0))), arms=(((2, 3), (3, 6)), ((1, 3), (2, 6)))),
+            dict(lean=8, hy=4.5, sx=0, legs=(((3, 0.5), (-3, 0.5)), ((2, 0.5), (-4, 0.5))), arms=(((1, 4), (1, 7)), ((1, 4), (2, 7)))),
+            dict(lean=60, hy=3.5, sx=-1, legs=(((4, 0.5), (-2, 0.5)), ((3, 0.5), (-3, 0.5))), arms=(((3, 3), (5, None)), ((2, 3), (4, None)))),
+            dict(lean=80, hy=2.5, sx=0, legs=(((4, 2.5), (-1, 1)), ((5, 2), (0, 0.5))), arms=(((-2, 2), (-4, 2)), ((-1, 2), (-3, 3)))),
+            dict(lean=88, hy=2.0, sx=0, legs=(((5, 2.5), (0, 1)), ((6, 1.5), (1, 0.5))), arms=(((-2, 1.5), (-4, 2)), ((-1, 2), (-3, 3)))),
+            dict(lean=88, hy=2.0, sx=0, legs=(((5, 2.5), (0, 1)), ((6, 1.5), (1, 0.5))), arms=(((-2, 1.5), (-4, 2)), ((-1, 2), (-3, 3)))),
+        ]
+    if name == 'spread':    # 被炸起来、手往上甩 → 腾空往后 → 往下掉 → 仰面砸地 → 弹一下 → 摊成大字 ×2
+        return [
+            dict(lean=-28, hy=H + 2, sx=-2, legs=(((1, H * 0.5 + 2), (2, 2)), ((-2, H * 0.5 + 2), (-3, 3))), arms=(((-3, -5), (-5, -10)), ((3, -5), (5, -10)))),
+            dict(lean=-60, hy=H + 5, sx=-6, legs=(((4, H + 2), (8, H + 1)), ((2, H + 3), (5, H + 5))), arms=(((-4, -3), (-8, -5)), ((2, -5), (3, -10)))),
+            dict(lean=-85, hy=H * 0.6, sx=-9, legs=(((4, 6), (8, 9)), ((4, 4), (9, 5))), arms=(((-4, -1), (-9, -2)), ((-3, -3), (-7, -6)))),
+            dict(lean=-92, hy=1.5, sx=-10, legs=(((5, 2), (10, 3)), ((4, 1), (9, 0.5))), arms=(((-4, 1), (-9, None)), ((-3, -1), (-8, -2)))),
+            dict(lean=-88, hy=2.5, sx=-10, legs=(((5, 3), (10, 1.5)), ((4, 1.5), (9, 0.5))), arms=(((-4, 0), (-9, None)), ((-3, -2), (-7, -3)))),
+            dict(lean=-90, hy=1.5, sx=-10, legs=(((5, 1), (11, 0.5)), ((5, 3.5), (8, 0.5))), arms=(((-4, 1), (-9, None)), ((-3, -2), (-7, -4)))),
+            dict(lean=-90, hy=1.5, sx=-10, legs=(((5, 1), (11, 0.5)), ((5, 3.5), (8, 0.5))), arms=(((-4, 1), (-9, None)), ((-3, -2), (-7, -4)))),
+        ]
+    if name == 'sitback':     # 中招两手往前一抓 → 一屁股坐地上、腿往前伸 → 坐着晃 → 往后仰 → 仰躺、膝盖弓着 ×3
+        return [
+            dict(lean=-20, hy=H - 1, sx=-1, legs=(((2, H * 0.5), (1, 0)), ((-1, H * 0.5), (-2, 0))), arms=(((3, -3), (6, -4)), ((2, -2), (5, -5)))),
+            dict(lean=-10, hy=3.0, sx=-2, legs=(((4, 4), (8, 0.5)), ((3, 3), (7, 0.5))), arms=(((-2, 3), (-3, None)), ((-1, 3), (-2, None)))),
+            dict(lean=-25, hy=2.5, sx=-2, legs=(((4, 4), (8, 0.5)), ((3, 3), (7, 0.5))), arms=(((-1, 3), (-2, None)), ((0, 3), (-1, None)))),
+            dict(lean=-60, hy=2.0, sx=-2, legs=(((4, 5), (8, 1)), ((3, 4), (7, 0.5))), arms=(((-3, -1), (-6, -2)), ((-2, -2), (-5, -3)))),
+            dict(lean=-88, hy=1.5, sx=-2, legs=(((4, 6), (8, 1)), ((3, 5), (7, 0.5))), arms=(((-3, 1), (-6, None)), ((-2, 0), (-5, None)))),
+            dict(lean=-90, hy=1.5, sx=-2, legs=(((4, 5.5), (8, 0.5)), ((3, 4.5), (7, 0.5))), arms=(((-3, 1), (-7, None)), ((-2, 0), (-5, None)))),
+            dict(lean=-90, hy=1.5, sx=-2, legs=(((4, 5.5), (8, 0.5)), ((3, 4.5), (7, 0.5))), arms=(((-3, 1), (-7, None)), ((-2, 0), (-5, None)))),
+        ]
+    if name == 'faceplant':   # 弯腰 → 膝盖一软 → 跪地 → 往前栽、脸着地 → 屁股撅着瘫住 ×3（鼻子点在走路图里本来就朝前斜 35°，身子再前倾 80° 脸正好贴地）
+        return [
+            dict(lean=34, hy=H - 1, sx=1, legs=(((2, H * 0.5), (0, 0)), ((-1, H * 0.5), (-2, 0))), arms=(((1, 4), (2, 8)), ((2, 4), (3, 8)))),
+            dict(lean=30, hy=H * 0.55, sx=1, legs=(((4, 2.5), (-2, 0)), ((3, 2), (-3, 0))), arms=(((1, 4), (2, 8)), ((2, 4), (3, 8)))),
+            dict(lean=42, hy=5.0, sx=0, legs=(((3, 0.5), (-4, 0.5)), ((2, 0.5), (-5, 0.5))), arms=(((1, 4), (1, None)), ((2, 4), (2, None)))),
+            dict(lean=70, hy=5.5, sx=0, legs=(((3, 0.5), (-4, 0.5)), ((2, 0.5), (-5, 0.5))), arms=(((1, 3), (0, None)), ((2, 3), (1, None)))),
+            dict(lean=86, hy=5.5, sx=0, legs=(((3, 0.5), (-4, 0.5)), ((2, 0.5), (-5, 0.5))), arms=(((-2, 1), (-5, None)), ((-1, 1), (-4, None)))),
+            dict(lean=80, hy=6.0, sx=0, legs=(((3, 0.5), (-4, 0.5)), ((2, 0.5), (-5, 0.5))), arms=(((-2, 1), (-5, None)), ((-1, 1), (-4, None)))),
+            dict(lean=80, hy=6.0, sx=0, legs=(((3, 0.5), (-4, 0.5)), ((2, 0.5), (-5, 0.5))), arms=(((-2, 1), (-5, None)), ((-1, 1), (-4, None)))),
+        ]
+    raise KeyError(name)
+
+
+def build_poses(M, name, k=1.0):
+    G = max(M['LEFT LEG'][1], M['RIGHT LEG'][1])
+    hip0 = (np.array(M['LEFT HIP']) + np.array(M['RIGHT HIP'])) / 2
+    out = []
+    for q in pose_plan(name, M):
+        o, h = KS.body(M, lean=q['lean'], drop=(G - q['hy'] * k) - hip0[1], shift=(q['sx'] * k, 0))
+        hx, _ = h
+        for side, (kn, an) in zip(('LEFT', 'RIGHT'), q['legs']):
+            KS.leg(o, side, (hx + kn[0] * k, G - kn[1] * k), (hx + an[0] * k, G - an[1] * k))
+        for side, (el, ha) in zip(('RIGHT', 'LEFT'), q['arms']):
+            sh = np.array(o[f'{side} SHOULDER'])
+            hy_ = (G - 0.5 - sh[1]) if ha[1] is None else ha[1] * k
+            KS.arm(o, side, (el[0] * k, el[1] * k), (ha[0] * k, hy_))
+        out.append({j: tuple(map(float, o[j])) for j in KS.JOINTS})
+    return out
+
+
+def skel_poses_n(eid, n):
+    C = canvas_of(eid)
+    M = kp_px_c(json.loads((skel_dir(eid) / 'mother.json').read_text(encoding='utf-8')), C)
+    return M, C, build_poses(M, vcfg(eid, n)['plan'], body_scale(eid))
+
+
+def preview_poses_n(eid, n):
+    from PIL import ImageDraw
+    M, C, poses = skel_poses_n(eid, n)
+    m = Image.open(skel_dir(eid) / 'mother80.png').convert('RGB')
+    G = max(M['LEFT LEG'][1], M['RIGHT LEG'][1])
+    tiles = []
+    for pz in poses:
+        im = m.resize((C * 4, C * 4), Image.NEAREST)
+        dr = ImageDraw.Draw(im)
+        dr.line([(0, G * 4), (C * 4, G * 4)], fill=(90, 200, 90))
+        for a_, b_ in KS.BONES:
+            dr.line([(pz[a_][0] * 4, pz[a_][1] * 4), (pz[b_][0] * 4, pz[b_][1] * 4)], fill=(255, 80, 80) if 'RIGHT' in a_ + b_ else (80, 200, 255), width=2)
+        tiles.append(im)
+    out = Image.new('RGB', (sum(t.width for t in tiles), tiles[0].height))
+    x = 0
+    for t in tiles:
+        out.paste(t, (x, 0))
+        x += t.width
+    REVIEW.mkdir(parents=True, exist_ok=True)
+    out.save(REVIEW / f'{eid}_death{n}_骨架.png')
+    return REVIEW / f'{eid}_death{n}_骨架.png'
+
+
+def gen_skel_n(eid, n, seed=8400):
+    cfg = ENEMIES[eid]
+    M, C, poses = skel_poses_n(eid, n)
+    d = skel_dir(eid, n)
+    info = json.loads((store_dir(cfg) / 'character.json').read_text(encoding='utf-8'))
+    desc = (info.get('prompt') or '') + ' Dying, collapsing onto the ground. Crisp pixel art, no motion blur, no blood.'
+    body_ = {'description': desc[:1900], 'action': 'death', 'direction': 'east', 'view': 'low top-down',
+             'first_frame': KS.b64(Image.open(skel_dir(eid) / 'mother80.png')), 'first_frame_keypoints': kp_frac_c(M, C),
+             'keypoints': [kp_frac_c(pz, C) for pz in poses], 'template_id': 'mannequin', 'seed': seed + n, 'no_background': True}
+    r = P.call('POST', '/animate-with-skeleton-v3', body_, timeout=300)
+    P.log_usage('/animate-with-skeleton-v3', {'enemy': eid, 'n': n, 'frames': len(poses)}, r, f'死亡动画第 {n} 种（骨架）{eid}')
+    j = P.wait_job(r['background_job_id'], quiet=True)
+    if j.get('status') != 'completed':
+        raise SystemExit('失败 ' + json.dumps(j.get('last_response'), ensure_ascii=False)[:300])
+    imgs = (j.get('last_response') or {}).get('images') or []
+    import base64
+    import io
+    for f_ in d.glob('[0-9][0-9].png'):
+        f_.unlink()
+    for i, im in enumerate(imgs[:len(poses)]):
+        data = im.get('base64') if isinstance(im, dict) else im
+        Image.open(io.BytesIO(base64.b64decode(data))).save(d / f'{i:02d}.png')
+    return {'enemy': eid, 'n': n, 'frames': len(imgs)}
+
+
+def end_belly_up(eid):
+    """甲虫翻过来：炮管（上面 30% 那几行）拆下来横躺在左边地上；身子连腿上下翻（腿朝天），压扁到 70% 高，背贴地面线。"""
+    im, feet = walk0(eid)
+    a = np.asarray(im).copy()
+    al = a[..., 3] > 0
+    ys, xs = np.where(al)
+    top, bot = ys.min(), ys.max()
+    cut = int(top + (bot - top) * 0.3)
+    barrel = a.copy()
+    barrel[cut:] = 0
+    body = a.copy()
+    body[:cut] = 0
+    body = body[::-1]
+    bys = np.where(body[..., 3].any(1))[0]
+    sub = body[bys.min():bys.max() + 1]
+    h2 = max(4, int(round(sub.shape[0] * 0.7)))
+    sub = np.asarray(Image.fromarray(sub).resize((sub.shape[1], h2), Image.NEAREST))
+    out = np.zeros_like(a)
+    out[feet - h2 + 1:feet + 1] = sub
+    # 炮管转 90° 横躺，放在身子左边地上
+    bys2, bxs2 = np.where(barrel[..., 3] > 0)
+    bb = barrel[bys2.min():bys2.max() + 1, bxs2.min():bxs2.max() + 1]
+    oxs = np.where(out[..., 3].any(0))[0]
+    x0 = max(0, oxs.min() - bb.shape[1] // 2)
+    y0 = feet - bb.shape[0] + 1
+    m = bb[..., 3] > 0
+    reg = out[y0:y0 + bb.shape[0], x0:x0 + bb.shape[1]]
+    w = min(reg.shape[1], bb.shape[1])
+    reg[:, :w][m[:, :w] & (reg[:, :w, 3] == 0)] = bb[:, :w][m[:, :w] & (reg[:, :w, 3] == 0)]
+    return Image.fromarray(out)
+
+
+def _content(a):
+    ys, xs = np.where(a[..., 3] > 0)
+    return ys.min(), ys.max(), xs.min(), xs.max()
+
+
+def _put_ground(canvas_shape, sub, feet, cx):
+    """把 sub 放到画布上：底边贴 feet、水平中心在 cx。"""
+    out = np.zeros(canvas_shape, np.uint8)
+    h, w = sub.shape[:2]
+    y0 = feet - h + 1
+    x0 = int(round(cx - w / 2))
+    for y in range(h):
+        for x in range(w):
+            Y, X = y0 + y, x0 + x
+            if sub[y, x, 3] and 0 <= Y < out.shape[0] and 0 <= X < out.shape[1]:
+                out[Y, X] = sub[y, x]
+    return out
+
+
+def _resize(sub, w, h):
+    return np.asarray(Image.fromarray(sub).resize((max(1, int(round(w))), max(1, int(round(h)))), Image.NEAREST))
+
+
+def end_flip(eid, hk=0.6):
+    """四脚朝天：上下翻过来，压到原高 hk 倍，背贴地面线。"""
+    im, feet = walk0(eid)
+    a = np.asarray(im)
+    y0, y1, x0, x1 = _content(a)
+    sub = a[y0:y1 + 1, x0:x1 + 1][::-1]
+    sub = _resize(sub, sub.shape[1], sub.shape[0] * hk)
+    return Image.fromarray(_put_ground(a.shape, sub, feet, (x0 + x1) / 2))
+
+
+def end_pancake(eid, hk=0.45, wk=1.15, crack=False):
+    """拍扁：高压到 hk 倍、宽拉到 wk 倍（腿往两边摊）；crack = 壳中间裂开、两半各往外挪 1 格。"""
+    im, feet = walk0(eid)
+    a = np.asarray(im)
+    y0, y1, x0, x1 = _content(a)
+    sub = _resize(a[y0:y1 + 1, x0:x1 + 1], (x1 - x0 + 1) * wk, (y1 - y0 + 1) * hk)
+    if crack:
+        h, w = sub.shape[:2]
+        cx = w // 2
+        g = np.zeros((h, w + 2, 4), np.uint8)
+        g[:, :cx] = sub[:, :cx]
+        g[:, cx + 2:] = sub[:, cx:]
+        ink = np.array(PAL.rgb('#1e1517'), np.uint8)
+        for y in range(h):
+            for x in (cx, cx + 1):
+                if g[y, x - 1 if x == cx else x + 1, 3] or g[y, max(0, x - 2), 3]:
+                    if (y + x) % 3 != 0 and (g[y, :cx, 3].any() and g[y, cx + 2:, 3].any()):
+                        g[y, x, :3] = ink
+                        g[y, x, 3] = 255
+        sub = g
+    return Image.fromarray(_put_ground(a.shape, sub, feet, (x0 + x1) / 2))
+
+
+def end_ball(eid):
+    """缩成一团：去掉细腿细尾巴（开运算），剩下的身子压成圆团。"""
+    import cv2
+    im, feet = walk0(eid)
+    a = np.asarray(im)
+    al = (a[..., 3] > 0).astype(np.uint8)
+    body = cv2.morphologyEx(al, cv2.MORPH_OPEN, np.ones((4, 4), np.uint8)).astype(bool)
+    n, lab, st, _ = cv2.connectedComponentsWithStats(body.astype(np.uint8), connectivity=8)
+    if n > 1:
+        body = lab == (1 + int(np.argmax(st[1:, 4])))
+    b = np.zeros_like(a)
+    b[body] = a[body]
+    y0, y1, x0, x1 = _content(b)
+    sub = b[y0:y1 + 1, x0:x1 + 1]
+    side = max(sub.shape[0], sub.shape[1]) * 0.62
+    sub = _resize(sub, side * 1.15, side * 0.85)
+    return Image.fromarray(_put_ground(a.shape, sub, feet, (x0 + x1) / 2))
+
+
+def _k1_last(eid, mirror=False):
+    """第 1 种的尸体（原始最后一帧），放进走路画布：底边贴走路地面线；mirror = 以走路第 0 帧中线为轴左右翻（原地转身）。"""
+    cfg = ENEMIES[eid]
+    im, feet = walk0(eid)
+    w0 = np.asarray(im)
+    _, _, x0, x1 = _content(w0)
+    kind = USE.get(eid, 'death')
+    last = np.asarray(S.anim_frames(store_dir(cfg), anim_folder(cfg, kind))[cfg['dir']][-1].convert('RGBA'))
+    off = (w0.shape[1] - last.shape[1]) / 2                     # 画布宽不一样（精英野猪 132 / 168）：按两边画布中线对齐
+    y0b, y1b, x0b, x1b = _content(last)
+    sub = last[y0b:y1b + 1, x0b:x1b + 1]
+    cx = (x0b + x1b) / 2 + off
+    if mirror:
+        sub = sub[:, ::-1]
+        cx = (x0 + x1) - cx
+    return _put_ground(w0.shape, sub, feet, cx)
+
+
+def end_mirror1(eid):
+    """转过身、朝左倒：第 1 种的尸体左右翻（原地）。"""
+    return Image.fromarray(_k1_last(eid, mirror=True))
+
+
+def _grey_mask(a):
+    """铁甲：蓝灰（色相 200–240、饱和 < 0.3、不太暗）或中性灰（饱和 < 0.08）；象牙色獠牙（色相 30–60）不算。"""
+    import colorsys
+    out = np.zeros(a.shape[:2], bool)
+    for y, x in zip(*np.where(a[..., 3] > 0)):
+        h, s_, v = colorsys.rgb_to_hsv(*(a[y, x, :3] / 255.0))
+        h *= 360
+        out[y, x] = (200 <= h <= 240 and s_ < 0.3 and v > 0.3) or (s_ < 0.08 and 0.2 < v < 0.6)
+    return out
+
+
+def end_armor_off(eid):
+    """野猪护甲崩飞：身子 = 第 1 种的尸体（趴着）把铁甲换成暗皮；走路图上抠下的大块甲片散在左右地上。"""
+    import cv2
+    im, feet = walk0(eid)
+    a = np.asarray(im).copy()
+    gm = _grey_mask(a)                                          # 甲片从走路图上抠（先闭运算连成整片，再连描边一起抠）
+    gm = cv2.morphologyEx(gm.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
+    n, lab, st, _ = cv2.connectedComponentsWithStats(gm, connectivity=8)
+    for i in range(1, n):
+        grow = cv2.dilate((lab == i).astype(np.uint8), np.ones((3, 3), np.uint8)).astype(bool) & (a[..., 3] > 0) & (lab == 0)
+        lab[grow] = i
+    pieces = sorted(range(1, n), key=lambda i: -st[i, 4])[:5]
+    out = _k1_last(eid)                                         # 身子用第 1 种的尸体（趴着），甲换成暗皮
+    gm2 = _grey_mask(out)
+    n2, lab2, st2, _ = cv2.connectedComponentsWithStats(gm2.astype(np.uint8), connectivity=8)
+    skin = np.array(PAL.rgb('#4a2c22'), np.uint8)
+    for i in range(1, n2):
+        if st2[i, 4] >= 6:
+            out[lab2 == i, :3] = skin
+    _, _, ox0, ox1 = _content(out)
+    W_ = out.shape[1]
+    spots = [(max(6, ox0 - 2), 1), (min(W_ - 6, ox1 + 1), 0), ((ox0 + ox1) // 2 - 6, 2)]
+    for (sx, dy), i in zip(spots, pieces[:3]):
+        ys, xs = np.where(lab == i)
+        pc = np.zeros((ys.max() - ys.min() + 1, xs.max() - xs.min() + 1, 4), np.uint8)
+        pc[ys - ys.min(), xs - xs.min()] = a[ys, xs]
+        if pc.shape[0] > 18:                                      # 甲片保持原样（不转、不压扁成条），太高的等比缩到 18
+            pc = _resize(pc, pc.shape[1] * 18 / pc.shape[0], 18)
+        Y0 = feet - pc.shape[0] + 1 + dy
+        X0 = int(sx - pc.shape[1] / 2)
+        for y in range(pc.shape[0]):
+            for x in range(pc.shape[1]):
+                Y, X = Y0 + y, X0 + x
+                if pc[y, x, 3] and 0 <= Y < out.shape[0] and 0 <= X < out.shape[1] and not out[Y, X, 3]:
+                    out[Y, X] = pc[y, x]
+    return Image.fromarray(out)
+
+
+def end_barrel_burst(eid):
+    """甲虫炮管炸开：腿收掉、身子落地（同第 1 种的做法）；炮管那几行切成三块散在左右地上；炮管根上冒一团灰烟。"""
+    import cv2
+    im, feet = walk0(eid)
+    a = np.asarray(im).copy()
+    al = (a[..., 3] > 0).astype(np.uint8)
+    body = cv2.morphologyEx(al, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8)).astype(bool)
+    n, lab, st, _ = cv2.connectedComponentsWithStats(body.astype(np.uint8), connectivity=8)
+    if n > 1:
+        body = lab == (1 + int(np.argmax(st[1:, 4])))
+    body = cv2.dilate(body.astype(np.uint8), np.ones((3, 3), np.uint8)).astype(bool) & (al > 0)
+    b = np.zeros_like(a)
+    b[body] = a[body]
+    y0, y1, x0, x1 = _content(b)
+    cut = int(y0 + (y1 - y0) * 0.3)
+    barrel = b[y0:cut, x0:x1 + 1].copy()
+    b[:cut] = 0
+    y0b, y1b, x0b, x1b = _content(b)
+    out = _put_ground(a.shape, b[y0b:y1b + 1, x0b:x1b + 1], feet, (x0b + x1b) / 2)
+    _, _, ox0, ox1 = _content(out)
+    oy0 = _content(out)[0]
+    bx = np.where(barrel[..., 3].any(0))[0]
+    if len(bx):
+        thirds = np.array_split(np.arange(bx.min(), bx.max() + 1), 3)
+        for k, cols in enumerate(thirds):
+            pc = barrel[:, cols.min():cols.max() + 1]
+            rows = np.where(pc[..., 3].any(1))[0]
+            if not len(rows):
+                continue
+            pc = pc[rows.min():rows.max() + 1]
+            if pc.shape[0] > pc.shape[1]:
+                pc = np.rot90(pc, 1 if k % 2 else -1)
+            X0 = [ox0 - pc.shape[1] + 2, ox1 - 2, ox0 - pc.shape[1] // 2 - 6][k]
+            Y0 = feet - pc.shape[0] + 1
+            for y in range(pc.shape[0]):
+                for x in range(pc.shape[1]):
+                    Y, X = Y0 + y, X0 + x
+                    if pc[y, x, 3] and 0 <= Y < out.shape[0] and 0 <= X < out.shape[1] and not out[Y, X, 3]:
+                        out[Y, X] = pc[y, x]
+    greys = [np.array(PAL.rgb(c), np.uint8) for c in ('#96908a', '#6f6a66')]
+    cx = (ox0 + ox1) // 2 - 6
+    rng = np.random.default_rng(5)
+    for y in range(-9, 1):
+        r = 3.5 - abs(y + 4) * 0.45
+        for x in range(-4, 5):
+            if x * x / max(0.5, r * r) + 0.0 <= 1 and rng.random() < 0.85:
+                Y, X = oy0 + y - 1, cx + x + int(-y * 0.3)
+                if 0 <= Y < out.shape[0] and 0 <= X < out.shape[1] and not out[Y, X, 3]:
+                    out[Y, X, :3] = greys[int(abs(x) > r * 0.6)]
+                    out[Y, X, 3] = 255
+    return Image.fromarray(out)
+
+
+def end_flat_wings(eid, h=9):
+    """蝙蝠翅膀张平趴着：走路（飞）第 0 帧本来就是张翅，整只压到 h 高。"""
+    im, feet = walk0(eid)
+    a = np.asarray(im)
+    y0, y1, x0, x1 = _content(a)
+    sub = _resize(a[y0:y1 + 1, x0:x1 + 1], (x1 - x0 + 1) * 1.05, h)
+    return Image.fromarray(_put_ground(a.shape, sub, feet, (x0 + x1) / 2))
+
+
+def end_side(eid, h=None, cw=True):
+    """侧躺：整只转 90°（顺时针 = 背朝右、腿朝左伸、头着地），缩到 h 高（默认 = 第 1 种尸体高 − 2），底边贴地面线。"""
+    im, feet = walk0(eid)
+    a = np.asarray(im)
+    y0, y1, x0, x1 = _content(a)
+    sub = np.rot90(a[y0:y1 + 1, x0:x1 + 1], -1 if cw else 1)
+    if h is None:
+        h = corpse_h1(eid) - 2
+    k = min(1.0, h / sub.shape[0])
+    sub = _resize(sub, sub.shape[1] * max(k, 0.8), sub.shape[0] * k)
+    return Image.fromarray(_put_ground(a.shape, sub, feet, (x0 + x1) / 2))
+
+
+def end_split(eid, frac=0.42, hk=0.62):
+    """拆成两截：上面 frac 那块（背上的机关）掉下来躺在身后（左边）地上，下面的身子拍扁、往前挪一点趴着。"""
+    im, feet = walk0(eid)
+    a = np.asarray(im)
+    y0, y1, x0, x1 = _content(a)
+    cut = int(y0 + (y1 - y0) * frac)
+    top = a[y0:cut, x0:x1 + 1]
+    bot = a[cut:y1 + 1, x0:x1 + 1]
+    bot = bot[np.where(bot[..., 3].any(1))[0].min():]
+    bot = _resize(bot, bot.shape[1], (y1 - y0 + 1) * hk * 0.75)
+    out = _put_ground(a.shape, bot, feet, (x0 + x1) / 2 + 4)
+    tx = np.where(top[..., 3].any(0))[0]
+    ty = np.where(top[..., 3].any(1))[0]
+    top = top[ty.min():ty.max() + 1, tx.min():tx.max() + 1]
+    top = np.rot90(top, -1) if top.shape[0] > top.shape[1] * 1.3 else top
+    _, _, ox0, ox1 = _content(out)
+    piece = _put_ground(a.shape, top, feet, max(top.shape[1] / 2, ox0 - top.shape[1] / 2 + 5))   # 掉在身后（左边）地上
+    m = (piece[..., 3] > 0) & (out[..., 3] == 0)
+    out[m] = piece[m]
+    return Image.fromarray(out)
+
+
+def start_crouch(eid, hk=0.8):
+    """中招先缩一下：走路第 0 帧压到 hk 高、略宽，脚底不动。"""
+    im, feet = walk0(eid)
+    a = np.asarray(im)
+    y0, y1, x0, x1 = _content(a)
+    sub = _resize(a[y0:y1 + 1, x0:x1 + 1], (x1 - x0 + 1) * 1.06, (y1 - y0 + 1) * hk)
+    return Image.fromarray(_put_ground(a.shape, sub, feet, (x0 + x1) / 2))
+
+
+START_N = {'crouch': start_crouch}
+
+
+ENDS_N = {'side': end_side, 'split': end_split, 'belly_up': end_belly_up, 'flip': end_flip, 'flip_boar': lambda e: end_flip(e, 0.68),
+          'pancake': end_pancake, 'pancake_boar': lambda e: end_pancake(e, 0.55, 1.1),
+          'pancake_crack': lambda e: end_pancake(e, 0.6, 1.12, crack=True), 'ball': end_ball, 'mirror1': end_mirror1,
+          'armor_off': end_armor_off, 'barrel_burst': end_barrel_burst, 'flat_wings': end_flat_wings}
+
+
+def gen_interp_n(eid, n, seed=None):
+    cfg = ENEMIES[eid]
+    cid = char_id(cfg)
+    v = vcfg(eid, n)
+    start, _ = walk0(eid)
+    end = ENDS_N[v['end']](eid)
+    d = store_dir(cfg) / f'death_interp{n}'
+    d.mkdir(parents=True, exist_ok=True)
+    start.save(d / 'start.png')
+    end.save(d / 'end.png')
+    seed = seed if seed is not None else 8500 + n
+    r = P.animate(cid, note=f'死亡动画第 {n} 种（起止帧插值）：{eid}', mode='v3', frame_count=8, action_description=vwhat(eid, n),
+                  directions=[cfg['dir']], animation_name=f'deathi{n} {cfg["dir"]}', custom_start_frame=KS.b64(start),
+                  end_frame=KS.b64(end), keep_first_frame=False, target_palette=PAL.target_palette('enemy'), seed=seed)
+    done = P.wait_jobs(r.get('background_job_ids') or [])
+    bad = [j for j, v_ in done.items() if v_.get('status') != 'completed']
+    for j in bad:
+        print('失败', eid, json.dumps(done[j].get('last_response'), ensure_ascii=False)[:300])
+    P.fetch_character(cid, store_dir(cfg))
+    return {'deathi_n': eid, 'n': n, 'failed_jobs': len(bad)}
+
+
+def _variant_raw(eid, n):
+    v = vcfg(eid, n)
+    if v['m'] == 'skel':
+        frames, cell, base = skel_frames(eid, n)
+        return frames[:-1] + [frames[-2]], cell, base       # 最后两帧一模一样：躺着不动
+    if v['m'] == 'interp':
+        return placed(eid, f'deathi{n}')                     # keep_first_frame=False：8 帧全是生成的
+    frames, cell, base = placed(eid, f'death{n}')
+    return frames[1:], cell, base                            # v3 第 0 帧是起始姿势（站着），不要
+
+
+def _cx(f):
+    xs = np.where(f[..., 3].any(0))[0]
+    return (xs.min() + xs.max()) / 2 if len(xs) else None
+
+
+def variant_frames(eid, n):
+    """第 0 帧（中招）和走路第 0 帧横向对齐：差 2 格以上就整段一起挪（脚底线不动）。"""
+    frames, cell, base = _variant_raw(eid, n)
+    walk, _, _ = placed(eid, ENEMIES[eid]['walk'])
+    dx = int(round(_cx(walk[0]) - _cx(frames[0])))
+    if abs(dx) >= 2:
+        out = []
+        for f in frames:
+            g = np.zeros_like(f)
+            if dx > 0:
+                g[:, dx:] = f[:, :-dx]
+            else:
+                g[:, :dx] = f[:, -dx:]
+            out.append(g)
+        frames = out
+    SHIFT[(eid, n)] = dx
+    try:
+        lim = corpse_h1(eid)
+    except StopIteration:
+        lim = None
+    if lim:
+        frames = [f.copy() for f in frames]
+        for i in range(len(frames) - 1, 0, -1):
+            ys = np.where(frames[i][..., 3].any(1))[0]
+            h = int(ys.max() - ys.min() + 1)
+            if h <= lim or h > lim * 1.4:
+                break
+            sub = frames[i][ys.min():ys.max() + 1]
+            sub = np.asarray(Image.fromarray(sub).resize((sub.shape[1], lim), Image.NEAREST))
+            g = np.zeros_like(frames[i])
+            g[ys.max() - lim + 1:ys.max() + 1] = sub
+            frames[i] = g
+            FLAT.setdefault((eid, n), []).append((i, h, lim))
+    return frames, cell, base
+
+
+FLAT = {}
+
+
+SHIFT = {}
+
+
+LAND = {}   # (编号, n) -> 手动指定砸地帧（自动判断不对时）
+
+
+def land_of(frames, base, hs):
+    """砸地帧：从第 1 帧起，第一帧「脚底到地面线、高度已经接近尸体」的；找不到就倒数第二帧。"""
+    end_h = hs[-1]
+    for i in range(1, len(frames) - 1):
+        ys = np.where(frames[i][..., 3].any(1))[0]
+        if len(ys) and ys.max() >= base - 2 and hs[i] <= end_h * 1.15 + 1:
+            return i
+    return len(frames) - 2
+
+
+def corpse_h1(eid):
+    """第 1 种的尸体高（最后一帧）。"""
+    e = manifest_entry(eid + '_death')
+    a = np.asarray(Image.open(ROOT / 'public' / 'assets' / e['path']).convert('RGBA'))
+    c = e['frameWidth']
+    f = a[:, (e['frames'] - 1) * c:e['frames'] * c]
+    ys = np.where(f[..., 3].any(1))[0]
+    return int(ys.max() - ys.min() + 1)
+
+
+def corpses_sheet(eid, ns=(1, 2, 3, 4, 5)):
+    """五种尸体并排：上一行游戏大小（2 倍，贴实机地面，单数个左右翻），下一行 4 倍放大。"""
+    from PIL import ImageDraw
+    shot = Image.open(ROOT / 'docs' / '调研' / 'research_notes' / 'Shift Knight 开发学习调研' / '现状截图' / '04_120s.png').convert('RGBA')
+    shot = shot.resize((640, 360), Image.NEAREST)
+    m = {a['id']: a for a in json.loads((ROOT / 'public' / 'assets' / 'manifest.art.json').read_text(encoding='utf-8'))['assets']}
+    corpses = []
+    for n in ns:
+        e = m.get(eid + ('_death' if n == 1 else f'_death{n}'))
+        if not e:
+            continue
+        a = np.asarray(Image.open(ROOT / 'public' / 'assets' / e['path']).convert('RGBA'))
+        c = e['frameWidth']
+        corpses.append((n, a[:, (e['frames'] - 1) * c:e['frames'] * c], e))
+    c = corpses[0][1].shape[0]
+    gap = int(c * 0.8)
+    W = gap * (len(corpses) + 1)
+    ground = shot.crop((40, 120, 40 + W, 120 + c)).copy()
+    for i, (n, f, e) in enumerate(corpses):
+        ff = f[:, ::-1] if i % 2 else f
+        ground.alpha_composite(Image.fromarray(ff), (int(gap * (i + 0.6) - c / 2), 0))
+    g2 = ground.resize((W * 2, c * 2), Image.NEAREST)                               # 640×360 上 1:1 = 游戏大小，再 ×2 看（同自检图）
+    S_ = 4 if c <= 56 else 3
+    zoom = []
+    for n, f, e in corpses:
+        bg = Image.new('RGBA', (c, c), (58, 54, 50, 255))
+        bg.alpha_composite(Image.fromarray(f))
+        zoom.append((n, bg.resize((c * S_, c * S_), Image.NEAREST).convert('RGB')))
+    Wz = sum(z.width + 6 for _, z in zoom)
+    out = Image.new('RGB', (max(g2.width, Wz), g2.height + zoom[0][1].height + 34), (20, 20, 20))
+    out.paste(g2.convert('RGB'), (0, 0))
+    d = ImageDraw.Draw(out)
+    x = 0
+    for n, z in zoom:
+        out.paste(z, (x, g2.height + 30))
+        d.text((x + 2, g2.height + 16), f'{n}', fill=(255, 220, 120))
+        x += z.width + 6
+    REVIEW.mkdir(parents=True, exist_ok=True)
+    out.save(REVIEW / f'{eid}_五种尸体.png')
+    return REVIEW / f'{eid}_五种尸体.png'
+
+
+
+# ───────────────────────── 排队提交（PixelLab 同时最多 8 个任务；满了返回 429，等手上的好一个再交） ─────────────────────────
+def _save_skel(eid, n, j):
+    import base64
+    import io
+    d = skel_dir(eid, n)
+    for f_ in d.glob('[0-9][0-9].png'):
+        f_.unlink()
+    imgs = (j.get('last_response') or {}).get('images') or []
+    for i, im in enumerate(imgs[:7]):
+        data = im.get('base64') if isinstance(im, dict) else im
+        Image.open(io.BytesIO(base64.b64decode(data))).save(d / f'{i:02d}.png')
+    return len(imgs)
+
+
+def _submit(eid, n, seed=None):
+    """交一个任务，返回 (任务号, 类型)。"""
+    cfg = ENEMIES[eid]
+    v = vcfg(eid, n)
+    if v['m'] == 'skel':
+        M, C, poses = skel_poses_n(eid, n)
+        info = json.loads((store_dir(cfg) / 'character.json').read_text(encoding='utf-8'))
+        desc = (info.get('prompt') or '') + ' Dying, collapsing onto the ground. Crisp pixel art, no motion blur, no blood.'
+        body_ = {'description': desc[:1900], 'action': 'death', 'direction': 'east', 'view': 'low top-down',
+                 'first_frame': KS.b64(Image.open(skel_dir(eid) / 'mother80.png')), 'first_frame_keypoints': kp_frac_c(M, C),
+                 'keypoints': [kp_frac_c(pz, C) for pz in poses], 'template_id': 'mannequin', 'seed': (seed or 8400) + n,
+                 'no_background': True}
+        r = P.call('POST', '/animate-with-skeleton-v3', body_, timeout=300)
+        P.log_usage('/animate-with-skeleton-v3', {'enemy': eid, 'n': n, 'frames': len(poses)}, r, f'死亡动画第 {n} 种（骨架）{eid}')
+        return r['background_job_id'], 'skel'
+    kw = dict(seed=seed + n) if seed is not None else {}
+    if v['m'] == 'interp':
+        start = START_N[v['start']](eid) if 'start' in v else walk0(eid)[0]
+        end = ENDS_N[v['end']](eid)
+        d = store_dir(cfg) / f'death_interp{n}'
+        d.mkdir(parents=True, exist_ok=True)
+        start.save(d / 'start.png')
+        end.save(d / 'end.png')
+        kw = dict(seed=seed + n if seed is not None else 8500 + n, custom_start_frame=KS.b64(start), end_frame=KS.b64(end),
+                  keep_first_frame=False)
+        name = f'deathi{n} {cfg["dir"]}'
+    else:
+        name = f'death{n} {cfg["dir"]}'
+    r = P.animate(char_id(cfg), note=f'死亡动画第 {n} 种：{eid}', mode='v3', frame_count=8, action_description=vwhat(eid, n),
+                  directions=[cfg['dir']], animation_name=name, target_palette=PAL.target_palette('enemy'), **kw)
+    return (r.get('background_job_ids') or [None])[0], v['m']
+
+
+def run_queue(items, seed=None, also_fetch=()):
+    import time
+    pending = list(items)
+    active = {}
+    touched = set(also_fetch)
+    out = []
+    while pending or active:
+        while pending:
+            eid, n = pending[0]
+            try:
+                jid, kind = _submit(eid, n, seed)
+            except P.ApiError as e:
+                if e.code == 429 and active:
+                    break
+                if e.code == 429:
+                    time.sleep(15)
+                    continue
+                raise
+            pending.pop(0)
+            active[jid] = (eid, n, kind)
+            print(f'  交了 {eid} 第 {n} 种（{kind}），在跑 {len(active)}，还剩 {len(pending)}', flush=True)
+        time.sleep(6)
+        for j in list(active):
+            r = P.call('GET', f'/background-jobs/{j}')
+            if r.get('status') not in ('completed', 'failed'):
+                continue
+            eid, n, kind = active.pop(j)
+            if r.get('status') == 'failed':
+                print('  失败', eid, n, json.dumps(r.get('last_response'), ensure_ascii=False)[:300], flush=True)
+                out.append((eid, n, 'failed'))
+                continue
+            if kind == 'skel':
+                _save_skel(eid, n, r)
+            else:
+                touched.add(eid)
+            out.append((eid, n, 'ok'))
+            print(f'  好了 {eid} 第 {n} 种（{kind}）', flush=True)
+    for eid in sorted(touched):
+        P.fetch_character(char_id(ENEMIES[eid]), store_dir(ENEMIES[eid]))
+        print('  下载了', eid, flush=True)
+    return {'queue': [f'{e}:{n}:{st}' for e, n, st in out]}
 
 
 if __name__ == '__main__':
@@ -554,6 +1335,57 @@ if __name__ == '__main__':
     elif a[0] == 'gen':
         for eid in a[1:]:
             PR.step(f'death_{eid}', 4, lambda s_, e_: gen(e_), eid)
+    elif a[0] == 'gen-n':                                     # gen-n <编号> 2,4   文字那几种一起出
+        eid, ns = a[1], [int(x) for x in a[2].split(',')]
+        seed = int(a[3]) if len(a) > 3 else None
+        PR.step(f'death_n_{eid}_{a[2]}', 2 * len(ns), lambda s_, e_: gen_text_n(e_, ns, seed), eid)
+    elif a[0] == 'skel-preview-n':                            # skel-preview-n <编号> 3
+        print(preview_poses_n(a[1], int(a[2])))
+    elif a[0] == 'skel-gen-n':                                # skel-gen-n <编号> 3 [seed]
+        eid, n = a[1], int(a[2])
+        PR.step(f'death_skel{n}_{eid}', 6, lambda s_, e_: gen_skel_n(e_, n, *( [int(a[3])] if len(a) > 3 else [])), eid)
+    elif a[0] == 'geni-n':                                    # geni-n <编号> 2 [seed]
+        eid, n = a[1], int(a[2])
+        PR.step(f'deathi{n}_{eid}', 6, lambda s_, e_: gen_interp_n(e_, n, *( [int(a[3])] if len(a) > 3 else [])), eid)
+    elif a[0] == 'end-preview-n':                             # end-preview-n <编号> flip,ball,...   （第一格 = 走路第 0 帧）
+        st_, feet_ = walk0(a[1])
+        ims = [st_] + [ENDS_N[k](a[1]) for k in a[2].split(',')]
+        tiles = []
+        for im_ in ims:
+            bg = Image.new('RGBA', im_.size, (58, 54, 50, 255))
+            bg.alpha_composite(im_)
+            z = bg.resize((im_.width * 4, im_.height * 4), Image.NEAREST).convert('RGB')
+            from PIL import ImageDraw
+            ImageDraw.Draw(z).line([(0, feet_ * 4 + 4), (z.width, feet_ * 4 + 4)], fill=(90, 200, 90))
+            tiles.append(z)
+        o = Image.new('RGB', (sum(t.width + 6 for t in tiles), tiles[0].height), (15, 15, 15))
+        x = 0
+        for t in tiles:
+            o.paste(t, (x, 0))
+            x += t.width + 6
+        REVIEW.mkdir(parents=True, exist_ok=True)
+        o.save(REVIEW / f'{a[1]}_结束帧.png')
+        print(REVIEW / f'{a[1]}_结束帧.png')
+    elif a[0] == 'queue':                                     # queue 编号:2,3 编号:4 ... [--seed=N] [--fetch=编号,编号]
+        items, fetch, seed = [], [], None
+        for x in a[1:]:
+            if x.startswith('--seed='):
+                seed = int(x.split('=', 1)[1])
+            elif x.startswith('--fetch='):
+                fetch = x.split('=', 1)[1].split(',')
+            else:
+                e_, ns_ = x.split(':')
+                items += [(e_, int(k)) for k in ns_.split(',')]
+        PR.step(f'death_queue_{len(items)}', 4 * len(items) + 1, lambda s_: run_queue(items, seed, fetch))
+    elif a[0] == 'export-n':                                  # export-n <编号> 2,3,4,5 [--manifest]
+        eid, ns = a[1], [int(x) for x in a[2].split(',')]
+        h1 = corpse_h1(eid)
+        for n in ns:
+            fr, gl, wf, hs, wh = export(eid, manifest='--manifest' in a, n=n)
+            ld = LAND[(eid, n)] if (eid, n) in LAND else land_of(fr, int(round(manifest_entry(eid)['origin'][1] * fr[0].shape[0])), hs)
+            flag = '' if hs[-1] <= h1 else f'  ← 比第 1 种（{h1}）高'
+            print(eid, n, '高', hs, '尸体', hs[-1], '第 1 种', h1, 'land', ld, review(eid, fr, wf, hs, wh, n, ld), flag)
+        print(corpses_sheet(eid))
     elif a[0] == 'export':
         for x in a[1:]:
             if x.startswith('--use3d='):

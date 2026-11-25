@@ -240,9 +240,9 @@ export class FeelDirector {
     this.stop.request(sec);
   }
 
-  slowmo(kind: 'eliteKill' | 'bossDeath'): void {
+  slowmo(kind: 'eliteKill' | 'bossDeath' | 'playerDeath'): void {
     const s = FEEL.slowmo[kind];
-    this.slowBy(s.factor, s.duration, kind === 'bossDeath');
+    this.slowBy(s.factor, s.duration, kind !== 'eliteKill');
   }
 
   /** 这一刀 / 这一炸杀了几只：够数就给一档慢镜头（FEEL.slowmo.massKill）。返回给没给 */

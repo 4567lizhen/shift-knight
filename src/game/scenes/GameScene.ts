@@ -307,6 +307,8 @@ export class GameScene extends Phaser.Scene {
   private fxSeed = 0;
   /** 导弹冲刺还剩几秒；冲刺时每隔几帧往身后喷一股火 */
   private missileT = 0;
+  /** 骑士正在死（FEEL.playerDeath）：往前扑、打滚、咽气，播完才真正结束这一局 */
+  private dying: { t: number; x0: number; y0: number; dir: number; art: boolean; spin: number; breathed: boolean; oy: number } | null = null;
   private missileJetT = 0;
   private breakProps!: BreakProps;
   /** 爆炸的闪光：亮一下就灭 */
@@ -371,6 +373,7 @@ export class GameScene extends Phaser.Scene {
     this.overheats = 0;
     this.attackT = 0;
     this.ended = false;
+    this.dying = null;
     this.bossSpawned = false;
     this.winning = false;
     this.pendingLevels = 0;
@@ -523,17 +526,18 @@ export class GameScene extends Phaser.Scene {
     const dt = this.feel.frame(realDt);
     this.elapsed += dt;
 
-    this.updateKnight(dt);
+    if (this.dying) this.updateDying(dt);
+    else this.updateKnight(dt);
     this.updateAcid(dt);
     if (this.ended) return;
     this.rebuildGrid();
     this.updateEnemies(dt);
     if (this.boss) this.updateBoss(dt);
-    this.updateAttack(dt);
+    if (!this.dying) this.updateAttack(dt);
     this.breakProps.update(dt, this.elapsed, this.kx, this.ky);
     this.updateHazards(dt);
     this.updateGears(dt);
-    this.updateOrbs(dt);
+    if (!this.dying) this.updateOrbs(dt);
     this.updateSpawning(dt);
     this.combo.update(dt);
     this.maxCombo = Math.max(this.maxCombo, this.combo.count);
@@ -542,8 +546,8 @@ export class GameScene extends Phaser.Scene {
     const fell = this.deaths.update(dt, this.realDt, this.realDt * this.feel.slowFactor);
     this.playFallSfx(fell);
     for (const p of fell.dust) this.landDust(p.x, p.y, p.r, p.dir);
-    this.flameLight = this.flames.update(dt, this.knight.x, this.knight.y, this.heading, this.drive.gear, this.drive.locked, this.holdForFlames());
-    this.trailFx.update(this.elapsed, this.skatePos(), this.drive.gear, !this.drive.locked);
+    this.flameLight = this.flames.update(dt, this.knight.x, this.knight.y, this.heading, this.drive.gear, this.drive.locked || !!this.dying, this.dying ? 0 : this.holdForFlames());
+    this.trailFx.update(this.elapsed, this.skatePos(), this.drive.gear, !this.drive.locked && !this.dying);
     this.trailFx.draw(this.elapsed, this.drive.gear);
     this.updateBody(dt);
     this.feel.motion(dt, this.knight, this.drive.gear, this.heading, this.heatColor());
@@ -1113,7 +1117,7 @@ export class GameScene extends Phaser.Scene {
     this.deathWave = null;
     if (!DEBUG.god && !this.winning) {
       this.hp -= this.stats.maxHp * OVERHEAT.selfDamageFrac * this.stats.selfDamageMul;
-      if (this.hp <= 0) this.endRun(false);
+      if (this.hp <= 0) this.die();
     }
     if (this.stats.burnZone) this.addBurn(this.kx, this.ky, radius * OVERHEAT.burnRadiusFrac, OVERHEAT.burnSec, OVERHEAT.burnDps);
     this.overheatFx(radius);
@@ -1135,8 +1139,71 @@ export class GameScene extends Phaser.Scene {
     this.announce('OVERHEAT!', COLORS.heat1, 48);
   }
 
+  /** 生命归零：先播倒下（往前扑、打滚、咽气），播完再弹结算（FEEL.playerDeath） */
+  private die(): void {
+    if (this.dying || this.ended || this.winning) return;
+    const P = FEEL.playerDeath;
+    this.controls.enabled = false;
+    this.missileT = 0;
+    this.pendingHits.length = 0;
+    this.audio.stopLoops();
+    this.audio.sfx(this.audio.has('sfx_player_down') ? 'sfx_player_down' : 'sfx_player_hurt');
+    this.feel.slowmo('playerDeath');
+    this.feel.bigTrauma(P.trauma);
+    // 有美术的倒地图就播图（朝向同骑士现在的朝向），没有就按 90° 一格格翻
+    const dirName = this.knightFacing !== null ? KNIGHT_DIRS.names[this.knightFacing] : null;
+    const tex = dirName ? `knight_px_death_${dirName}` : '';
+    const art = !!dirName && this.textures.exists(tex) && this.anims.exists(`${tex}:loop`);
+    if (art) {
+      this.knight.anims.stop();
+      this.knight.setTexture(tex, 0).setOrigin(...originOf(tex));
+      this.knight.play({ key: `${tex}:loop`, repeat: 0 });
+    } else {
+      // 绕身体中间翻：锚点从脚底挪到中间，位置跟着补
+      this.knight.anims.stop();
+      const oy = this.knight.originY;
+      this.knight.setOrigin(0.5, 0.5);
+      this.dying = null;
+      this.knight.setData('deathOy', (oy - 0.5) * this.knight.displayHeight);
+    }
+    this.dying = {
+      t: 0, x0: this.kx, y0: this.ky, dir: this.heading, art, spin: Math.cos(this.heading) >= 0 ? 1 : -1, breathed: false,
+      oy: art ? 0 : (this.knight.getData('deathOy') as number) ?? 0,
+    };
+  }
+
+  /** 倒下那一段：往前扑、滑一段停住，打滚（没图时 90° 一格格翻），咽气，最后弹结算 */
+  private updateDying(dt: number): void {
+    const D = this.dying!;
+    const P = FEEL.playerDeath;
+    D.t += dt;
+    const k = Math.min(1, D.t / P.slideSec);
+    const dist = P.slidePx * (1 - (1 - k) * (1 - k));
+    const c = clampToCircle(D.x0 + Math.cos(D.dir) * dist, D.y0 + Math.sin(D.dir) * dist, PLAYER.radius, WORLD.cx, WORLD.cy, ARENA.radius);
+    this.kx = c.x;
+    this.ky = c.y;
+    if (!D.art) {
+      // 一格 90°：滚 rolls 圈，停在侧躺（再多翻一格）
+      const quarters = Math.min(P.rolls * 4 + 1, Math.floor((D.t / P.rollSec) * (P.rolls * 4 + 1)));
+      this.knight.setAngle(D.spin * quarters * 90);
+    }
+    this.knight.setPosition(snap(this.kx), snap(this.ky - D.oy)).setDepth(ysort(this.ky));
+    this.flamesBehind.setDepth(this.knight.depth - 2e-4);
+    this.underLayer.setDepth(this.knight.depth - 3e-4);
+    this.knight.setAlpha(1);
+    if (!D.breathed && D.t >= P.breathAt) {
+      // 咽气：背包冒最后一口烟，引擎熄火，身体暗下去
+      D.breathed = true;
+      const core = this.corePos();
+      this.feel.steam(core.x, core.y, P.puff, 10);
+      this.audio.sfx(this.audio.has('sfx_player_last_breath') ? 'sfx_player_last_breath' : 'sfx_downshift');
+      this.knight.setTint(P.tint);
+    }
+    if (D.t >= P.endAt) this.endRun(false);
+  }
+
   private damageKnight(amount: number): void {
-    if (this.iframes > 0 || this.missileT > 0 || this.ended || this.winning || DEBUG.god) return;
+    if (this.iframes > 0 || this.missileT > 0 || this.ended || this.dying || this.winning || DEBUG.god) return;
     this.hp -= amount;
     // 挨打：连击清零（2026-11-25 Jacky：「玩家受到伤害之后连击数清零」；过热炸到自己不算）
     this.combo.reset();
@@ -1145,7 +1212,7 @@ export class GameScene extends Phaser.Scene {
     this.feel.hitstop('playerHurt', true);
     this.flash(60, 255, 60, 60);
     this.audio.sfx('sfx_player_hurt');
-    if (this.hp <= 0) this.endRun(false);
+    if (this.hp <= 0) this.die();
   }
 
   // ———————————————————————————— 敌人 ————————————————————————————
@@ -1907,10 +1974,10 @@ export class GameScene extends Phaser.Scene {
         this.feel.bleed(this.kx, this.ky - 4, -Math.PI / 2 - Math.cos(this.heading) * 0.4, L.wade.splash, COLORS.toxic, 60);
       }
       this.knight.setTint(Math.floor(this.elapsed * L.tintHz * 2) % 2 === 0 ? L.tint : 0xffffff);
-      if (!DEBUG.god) {
+      if (!DEBUG.god && !this.dying) {
         this.hp -= r.damage;
         this.combo.reset();
-        if (this.hp <= 0) this.endRun(false);
+        if (this.hp <= 0) this.die();
       }
     } else if (r.damage === 0 && this.knight.isTinted) {
       this.knight.clearTint();
@@ -2075,7 +2142,7 @@ export class GameScene extends Phaser.Scene {
   // ———————————————————————————— 升级 ————————————————————————————
 
   private openLevelUp(): void {
-    if (this.pendingLevels <= 0 || this.ended || this.winning) return;
+    if (this.pendingLevels <= 0 || this.ended || this.dying || this.winning) return;
     const choices = this.book.roll(this.rng);
     if (choices.length === 0) {
       this.pendingLevels = 0;

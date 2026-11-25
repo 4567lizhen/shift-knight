@@ -61,6 +61,25 @@ export const FEEL = {
     /** 普通命中 / 击杀卡帧的冷却。实测 0.15 时割草约 1/3 的帧在卡，太碎，改 0.4 */
     cooldown: 0.4,
   },
+  /**
+   * 骑士死的那一段（2026-11-25 Jacky：「玩家在死亡的时候游戏不会立刻显示结束，而是播放一段玩家朝着死亡时的方向摔倒，
+   * 然后在地上打几个滚，最后彻底咽气儿的动画之后再蹦出玩家死亡游戏结束的界面」）。秒都是世界时间（开头有一段慢镜头）。
+   * - 顺着死的那一刻的行进方向往前扑、滑 slidePx 屏幕像素，slideSec 秒停住（先快后慢）；
+   * - 有美术的倒地图（knight_px_death_<朝向>）就播图；没有就用现在这张图按 90° 一格格翻 rolls 圈（像素不会被转花），最后侧躺；
+   * - breathAt 秒咽气：背包冒最后一口烟、引擎熄火的声音、身体变暗；endAt 秒弹结算。数都是假设
+   */
+  playerDeath: {
+    slidePx: 150,
+    slideSec: 0.9,
+    rolls: 2,
+    rollSec: 0.75,
+    breathAt: 1.25,
+    endAt: 2.3,
+    puff: 14,
+    tint: 0x555555,
+    trauma: 0.6,
+  },
+
   slowmo: {
     /**
      * 0.3 秒内杀够这么多只喊一声 MULTI KILL!，两次之间至少隔 multiKillCooldown 秒。
@@ -88,6 +107,7 @@ export const FEEL = {
     },
     eliteKill: { factor: 0.4, duration: 0.2 },
     bossDeath: { factor: 0.15, duration: 1.2 },
+    playerDeath: { factor: 0.35, duration: 1.1 },
     /** 后面这一段（占总时长）平滑加速回到正常，前面一直最慢 */
     returnFrac: 0.55,
     /** 两次慢动作之间至少隔这么久，免得玩家麻木；隔不够时只有更慢的一档能顶掉（BOSS 不受限） */

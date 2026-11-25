@@ -35,7 +35,7 @@ export class BootScene extends Phaser.Scene {
   private goNext(): void {
     finalizeAssets(this);
     const p = new URLSearchParams(window.location.search);
-    const debug = ['t', 'stress', 'god', 'gear5', 'seed', 'play'].some((k) => p.has(k));
+    const debug = ['t', 'stress', 'god', 'gear5', 'seed', 'play', 'view'].some((k) => p.has(k));
     // ?map：直接开一局走地图的（跳过主菜单）
     if (p.has('map')) {
       newRun(Number(p.get('map')) || Date.now());

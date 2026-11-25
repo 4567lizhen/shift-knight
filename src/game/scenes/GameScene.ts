@@ -175,6 +175,8 @@ const DEBUG = {
   stress: Number(params.get('stress') ?? 0),
   god: params.has('god'),
   gear5: params.has('gear5'),
+  /** ?view：静态地图观察器（开发者视角看整个场地：不刷怪、不打光、骑士藏起来；滚轮缩放、拖拽 / WASD 平移、R 复位、G 网格） */
+  view: params.has('view'),
 };
 
 const MAX_ENEMY_R = BOSS.radius;
@@ -334,8 +336,10 @@ export class GameScene extends Phaser.Scene {
   private tracers: { x0: number; y0: number; x1: number; y1: number; t: number }[] = [];
   /** 连锁斩击进行中（过热斩击 3 级） */
   private chain: { phase: 'hop' | 'pause'; t: number; fromX: number; fromY: number; target: Enemy; dir: number; hops: number; hit: Set<Enemy> } | null = null;
-  /** 身前的连锁指示区里现在有没有能砍的（画指示区用） */
+  /** 身前的连锁指示区里现在有没有能砍的（画指示区用）；连锁冷却还剩几秒、充满后闪的计时（真实秒） */
   private chainReady = false;
+  private chainCd = 0;
+  private chainBlinkT = 0;
   /** 升档斩击（过热斩击 1 级）还冲几秒 */
   private slashDashT = 0;
   /** 磁力炸弹（火箭冲刺 2 级）：这一刻掉的零件炸完要飞回来、能回血 */
@@ -420,6 +424,8 @@ export class GameScene extends Phaser.Scene {
     this.zeroCharging = false;
     this.tracers = [];
     this.chain = null;
+    this.chainCd = 0;
+    this.chainBlinkT = 0;
     this.slashDashT = 0;
     this.magnetDrops = false;
     this.recalls = [];
@@ -511,7 +517,7 @@ export class GameScene extends Phaser.Scene {
 
     this.fxG = this.add.graphics().setDepth(20);
     this.fxLayer = new PixelLayer(this, this.fxG, 20);
-    this.lighting = LIGHTING.enabled ? new Lighting(this) : null;
+    this.lighting = LIGHTING.enabled && !DEBUG.view ? new Lighting(this) : null;
     this.flames = new Flames(this, LIGHTING.depth + 1);
     // 火带：地面光照图之上、所有角色之下
     this.trailFx = new SkateTrailFx(this, DEPTH.actors - 0.005);
@@ -546,6 +552,10 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
+    if (DEBUG.view) {
+      this.setupViewer();
+      return;
+    }
     this.scene.stop('hud');
     this.scene.launch('hud');
     // 世界地图：开第一关；之后每关打完这个场景睡着，地图选好下一关再叫醒（带着节点）
@@ -567,6 +577,10 @@ export class GameScene extends Phaser.Scene {
   override update(_time: number, deltaMs: number): void {
     const realDt = Math.min(deltaMs / 1000, 1 / 20);
     this.realDt = realDt;
+    if (this.viewer) {
+      this.updateViewer(realDt);
+      return;
+    }
     this.controls.tick(realDt);
     if (this.ended) {
       // 结算后镜头和残留特效继续动（BOSS 死亡的慢动作要播完）
@@ -692,7 +706,18 @@ export class GameScene extends Phaser.Scene {
     else this.moveKnight(dt, gear);
     if (this.iframes > 0) this.iframes -= dt;
     if (this.stats.regenPerSec > 0) this.hp = Math.min(this.stats.maxHp, this.hp + this.stats.regenPerSec * dt);
+    // 连锁斩击的冷却（真实时间）：转满那一下点线闪几下
+    if (this.chainCd > 0) {
+      this.chainCd = Math.max(0, this.chainCd - this.realDt);
+      if (this.chainCd === 0) this.chainBlinkT = MODS.slash.readyBlinks * 2 * MODS.slash.blinkSec;
+    }
+    this.chainBlinkT = Math.max(0, this.chainBlinkT - this.realDt);
     this.placeKnight(dt);
+    // 连锁中：骑士画到压暗层和光照上面，在怪堆里一眼看得见
+    if (this.chain) {
+      this.knight.setDepth(21).setAlpha(1);
+      this.flamesBehind.setDepth(20.9);
+    }
   }
 
   private moveKnight(dt: number, gear: ReturnType<typeof gearSpec>): void {
@@ -1074,7 +1099,7 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     // 连锁斩击（过热斩击 3 级）：身前指示区里有怪、自己不在无敌帧里
-    const first = this.stats.slashLv >= 3 && this.iframes <= 0 && !this.drive.locked && this.drive.gear >= 1 ? this.chainFirst() : null;
+    const first = this.stats.slashLv >= 3 && this.chainCd <= 0 && this.iframes <= 0 && !this.drive.locked && this.drive.gear >= 1 ? this.chainFirst() : null;
     const shifted = this.drive.shiftUp();
     if (first) this.startChain(first);
     if (!shifted) return;
@@ -1264,6 +1289,78 @@ export class GameScene extends Phaser.Scene {
     this.announce('OVERHEAT!', COLORS.heat1, 48);
   }
 
+  // ———————————————————————————— 静态地图观察器（?view） ————————————————————————————
+
+  private viewer: { g: Phaser.GameObjects.Graphics; grid: boolean; drag: { x: number; y: number } | null; label: Phaser.GameObjects.Text } | null = null;
+
+  /** 开发者视角：整个场地一屏看完，不刷怪、不打光，骑士藏起来。滚轮缩放（以鼠标为中心）、拖拽或 WASD / 方向键平移、R 复位、G 网格和标注 */
+  private setupViewer(): void {
+    const cam = this.cameras.main;
+    this.knight.setVisible(false);
+    this.controls.enabled = false;
+    const fit = (): void => {
+      cam.setZoom(Math.min(cam.width, cam.height) / (ARENA.radius * 2 + 300));
+      cam.centerOn(WORLD.cx, WORLD.cy);
+    };
+    fit();
+    const g = this.add.graphics().setDepth(40);
+    const label = this.add.text(10, 10, '', { fontFamily: 'Consolas, monospace', fontSize: '13px', color: '#e6e1d8', backgroundColor: '#000000a0' }).setScrollFactor(0).setDepth(41);
+    // 跟着屏幕走的那些层（半分辨率的特效层、雾、暗角）只对正常镜头画得对，缩放后会错位成一块暗框：观察器里关掉
+    for (const o of this.children.list) {
+      const so = o as unknown as { scrollFactorX?: number; setVisible?: (v: boolean) => void };
+      if (o !== label && so.scrollFactorX === 0 && so.setVisible) so.setVisible(false);
+    }
+    // 说明文字放在一个不缩放的镜头上
+    const ui = this.cameras.add(0, 0, cam.width, cam.height);
+    ui.ignore(this.children.list.filter((o) => o !== label));
+    cam.ignore(label);
+    this.viewer = { g, grid: true, drag: null, label };
+    this.input.on('wheel', (p: Phaser.Input.Pointer, _o: unknown, _dx: number, dy: number) => {
+      const before = cam.getWorldPoint(p.x, p.y);
+      cam.setZoom(Phaser.Math.Clamp(cam.zoom * (dy > 0 ? 1 / 1.15 : 1.15), 0.05, 4));
+      const after = cam.getWorldPoint(p.x, p.y);
+      cam.scrollX += before.x - after.x;
+      cam.scrollY += before.y - after.y;
+    });
+    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => { this.viewer!.drag = { x: p.x, y: p.y }; });
+    this.input.on('pointerup', () => { this.viewer!.drag = null; });
+    this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
+      const v = this.viewer!;
+      if (!v.drag || !p.isDown) return;
+      cam.scrollX -= (p.x - v.drag.x) / cam.zoom;
+      cam.scrollY -= (p.y - v.drag.y) / cam.zoom;
+      v.drag = { x: p.x, y: p.y };
+    });
+    const kb = this.input.keyboard!;
+    kb.on('keydown-R', fit);
+    kb.on('keydown-G', () => { this.viewer!.grid = !this.viewer!.grid; });
+  }
+
+  private updateViewer(realDt: number): void {
+    const v = this.viewer!;
+    const cam = this.cameras.main;
+    const kb = this.input.keyboard!;
+    const k = (code: string): boolean => kb.addKey(code).isDown;
+    const sp = (900 * realDt) / cam.zoom;
+    if (k('A') || k('LEFT')) cam.scrollX -= sp;
+    if (k('D') || k('RIGHT')) cam.scrollX += sp;
+    if (k('W') || k('UP')) cam.scrollY -= sp;
+    if (k('S') || k('DOWN')) cam.scrollY += sp;
+    const g = v.g;
+    g.clear();
+    const p = cam.getWorldPoint(this.input.activePointer.x, this.input.activePointer.y);
+    v.label.setText(`VIEW  zoom ${cam.zoom.toFixed(2)}  mouse ${Math.round(p.x)}, ${Math.round(p.y)}  |  wheel zoom · drag/WASD pan · R reset · G grid`);
+    if (!v.grid) return;
+    const lw = 2 / cam.zoom;
+    // 场地圆、中心、每 500 一条网格线、出入口
+    g.lineStyle(lw, 0xffe6a0, 0.8).strokeCircle(WORLD.cx, WORLD.cy, ARENA.radius);
+    g.lineStyle(lw, 0xffffff, 0.12);
+    for (let x = WORLD.cx - ARENA.radius; x <= WORLD.cx + ARENA.radius; x += 500) g.lineBetween(x, WORLD.cy - ARENA.radius, x, WORLD.cy + ARENA.radius);
+    for (let y = WORLD.cy - ARENA.radius; y <= WORLD.cy + ARENA.radius; y += 500) g.lineBetween(WORLD.cx - ARENA.radius, y, WORLD.cx + ARENA.radius, y);
+    g.fillStyle(0xffe6a0, 1).fillCircle(WORLD.cx, WORLD.cy, 6 / cam.zoom);
+    for (const gt of this.gates) g.fillStyle(0x7cff4f, 1).fillCircle(gt.gate.x, gt.gate.y, 10 / cam.zoom);
+  }
+
   // ———————————————————————————— 关卡（世界地图） ————————————————————————————
 
   /**
@@ -1389,8 +1486,6 @@ export class GameScene extends Phaser.Scene {
     const RL = FEEL.overheatFx.ring;
     const seed = ++this.fxSeed;
     this.rasterFx.add({ x: this.kx, y: this.ky, layer: 'fx', holds: RL.look.frames, tones: RL.tones, realtime: true, build: (f) => ringRuns({ r: 700 / PIXEL.scale, seed }, f, RL.look) });
-    // 地上的零件全吸过来
-    for (const o of this.orbs) if (o.active) o.homing = 0.3 + Math.random() * 0.3;
   }
 
   private updateClearing(dt: number): void {
@@ -1478,6 +1573,18 @@ export class GameScene extends Phaser.Scene {
       this.zeroShotAcc -= 1;
       this.zeroShoot();
     }
+    // 扫完：直接挂到 afterGear 档冲出去
+    if (this.zeroFireT >= Z.fireSec) {
+      this.setBulletTime(false);
+      while (this.drive.gear < Z.afterGear && this.drive.shiftUp()) {
+        // 一档一档挂上去
+      }
+      this.zeroCharging = false;
+      this.boostT = SHIFT.upshiftBoostSec * 2;
+      this.upshiftFx(false);
+      this.feel.punch(this.heading + Math.PI, FEEL.punch.upshift);
+      this.audio.sfx('sfx_upshift', { detune: 120 });
+    }
   }
 
   private setBulletTime(on: boolean): void {
@@ -1503,7 +1610,8 @@ export class GameScene extends Phaser.Scene {
     const dir = Math.atan2(e.y - e.r * 0.5 - my, e.x - mx);
     const hx = e.x - Math.cos(dir) * e.r * 0.4;
     const hy = e.y - e.r * 0.5 - Math.sin(dir) * e.r * 0.4;
-    this.tracers.push({ x0: mx + Math.cos(dir) * 14, y0: my + Math.sin(dir) * 14, x1: hx, y1: hy, t: 0.05 });
+    // 4 档那种粗的突刺光，从枪口打到怪身上
+    this.slashAt(mx, my, dir, Math.hypot(hx - mx, hy - my) + 10, 0, Z.beamWidth, true, 3);
     this.feel.hitSparks(hx, hy, dir, true);
     this.feel.embers(mx + Math.cos(dir) * 14, my + Math.sin(dir) * 14, dir, 2);
     if (this.hitEnemy(e, gearSpec(Z.damageGear).attack.damage * this.stats.damageMul, dir, Z.knockback)) this.feel.punch(dir, FEEL.punch.kill1);
@@ -1535,6 +1643,8 @@ export class GameScene extends Phaser.Scene {
     this.slashDashT = 0;
     this.pendingHits.length = 0;
     this.announce('CHAIN SLASH!', COLORS.heat0, 34);
+    // 时停：骑士以外几乎停住
+    this.feel.bulletScale = MODS.slash.worldScale;
   }
 
   /** 连锁斩击：一跳一跳冲到下一只身上砍一刀（真实时间，卡帧不拖慢），砍完停一下放 360° 大斩。全程无敌 */
@@ -1581,6 +1691,8 @@ export class GameScene extends Phaser.Scene {
       }
     } else if (C.t >= S.pauseSec) {
       this.chain = null;
+      this.feel.bulletScale = this.bulletTime ? MODS.zero.bulletTime : 1;
+      this.chainCd = S.cooldownSec;
       this.chainFinisher();
       this.iframes = Math.max(this.iframes, 0.4);
     }
@@ -1700,7 +1812,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** 改造的画面：零档蓄力的收拢光圈、扫射曳光、连锁指示区、冲击波回收、子弹时间压暗 */
-  private drawMods(dt: number, rdt: number, g: Phaser.GameObjects.Graphics, floor: Phaser.GameObjects.Graphics): void {
+  private drawMods(dt: number, rdt: number, g: Phaser.GameObjects.Graphics): void {
     const S = PIXEL.scale;
     this.updateRecalls(dt, g);
     // 曳光：一格一格的直线，白芯黄边
@@ -1726,6 +1838,23 @@ export class GameScene extends Phaser.Scene {
       const runs = ringRuns({ r, seed: 7 + Math.floor(this.zeroHoldT * 12), squash: 0.8 }, k > 0.8 ? 0 : 1, RL.look);
       this.drawRuns(g, this.kx, this.ky - 14, runs, RL.tones);
     }
+    // 连锁斩击时停：整个画面压暗（骑士画在这层上面）
+    if (this.chain) {
+      const v = this.cameras.main.worldView;
+      g.fillStyle(0x07050a, MODS.slash.dim).fillRect(v.x, v.y, v.width, v.height);
+    }
+    // 零档：蓄力、扫射时以骑士为圆心画出射程（一圈点，画在光照上面，暗处也看得见）
+    if (this.zeroCharging || (this.zeroFireT >= 0 && this.zeroFireT < MODS.zero.fireSec)) {
+      const Z = MODS.zero;
+      const R = zeroRange(Z.range * this.stats.rangeMul, Math.max(0, this.zeroFireT), Z.fireSec, this.stats.zeroLv, Z.maxRangeMul);
+      const firing = this.zeroFireT >= 0;
+      const n = Math.max(24, Math.round((R * Math.PI * 2) / (S * 6)));
+      g.fillStyle(firing ? 0xffb040 : 0x8a5a30, firing ? 0.95 : 0.7);
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2 + (firing ? this.elapsed * 0.6 : 0);
+        g.fillRect(snap(this.kx + Math.cos(a) * R), snap(this.ky + Math.sin(a) * R * 0.8), S, S);
+      }
+    }
     // 子弹时间：画面压一层冷色
     if (this.bulletTime) {
       const v = this.cameras.main.worldView;
@@ -1735,19 +1864,24 @@ export class GameScene extends Phaser.Scene {
     this.chainReady = false;
     if (this.stats.slashLv >= 3 && !this.chain && !this.dying && !this.drive.locked && this.drive.gear >= 1) {
       const M = MODS.slash;
-      this.chainReady = this.iframes <= 0 && this.chainFirst() !== null;
-      const color = this.chainReady ? (Math.floor(this.elapsed * 8) % 2 ? 0xffe6a0 : 0xffb040) : 0x8a5a30;
+      const charged = this.chainCd <= 0;
+      this.chainReady = charged && this.iframes <= 0 && this.chainFirst() !== null;
       const R = M.zoneRange;
       const half = M.zoneHalfDeg * DEG;
-      floor.fillStyle(color, this.chainReady ? 0.9 : 0.45);
+      // 点线 = 冷却充能条：沿「左边 → 弧 → 右边」按冷却进度一格格亮起来；满了闪几下；里面有能砍的时候亮黄
+      const pts: [number, number][] = [];
+      for (let d = 40; d < R; d += S * 4) pts.push([this.heading - half, d]);
       const steps = Math.ceil((R * half * 2) / (S * 4));
-      for (let i = 0; i <= steps; i++) {
-        const a = this.heading - half + (2 * half * i) / steps;
-        floor.fillRect(snap(this.kx + Math.cos(a) * R), snap(this.ky + Math.sin(a) * R * 0.8), S, S);
-      }
-      for (const side of [-1, 1]) {
-        const a = this.heading + side * half;
-        for (let d = 40; d < R; d += S * 4) floor.fillRect(snap(this.kx + Math.cos(a) * d), snap(this.ky + Math.sin(a) * d * 0.8), S, S);
+      for (let i = 0; i <= steps; i++) pts.push([this.heading - half + (2 * half * i) / steps, R]);
+      for (let d = R - S * 4; d >= 40; d -= S * 4) pts.push([this.heading + half, d]);
+      const fill = charged ? pts.length : Math.floor(pts.length * (1 - this.chainCd / M.cooldownSec));
+      const blinking = this.chainBlinkT > 0 && Math.floor(this.chainBlinkT / M.blinkSec) % 2 === 0;
+      for (let i = 0; i < pts.length; i++) {
+        const [a, d] = pts[i];
+        const lit = i < fill;
+        const color = blinking ? 0xffffff : this.chainReady ? 0xffe6a0 : lit ? 0xe8a93a : 0x3a2a20;
+        g.fillStyle(color, lit || blinking ? 0.95 : 0.5);
+        g.fillRect(snap(this.kx + Math.cos(a) * d), snap(this.ky + Math.sin(a) * d * 0.8), S, S);
       }
     }
   }
@@ -2252,6 +2386,8 @@ export class GameScene extends Phaser.Scene {
       this.feel.slowmo('eliteKill');
     }
     if (this.feel.noteKill()) this.announce('MULTI KILL!', COLORS.comicYellow, 38);
+    // 关卡结束清场杀的不掉零件（2026-11-25 Jacky：清场「所有的这个钱都吸到我身上……就会疯狂的升级」）
+    if (this.clearing) return;
     // 掉能量：小于 5 拆成多颗小球，大于等于 5 掉一颗大球
     const big = e.energy >= 5;
     const count = big ? 1 : e.energy;
@@ -2995,7 +3131,7 @@ export class GameScene extends Phaser.Scene {
       const w = Math.max(4, e.r * AS.widthMul * (1 - Math.min(0.6, e.hop / 160)));
       gg.fillStyle(0x000000, AS.alpha).fillEllipse(snap(e.x), snap(e.y), snap(w * 2), snap(w * 0.7));
     }
-    this.drawMods(dt, this.realDt, g, this.floorG);
+    this.drawMods(dt, this.realDt, g);
     this.rasterFx.update(dt, this.realDt);
     this.rasterFx.draw({ fx: g, under: this.underG, floor: this.floorG, ground: gg });
 
@@ -3578,6 +3714,7 @@ export class GameScene extends Phaser.Scene {
     this.drops = [];
     this.splashes = [];
     const C = CEILING;
+    if (!C.enabled) return;
     const ids = [...ART.keys()].filter((id) => id.startsWith('ceil_px_') && this.textures.exists(id));
     if (ids.length === 0) return;
     const s = PIXEL.scale;

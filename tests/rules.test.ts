@@ -12,7 +12,7 @@ import { Rng } from '../src/rules/rng';
 import { TurnTracker } from '../src/rules/turning';
 import { slashFrameAt, slashRuns, slashTotalFrames, type SlashLook, type SlashSpec } from '../src/rules/slashRaster';
 import { Breakable, type BreakableSpec } from '../src/rules/breakables';
-import { corpseAlpha, deathDelay, launchAt, launchFor, shoveAt, shoveFor, slideAt } from '../src/rules/deaths';
+import { corpseAlpha, deathDelay, launchAt, launchFor, pickVariant, shoveAt, shoveFor, slideAt, variantId } from '../src/rules/deaths';
 import { craterGlowRuns, craterRuns, dustRuns, groundingRuns } from '../src/rules/groundMarks';
 import { DARK_TONE, blastRuns, emberPoints, emberRuns, frameAt, groundFireRuns, ringRuns, scorchRuns, totalHold, type BlastLook, type RingLook } from '../src/rules/burstRaster';
 import { CogTicker, Morph, arcFrame, chargeHeight, digitFrame, gearBars, heatLevel, litSegments } from '../src/rules/gauge';
@@ -1291,5 +1291,30 @@ describe('冲击波推开没炸死的', () => {
     expect(shoveAt(0, s)).toMatchObject({ d: 0, h: 0, stunned: false, done: false });
     expect(shoveAt(s.sec + 0.1, s)).toMatchObject({ d: s.dist, h: 0, stunned: true, done: false });
     expect(shoveAt(s.sec + s.stun, s)).toMatchObject({ d: s.dist, done: true });
+  });
+});
+
+describe('几种死法随机挑', () => {
+  it('图编号：第一种是原来那张，之后 _death2、_death3', () => {
+    expect(variantId('enemy_cog_rat', '_death', 0)).toBe('enemy_cog_rat_death');
+    expect(variantId('enemy_cog_rat_elite', '_death', 1)).toBe('enemy_cog_rat_elite_death2');
+    expect(variantId('enemy_cog_rat', '_death', 4)).toBe('enemy_cog_rat_death5');
+  });
+
+  it('只有一种就总是它；没挑过时每种都可能；之后不和上一次一样，其余每种都挑得到', () => {
+    expect(pickVariant(1, 0, 0.9)).toBe(0);
+    expect(new Set([0, 0.25, 0.5, 0.75, 0.99].map((r) => pickVariant(5, -1, r)))).toEqual(new Set([0, 1, 2, 3, 4]));
+    for (let last = 0; last < 5; last++) {
+      const got = new Set<number>();
+      for (let k = 0; k < 40; k++) {
+        const i = pickVariant(5, last, k / 40);
+        expect(i).not.toBe(last);
+        expect(i).toBeGreaterThanOrEqual(0);
+        expect(i).toBeLessThan(5);
+        got.add(i);
+      }
+      expect(got.size).toBe(4);
+    }
+    expect(pickVariant(5, 2, 0.999999)).toBe(4);
   });
 });

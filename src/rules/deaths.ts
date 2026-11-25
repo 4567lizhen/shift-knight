@@ -114,3 +114,19 @@ export function shoveAt(t: number, s: Shove): { d: number; h: number; stunned: b
   const k = Math.max(0, t / s.sec);
   return { d: s.dist * (1 - (1 - k) * (1 - k) * (1 - k)), h: s.hop * 4 * k * (1 - k), stunned: false, done: false };
 }
+
+/**
+ * 同一种怪有几种死法（2026-11-25 Jacky：「每个怪物至少有五种死亡姿态……所有怪物倒地姿势是一模一样的话，有点很奇怪的感觉」）。
+ * 第几种：随机挑，但不和这种怪上一次挑的一样（一片怪倒下时相邻两只不会总是同一个姿势）。rand 给 0–1；last = -1 表示还没挑过
+ */
+export function pickVariant(count: number, last: number, rand: number): number {
+  if (count <= 1) return 0;
+  if (last < 0 || last >= count) return Math.min(count - 1, Math.floor(rand * count));
+  const i = Math.min(count - 2, Math.floor(rand * (count - 1)));
+  return i >= last ? i + 1 : i;
+}
+
+/** 第 i 种死法的图编号：第 0 种 = <走路图编号>_death（原来那张），之后 _death2、_death3…… */
+export function variantId(base: string, suffix: string, i: number): string {
+  return i === 0 ? base + suffix : `${base}${suffix}${i + 1}`;
+}

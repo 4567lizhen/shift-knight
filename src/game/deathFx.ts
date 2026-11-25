@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { ENEMY_DEATH } from '../data/sprites';
 import { DEPTH, ENEMY_GLOW, LIGHTING, PIXEL } from '../data/pixel';
 import { ART } from './assets';
-import { corpseAlpha, launchAt, slideAt, type Launch } from '../rules/deaths';
+import { corpseAlpha, launchAt, pickVariant, slideAt, variantId, type Launch } from '../rules/deaths';
 import { ysort } from './lighting';
 
 interface Body {
@@ -32,7 +32,7 @@ interface Body {
 }
 
 export interface DeathSpawn {
-  /** 这只怪的走路图编号（含 _elite）；死亡图 = 它 + ENEMY_DEATH.suffix */
+  /** 这只怪的走路图编号（含 _elite）；死亡图 = 它 + ENEMY_DEATH.suffix（有几种死法就随机挑一种） */
   base: string;
   x: number;
   y: number;
@@ -57,10 +57,14 @@ export interface DeathSpawn {
  * 等冲击波推到 / 随机晚一两帧后播死亡图（<走路图编号>_death），前几帧顺着被打的方向滑一小段，播完停在最后一帧当尸体，
  * 留几秒后分几步消失。死亡精灵放在一个池子里，同时最多 maxBodies 只，满了就先收走最老的尸体。
  * 有 <编号>_death_glow 就同步播一层发光（眼睛、灯一闪一闪灭掉），画在光照上面。没有死亡图的怪返回 false，调用方照旧处理。
+ * 同一种怪有几种死法（_death、_death2 … ，ENEMY_DEATH.variants）：每死一只随机挑一种，不和这种怪上一只一样。
  */
 export class DeathFx {
   private bodies: Body[] = [];
   private pool: Body[] = [];
+  /** 每种怪有哪几张死亡图（第一次用到时查一次）、上一只用的第几种 */
+  private variants = new Map<string, string[]>();
+  private lastPick = new Map<string, number>();
 
   constructor(private readonly scene: Phaser.Scene) {}
 
@@ -69,12 +73,30 @@ export class DeathFx {
   }
 
   has(base: string): boolean {
-    return this.scene.textures.exists(base + ENEMY_DEATH.suffix);
+    return this.texturesFor(base).length > 0;
+  }
+
+  /** 这种怪有的死亡图（按 _death、_death2 … 的顺序，缺的跳过） */
+  private texturesFor(base: string): string[] {
+    let list = this.variants.get(base);
+    if (!list) {
+      list = [];
+      for (let i = 0; i < ENEMY_DEATH.variants; i++) {
+        const id = variantId(base, ENEMY_DEATH.suffix, i);
+        if (this.scene.textures.exists(id)) list.push(id);
+      }
+      this.variants.set(base, list);
+    }
+    return list;
   }
 
   spawn(o: DeathSpawn): boolean {
-    const tex = o.base + ENEMY_DEATH.suffix;
-    if (!this.scene.textures.exists(tex)) return false;
+    const list = this.texturesFor(o.base);
+    if (list.length === 0) return false;
+    // 死法是纯画面，用独立的随机数，不占玩法的固定种子序列
+    const pick = pickVariant(list.length, this.lastPick.get(o.base) ?? -1, Math.random());
+    this.lastPick.set(o.base, pick);
+    const tex = list[pick];
     // 满了：收走最老的尸体（还在倒的不收）
     if (this.bodies.length >= ENEMY_DEATH.maxBodies) {
       const i = this.bodies.findIndex((b) => b.done);

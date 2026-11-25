@@ -83,6 +83,8 @@ export const PICKUPS = {
  */
 export const ENEMY_DEATH = {
   suffix: '_death',
+  /** 每种怪最多找几种死法（<编号>_death、_death2 … _death5；缺的跳过，一张都没有就不播倒下动画） */
+  variants: 5,
   maxBodies: 220,
   flash: false,
   flashSec: 2 / 60,

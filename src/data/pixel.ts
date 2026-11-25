@@ -320,7 +320,11 @@ export const ACID_LOOK = {
    * 液面倒影：骑士的光在液面上映出一道竖着的光带（从脚下往下 length，越远越窄越淡、一行行轻轻晃），裁在液面里。
    * 离池子 near 以内才画。
    */
-  reflect: { near: 260, length: 150, width: 18, rowStep: 4, alpha: 0.55, wobble: 5 },
+  /**
+   * 2026-11-25 关掉（enabled: false）。Jacky：「为什么人物在水中的倒影会有这些橙色的横线在上面？」——这条光带是每 4 像素一条 2 像素高的橙线，
+   * 正好压在骑士的倒影（reflections.ts）上，看着像倒影被划花了。骑士的倒影本身保留。
+   */
+  reflect: { enabled: false, near: 260, length: 150, width: 18, rowStep: 4, alpha: 0.55, wobble: 5 },
   /** 液面上慢慢游走的反光短线（每摊几条） */
   shimmer: { count: 6, alpha: 0.35 },
 } as const;

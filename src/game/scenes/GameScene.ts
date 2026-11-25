@@ -1394,7 +1394,7 @@ export class GameScene extends Phaser.Scene {
       }
       // 骑士的光的倒影：从脚下往下一道竖光带，越远越窄越淡，一行行轻轻晃
       const R = L.reflect;
-      if (Math.abs(this.kx - p.x) < p.reach + R.near && this.ky < p.y + p.reach && this.ky + R.length > p.y - p.reach) {
+      if (R.enabled && Math.abs(this.kx - p.x) < p.reach + R.near && this.ky < p.y + p.reach && this.ky + R.length > p.y - p.reach) {
         for (let d = 0; d < R.length; d += R.rowStep) {
           const y = this.ky + 6 + d;
           const f = 1 - d / R.length;

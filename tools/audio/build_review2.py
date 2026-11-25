@@ -328,12 +328,12 @@ TEMPLATE = r"""<!doctype html>
   const oneShots = [];
   const groups = {};
   for (const s of SK.sfx) if (!s.hold) (groups[s.id] = groups[s.id] || []).push(s);  // 备选的不进游戏，连打和模拟里也不用
-  async function shot(id, when, detune = 0, gain = 1) {
+  async function shot(id, when, detune = 0, gain = 1, exact = false) {
     const vs = groups[id]; if (!vs) return;
     const v = vs[Math.floor(Math.random() * vs.length)];
     const buf = await sfxBuf(v.file);
     const s = ctx.createBufferSource(), g = ctx.createGain();
-    s.buffer = buf; s.detune.value = detune + (Math.random() * 2 - 1) * 85;
+    s.buffer = buf; s.detune.value = detune + (exact ? 0 : (Math.random() * 2 - 1) * 85);  // exact：不加随机音高
     g.gain.value = vol() * (SK.sfx_volume[id] ?? 0.6) * SFX_SETTING * MASTER * 1.6 * gain;
     s.connect(g).connect(ctx.destination); s.start(Math.max(when, ctx.currentTime)); oneShots.push(s);
     s.onended = () => { const i = oneShots.indexOf(s); if (i >= 0) oneShots.splice(i, 1); live(); };
@@ -511,6 +511,40 @@ TEMPLATE = r"""<!doctype html>
         for (let i = 0; i < 10; i++) shot('sfx_fall_small', t0 + 0.3 + i * 0.045, 0, smallGain());
         shot('sfx_fall_big', t0 + 0.3 + 0.2, 0, 0.8); });
       card.append(row); }
+    // 第八批（2026-11-25）：每组一两个「连起来听」的按钮。先后顺序和间隔都是我假设的，代码还没接。
+    const seq = (label, ids, fn) => { const row = el('div', {class: 'row'}); const b = el('button', {}, label);
+      b.onclick = async () => { await preload(ids); fn(ctx.currentTime + 0.05); live(); };
+      row.append(b); card.append(row); };
+    if (items.some(s => s.id === 'sfx_player_down'))
+      seq('整段：扑倒 → 滚三圈 → 咽气', ['sfx_player_down', 'sfx_player_roll', 'sfx_player_last_breath'], t0 => {
+        shot('sfx_player_down', t0); for (let i = 0; i < 3; i++) shot('sfx_player_roll', t0 + 0.4 + i * 0.3);
+        shot('sfx_player_last_breath', t0 + 1.45); });
+    if (items.some(s => s.id === 'sfx_knight_standup'))
+      seq('站起 → 起跑', ['sfx_knight_standup', 'sfx_knight_dash_off'], t0 => {
+        shot('sfx_knight_standup', t0); shot('sfx_knight_dash_off', t0 + 1.1); });
+    if (items.some(s => s.id === 'sfx_combo_tier'))
+      seq('五档依次响（每档升 2 个半音，升多少是我假设的）', ['sfx_combo_tier'], t0 => {
+        for (let i = 0; i < 5; i++) shot('sfx_combo_tier', t0 + i * 0.9, i * 200, 1, true); });
+    if (items.some(s => s.id === 'sfx_magnet_pull')) {
+      seq('吸零件 → 回血 12 下（间隔 60 ms）', ['sfx_magnet_pull', 'sfx_heal_tick'], t0 => {
+        shot('sfx_magnet_pull', t0); for (let i = 0; i < 12; i++) shot('sfx_heal_tick', t0 + 0.45 + i * 0.06, 0, 1, true); });
+      seq('回血 30 下（间隔 40 ms，最密）', ['sfx_heal_tick'], t0 => {
+        for (let i = 0; i < 30; i++) shot('sfx_heal_tick', t0 + i * 0.04, 0, 1, true); }); }
+    if (items.some(s => s.id === 'sfx_zero_shot')) {
+      const burst = (t, secs) => { for (let i = 0; i < secs * 8; i++) shot('sfx_zero_shot', t + i * 0.125); };
+      seq('挂零档 → 蓄力 2.5 秒 → 连射 2 秒', ['sfx_gear_zero', 'sfx_zero_charge', 'sfx_zero_shot'], t0 => {
+        shot('sfx_gear_zero', t0); shot('sfx_zero_charge', t0 + 0.5, 0, 1, true); burst(t0 + 3.0, 2); });
+      seq('连射 2 秒（每秒 8 发）', ['sfx_zero_shot'], t0 => burst(t0, 2));
+      seq('进子弹时间 → 连射 2 秒 → 退出', ['sfx_bullet_time_in', 'sfx_bullet_time_out', 'sfx_zero_shot'], t0 => {
+        shot('sfx_bullet_time_in', t0, 0, 1, true); burst(t0 + 0.9, 2); shot('sfx_bullet_time_out', t0 + 2.9, 0, 1, true); }); }
+    if (items.some(s => s.id === 'sfx_chain_slash'))
+      seq('冲刺斩 → 连锁 6 跳（间隔 100 ms）→ 收尾', ['sfx_dash_slash', 'sfx_chain_slash', 'sfx_chain_finisher'], t0 => {
+        shot('sfx_dash_slash', t0); for (let i = 0; i < 6; i++) shot('sfx_chain_slash', t0 + 0.45 + i * 0.1);
+        shot('sfx_chain_finisher', t0 + 0.45 + 0.6 + 0.05); });
+    if (items.some(s => s.id === 'sfx_map_hover'))
+      seq('悬停 5 下 → 选定 → 过关', ['sfx_map_hover', 'sfx_map_select', 'sfx_stage_clear'], t0 => {
+        for (let i = 0; i < 5; i++) shot('sfx_map_hover', t0 + i * 0.22); shot('sfx_map_select', t0 + 1.3);
+        shot('sfx_stage_clear', t0 + 2.0, 0, 1, true); });
     $('#sfx').append(card);
   }
   sync();
@@ -538,6 +572,7 @@ TEMPLATE = r"""<!doctype html>
     <li>音效和音乐的音量平衡没在游戏里听过。</li>
     <li>循环音（引擎、冷却）游戏代码还没接；过热警报代码现在是一次性播放，所以我做成了一次性的。</li>
     <li>档位表的嘎哒声要一直当背景响：连着听 15 秒烦不烦、叠在音乐上（先点上面的主战斗曲再点嘎哒的按钮）抢不抢戏，要你听。点火声很低调，和升档声叠在一起还听不听得出来，也要你听。</li>
+    <li>第八批（2026-11-25：玩家死亡、开场站起、连击升档、三种改造技能、世界地图，21 个编号）：一条都没人听过，游戏代码也还没接。我量了每条的起音、长度、音高走向（蓄力一路升、挂零档和进子弹时间一路降、退出一路升）、响度，和会连放的几个（枪声、连锁斩、回血）叠起来的样子。每组下面「连起来听」的按钮里，先后顺序和间隔是我假设的。地图氛围是三层拼的 12 秒循环，耳机里够不够「远」、小音箱上听不听得见，要你听。</li>
     <li>敌人倒地（2026-11-25 新增）：我只量了起音、频谱、响度，和照最密的放法叠 12 声以后的样子，没人听过。「一炮下去」那个按钮里，倒地声在击杀声之后 0.3 秒开始、每 45 ms 一声，是我假设的节奏，不等于游戏里的；垫在击杀声后面够不够低、成片倒下像不像，要你听。</li>
     <li>2026-11-25 新增的三组（零件拾取、可破坏物件、档位热量表）：我只量了音高、起音、频谱和响度，没人听过。小零件的三个变体量出来是同一个音（G6），连捡升调好不好听、升到顶刺不刺耳要你听。</li>
     <li>Safari 和 Firefox 下的循环没测。</li>

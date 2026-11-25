@@ -483,6 +483,396 @@ SFX = [
              "volume and damped quickly. Short, dry one-shot game sound. No engine, no steam, no bounce, no ringing "
              "tail, no lead-in, no reverb, no voice."},
 
+    # ---- 2026-11-25 主线第八批：玩家死亡、开场站起、连击升档、三种机械改造技能、世界地图（21 个编号）。
+    # 代码里这些编号还没接（主线在写），按主线的描述做。第一轮全部先标 hold（只进试听页），量过、挑好再放进游戏。
+    # -- 玩家死亡：扑倒 → 打几个滚 → 咽气
+    {"file": "player_down_1", "id": "sfx_player_down", "group": "玩家死亡", "what": "骑士扑倒 · 一身钢甲砸在石地上：重的一下 + 甲片哗啦散开",
+     # 这一条：一上来就到顶，42% 的能量在 150 Hz 以下（砸地的分量）、30% 在 1–4 kHz（甲片），约 190 ms 掉 20 dB。
+     # 它比大怪倒地（0.38 秒）只长一点，玩家自己倒下应该更大、更长：上面叠 player_down_2 的甲片声
+     # （只留 800 Hz 以上，低 6 dB），它前 160 ms 是一片钢板的哗啦，320 ms 处还有一下甲片落定。
+     "seconds": 0.8, "batch": 8, "head_db": -12, "max_ms": 650, "hold_ms": 420, "hp_hz": 55,
+     "layers": [{"raw": "player_down_2", "head_db": -30, "gain_db": -6, "hp_hz": 800}],
+     "text": "A knight in heavy steel plate armor slamming face-down onto a stone floor: one loud, heavy body slam with "
+             "a thick crash of armor plates, weighty in the low-mids, starting instantly at full volume, then a brief "
+             "settle of metal. Dry one-shot game sound. No grunt, no groan, no voice, no bounce, no reverb."},
+    {"file": "player_down_2", "id": "sfx_player_down", "group": "玩家死亡", "what": "（只当垫层用）整副铁甲的哗啦声",
+     # 85% 的能量在 1 kHz 以上、150 Hz 以下是 0：只有甲片的哗啦，没有砸地的分量。给上面那条当甲片层。
+     "seconds": 0.8, "batch": 8, "layer_only": True,
+     "text": "A heavy suit of iron armor dropped from waist height onto flagstones: one loud deep thud and a hard clank "
+             "of thick plates crashing together, starting instantly at full volume and damped within half a second. "
+             "Dry one-shot game sound. No voice, no bounce, no ringing tail, no reverb."},
+    {"file": "player_roll_1", "id": "sfx_player_roll", "group": "玩家死亡", "what": "打滚 · 甲片短促的一串磕碰 + 身体的闷响",
+     # 三个变体都是「甲片的磕碰 + 身体的闷响」两样叠起来，只是比例不一样（连着滚 2–3 圈时每圈不一样）。
+     # 这一条的原始文件前 50 ms 是小声（−23 dB），head_db −10 卡到磕碰上；86% 的能量在 1 kHz 以上，没有身体，
+     # 下面垫 player_roll_3 的闷响（低 7 dB，晚 30 ms）。
+     "seconds": 0.5, "batch": 8, "gain_db": -1.4, "head_db": -10, "max_ms": 320, "hold_ms": 210, "hp_hz": 90,
+     "layers": [{"raw": "player_roll_3", "head_db": -30, "gain_db": -7, "delay_ms": 30}],
+     "text": "A knight in steel plate armor tumbling over once on a stone floor: a quick rolling clatter and scrape of "
+             "armor plates, two or three dull metallic knocks in a row, about a third of a second long, starting "
+             "instantly. Dry, short one-shot game sound. No voice, no grunt, no ringing, no reverb."},
+    {"file": "player_roll_2", "id": "sfx_player_roll", "group": "玩家死亡", "what": "打滚 · 一长串甲片滚过去 + 身体的闷响",
+     # 前 230 ms 是连着的六七下磕碰（一圈滚过去），90% 的能量在 1 kHz 以上；下面同样垫 player_roll_3 的闷响。
+     "seconds": 0.5, "batch": 8, "gain_db": -5.3, "head_db": -30, "max_ms": 320, "hold_ms": 210, "hp_hz": 90,
+     "layers": [{"raw": "player_roll_3", "head_db": -30, "gain_db": -5}],
+     "text": "An empty suit of plate armor rolling over once on flagstones: a short tumbling rattle of heavy steel "
+             "plates with a scrape, ending in a dull thud, about a third of a second long, starting instantly. Dry, "
+             "short one-shot game sound. No voice, no ringing, no reverb."},
+    {"file": "player_roll_3", "id": "sfx_player_roll", "group": "玩家死亡", "what": "打滚 · 闷的三下（身体为主）+ 一点甲片",
+     # 79% 的能量在 150 Hz–1 kHz：三下闷的磕碰，是身体。上面叠一点 player_roll_1 的甲片（只留 1.5 kHz 以上，低 9 dB）。
+     "seconds": 0.5, "batch": 8, "head_db": -30, "max_ms": 320, "hold_ms": 210, "hp_hz": 90,
+     "layers": [{"raw": "player_roll_1", "head_db": -10, "gain_db": -9, "hp_hz": 1500}],
+     "text": "A heavy iron helmet and shoulder plates rolling over once on a stone floor: a brief clunky tumble of "
+             "thick metal, a few quick dull knocks and a short scrape, about a third of a second long, starting "
+             "instantly. Dry, short one-shot game sound. No voice, no ringing, no reverb."},
+    {"file": "player_last_breath_1", "id": "sfx_player_last_breath", "group": "玩家死亡", "what": "咽气 · 盔甲里的小蒸汽机熄火，叹出最后一口汽",
+     # 主峰从 492 Hz 一路掉到 192 Hz（引擎转速掉下去），中间一段重心升到 3.7 kHz（那一声汽），约 1.5 秒收完。
+     # 「呼气」我做成了蒸汽泄出来的一声叹，不是人声：机械骑士，而且模型出人声不稳。
+     "seconds": 2.0, "batch": 8, "head_db": -40, "hp_hz": 70, "fade_out_ms": 120,
+     "text": "A small steam engine inside a suit of armor dying: the engine sputters twice, winds down in pitch and "
+             "stops, followed by one long, soft, tired sigh of steam escaping and fading out. Sad and final. Dry, "
+             "close, no voice, no music, no reverb."},
+    {"file": "player_last_breath_2", "id": "sfx_player_last_breath", "group": "玩家死亡", "what": "备选，没进游戏 · 发条心脏停下（有一个 8.3 kHz 的尖音）",
+     # 87% 的能量在 4 kHz 以上，是一个 8.3 kHz 的清楚尖音（清晰度 0.45）响了 1.5 秒：刺耳。留作备选。
+     "seconds": 2.0, "batch": 8, "hold": True, "hp_hz": 60,
+     "text": "A clockwork heart stopping: a slowing mechanical tick and a low motor hum winding down to silence, then a "
+             "single gentle hiss of pressure releasing like a last exhale. Quiet, sad, final. Dry, close, no voice, "
+             "no music, no reverb."},
+    # -- 开场站起
+    {"file": "knight_standup_1", "id": "sfx_knight_standup", "group": "开场站起", "what": "备选，没进游戏 · 吱呀一声，0.37 秒处一脚踏实（只有 0.75 秒）",
+     # 结构对（吱呀 → 站定的一脚 + 甲片），但只有 0.75 秒，而且「撑起来」那一段几乎是空的（比那一脚低 17–26 dB）。
+     # 它的那一脚拿去给成品 knight_standup 用了；自己留作备选。
+     "seconds": 1.2, "batch": 8, "hold": True, "head_db": -40, "hp_hz": 60,
+     "text": "A knight in heavy plate armor pushing himself up from the ground and standing: creaking metal joints and "
+             "a strained hydraulic piston hiss as he rises, then one firm metallic stomp as he stands upright. About "
+             "one second. Dry, close, no voice, no grunt, no music, no reverb."},
+    {"file": "knight_standup_2", "id": "sfx_knight_standup", "group": "开场站起", "what": "（只当素材用）伺服一路转上去",
+     # 前 600 ms 是伺服和钢板一路升上去的声音（撑起来），很好；但最后「站定」那一下是 0.95 秒处一声又尖又亮的咔
+     # （300 Hz 以下比它低 40 dB），不是一脚踏实。所以只取它前 660 ms，站定换成 knight_standup_1 的那一脚。
+     "seconds": 1.2, "batch": 8, "layer_only": True,
+     "text": "A heavy armored machine getting up from the floor: a short servo whirr and groaning steel plates "
+             "straightening, ending with a solid boot stomp and a small latch click. About one second. Dry, close, no "
+             "voice, no music, no reverb."},
+    # 成品：knight_standup_2 的「撑起来」（前 660 ms）+ knight_standup_1 的「站定」（那一脚落在约 0.68 秒处），总长约 1 秒。
+    {"file": "knight_standup", "id": "sfx_knight_standup", "group": "开场站起", "what": "站起 · 伺服一路转上去撑起身，0.68 秒处一脚踏实",
+     "from": {"raw": "knight_standup_2", "at_ms": 32, "len_ms": 660, "pre_ms": 0},
+     "seconds": 0.66, "batch": 8, "head_db": -70, "tail_db": -70, "hp_hz": 60, "fade_in_ms": 15, "max_ms": 1100, "hold_ms": 950,
+     "layers": [{"raw": "knight_standup_1", "head_db": -30, "skip_ms": 330, "delay_ms": 560, "gain_db": 4}],
+     "text": "（不是单独生成的：knight_standup_2 的前 660 ms + knight_standup_1 从 330 ms 起的那一脚）"},
+    {"file": "knight_dash_off_1", "id": "sfx_knight_dash_off", "group": "开场站起", "what": "起跑 · 一脚蹬地，脚跟的小火箭「呼」地喷出去",
+     # 蹬地那一下好（前 140 ms，51% 的能量在 150 Hz 以下），但后面喷火的呼啸比它低 14–27 dB，等于没有。
+     # 所以叠两层：knight_dash_off_jet（单出的一声喷射，250 ms，低 3 dB，晚 40 ms）和 gauge_ignite_3 的气声
+     # （只留 1.5 kHz 以上，低 7 dB；低 11 dB 时 4 kHz 以上只有 3%，听不出火）：蹬地之后紧跟一声往外喷的「呼」。
+     "seconds": 0.8, "batch": 8, "head_db": -30, "max_ms": 600, "hold_ms": 380, "hp_hz": 60,
+     "layers": [{"raw": "knight_dash_off_jet", "head_db": -20, "gain_db": -3, "delay_ms": 40, "hp_hz": 120},
+                {"raw": "gauge_ignite_3", "head_db": -30, "gain_db": -7, "delay_ms": 40, "hp_hz": 1500}],
+     "text": "An armored boot stomping hard on stone and a small rocket thruster in the heel igniting: a solid stomp "
+             "immediately followed by a sharp fiery whoosh bursting out and trailing off fast. Punchy, energetic, "
+             "starts instantly. Dry one-shot game sound, no voice, no rumble, no reverb."},
+    {"file": "knight_dash_off_2", "id": "sfx_knight_dash_off", "group": "开场站起", "what": "备选，没进游戏 · 只有一脚蹬地，没有喷火",
+     # 蹬地之后是很轻的低频尾巴（重心 290 Hz），没有喷火的声音。留作备选。
+     "seconds": 0.8, "batch": 8, "hold": True, "head_db": -30, "max_ms": 750, "hold_ms": 500, "hp_hz": 70,
+     "text": "A jet boot kick-off: a hard metal foot scrape and stomp on flagstones, then a quick burst of flame like a "
+             "blowtorch flaring into a whoosh that speeds away. Punchy, starts instantly. Dry one-shot game sound, no "
+             "voice, no rumble, no reverb."},
+    # knight_dash_off_1 的蹬地好，但后面喷火的呼啸很弱（比蹬地低 14–27 dB）；knight_dash_off_2 干脆没有。
+    # 模型一条里往往只做好一件事，所以喷火单出一条当垫层。
+    {"file": "knight_dash_off_jet", "id": "sfx_knight_dash_off", "group": "开场站起", "what": "（只当垫层用）脚跟小火箭喷一下",
+     "seconds": 0.6, "batch": 8, "layer_only": True,
+     "text": "A small rocket thruster firing one short burst: a sharp, fierce fiery whoosh that starts instantly at "
+             "full force and trails away within half a second, like a blowtorch flare with a jet roar. Dry, no pop, "
+             "no rumble, no voice, no reverb."},
+    # -- 连击升档：连击到 25 / 50 / 100 / 200 / 500 各响一次，代码按档位升调，所以要一个音、音高清楚
+    {"file": "combo_tier_1", "id": "sfx_combo_tier", "group": "连击升档", "what": "备选，没进游戏 · 小铜钟（音高在 5 kHz，太尖）",
+     "seconds": 0.8, "batch": 8, "hold": True, "head_db": -30, "max_ms": 600, "hold_ms": 300, "hp_hz": 200,
+     "text": "A bright, triumphant single strike on a small brass bell with a blacksmith's hammer: one clear ringing "
+             "ding with a sparkling metallic shimmer, starting instantly and fading in half a second. One note only. "
+             "Dry, no melody, no voice, no reverb."},
+    {"file": "combo_tier_2", "id": "sfx_combo_tier", "group": "连击升档", "what": "备选，没进游戏 · 咔一下接一声铮（音高不清楚）",
+     "seconds": 0.8, "batch": 8, "hold": True, "head_db": -30, "max_ms": 600, "hold_ms": 300, "hp_hz": 200,
+     "text": "A video game combo milestone sound: a quick bright metallic cha-ching, a ratchet click followed at once "
+             "by a clear ringing steel chime, one note, exciting and rewarding, half a second. Dry, no melody, no "
+             "voice, no reverb."},
+    # 第一轮两条都不能直接用：combo_tier_1 的音高在 5 kHz（D#8），太尖，放慢两个八度又只剩 4.5 kHz 以下、不亮了；
+    # combo_tier_2 是咔一下 + 铮，音高不清楚（清晰度 0.19）。零件拾取那次的经验：写有固定音高的金属乐器（钟琴的音条、
+    # 钢的音条）出来稳定落在 G6 附近，离要对的 E6 只差几个半音。照这个重出两条。
+    {"file": "combo_tier_3", "id": "sfx_combo_tier", "group": "连击升档", "what": "连击升档 · 钟琴大钢条的一声「叮」，对到 E6",
+     # 出来是 D7（2362 Hz），音高很清楚（清晰度 0.75），约 380 ms 掉 20 dB。
+     # 对到 E6（1318.5 Hz，主战斗曲是 E 小调；零件拾取是 G6，回血是 B5，凑起来是 E 小三和弦）：整体放慢到 0.56 倍。
+     # 放慢以后钟变大、变厚，但亮的部分也跟着掉下来，所以先叠一层自己高八度的（speed 2.0，低 9 dB）再一起放慢：
+     # 成品是 E6 + E7 两个八度，下面厚、上面亮。代码往上升调时从 E6 起，升一个八度也才 2.6 kHz，不刺耳。
+     "seconds": 0.8, "batch": 8, "head_db": -30, "max_ms": 700, "hold_ms": 350, "hp_hz": 200,
+     "layers": [{"raw": "combo_tier_3", "head_db": -30, "speed": 2.0, "gain_db": -9}],
+     "tune_hz": 1318.51, "tune_from": [2200.0, 2500.0],
+     "text": "A bright, triumphant single note struck on a large steel glockenspiel bar with a hard mallet: one clear "
+             "ringing ding with sparkle, starting instantly at full volume and ringing for half a second. One note "
+             "only. Dry, no melody, no second note, no voice, no reverb."},
+    {"file": "combo_tier_4", "id": "sfx_combo_tier", "group": "连击升档", "what": "备选，没进游戏 · 只有 50 ms 的一声尖的嗒",
+     "seconds": 0.8, "batch": 8, "hold": True, "head_db": -30, "max_ms": 600, "hold_ms": 300, "hp_hz": 200,
+     "text": "A blacksmith's small hammer striking a steel chime bar: one bright, clear, ringing note with a tiny "
+             "ratchet click right at the start, rewarding and exciting, ringing for half a second. One note only. "
+             "Dry, no melody, no second note, no voice, no reverb."},
+    # -- 火箭冲刺改造
+    {"file": "magnet_pull_1", "id": "sfx_magnet_pull", "group": "火箭冲刺改造", "what": "（只当素材用）一把零件哗啦的三簇声",
+     # 出来是三簇零件的哗啦声，一簇比一簇小（最响的在最前面）：是「撒出去」，不是「吸回来」。
+     # 倒过来放正好：小的一簇 → 大的一簇，越来越响、越来越密，就是往回吸。见下面的成品 magnet_pull。
+     "seconds": 0.8, "batch": 8, "layer_only": True,
+     "text": "A big handful of small metal parts, nuts, bolts and gears, being sucked through the air by a strong "
+             "magnet and snapping onto a steel plate: a fast rising suction whoosh full of tiny metallic rattles and "
+             "clicks rushing closer, ending in a quick cluster of clacks. About half a second. Dry one-shot game "
+             "sound, no voice, no reverb."},
+    {"file": "magnet_pull_2", "id": "sfx_magnet_pull", "group": "火箭冲刺改造", "what": "（只当垫层用）电磁铁的嗡声",
+     # 整条是一个 179 Hz 的稳定嗡声，没有零件声。小声垫在成品下面当「磁铁通电」的底。
+     "seconds": 0.8, "batch": 8, "layer_only": True,
+     "text": "A powerful electromagnet switching on and pulling in a shower of loose scrap metal: a short rising hum "
+             "and inward whoosh with dozens of small clinks converging, ending with a tight clatter as they stick. "
+             "About half a second. Dry one-shot game sound, no voice, no reverb."},
+    # 成品：magnet_pull_1 的前 420 ms 倒放（零件越吸越密、越来越响，前 150 ms 淡入），吸到头的那一刻接上它正着放的
+    # 第一簇（一把零件啪地贴到身上，约 140 ms），下面垫电磁铁的嗡声（低 7 dB；低 14 dB 时 1 kHz 以下只占 1%，等于没垫）。总长约 0.6 秒。
+    {"file": "magnet_pull", "id": "sfx_magnet_pull", "group": "火箭冲刺改造", "what": "吸零件 · 一把零件越吸越近，啪地贴回身上",
+     "from": {"raw": "magnet_pull_1", "at_ms": 21, "len_ms": 420, "pre_ms": 0}, "reverse": True,
+     "seconds": 0.42, "batch": 8, "head_db": -70, "tail_db": -70, "fade_in_ms": 150, "max_ms": 620, "hold_ms": 540, "hp_hz": 150,
+     "layers": [{"raw": "magnet_pull_1", "head_db": -12, "gain_db": -1, "delay_ms": 415},
+                {"raw": "magnet_pull_2", "head_db": -30, "gain_db": -7}],
+     "text": "（不是单独生成的：magnet_pull_1 的前 420 ms 倒放 + 它正放的第一簇 + magnet_pull_2 的嗡声）"},
+    # 回血：会密集重复，要很短、很轻、起音软、有清楚的音高（和零件拾取的 G6 凑成一个和弦，见处理时的 tune_hz）
+    {"file": "heal_tick_1", "id": "sfx_heal_tick", "group": "火箭冲刺改造", "what": "回血 · 拇指琴轻轻一拨，对到 B5",
+     # 出来是 D4（294 Hz），音高非常清楚（清晰度 0.96），但太低、太长（275 ms 才掉 20 dB）。
+     # 整体加快到 3.36 倍对到 B5（987.8 Hz）：长度缩到 140 ms 以内，是又短又圆的一声「叮」。
+     # B5 是有意选的：零件拾取是 G6、连击升档是 E6，和回血的 B5 凑成 E 小三和弦（主战斗曲的调），几种声音密集叠在一起不打架。
+     "seconds": 0.5, "batch": 8, "gain_db": -2.7, "head_db": -30, "max_ms": 90, "hold_ms": 45, "hp_hz": 250, "fade_in_ms": 3, "lp_hz": 4000,
+     "tune_hz": 987.77, "tune_from": [250.0, 340.0],
+     "text": "One soft, warm note on a small wooden kalimba, gentle and round, a single short pluck, quiet. Dry, one "
+             "note only, no melody, no reverb, no voice."},
+    {"file": "heal_tick_2", "id": "sfx_heal_tick", "group": "火箭冲刺改造", "what": "回血 · 一滴水「啵」的一声，尾音落在 B5",
+     # 60 ms 的一声「啵」，音高从 658 Hz 滑到 932 Hz（往上翘，听起来是「加」），99% 的能量在 150 Hz–1 kHz，很软。
+     # 整体加快到 1.127 倍，让尾音落在 B5（988 Hz）上，和上面那条同一个音（加快 6% 时尾音只到 929 Hz）。
+     "seconds": 0.5, "batch": 8, "head_db": -30, "max_ms": 90, "hold_ms": 45, "hp_hz": 200, "fade_in_ms": 3,
+     "speed": 1.127,
+     "text": "A single soft water-drop bloop with a gentle musical pitch, warm and round, very short and quiet. Dry, "
+             "one drop only, no splash, no reverb, no voice."},
+    {"file": "heal_tick_3", "id": "sfx_heal_tick", "group": "火箭冲刺改造", "what": "备选，没进游戏 · 小玻璃钟（2.5 kHz，偏高偏亮，前面有杂音）",
+     # 音高在 2543 Hz，比另外两条高一个多八度，而且起音前有 75 ms 的杂音。留作备选。
+     "seconds": 0.5, "batch": 8, "hold": True, "head_db": -8, "max_ms": 90, "hold_ms": 45, "hp_hz": 250,
+     "text": "One gentle, soft tap on a small glass bell with a felt mallet: a quiet, warm, rounded ding, very short. "
+             "Dry, one note only, no melody, no reverb, no voice."},
+    # 冲击波倒吸：成熟做法是把爆炸倒放，正好收在撞击那一下上。这里倒放的就是游戏里过热爆炸自己的原始文件
+    # （overheat_boom_1 开头最响的 650 ms），所以「吸回来」和「炸出去」是同一个声音的正反两面；不花积分。
+    # 倒放以后前 500 ms 淡入（越吸越响），末尾停在原来起音的地方，紧接着垫一声砸在身上的闷响（大怪倒地那条的原始文件）。
+    {"file": "shockwave_return", "id": "sfx_shockwave_return", "group": "火箭冲刺改造", "what": "冲击波倒吸 · 过热爆炸倒放，收在身上一声闷响",
+     "from": {"raw": "overheat_boom_1", "at_ms": 101, "len_ms": 650, "pre_ms": 0}, "reverse": True,
+     "batch": 8, "head_db": -70, "tail_db": -70, "fade_in_ms": 500,
+     # 闷响 +4 dB：−1 dB 时它比吸回来那段最响处低 8 dB，成了尾巴；它应该是重音。
+     "layers": [{"raw": "fall_big_4", "head_db": -30, "gain_db": 4, "delay_ms": 640}],
+     "max_ms": 1000, "hold_ms": 880, "hp_hz": 50, "seconds": 0.65,
+     "text": "（不是生成的：overheat_boom_1 的原始文件倒放 + fall_big_4 的原始文件）"},
+    {"file": "shockwave_return_gen", "id": "sfx_shockwave_return", "group": "火箭冲刺改造", "what": "备选，没进游戏 · 模型直接出的倒吸（只有一团低频，前 0.8 秒是空的）",
+     # 原始文件前 0.8 秒几乎没声，76% 的能量在 150 Hz 以下：一团低频在最后鼓起来，听不出「吸回来」。留作备选。
+     "seconds": 1.2, "batch": 8, "hold": True, "head_db": -50, "hp_hz": 50,
+     "text": "A shockwave being sucked back in: a fast reversed explosion swelling from quiet to loud with rushing air "
+             "pulled inward, ending abruptly in one heavy dull thump on metal armor. One second. Dry, no voice, no "
+             "music, no reverb tail after the thump."},
+    # -- 零档射击改造
+    {"file": "gear_zero_1", "id": "sfx_gear_zero", "group": "零档射击改造", "what": "（只当垫层用）换挡杆落进空挡的一声「哐」",
+     # 那一声「哐」有分量（300 Hz 以下和中频都足），但后面引擎降下来的部分只有 0.3 秒、很轻。给下面那条当「哐」。
+     "seconds": 1.0, "batch": 8, "layer_only": True,
+     "text": "A heavy gear lever being thrown into neutral: one solid mechanical clunk, then an engine quickly winding "
+             "down, its whirring pitch dropping to a low idle hum and fading. About one second. Dry, close, no voice, "
+             "no music, no reverb."},
+    {"file": "gear_zero_2", "id": "sfx_gear_zero", "group": "零档射击改造", "what": "挂零档 · 哐地落进空挡，引擎转速一路掉下去",
+     # 原始文件：前 120 ms 是小声，然后一声咔，后面是 700 ms 的引擎声。但那段引擎声的音高是平的（主峰一直在 240 Hz 上下），
+     # 没有「降下来」。所以自己做滑音：咔之后 60 ms 起播放速度从 1 滑到 0.42（音高掉一个八度多，这一段也拉长到约 1 秒），
+     # 再从 600 ms 起收音量。head_db −8 卡到那一声咔上；咔偏亮，下面垫 gear_zero_1 的「哐」（低 3 dB）加分量。
+     "seconds": 1.0, "batch": 8, "head_db": -8, "max_ms": 1100, "hold_ms": 600, "hp_hz": 60,
+     "glide": {"from": 1.0, "to": 0.42, "start_ms": 60},
+     "layers": [{"raw": "gear_zero_1", "head_db": -8, "gain_db": -3}],
+     "text": "A big machine disengaging its gears: a chunky metallic clack as the clutch releases, followed by a "
+             "turbine spinning down, pitch falling smoothly to a quiet purr. About one second. Dry, close, no voice, "
+             "no music, no reverb."},
+    {"file": "zero_charge_1", "id": "sfx_zero_charge", "group": "零档射击改造", "what": "（只当素材用）一段平稳的机械嗡鸣",
+     # 要的是「越来越高」，出来的是 2.2 秒音高和音量都不变的机械嗡鸣（十段的重心都在 1.5 kHz 上下）。
+     # 模型不怎么听「steadily rising」。好在它平稳、频带宽（40 Hz–10 kHz 都有），正好当素材自己做滑音，见下面的成品。
+     "seconds": 2.5, "batch": 8, "layer_only": True,
+     "text": "An energy weapon charging up for two and a half seconds: a mechanical whine and electric hum that starts "
+             "low and quiet and rises steadily in pitch and intensity the whole time, building tension, getting "
+             "brighter and louder until the very end, then cutting off abruptly at its peak. No release, no shot, no "
+             "explosion at the end. Dry, no voice, no music."},
+    {"file": "zero_charge_2", "id": "sfx_zero_charge", "group": "零档射击改造", "what": "备选，没进游戏 · 只响了 0.3 秒就没了",
+     # 要 2.5 秒一路升上去，出来是 0.3 秒的一声然后一路变小。留作备选。
+     "seconds": 2.5, "batch": 8, "hold": True, "hp_hz": 60,
+     "text": "A steam-powered cannon building pressure: a turbine spooling up from a low rumble to a high scream over "
+             "two and a half seconds, steadily rising in pitch, with crackling electricity growing, ending at the "
+             "highest point with no shot. Dry, no voice, no music, no explosion."},
+    # 成品：zero_charge_1 的平稳段（1.94 秒，再往后它自己变小了）做滑音，播放速度从 0.42 按指数滑到 1.28（音高升 1.6 个八度），
+    # 正好拉成 2.5 秒；同时音量从 −12 dB 升到满。结尾停在最高、最响的地方，不带发射（发射是 sfx_zero_shot）。
+    {"file": "zero_charge", "id": "sfx_zero_charge", "group": "零档射击改造", "what": "蓄力 2.5 秒 · 机械嗡鸣一路升高、越来越响，停在最高处",
+     "from": {"raw": "zero_charge_1", "at_ms": 60, "len_ms": 1940, "pre_ms": 0},
+     "glide": {"from": 0.42, "to": 1.28}, "swell_db": -12, "exact_ms": 2500,
+     # 这段嗡鸣最强的音在 62 Hz，升上去也才 80 Hz，小音箱上听不出「在升」。所以叠一层游戏自己的引擎循环音
+     # （engine_loop 的前 3.25 秒，播放速度从 0.6 滑到 2.4，升两个八度，正好也是 2.5 秒）：是引擎被越拉越高的声音，
+     # 它的泛音在几百到几千赫兹，升调听得清楚。
+     "layers": [{"raw": "engine_loop", "head_db": -70, "take_ms": 3246, "glide": {"from": 0.6, "to": 2.4}, "gain_db": -2}],
+     "seconds": 2.5, "batch": 8, "head_db": -70, "tail_db": -70, "hp_hz": 50, "fade_in_ms": 80, "fade_out_ms": 6,
+     "text": "（不是单独生成的：zero_charge_1 的 60–2200 ms 做滑音）"},
+    # 枪声：每秒 8 发连着放（间隔 125 ms），所以每发要收在 120 ms 以内、起音干脆、低频不堆
+    {"file": "zero_shot_1", "id": "sfx_zero_shot", "group": "零档射击改造", "what": "单发 · 蒸汽铆钉枪，脆的一声",
+     "seconds": 0.5, "batch": 8, "gain_db": -1.4, "head_db": -30, "max_ms": 120, "hold_ms": 55, "hp_hz": 120,
+     "text": "A single shot from a heavy steam-powered rivet gun: one sharp, snappy crack with a tight punchy thump and "
+             "a tiny mechanical click, starting instantly at full volume and over in a tenth of a second. Very short, "
+             "dry, crisp. One shot only. No echo, no tail, no ricochet, no reverb, no voice."},
+    {"file": "zero_shot_2", "id": "sfx_zero_shot", "group": "零档射击改造", "what": "备选，没进游戏 · 气动弩炮（只有 26 ms 的一声啪，太薄）",
+     "seconds": 0.5, "batch": 8, "hold": True, "head_db": -30, "max_ms": 120, "hold_ms": 55, "hp_hz": 120,
+     "text": "One shot from a compact pneumatic bolt rifle: a hard, crisp pop with a quick metallic snap of the action, "
+             "starting instantly at full volume and over in a tenth of a second. Very short, dry, punchy. One shot "
+             "only. No echo, no tail, no ricochet, no reverb, no voice."},
+    {"file": "zero_shot_3", "id": "sfx_zero_shot", "group": "零档射击改造", "what": "单发 · 带机械套筒的线圈手枪",
+     "seconds": 0.5, "batch": 8, "gain_db": -0.9, "head_db": -30, "max_ms": 120, "hold_ms": 55, "hp_hz": 120,
+     "text": "A single round fired from a coil pistol with a mechanical slide: a tight, bright crack with a short "
+             "punch, starting instantly at full volume and over in a tenth of a second. Very short, dry, crisp. One "
+             "shot only. No echo, no tail, no ricochet, no reverb, no voice."},
+    {"file": "zero_shot_4", "id": "sfx_zero_shot", "group": "零档射击改造", "what": "单发 · 蒸汽铆钉枪（同一写法的另一条）",
+     "seconds": 0.5, "batch": 8, "head_db": -12, "max_ms": 120, "hold_ms": 55, "hp_hz": 120,
+     "text": "A single shot from a heavy steam-powered rivet gun: one sharp, snappy crack with a tight punchy thump and "
+             "a tiny mechanical click, starting instantly at full volume and over in a tenth of a second. Very short, "
+             "dry, crisp. One shot only. No echo, no tail, no ricochet, no reverb, no voice."},
+    {"file": "bullet_time_in_1", "id": "sfx_bullet_time_in", "group": "零档射击改造", "what": "进子弹时间 · 像磁带机慢下来，音高一路往下掉",
+     # 主峰从 568 Hz 一路掉到 290 Hz（十段里几乎每段都比前一段低），0.85 秒：就是「时间慢下来」。
+     # 93% 的能量在 150 Hz–1 kHz，小音箱也听得见；下面垫 bullet_time_in_2 的低频（低 8 dB）给大音箱一点分量。
+     "seconds": 1.0, "batch": 8, "head_db": -40, "hp_hz": 45, "fade_out_ms": 80,
+     "layers": [{"raw": "bullet_time_in_2", "head_db": -30, "gain_db": -8}],
+     "text": "Time slowing down: a deep whoosh sweeping downward in pitch like a tape machine slowing to a crawl, air "
+             "being sucked away, ending in a low muffled hum. About one second. Smooth, dramatic, no impact, no "
+             "voice, no music."},
+    {"file": "bullet_time_in_2", "id": "sfx_bullet_time_in", "group": "零档射击改造", "what": "（只当垫层用）往下掉的低频",
+     # 86% 的能量在 150 Hz 以下，单用的话小音箱上几乎没声。给上面那条垫底。
+     "seconds": 1.0, "batch": 8, "layer_only": True,
+     "text": "A slow-motion activation sound: a quick inward suck followed by a heavy pitch drop, the sound bending "
+             "down and becoming muffled as if underwater. About one second. Smooth, dramatic, no impact, no voice, "
+             "no music."},
+    {"file": "bullet_time_out_1", "id": "sfx_bullet_time_out", "group": "零档射击改造", "what": "备选，没进游戏 · 模型直接出的退出声（音高没有往上，也没有末尾那一下）",
+     # 要的是「拉回来」，出来是 0.9 秒平的低频（76% 在 150 Hz 以下，四段重心 141 / 175 / 98 / 68 Hz，还在往下走）。留作备选。
+     "seconds": 1.0, "batch": 8, "hold": True, "head_db": -50, "hp_hz": 40,
+     "text": "Time snapping back to normal speed: a muffled low hum quickly rising in pitch like a tape machine "
+             "speeding back up, a fast upward whoosh that ends with a crisp, bright snap. Under one second. No voice, "
+             "no music, no reverb tail."},
+    # 成品：把「进」的那条倒过来放，再加快 1.3 倍：音高从 290 Hz 一路升回去（加快后约 380 → 740 Hz）、越来越响，
+    # 0.5 秒，末尾干脆地停住。进和出是同一个声音的正反两面，一听就知道是一对。不花积分。
+    # 只取原始文件 190 ms 以后的部分：它前 200 ms 是鼓起来的，整条倒放的话末尾会先掉 14 dB 再停，不干脆；
+    # 从最响处切，倒放以后正好停在最响的地方。
+    {"file": "bullet_time_out", "id": "sfx_bullet_time_out", "group": "零档射击改造", "what": "出子弹时间 · 「进」的那条倒放加快，音高一路拉回来",
+     "from": {"raw": "bullet_time_in_1", "at_ms": 190, "len_ms": 650, "pre_ms": 0}, "reverse": True, "speed": 1.3,
+     "seconds": 0.84, "batch": 8, "head_db": -70, "tail_db": -70, "hp_hz": 45, "fade_in_ms": 120, "fade_out_ms": 10,
+     "text": "（不是单独生成的：bullet_time_in_1 倒放、加快到 1.3 倍）"},
+    # -- 过热斩击改造
+    {"file": "dash_slash_1", "id": "sfx_dash_slash", "group": "过热斩击改造", "what": "冲刺斩 · 火箭一喷，长长的一刀带一声铮",
+     # 前 250 ms 是满的呼啸，重心从 0.7 kHz 一路升到 3.5 kHz，收在 4.2 kHz 的一声「铮」上。head_db −10 卡掉开头 25 ms 的小声。
+     "seconds": 0.6, "batch": 8, "gain_db": -2.1, "head_db": -10, "max_ms": 480, "hold_ms": 300, "hp_hz": 120,
+     "text": "A rocket-powered sword dash: a short fierce jet burst and a long, fast blade whoosh slicing through the "
+             "air with a sharp metallic shing at the end. Fast, aggressive, starts instantly, under half a second. "
+             "Dry one-shot game sound, no impact, no voice, no reverb."},
+    {"file": "dash_slash_2", "id": "sfx_dash_slash", "group": "过热斩击改造", "what": "冲刺斩 · 大剑高速突进，厚的呼啸 + 钢的亮音",
+     # 厚的呼啸（44% 在 150 Hz–1 kHz）上面一直带着钢的亮音（41% 在 4 kHz 以上，主峰 5.6 kHz）。
+     "seconds": 0.6, "batch": 8, "head_db": -10, "max_ms": 480, "hold_ms": 300, "hp_hz": 120,
+     "text": "A knight lunging forward at high speed with a greatsword: a heavy rushing whoosh with a bright steel ring "
+             "as the blade cuts. Fast, aggressive, starts instantly, under half a second. Dry one-shot game sound, no "
+             "impact, no voice, no reverb."},
+    # 连锁斩的每一跳：会连放，和枪声一样要短、起音干脆
+    {"file": "chain_slash_1", "id": "sfx_chain_slash", "group": "过热斩击改造", "what": "备选，没进游戏 · 薄刃的一划（81% 在 4 kHz 以上，太薄）",
+     "seconds": 0.5, "batch": 8, "hold": True, "head_db": -30, "max_ms": 160, "hold_ms": 70, "hp_hz": 200,
+     "text": "One very fast sword slash: a tight, sharp shwip of a thin blade cutting through the air with a bright "
+             "metallic edge, starting instantly and over in a tenth of a second. Very short, crisp, dry. One slash "
+             "only. No impact, no echo, no reverb, no voice."},
+    {"file": "chain_slash_2", "id": "sfx_chain_slash", "group": "过热斩击改造", "what": "连锁斩的一跳 · 闪电般的一刀，有身体也有刃的亮",
+     "seconds": 0.5, "batch": 8, "gain_db": -1.1, "head_db": -4, "max_ms": 160, "hold_ms": 75, "hp_hz": 200,
+     "text": "A single lightning-quick katana cut: a thin, high, razor-sharp slicing whoosh with a short steel ring, "
+             "starting instantly and over in a tenth of a second. Very short, crisp, dry. One slash only. No impact, "
+             "no echo, no reverb, no voice."},
+    {"file": "chain_slash_3", "id": "sfx_chain_slash", "group": "过热斩击改造", "what": "备选，没进游戏 · 「呲」的一下（92% 在 4 kHz 以上，重心 8 kHz）",
+     "seconds": 0.5, "batch": 8, "hold": True, "head_db": -30, "max_ms": 160, "hold_ms": 70, "hp_hz": 200,
+     "text": "One quick blade strike slicing clean through thin metal: a short sharp slash with a crisp tsing as the "
+             "edge passes through, starting instantly and over in a tenth of a second. Very short, crisp, dry. One "
+             "slash only. No echo, no reverb, no voice."},
+    {"file": "chain_slash_4", "id": "sfx_chain_slash", "group": "过热斩击改造", "what": "备选，没进游戏 · 一个 4.7 kHz 的清楚音高，连放像敲铃",
+     "seconds": 0.5, "batch": 8, "hold": True, "head_db": -30, "max_ms": 160, "hold_ms": 70, "hp_hz": 200,
+     "text": "One very fast sword slash: a tight, sharp shwip of a thin blade cutting through the air with a bright "
+             "metallic edge, starting instantly and over in a tenth of a second. Very short, crisp, dry. One slash "
+             "only. No impact, no echo, no reverb, no voice."},
+    # 第一轮四条里只有 chain_slash_2 又有身体又有刃的亮（40% 在 150 Hz–1 kHz、45% 在 4 kHz 以上）；
+    # 1、3 两条 80–90% 的能量在 4 kHz 以上，连着放会嘶嘶的；4 是一个 4.7 kHz 的清楚音高，连放像敲铃。照第 2 条的写法再出两条。
+    {"file": "chain_slash_5", "id": "sfx_chain_slash", "group": "过热斩击改造", "what": "连锁斩的一跳 · 同一写法的第二条",
+     "seconds": 0.5, "batch": 8, "head_db": -8, "max_ms": 160, "hold_ms": 75, "hp_hz": 200,
+     "text": "A single lightning-quick katana cut: a thin, high, razor-sharp slicing whoosh with a short steel ring, "
+             "starting instantly and over in a tenth of a second. Very short, crisp, dry. One slash only. No impact, "
+             "no echo, no reverb, no voice."},
+    {"file": "chain_slash_6", "id": "sfx_chain_slash", "group": "过热斩击改造", "what": "连锁斩的一跳 · 同一写法的第三条",
+     # 原始文件的呼啸是鼓起来的（100 ms 才到顶），head_db −5 卡到快到顶的地方，不然连放时每一刀都慢半拍。
+     "seconds": 0.5, "batch": 8, "gain_db": -1.0, "head_db": -5, "max_ms": 160, "hold_ms": 75, "hp_hz": 200,
+     "text": "A single lightning-quick katana cut: a thin, high, razor-sharp slicing whoosh with a short steel ring, "
+             "starting instantly and over in a tenth of a second. Very short, crisp, dry. One slash only. No impact, "
+             "no echo, no reverb, no voice."},
+    {"file": "chain_finisher_1", "id": "sfx_chain_finisher", "group": "过热斩击改造", "what": "收尾 · 钢的呼啸扫一整圈，紧跟一记重的冲击",
+     # 这一条是一大团又厚又重的声音（100–400 ms 低频一直是满的），是那一记冲击；但刀扫一圈的呼啸不明显。
+     # chain_finisher_2 正相反：全是 2 kHz 以上的钢的呼啸、没有分量。所以让它先响 120 ms（低 5 dB），再接上这一条：
+     # 先是刀扫过来，然后重的一下。
+     "seconds": 1.2, "batch": 8, "head_db": -22, "max_ms": 950, "hold_ms": 650, "hp_hz": 45,
+     # 第二层：过热爆炸变体 2 的原始文件（66% 的能量在 150 Hz 以下），低 7 dB，落在冲击那一下上：150 Hz 以下原来只有 11%，
+     # 技能的最后一击不够沉。用的是玩家自己过热爆炸的低频，和「过热斩击」是一家的。
+     "layers": [{"raw": "chain_finisher_2", "head_db": -22, "gain_db": -5, "delay_ms": -120},
+                {"raw": "overheat_boom_2", "head_db": -20, "gain_db": -7, "delay_ms": 230}],
+     "text": "A huge 360-degree spinning sword slash: a wide, heavy blade whoosh sweeping all the way around, "
+             "immediately followed by a massive metallic impact and a shockwave burst. Powerful and final. About one "
+             "second. Dry, no voice, no music, no long rumble."},
+    {"file": "chain_finisher_2", "id": "sfx_chain_finisher", "group": "过热斩击改造", "what": "（只当垫层用）大剑旋斩的钢的呼啸",
+     # 64% 的能量在 4 kHz 以上、1 kHz 以下是 0：只有刃的呼啸，没有冲击。给上面那条当前面的「扫一圈」。
+     "seconds": 1.2, "batch": 8, "layer_only": True,
+     "text": "A finishing spin attack with a greatsword: a rising circular swoosh of steel, then one enormous clanging "
+             "hit with a burst of energy blasting outward. Powerful and final. About one second. Dry, no voice, no "
+             "music, no long rumble."},
+    # -- 世界地图
+    {"file": "map_hover_1", "id": "sfx_map_hover", "group": "世界地图", "what": "地图悬停 · 小铜开关轻轻一拨",
+     # 50 ms 的一声小「嗒」。开头很亮（重心 6.5 kHz），加 6 kHz 低通收一点：界面里的 sfx_ui_move 重心在 10 kHz，
+     # 地图悬停比它低一点、软一点，两个不撞。
+     "seconds": 0.5, "batch": 8, "head_db": -20, "max_ms": 50, "hold_ms": 22, "hp_hz": 200, "lp_hz": 6000,
+     "text": "One tiny, soft click of a small brass switch: a single quiet, dull mechanical tick, very short. Dry. One "
+             "click only, no ringing, no reverb, no voice."},
+    {"file": "map_hover_2", "id": "sfx_map_hover", "group": "世界地图", "what": "备选，没进游戏 · 不是一声嗒（0.3 秒的低频）",
+     "seconds": 0.5, "batch": 8, "hold": True, "head_db": -20, "max_ms": 50, "hold_ms": 20, "hp_hz": 200,
+     "text": "A small brass compass needle snapping to a notch: one tiny soft tock, muted and quiet, very short. Dry. "
+             "One click only, no ringing, no reverb, no voice."},
+    {"file": "map_select_1", "id": "sfx_map_select", "group": "世界地图", "what": "地图选定 · 铜拉杆锁进位，结实的一声 + 一点铜的亮音",
+     # 一上来就到顶的一声「咔哒」，71% 的能量在 1–4 kHz，约 70 ms 掉 20 dB。比悬停长三倍、厚得多：悬停是「碰到了」，这个是「定了」。
+     "seconds": 0.5, "batch": 8, "head_db": -8, "max_ms": 180, "hold_ms": 100, "hp_hz": 120,
+     "text": "A brass lever locking into place on an old map table: one firm, satisfying clunk with a small bright ping "
+             "of brass, short, starting instantly. Dry one-shot interface sound, no voice, no reverb."},
+    {"file": "map_select_2", "id": "sfx_map_select", "group": "世界地图", "what": "备选，没进游戏 · 铁印章（起音前有 75 ms 的杂音，又薄又亮）",
+     "seconds": 0.5, "batch": 8, "hold": True, "head_db": -30, "max_ms": 200, "hold_ms": 110, "hp_hz": 120,
+     "text": "A heavy metal stamp pressed onto a parchment map: a solid thunk with a quick latch click and a faint "
+             "ring, short, starting instantly. Dry one-shot interface sound, no voice, no reverb."},
+    {"file": "stage_clear_1", "id": "sfx_stage_clear", "group": "世界地图", "what": "备选，没进游戏 · 只有一声和弦（没有上行的乐句）",
+     "seconds": 2.5, "batch": 8, "hold": True, "head_db": -40, "hp_hz": 40,
+     "text": "A short triumphant victory sting for clearing a stage: a bold brass fanfare of three quick rising notes "
+             "ending on a bright sustained major chord with an anvil strike and a cymbal, heroic rock-orchestra "
+             "style, two seconds long with a clean ending. No vocals, no drum intro."},
+    {"file": "stage_clear_2", "id": "sfx_stage_clear", "group": "世界地图", "what": "过关 · 铜管上行的短句，收在大和弦上（D 大调）",
+     # 出来是 C 大调的一句上行：G4 → C5 → G5，收在 C5 上（十段的主峰 394 / 522 / 783 / 522 Hz），音准对（偏 −3 音分）。
+     # 整体升两个半音到 D 大调（C5 → D5 = 587.3 Hz，加快到 1.12 倍）：通关的尾声 music_victory 就是 D 大调，
+     # 主菜单是 D 小调，主战斗曲 E 小调接 D 大调也是摇滚里常见的走法。升两个半音对铜管的音色影响很小。
+     "seconds": 2.5, "batch": 8, "head_db": -40, "hp_hz": 60, "fade_out_ms": 200,
+     "tune_hz": 587.33, "tune_from": [480.0, 560.0],
+     "text": "Stage clear jingle: heroic French horns and trumpets play a short rising phrase that resolves on a big "
+             "major chord with a steam whistle toot and a hammer-on-anvil hit, two seconds, clean ending. No vocals."},
+    # 地图界面的循环氛围：按查到的做法，循环里不放显眼的单个事件（一循环就听出来），只要稳定的底
+    {"file": "amb_map", "id": "amb_map", "group": "世界地图", "what": "地图氛围（循环）· 远处机械城堡的轰鸣",
+     # 成品不是这条原始文件本身，是 raw/audio/b2/sfx/amb_map.loop.wav：三层拼的 12 秒无缝循环，做法和量测见 tools/audio/b8_amb.py。
+     "seconds": 12.0, "loop": True, "batch": 8,
+     # 第一版（"Distant ambience of a gigantic mechanical castle heard from far away: a deep, steady, slow engine drone,
+     # faint muffled rhythmic piston thuds far off, soft wind and a very quiet hiss of steam …"）63% 的能量在 20 Hz 以下、
+     # 92% 在 80 Hz 以下，300 Hz 以上比它低 40 dB：小音箱上等于没声音。「deep / drone / gigantic / far away」把它推成了次低频。
+     # 这一版不写这些词，写中频里听得见的东西（齿轮慢转的闷响、活塞的喘气、汽、风）。
+     "text": "Ambience inside the courtyard of a huge clockwork fortress: a steady mid-range mechanical hum, slow "
+             "muffled clanking of big gears turning, soft rhythmic chuffing of steam pistons, a faint hiss of steam "
+             "and gentle wind. Even and continuous, calm and mysterious, clearly audible on small speakers, not a "
+             "bass rumble. No sudden loud events, no voices, no music. Seamless loop."},
+
     # ---- BOSS
     {"file": "boss_intro", "id": "sfx_boss_intro", "group": "BOSS", "what": "登场", "seconds": 3.5,
      "text": "A giant war machine powering up and stepping into an arena: a massive boiler igniting, a deep metallic groan, a heavy footstep slam and a menacing blast from a steam horn. Epic, ominous, cinematic game boss entrance sound, no voice."},
@@ -514,6 +904,29 @@ SFX_VOLUME = {
     # 倒地声垫在击杀声后面：按 b5_levels.py 的声级，小怪 −25.7 dB × 0.7 = −28.8（击杀声三个变体是 −27.5 / −23.4 / −23.7），
     # 大怪 −20.4 dB × 0.8 = −22.3（击杀声 −18.7 / −17.3）：都比击杀声的平均低 4 dB 上下。代码按只数另乘的倍率不算在内。
     "sfx_fall_small": 0.7, "sfx_fall_big": 0.8,
+    # 第八批（2026-11-25）：同样按 b5_levels.py 的声级找起点，括号里是「声级 × 音量」折算出来的数，全是假设。
+    # 对照：挥砍 −21.5 … −25，受击 −21.7，小怪击杀平均 −24.9，大怪击杀 −18.0，过热爆炸 −18.0，升档 −20 … −22，
+    # 升级 −19.7，界面移动 −30.1，界面确认 −26.1，零件 −21.7。
+    "sfx_player_down": 0.9,          # −17.2：和大怪击杀、过热爆炸一个量级，是这一局最后的一下
+    "sfx_player_roll": 0.75,         # −22.9
+    "sfx_player_last_breath": 0.55,  # −21.8
+    "sfx_knight_standup": 0.7,       # −20.9
+    "sfx_knight_dash_off": 0.8,      # −19.0
+    "sfx_combo_tier": 0.7,           # −19.8：和升级声差不多；同一刻旁白也在报数，所以没有再大
+    "sfx_magnet_pull": 0.5,          # −22.2
+    "sfx_heal_tick": 0.3,            # −28.0：比零件拾取低 6 dB，会密集重复
+    "sfx_shockwave_return": 0.8,     # −19.0
+    "sfx_gear_zero": 0.6,            # −21.2：和升档一个量级
+    "sfx_zero_charge": 0.4,          # −23.3（它最响的结尾处）；要连着响 2.5 秒，不能抢
+    "sfx_zero_shot": 0.65,           # −22.9：每秒 8 发，比普通挥砍略低
+    "sfx_bullet_time_in": 0.5, "sfx_bullet_time_out": 0.4,  # −20.8 / −21.2
+    "sfx_dash_slash": 0.75,          # −19.9：比普通挥砍高 2 dB 上下
+    "sfx_chain_slash": 0.55,         # −23.3
+    "sfx_chain_finisher": 0.8,       # −17.7
+    "sfx_map_hover": 0.3, "sfx_map_select": 0.5,  # −31.4 / −25.6：悬停比 sfx_ui_move 再低 1 dB，选定和 sfx_ui_confirm 差不多
+    "sfx_stage_clear": 0.45,         # −18.9；按响度算是 −19.2 LUFS，和音乐（−16 LUFS × 0.7）一样响
+    # 地图氛围：成品 −19.0 LUFS，0.4 时是 −27 LUFS，比音乐低约 8 dB。对照：1 档的引擎循环音是 −27 LUFS，腐蚀液 −24。
+    "amb_map": 0.4,
     "sfx_gear_clank": 0.6,  # 贴脸时峰值和横扫挥砍相当、整体响度低约 6 dB，比 1 档引擎声高约 1 dB；代码还会按距离乘 0.2–1
     "sfx_acid_sizzle": 0.5,  # 按响度算：成品 −18.2 LUFS，冷却声 −11.5 LUFS；0.5 时在游戏里比冷却声（0.4）低约 5 dB
     "sfx_ui_move": 0.4, "sfx_ui_confirm": 0.5,

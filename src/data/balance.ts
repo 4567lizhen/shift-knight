@@ -111,7 +111,7 @@ export const MODS = {
     zoneHalfDeg: 32,
     hopRange: 170,
     hopConeDeg: 70,
-    hopSec: 0.07,
+    hopSec: 0.1,
     maxHops: 14,
     hopDamage: 60,
     pauseSec: 0.16,

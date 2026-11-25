@@ -111,6 +111,12 @@ def mix_layers(y: np.ndarray, layers: list) -> tuple[np.ndarray, list]:
         if L.get("skip_ms"):
             # 只要这一层后面的部分：跳过开头，再用 30 ms 淡入接上
             z = P.fade(z[int(float(L["skip_ms"]) / 1000 * SR):], int(0.03 * SR), 0)
+        if L.get("take_ms"):
+            z = z[: int(float(L["take_ms"]) / 1000 * SR)]  # 这一层只用开头这么长
+        if L.get("glide"):
+            z = glide(z, float(L["glide"]["from"]), float(L["glide"]["to"]))  # 这一层自己做滑音
+        if L.get("speed"):
+            z = resample(z, int(round(len(z) / float(L["speed"]))), axis=0)  # 这一层整体变速变调
         z = z / max(float(np.abs(z).max()), 1e-9)
         if L.get("hp_hz"):
             z = sosfilt(butter(2, float(L["hp_hz"]), "highpass", fs=SR, output="sos"), z, axis=0)
@@ -124,6 +130,26 @@ def mix_layers(y: np.ndarray, layers: list) -> tuple[np.ndarray, list]:
         out = buf
         info.append({k: L[k] for k in L})
     return out, info
+
+
+def glide(y: np.ndarray, r0: float, r1: float, start_ms: float = 0.0) -> np.ndarray:
+    """滑音：播放速度从 r0 按指数滑到 r1（速度 = 音高，2 = 高一个八度）。模型不太听「越来越高 / 降下来」，
+    蓄力要一路升、挂零档后引擎要一路降，就自己做。start_ms 之前原样（要求 r0 = 1），之后一直滑到结尾。"""
+    a = int(start_ms / 1000 * SR)
+    head, src = y[:a], y[a:]
+    L = len(src)
+    if L < 2:
+        return y
+    top = max(r0, r1)
+    if top > 1.0:  # 加速的部分会把高频折回来，先把折得到的那一段滤掉
+        src = sosfilt(butter(6, min(0.45 * SR / top, 0.49 * SR), "lowpass", fs=SR, output="sos"), src, axis=0)
+    k = float(np.log(r1 / r0))
+    n_out = int(round(L * k / (r1 - r0))) if abs(r1 - r0) > 1e-9 else int(round(L / r0))
+    rate = r0 * np.exp(k * np.arange(n_out) / n_out)
+    pos = np.clip(np.concatenate([[0.0], np.cumsum(rate)[:-1]]), 0, L - 1.001)
+    i = pos.astype(int)
+    f = (pos - i)[:, None]
+    return np.concatenate([head, src[i] * (1 - f) + src[i + 1] * f])
 
 
 def shape(y: np.ndarray, max_ms: float, hold_ms: float | None) -> tuple[np.ndarray, dict]:
@@ -186,12 +212,20 @@ def proc_sfx(only: str = "") -> None:
             # 短促的打击类音效卡紧开头；长的铺垫型音效（登场、倒下等）开头的小声部分要留着
             long_build = (not s.get("round1")) and s.get("seconds", 0) >= 1.4
             head_db = s.get("head_db", -50 if long_build else -36)  # 清单里可以单独指定开头卡多紧
-            y, a, b = P.trim(y, head_db=head_db, tail_db=-48, pre_ms=2, post_ms=15)
+            y, a, b = P.trim(y, head_db=head_db, tail_db=float(s.get("tail_db", -48)), pre_ms=2, post_ms=15)
+            if s.get("reverse"):
+                # 倒放：爆炸倒过来就是「吸回去」，最后收在原来起音的那一下上
+                y = y[::-1].copy()
+                extra["reverse"] = True
             if s.get("speed"):
                 # 整体变速变调：speed 0.33 = 放慢到三分之一，低 1900 音分、长 3 倍。小棘轮放慢就是大棘轮
                 y = resample(np.concatenate([y, np.zeros((int(0.01 * SR), y.shape[1]))]),
                              int(round((len(y) + int(0.01 * SR)) / float(s["speed"]))), axis=0)
                 extra["speed"] = s["speed"]
+            if s.get("glide"):
+                G = s["glide"]
+                y = glide(y, float(G["from"]), float(G["to"]), float(G.get("start_ms", 0.0)))
+                extra["glide"] = dict(G)
             if s.get("layers"):
                 y, extra["layers"] = mix_layers(y, s["layers"])
             if s.get("tune_hz"):
@@ -216,11 +250,21 @@ def proc_sfx(only: str = "") -> None:
             if s.get("lp_hz"):
                 # 比同编号别的变体亮太多时，把高频收一点（同样用因果滤波）
                 y = sosfilt(butter(int(s.get("lp_order", 2)), float(s["lp_hz"]), "lowpass", fs=SR, output="sos"), y, axis=0)
+            if s.get("swell_db"):
+                # 越来越响：开头压 swell_db（负数），按 dB 线性升到结尾的 0
+                y = y * (10 ** (np.linspace(float(s["swell_db"]), 0.0, len(y)) / 20))[:, None]
+                extra["swell_db"] = s["swell_db"]
             if s.get("max_ms"):
                 y, sh = shape(y, s["max_ms"], s.get("hold_ms"))
                 if sh:
                     extra["shaped"] = sh
-            y = P.fade(y, int(0.001 * SR), min(int(0.012 * SR), len(y) // 4))
+            if s.get("exact_ms"):
+                # 要和游戏里的时长对齐的声音（蓄力 2.5 秒）：不够补静音，多了截掉
+                n = int(round(float(s["exact_ms"]) / 1000 * SR))
+                y = y[:n] if len(y) >= n else np.concatenate([y, np.zeros((n - len(y), y.shape[1]))])
+                extra["exact_ms"] = s["exact_ms"]
+            y = P.fade(y, int(float(s.get("fade_in_ms", 1)) / 1000 * SR),
+                       min(int(float(s.get("fade_out_ms", 12)) / 1000 * SR), len(y) // 4))
         g = -1.0 - P.db(np.abs(y).max()) + float(s.get("gain_db", 0.0))  # gain_db：同一编号的变体之间拉平响度用
         y = P.apply_gain(y, g)
         info = P.export(y, s["file"], f"{SUB}/sfx", mono=True,

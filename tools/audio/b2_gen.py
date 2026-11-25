@@ -91,12 +91,15 @@ def retake(kind: str, name: str) -> None:
         s = next(x for x in D.SFX if x["file"] == name)
         el.guard(400)
         b = s.get("batch", 2)
+        loop = bool(s.get("loop"))  # 循环音重出时也要用循环模型
+        model = D.LOOP_MODEL if loop else D.SFX_MODEL
+        body = {"text": s["text"], "model_id": model, "duration_seconds": s["seconds"], "prompt_influence": 0.5}
+        if loop:
+            body["loop"] = True
         el.billed_post(
             f"b{b}_sfx_{name}", "/v1/sound-generation", params={"output_format": "mp3_44100_192"},
-            json_body={"text": s["text"], "model_id": D.SFX_MODEL, "duration_seconds": s["seconds"],
-                       "prompt_influence": 0.5},
-            timeout=300, save_to=cur,
-            meta={"kind": "sfx", "model": D.SFX_MODEL, "seconds": s["seconds"], "retake": True, "batch": b})
+            json_body=body, timeout=300, save_to=cur,
+            meta={"kind": "sfx", "model": model, "seconds": s["seconds"], "loop": loop, "retake": True, "batch": b})
 
 
 def transcribe(path) -> str:

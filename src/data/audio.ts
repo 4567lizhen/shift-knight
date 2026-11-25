@@ -85,6 +85,11 @@ export const ENGINE = {
  * 同一编号最多 perId 个、总共最多 total 个，满了顶掉最老的那个（原来是丢掉新的）；同一编号两次之间至少隔 retriggerMs 毫秒；
  * 音效出口接一个压缩器，一大堆声音同时响时不爆音。数是假设
  */
+/**
+ * 这些音效不加随机音高（音频会话 2026-11-25 第八批：有调的铜管、对过音高的连击 / 回血、要正好 2.5 秒的蓄力、子弹时间进出）
+ */
+export const SFX_EXACT: ReadonlySet<string> = new Set(['sfx_stage_clear', 'sfx_combo_tier', 'sfx_heal_tick', 'sfx_zero_charge', 'sfx_bullet_time_in', 'sfx_bullet_time_out']);
+
 export const SFX_LIMIT = {
   perId: 6,
   total: 24,

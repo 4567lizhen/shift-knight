@@ -5,6 +5,8 @@
 
 用法：python b7_cascade.py                    成品的三条小怪 / 两条大怪，各叠一遍
       python b7_cascade.py fall_small_2 ...   只用这几条叠（拿备选来对比）
+      python b7_cascade.py --id sfx_zero_shot --gap 125 --n 16   别的会连着放的编号：间隔和次数自己给
+                                                                 （枪声每秒 8 发 = 间隔 125 ms）
 量的东西：
 - 叠起来以后的峰值（× 清单音量 × 设置里的音效音量 0.9；代码里按只数再乘的倍率不算）；
 - 150 Hz 以下的能量占比（低频糊不糊）；
@@ -33,7 +35,9 @@ def load(name: str) -> np.ndarray:
     return y[:, 0]
 
 
-def cascade(names: list, volume: float, seed: int = 1) -> dict:
+def cascade(names: list, volume: float, seed: int = 1, n: int | None = None, gap_ms: float | None = None) -> dict:
+    global N, GAP_MS
+    N, GAP_MS = n or N, gap_ms or GAP_MS
     rng = np.random.default_rng(seed)
     clips = {n: load(n) for n in names}
     out = np.zeros(int(N * GAP_MS / 1000 * SR) + int(max(len(c) for c in clips.values()) * 1.1) + SR // 10)
@@ -47,7 +51,7 @@ def cascade(names: list, volume: float, seed: int = 1) -> dict:
     span = out[: int(N * GAP_MS / 1000 * SR)]
     env = np.array([np.abs(span[i:i + k]).max() for i in range(0, len(span) - k + 1, k)])
     edb = 20 * np.log10(np.maximum(env, 1e-6))
-    per = GAP_MS // 10
+    per = max(int(GAP_MS // 10), 2)
     dips = [float(edb[i:i + per].max() - edb[i:i + per].min()) for i in range(per, len(edb) - per + 1, per)]
     S = np.abs(np.fft.rfft(out)) ** 2
     f = np.fft.rfftfreq(len(out), 1 / SR)
@@ -60,7 +64,19 @@ def cascade(names: list, volume: float, seed: int = 1) -> dict:
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     args = sys.argv[1:]
-    if args:
+    opt = {}
+    for flag in ("--id", "--gap", "--n"):
+        if flag in args:
+            i = args.index(flag)
+            opt[flag] = args[i + 1]
+            del args[i:i + 2]
+    if "--gap" in opt:
+        GAP_MS = float(opt["--gap"])
+    if "--n" in opt:
+        N = int(opt["--n"])
+    if "--id" in opt:
+        sets = {opt["--id"]: [s["file"] for s in D.SFX if s["id"] == opt["--id"] and not s.get("hold") and not s.get("layer_only")]}
+    elif args:
         sets = {"+".join(args): args}
     else:
         sets = {}
@@ -76,7 +92,8 @@ if __name__ == "__main__":
              "dip_db_median": round(float(np.median([x["dip_db_median"] for x in runs])), 1),
              "dip_db_min": min(x["dip_db_min"] for x in runs)}
         out[label] = r
-        print(f"{label}: {N} 声、间隔 {GAP_MS} ms（5 次随机）  单声峰值 {r['single_peak_db']} dBFS → 叠起来最高 {r['peak_db']} dBFS"
+        r["n"], r["gap_ms"] = N, GAP_MS
+        print(f"{label}: {N} 声、间隔 {GAP_MS:g} ms（5 次随机）  单声峰值 {r['single_peak_db']} dBFS → 叠起来最高 {r['peak_db']} dBFS"
               f" | 150 Hz 以下 {r['below_150']:.0%} | 两声之间落下去：中位 {r['dip_db_median']} dB，最浅 {r['dip_db_min']} dB")
     f_out = el.REVIEW / "data2" / "cascade_b7.json"
     old = json.loads(f_out.read_text(encoding="utf-8")) if f_out.exists() else {}

@@ -339,7 +339,7 @@ export class GameScene extends Phaser.Scene {
   /** 磁力炸弹（火箭冲刺 2 级）：这一刻掉的零件炸完要飞回来、能回血 */
   private magnetDrops = false;
   /** 冲击波回收（火箭冲刺 3 级）的环 */
-  private recalls: { x: number; y: number; r0: number; t: number; dmg: number; hit: Set<Enemy>; seed: number }[] = [];
+  private recalls: { x: number; y: number; r0: number; t: number; dmg: number; hit: Set<Enemy>; seed: number; back?: boolean }[] = [];
   /** 骑士正在死（FEEL.playerDeath）：往前扑、打滚、咽气，播完才真正结束这一局 */
   private dying: { t: number; x0: number; y0: number; dir: number; art: boolean; spin: number; breathed: boolean; oy: number } | null = null;
   private missileJetT = 0;
@@ -1201,6 +1201,7 @@ export class GameScene extends Phaser.Scene {
       else this.shoveEnemy(e);
     });
     this.deathWave = null;
+    if (this.magnetDrops && kills > 0) this.time.delayedCall(MODS.rocket.magnet.delaySec * 1000, () => this.sfxOr('sfx_magnet_pull', 'sfx_orb'));
     this.magnetDrops = false;
     if (missile && this.stats.rocketLv >= 3) {
       this.recalls.push({ x: this.kx, y: this.ky, r0: radius, t: 0, dmg: dmg * MODS.rocket.recall.damageMul, hit: new Set(), seed: ++this.fxSeed });
@@ -1410,7 +1411,7 @@ export class GameScene extends Phaser.Scene {
     const fireDone = this.zeroFireT >= Z.fireSec;
     this.setBulletTime(this.stats.zeroLv >= 3 && armed && held && (pressed || this.bulletTime) && !fireDone);
     if (!armed || !held) {
-      if (this.zeroFireT >= 0 || this.zeroCharging) this.audio.stopLoops();
+      if (this.zeroCharging) this.audio.stop('sfx_zero_charge');
       this.zeroHoldT = 0;
       this.zeroFireT = -1;
       this.zeroCharging = false;
@@ -1625,6 +1626,10 @@ export class GameScene extends Phaser.Scene {
       }
       // 缩回来时圆心跟着骑士
       if (at.phase === 'back') {
+        if (!w.back) {
+          w.back = true;
+          this.sfxOr('sfx_shockwave_return', 'sfx_downshift');
+        }
         const k = Math.min(1, (w.t - L.expandSec - L.holdSec) / L.returnSec);
         w.x += (this.kx - w.x) * k;
         w.y += (this.ky - w.y) * k;
@@ -1758,6 +1763,9 @@ export class GameScene extends Phaser.Scene {
     if (!D.art) {
       // 一格 90°：滚 rolls 圈，停在侧躺（再多翻一格）
       const quarters = Math.min(P.rolls * 4 + 1, Math.floor((D.t / P.rollSec) * (P.rolls * 4 + 1)));
+      // 每翻满一圈（和刚着地那一下）磕一声
+      const prevQ = Math.round(this.knight.angle / 90) * D.spin;
+      if (quarters !== prevQ && quarters % 4 === 1 && quarters > 1) this.sfxOr('sfx_player_roll', 'sfx_hit', { volume: 0.7 });
       this.knight.setAngle(D.spin * quarters * 90);
     }
     this.knight.setPosition(snap(this.kx), snap(this.ky - D.oy)).setDepth(ysort(this.ky));

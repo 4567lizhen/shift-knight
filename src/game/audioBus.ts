@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { AUDIO, type AudioEntry } from './assets';
 import { settings } from './settings';
-import { SFX_LIMIT } from '../data/audio';
+import { SFX_EXACT, SFX_LIMIT } from '../data/audio';
 
 type Snd = Phaser.Sound.NoAudioSound | Phaser.Sound.HTML5AudioSound | Phaser.Sound.WebAudioSound;
 
@@ -63,7 +63,7 @@ export class AudioBus {
     const list = this.playing.get(id) ?? [];
     if (list.length >= SFX_LIMIT.perId) this.release(list[0]);
     else if (this.order.length >= SFX_LIMIT.total) this.release(this.order[0].snd);
-    const detune = (opts.detune ?? 0) + (Math.random() * 2 - 1) * 85; // ≈ ±5%
+    const detune = (opts.detune ?? 0) + (SFX_EXACT.has(id) ? 0 : (Math.random() * 2 - 1) * 85); // ≈ ±5%；SFX_EXACT 里的不加
     const snd = this.scene.sound.add(key, { volume: (entry.volume ?? 1) * (opts.volume ?? 1) * settings().sfx, detune });
     this.route(snd);
     this.lastAt.set(id, now);
@@ -73,6 +73,11 @@ export class AudioBus {
     this.order.push({ id, snd });
     snd.once('complete', () => this.release(snd));
     snd.play();
+  }
+
+  /** 把这个编号正在放的全停掉（零档蓄力提前松手用） */
+  stop(id: string): void {
+    for (const snd of [...(this.playing.get(id) ?? [])]) this.release(snd);
   }
 
   /** 一个音效结束或被顶掉：从记账里拿掉并销毁 */

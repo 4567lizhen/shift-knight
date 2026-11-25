@@ -424,10 +424,14 @@ export class ShiftGauge {
     }
     if (this.digitImg) {
       const zero = st.gear === 0 && !st.locked;
-      this.digitImg.setVisible(!zero);
-      this.zeroText?.obj.setVisible(zero);
       const total = this.digitImg.texture.frameTotal - 1;
-      this.digitImg.setFrame(digitFrame(st.gear, total, { locked: st.locked, blink: lockBlink, rolling: this.rollT > 0, from: this.rollFrom }));
+      // 美术在第 11 帧加了「0」（共 12 帧）；没有这一帧的老图用像素字顶
+      const zeroFrame = total >= 12 ? 11 : -1;
+      this.digitImg.setVisible(!zero || zeroFrame >= 0);
+      this.zeroText?.obj.setVisible(zero && zeroFrame < 0);
+      // 原来那 11 帧（1–5 档、过渡、锁死）照旧按 11 帧算，第 12 帧是加出来的 0
+      const base = zeroFrame >= 0 ? 11 : total;
+      this.digitImg.setFrame(zero && zeroFrame >= 0 ? zeroFrame : digitFrame(st.gear, base, { locked: st.locked, blink: lockBlink, rolling: this.rollT > 0, from: this.rollFrom }));
     }
     if (this.gearsImg) this.gearsImg.setFrame(st.locked ? 0 : Math.max(0, Math.min(G.gears, st.gear)));
     for (let i = 0; i < this.sealImgs.length; i++) this.sealImgs[i].setVisible(i + 1 > st.maxGear);

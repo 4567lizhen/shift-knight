@@ -13,7 +13,16 @@ export const UI = {
   /** 顶上能量条：从左上角起，占屏宽的比例 */
   energy: { x: 18, y: 14, widthFrac: 0.45, height: 6 },
   timer: { y: 18 },
-  boss: { y: 44, width: 520, height: 8 },
+  /**
+   * BOSS 血条：屏幕底部正中，名字在条的正上方（2026-11-24 调研：原来在顶上，BOSS 名和计时器上下咬在一起；
+   * 看的 8 款 BOSS 条里一半放底部，写了名字的都在条的正上方或正下方）。bottom = 条离屏幕底边多远。
+   */
+  boss: { bottom: 40, width: 520, height: 8, labelGap: 12 },
+  /**
+   * 升级三选一弹出后先锁这么多秒再收输入，而且不默认选中任何一张（2026-11-24 实测：弹出 0 帧就能按确认，连按空格时卡片只露 1 帧）。
+   * 时长是假设。
+   */
+  cardLockSec: 0.4,
   /** 脚下血条（世界坐标，跟着骑士）：宽、高、离脚底多远；低于 low 变红 */
   hpBar: { width: 48, height: 4, below: 18, color: 0x6fd85a, lowColor: 0xff4a1c, low: 0.3 },
   // 开局底部那行操作提示（HOLD SHIFT: GEAR UP · TAP SHIFT: GEAR DOWN）2026-11-24 Jacky：「操作提示不保留」，已删。

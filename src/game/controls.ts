@@ -33,6 +33,16 @@ export class Controls {
     scene.input.gamepad?.on('up', (_pad: Phaser.Input.Gamepad.Gamepad, button: Phaser.Input.Gamepad.Button) => {
       if (PAD_SHIFT_BUTTONS.has(button.index)) this.release();
     });
+
+    // 切出窗口时浏览器收不到 Shift 的松开，按住状态会卡住（2026-11-24 实测：多升一档，回来第一下按键被吞）。失焦、切走标签页就当松手作废
+    const drop = (): void => this.cancelHold();
+    const ev = scene.game.events;
+    ev.on(Phaser.Core.Events.BLUR, drop);
+    ev.on(Phaser.Core.Events.HIDDEN, drop);
+    scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      ev.off(Phaser.Core.Events.BLUR, drop);
+      ev.off(Phaser.Core.Events.HIDDEN, drop);
+    });
   }
 
   /** 输入自己的真实时钟：由场景每帧用真实 dt 推进，不受卡帧 / 慢动作影响（否则慢动作期间长按升档会变慢） */

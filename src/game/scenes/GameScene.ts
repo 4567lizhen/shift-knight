@@ -1357,7 +1357,8 @@ export class GameScene extends Phaser.Scene {
     const big = value >= ORB_SPRITE.bigValue;
     const tex = big && this.textures.exists(ORB_SPRITE.bigId) ? ORB_SPRITE.bigId : 'orb';
     const scale = displayScale(this, tex) * (big && tex === 'orb' ? ORB_SPRITE.bigScale : 1);
-    o.sprite.setPosition(snap(x), snap(y)).setVisible(true).setScale(scale);
+    // 锚点按整格取（小球是 11×11，锚点 0.5 会落在半个美术像素上，整颗错开 1 个屏幕像素；2026-11-24 实测 842 颗全偏）
+    o.sprite.setPosition(snap(x), snap(y)).setVisible(true).setScale(scale).setOrigin(...originOf(tex));
     const key = `${tex}:loop`;
     if (o.sprite.texture.key !== tex || !o.sprite.anims.isPlaying) {
       o.sprite.setTexture(tex);

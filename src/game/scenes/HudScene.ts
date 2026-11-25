@@ -24,7 +24,10 @@ export class HudScene extends Phaser.Scene {
   private bossLabel!: PxText;
   private cards: Phaser.GameObjects.Container[] = [];
   private choices: UpgradeChoice[] = [];
-  private cursor = 0;
+  /** -1 = 没有选中（弹出时不默认选第一张，免得误按） */
+  private cursor = -1;
+  /** 卡片弹出的时刻（场景时钟，毫秒）；UI.cardLockSec 以内不收输入 */
+  private cardsAt = 0;
   private overlay: Phaser.GameObjects.Container | null = null;
   private paused = false;
   private panel: SettingsPanel | null = null;
@@ -51,7 +54,7 @@ export class HudScene extends Phaser.Scene {
     this.debugText = new URLSearchParams(window.location.search).has('debug')
       ? this.add.text(12, height - 8, '', { fontFamily: 'Consolas, monospace', fontSize: '12px', color: '#c8c8c8' }).setOrigin(0, 1)
       : null;
-    this.bossLabel = new PxText(this, width / 2, UI.boss.y - 12, '', { color: COLORS.danger, origin: [0.5, 0.5], shadow: true });
+    this.bossLabel = new PxText(this, width / 2, height - UI.boss.bottom - UI.boss.labelGap, '', { color: COLORS.danger, origin: [0.5, 0.5], shadow: true });
 
     const ev = this.game_.events;
     const onLevel = (choices: UpgradeChoice[]) => this.showCards(choices);
@@ -103,7 +106,7 @@ export class HudScene extends Phaser.Scene {
     const bf = gm.bossFrac;
     const B = UI.boss;
     if (bf !== null) {
-      this.bar(g, width / 2 - B.width / 2, B.y, B.width, B.height, bf, COLORS.danger, false);
+      this.bar(g, width / 2 - B.width / 2, this.scale.height - B.bottom, B.width, B.height, bf, COLORS.danger, false);
       this.bossLabel.set('MALVEX');
     } else {
       this.bossLabel.set('');
@@ -134,7 +137,8 @@ export class HudScene extends Phaser.Scene {
   private showCards(choices: UpgradeChoice[]): void {
     this.clearCards();
     this.choices = choices;
-    this.cursor = 0;
+    this.cursor = -1;
+    this.cardsAt = this.time.now;
     const { width, height } = this.scale;
     const dim = this.add.rectangle(0, 0, width, height, 0x000000, 0.55).setOrigin(0);
     const title = new PxText(this, width / 2, 150, 'LEVEL UP - PICK ONE', { size: 2, color: COLORS.energy, origin: [0.5, 0.5], shadow: true }).obj;
@@ -173,15 +177,21 @@ export class HudScene extends Phaser.Scene {
     });
   }
 
+  /** 卡片刚弹出、还在输入锁里 */
+  private cardsLocked(): boolean {
+    return this.time.now - this.cardsAt < UI.cardLockSec * 1000;
+  }
+
   private moveCursor(d: number): void {
-    if (this.choices.length === 0) return;
+    if (this.choices.length === 0 || this.cardsLocked()) return;
     this.game_.audio.sfx('sfx_ui_move');
-    this.cursor = (this.cursor + d + this.choices.length) % this.choices.length;
+    const n = this.choices.length;
+    this.cursor = this.cursor < 0 ? (d > 0 ? 0 : n - 1) : (this.cursor + d + n) % n;
     this.highlight();
   }
 
   private pick(i: number): void {
-    if (this.choices.length === 0 || i >= this.choices.length) return;
+    if (this.choices.length === 0 || i < 0 || i >= this.choices.length || this.cardsLocked()) return;
     const id = this.choices[i].id;
     this.game_.audio.sfx('sfx_ui_confirm');
     this.clearCards();

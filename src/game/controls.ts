@@ -24,7 +24,8 @@ export class Controls {
       up: 'UP', down: 'DOWN', left: 'LEFT', right: 'RIGHT',
     }) as Controls['keys'];
 
-    kb.on('keydown-SHIFT', () => this.press());
+    // 键盘按住时浏览器会自动连发 keydown：只认第一下。主菜单长按 Shift 开始，进局时手还按着，连发的那些不能算一次新的按下（否则开局就升档）
+    kb.on('keydown-SHIFT', (e: KeyboardEvent) => { if (!e.repeat) this.press(); });
     kb.on('keyup-SHIFT', () => this.release());
     scene.input.on('pointermove', () => { this.source = 'mouse'; });
     scene.input.gamepad?.on('down', (_pad: Phaser.Input.Gamepad.Gamepad, button: Phaser.Input.Gamepad.Button) => {

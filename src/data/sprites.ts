@@ -69,6 +69,31 @@ export const PICKUPS = {
   sfxBig: 'sfx_part_big',
 } as const;
 
+/**
+ * 敌人倒下的动画（2026-11-25 Jacky：「给每个敌人都加入他们自己的死亡动画……玩家需要看到自己一炮下去，黑压压的敌人成片的倒下」）。
+ * 死亡图编号 = 走路图编号（含 _elite）+ suffix；没有死亡图的怪照旧只溅体液和碎片。规则在 src/rules/deaths.ts，画在 src/game/deathFx.ts。
+ * - 同时最多 maxBodies 只（在倒的 + 地上的尸体），满了先收走最老的尸体；
+ * - flash：倒之前要不要白闪 flashSec 秒（真实时间）。默认关：命中那一下已经闪过白了，实测一炮炸死近百只时一起白闪，
+ *   再碰上过热的卡帧和慢动作，整片白了好几帧；
+ * - 顺着被打的方向滑 slidePx 屏幕像素（精英乘 slideEliteMul），slideSec 秒停住；
+ * - timing：被爆炸炸死的按离爆心远近依次倒，冲击波每秒推 waveSpeed 屏幕像素（和过热冲击环差不多快），最多晚 maxWaveDelay 秒；
+ *   被砍死的随机晚 0–staggerFrames 帧；
+ * - corpse：尸体留 stay 秒，再按 steps 的不透明度一步步消失（每步 stepSec 秒）；
+ * - sfx：倒地那一下的声音，同一帧倒下的攒成一声。数都是假设
+ */
+export const ENEMY_DEATH = {
+  suffix: '_death',
+  maxBodies: 220,
+  flash: false,
+  flashSec: 2 / 60,
+  slidePx: 22,
+  slideEliteMul: 0.4,
+  slideSec: 0.22,
+  timing: { waveSpeed: 800, maxWaveDelay: 0.45, staggerFrames: 3 },
+  corpse: { stay: 3.5, stepSec: 0.1, steps: [0.66, 0.33] as readonly number[] },
+  sfx: { small: 'sfx_fall_small', big: 'sfx_fall_big' },
+} as const;
+
 /** 击杀碎片：vfx_px_debris 每帧一种零件，随机挑；另外带几颗毒绿火星（改造件）。数是假设 */
 export const DEBRIS = {
   id: 'vfx_px_debris',

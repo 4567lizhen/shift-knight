@@ -12,6 +12,7 @@ import { Rng } from '../src/rules/rng';
 import { TurnTracker } from '../src/rules/turning';
 import { slashFrameAt, slashRuns, slashTotalFrames, type SlashLook, type SlashSpec } from '../src/rules/slashRaster';
 import { Breakable, type BreakableSpec } from '../src/rules/breakables';
+import { corpseAlpha, deathDelay, slideAt } from '../src/rules/deaths';
 import { DARK_TONE, blastRuns, emberPoints, emberRuns, frameAt, groundFireRuns, ringRuns, scorchRuns, totalHold, type BlastLook, type RingLook } from '../src/rules/burstRaster';
 import { CogTicker, Morph, arcFrame, chargeHeight, digitFrame, gearBars, heatLevel, litSegments } from '../src/rules/gauge';
 import { PixelFire, fireTone } from '../src/rules/pixelFire';
@@ -1088,5 +1089,45 @@ describe('升档、过热爆炸的像素画法', () => {
     const hot = (rs: { tone: number; len: number }[]) => rs.filter((r) => r.tone < 3).reduce((n, r) => n + r.len, 0);
     expect(hot(groundFireRuns(spec, 3, 0.8, look))).toBeLessThan(hot(runs) * 0.6);
     expect(groundFireRuns(spec, 7, 0, look)).toEqual(groundFireRuns(spec, 7, 0, look));
+  });
+});
+
+describe('敌人倒下', () => {
+  const timing = { waveSpeed: 800, maxWaveDelay: 0.45, staggerFrames: 3 };
+
+  it('爆炸炸死的按离爆心的远近依次倒，最远也只晚 maxWaveDelay 秒', () => {
+    const wave = { x: 0, y: 0 };
+    expect(deathDelay(0, 0, wave, 0.5, timing)).toBe(0);
+    expect(deathDelay(200, 0, wave, 0.5, timing)).toBeCloseTo(0.25);
+    expect(deathDelay(0, 400, wave, 0.5, timing)).toBeCloseTo(0.45);
+    expect(deathDelay(2000, 0, wave, 0.5, timing)).toBeCloseTo(0.45);
+    // 越远越晚
+    expect(deathDelay(100, 0, wave, 0, timing)).toBeLessThan(deathDelay(150, 0, wave, 0, timing));
+  });
+
+  it('砍死的随机晚 0–3 帧，整帧整帧地晚', () => {
+    const seen = new Set<number>();
+    for (let i = 0; i < 40; i++) seen.add(Math.round(deathDelay(10, 10, null, i / 40, timing) * 60));
+    expect([...seen].sort()).toEqual([0, 1, 2, 3]);
+  });
+
+  it('滑一小段：先快后慢，到时间正好停在终点，不会超过', () => {
+    expect(slideAt(0, 22, 0.22)).toBe(0);
+    expect(slideAt(0.22, 22, 0.22)).toBe(22);
+    expect(slideAt(1, 22, 0.22)).toBe(22);
+    const a = slideAt(0.05, 22, 0.22);
+    const b = slideAt(0.1, 22, 0.22) - a;
+    const c = slideAt(0.15, 22, 0.22) - slideAt(0.1, 22, 0.22);
+    expect(a).toBeGreaterThan(b);
+    expect(b).toBeGreaterThan(c);
+  });
+
+  it('尸体：留够时间再一步步消失，最后收走', () => {
+    const look = { stay: 3.5, stepSec: 0.1, steps: [0.66, 0.33] };
+    expect(corpseAlpha(0, look)).toBe(1);
+    expect(corpseAlpha(3.49, look)).toBe(1);
+    expect(corpseAlpha(3.55, look)).toBe(0.66);
+    expect(corpseAlpha(3.65, look)).toBe(0.33);
+    expect(corpseAlpha(3.75, look)).toBe(0);
   });
 });

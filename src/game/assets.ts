@@ -47,6 +47,8 @@ export interface ArtEntry {
   blade?: [number, number];
   glint?: [number, number];
   muzzle?: [number, number];
+  /** 敌人死亡图：第几帧算「砸到地上」（放倒地声）。不写就是倒数第二帧 */
+  land?: number;
   /** 摆在哪（美术像素，左上角），主菜单分层背景用 */
   pos?: [number, number];
   /** 烟囱口（美术像素），主菜单分层背景用 */

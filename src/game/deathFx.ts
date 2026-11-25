@@ -1,0 +1,191 @@
+import Phaser from 'phaser';
+import { ENEMY_DEATH } from '../data/sprites';
+import { DEPTH, ENEMY_GLOW, LIGHTING, PIXEL } from '../data/pixel';
+import { ART } from './assets';
+import { corpseAlpha, slideAt } from '../rules/deaths';
+import { ysort } from './lighting';
+
+interface Body {
+  spr: Phaser.GameObjects.Sprite;
+  glow: Phaser.GameObjects.Sprite | null;
+  tex: string;
+  x: number;
+  y: number;
+  dir: number;
+  slide: number;
+  /** 还要等多久才开始倒（秒） */
+  wait: number;
+  /** 开始倒以后过了多久（秒） */
+  t: number;
+  /** 第几帧算「砸到地上」；砸地那一下报给调用方放声音 */
+  land: number;
+  landed: boolean;
+  big: boolean;
+  /** 播完了（停在最后一帧，成了尸体）、成了尸体以后过了多久 */
+  done: boolean;
+  corpseT: number;
+  flashT: number;
+}
+
+export interface DeathSpawn {
+  /** 这只怪的走路图编号（含 _elite）；死亡图 = 它 + ENEMY_DEATH.suffix */
+  base: string;
+  x: number;
+  y: number;
+  flipX: boolean;
+  scale: number;
+  /** 被打飞的方向（弧度）、滑多远（屏幕像素） */
+  dir: number;
+  slide: number;
+  /** 晚多少秒才开始倒（冲击波还没推到） */
+  delay: number;
+  big: boolean;
+  /** 倒下前白闪一下（设置里关了闪烁就不闪） */
+  flash: boolean;
+}
+
+/**
+ * 敌人倒下的动画（规则在 rules/deaths.ts，数在 ENEMY_DEATH）：怪死的那一刻把它换成一只「死亡精灵」，
+ * 等冲击波推到 / 随机晚一两帧后播死亡图（<走路图编号>_death），前几帧顺着被打的方向滑一小段，播完停在最后一帧当尸体，
+ * 留几秒后分几步消失。死亡精灵放在一个池子里，同时最多 maxBodies 只，满了就先收走最老的尸体。
+ * 有 <编号>_death_glow 就同步播一层发光（眼睛、灯一闪一闪灭掉），画在光照上面。没有死亡图的怪返回 false，调用方照旧处理。
+ */
+export class DeathFx {
+  private bodies: Body[] = [];
+  private pool: Body[] = [];
+
+  constructor(private readonly scene: Phaser.Scene) {}
+
+  get count(): number {
+    return this.bodies.length;
+  }
+
+  has(base: string): boolean {
+    return this.scene.textures.exists(base + ENEMY_DEATH.suffix);
+  }
+
+  spawn(o: DeathSpawn): boolean {
+    const tex = o.base + ENEMY_DEATH.suffix;
+    if (!this.scene.textures.exists(tex)) return false;
+    // 满了：收走最老的尸体（还在倒的不收）
+    if (this.bodies.length >= ENEMY_DEATH.maxBodies) {
+      const i = this.bodies.findIndex((b) => b.done);
+      if (i < 0) return false;
+      this.release(i);
+    }
+    const b = this.pool.pop() ?? this.make(tex);
+    const a = ART.get(tex);
+    const frames = a?.frames ?? 1;
+    const [ox, oy] = a?.origin ?? [0.5, 0.5];
+    b.tex = tex;
+    b.x = o.x;
+    b.y = o.y;
+    b.dir = o.dir;
+    b.slide = o.slide;
+    b.wait = Math.max(0, o.delay);
+    b.t = 0;
+    b.land = Math.max(0, (a?.land ?? frames - 2));
+    b.landed = false;
+    b.big = o.big;
+    b.done = false;
+    b.corpseT = 0;
+    b.flashT = ENEMY_DEATH.flashSec;
+    b.spr.anims.stop();
+    b.spr.setTexture(tex, 0).setOrigin(ox, oy).setScale(o.scale).setFlipX(o.flipX).setAlpha(1).setVisible(true).setActive(true);
+    b.spr.setPosition(snapTo(o.x), snapTo(o.y)).setDepth(ysort(o.y));
+    if (o.flash && ENEMY_DEATH.flash) b.spr.setTintFill(0xffffff);
+    else b.spr.clearTint();
+    const glowTex = tex + ENEMY_GLOW.suffix;
+    if (this.scene.textures.exists(glowTex)) {
+      if (!b.glow) b.glow = this.scene.add.sprite(0, 0, glowTex).setDepth(LIGHTING.depth + ENEMY_GLOW.depthAboveLighting);
+      b.glow.setTexture(glowTex, 0).setOrigin(ox, oy).setScale(o.scale).setFlipX(o.flipX).setAlpha(1).setVisible(true);
+    } else {
+      b.glow?.setVisible(false);
+    }
+    this.bodies.push(b);
+    return true;
+  }
+
+  private make(tex: string): Body {
+    const spr = this.scene.add.sprite(0, 0, tex);
+    return { spr, glow: null, tex, x: 0, y: 0, dir: 0, slide: 0, wait: 0, t: 0, land: 0, landed: false, big: false, done: false, corpseT: 0, flashT: 0 };
+  }
+
+  private release(i: number): void {
+    const b = this.bodies[i];
+    b.spr.anims.stop();
+    b.spr.setVisible(false).setActive(false);
+    b.glow?.setVisible(false);
+    this.bodies[i] = this.bodies[this.bodies.length - 1];
+    this.bodies.pop();
+    this.pool.push(b);
+  }
+
+  /** dt：世界时间（卡帧、慢动作跟着停 / 慢）；realDt：真实时间（白闪用）。返回这一帧砸到地上的小怪、大怪各几只（给声音用） */
+  update(dt: number, realDt: number = dt): { small: number; big: number } {
+    const landed = { small: 0, big: 0 };
+    const S = PIXEL.scale;
+    for (let i = this.bodies.length - 1; i >= 0; i--) {
+      const b = this.bodies[i];
+      let step = dt;
+      if (b.flashT > 0) {
+        b.flashT -= realDt;
+        if (b.flashT <= 0) b.spr.clearTint();
+      }
+      if (b.wait > 0) {
+        b.wait -= dt;
+        if (b.wait > 0) continue;
+        step = -b.wait; // 多出来的那一点时间算进这一帧
+        b.wait = 0;
+        const key = `${b.tex}:loop`;
+        if (this.scene.anims.exists(key)) {
+          b.spr.play({ key, repeat: 0 });
+          if (b.glow && this.scene.anims.exists(`${b.tex}${ENEMY_GLOW.suffix}:loop`)) b.glow.play({ key: `${b.tex}${ENEMY_GLOW.suffix}:loop`, repeat: 0 });
+        }
+      }
+      if (!b.done) {
+        b.t += step;
+        const d = slideAt(b.t, b.slide, ENEMY_DEATH.slideSec);
+        const x = b.x + Math.cos(b.dir) * d;
+        const y = b.y + Math.sin(b.dir) * d;
+        b.spr.setPosition(Math.round(x / S) * S, Math.round(y / S) * S).setDepth(ysort(y));
+        const f = b.spr.anims.currentFrame?.index ?? 1;
+        if (!b.landed && f - 1 >= b.land) {
+          b.landed = true;
+          if (b.big) landed.big++;
+          else landed.small++;
+        }
+        if (!b.spr.anims.isPlaying && b.t > ENEMY_DEATH.slideSec) {
+          // 播完了：停在最后一帧，落到地面那一层（活着的怪从上面走过）
+          b.done = true;
+          b.spr.setDepth(DEPTH.actors - 0.003);
+          if (!b.landed) {
+            b.landed = true;
+            if (b.big) landed.big++;
+            else landed.small++;
+          }
+        }
+      } else {
+        b.corpseT += step;
+        const alpha = corpseAlpha(b.corpseT, ENEMY_DEATH.corpse);
+        if (alpha <= 0) {
+          this.release(i);
+          continue;
+        }
+        b.spr.setAlpha(alpha);
+        // 发光层：尸体不发光
+        if (b.glow?.visible) b.glow.setVisible(false);
+      }
+      if (b.glow?.visible) b.glow.setPosition(b.spr.x, b.spr.y);
+    }
+    return landed;
+  }
+
+  clear(): void {
+    for (let i = this.bodies.length - 1; i >= 0; i--) this.release(i);
+  }
+}
+
+function snapTo(v: number): number {
+  return Math.round(v / PIXEL.scale) * PIXEL.scale;
+}

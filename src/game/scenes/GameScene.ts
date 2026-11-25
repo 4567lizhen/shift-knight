@@ -18,12 +18,14 @@ import { baseStats, type PlayerStats } from '../../rules/stats';
 import { UpgradeBook, type UpgradeChoice } from '../../rules/upgrades';
 import { FEEL } from '../../data/feel';
 import { UI } from '../../data/hud';
-import { ENEMY_ACTIONS, KNIGHT_DIRS, ORB_SPRITE, PICKUPS } from '../../data/sprites';
+import { ENEMY_ACTIONS, ENEMY_DEATH, KNIGHT_DIRS, ORB_SPRITE, PICKUPS } from '../../data/sprites';
 import { ACID_LOOK, ATMOSPHERE, BACK_WALL, LIQUID, REFLECT, WALL_FOOT, CEILING, DECALS, DEPTH, ENEMY_GLOW, GROUND, HIGH_WALL, LIGHTING, MACHINERY, PIXEL, PROPS, WALL, WALL_GEARS } from '../../data/pixel';
 import { Lighting, OLD_LIGHT, snap, ysort } from '../lighting';
 import { TurnTracker, type TurnSnapshot } from '../../rules/turning';
 import { BreakProps, type Prop } from '../breakProps';
 import { RasterFx } from '../rasterFx';
+import { DeathFx } from '../deathFx';
+import { deathDelay } from '../../rules/deaths';
 import { blastRuns, emberPoints, emberRuns, groundFireRuns, ringRuns, scorchRuns } from '../../rules/burstRaster';
 import { SkateTrailFx } from '../skateTrailFx';
 import { Flames } from '../flames';
@@ -289,6 +291,9 @@ export class GameScene extends Phaser.Scene {
   private trailFx!: SkateTrailFx;
   /** 按像素算的升档 / 爆炸 / 焦痕 / 烧地特效，和它们自己的两层（骑士正下面、角色下面） */
   private rasterFx = new RasterFx();
+  /** 敌人倒下的动画；deathWave = 正在结算的爆炸中心（这一刻炸死的按离它的远近依次倒） */
+  private deaths!: DeathFx;
+  private deathWave: { x: number; y: number } | null = null;
   private underG!: Phaser.GameObjects.Graphics;
   private underLayer!: PixelLayer;
   private floorG!: Phaser.GameObjects.Graphics;
@@ -457,6 +462,8 @@ export class GameScene extends Phaser.Scene {
     this.flamesBehind = this.feel.addLayer(new PixelLayer(this, this.flames.behind, this.knight.depth).setBlendMode(Phaser.BlendModes.ADD));
     // 升档的冲击环、喷火画在骑士正下面（跟着骑士的前后）；烧地的火画在所有角色下面
     this.rasterFx = new RasterFx();
+    this.deaths = new DeathFx(this);
+    this.deathWave = null;
     this.underG = this.add.graphics();
     this.underLayer = this.feel.addLayer(new PixelLayer(this, this.underG, this.knight.depth));
     this.floorG = this.add.graphics();
@@ -521,6 +528,7 @@ export class GameScene extends Phaser.Scene {
     this.maxCombo = Math.max(this.maxCombo, this.combo.count);
     this.draw(dt);
     this.flushKillSfx();
+    this.playFallSfx(this.deaths.update(dt, this.realDt));
     this.flameLight = this.flames.update(dt, this.knight.x, this.knight.y, this.heading, this.drive.gear, this.drive.locked, this.holdForFlames());
     this.trailFx.update(this.elapsed, this.skatePos(), this.drive.gear, !this.drive.locked);
     this.trailFx.draw(this.elapsed, this.drive.gear);
@@ -1000,6 +1008,7 @@ export class GameScene extends Phaser.Scene {
     this.overheatFlashT = LIGHTING.overheat.sec;
     const radius = OVERHEAT.radius * this.stats.blastRadiusMul;
     const dmg = OVERHEAT.damagePerGear * gear * this.stats.damageMul;
+    this.deathWave = { x: this.kx, y: this.ky };
     this.grid.forEachNear(this.kx, this.ky, radius + MAX_ENEMY_R, (e) => {
       if (!e.active) return;
       const d = Math.hypot(e.x - this.kx, e.y - this.ky);
@@ -1007,6 +1016,7 @@ export class GameScene extends Phaser.Scene {
       const dir = Math.atan2(e.y - this.ky, e.x - this.kx);
       this.hitEnemy(e, dmg, dir, OVERHEAT.knockback);
     });
+    this.deathWave = null;
     if (!DEBUG.god && !this.winning) {
       this.hp -= this.stats.maxHp * OVERHEAT.selfDamageFrac * this.stats.selfDamageMul;
       if (this.hp <= 0) this.endRun(false);
@@ -1377,6 +1387,13 @@ export class GameScene extends Phaser.Scene {
       this.time.delayedCall(900, () => this.endRun(true));
       return;
     }
+    // 倒下的动画（有死亡图的怪才有）：爆炸炸死的按离爆心远近依次倒，砍死的随机晚一两帧
+    this.deaths.spawn({
+      base: e.baseTex, x: e.x, y: e.y, flipX: e.sprite.flipX, scale: e.baseScale, dir,
+      slide: ENEMY_DEATH.slidePx * (e.elite ? ENEMY_DEATH.slideEliteMul : 1),
+      delay: deathDelay(e.x, e.y, this.deathWave, Math.random(), ENEMY_DEATH.timing),
+      big: e.elite || e.r > 28, flash: settings().flashes,
+    });
     this.feel.death(e.x, e.y, e.r, dir, e.elite);
     this.feel.bleed(e.x, e.y - e.r * 0.5, dir, e.elite ? FEEL.blood.eliteKill : Phaser.Math.Between(...FEEL.blood.kill), this.bloodColor(e), 80);
     if (e.elite) {
@@ -1408,6 +1425,13 @@ export class GameScene extends Phaser.Scene {
     }
     k.n = 0;
     k.big = false;
+  }
+
+  /** 这一帧砸到地上的怪攒成一声倒地声：有大怪就放大的，倒得越多越响 */
+  private playFallSfx(n: { small: number; big: number }): void {
+    const F = ENEMY_DEATH.sfx;
+    if (n.big > 0 && this.audio.has(F.big)) this.audio.sfx(F.big, { volume: Math.min(1.2, 0.7 + 0.1 * n.big) });
+    else if (n.small > 0 && this.audio.has(F.small)) this.audio.sfx(F.small, { volume: Math.min(1.2, 0.55 + 0.07 * n.small) });
   }
 
   // ———————————————————————————— 攻击 ————————————————————————————
@@ -1533,11 +1557,13 @@ export class GameScene extends Phaser.Scene {
   private explodeProp(x: number, y: number, source: Prop): void {
     const E = BREAK.explosion;
     const dmg = E.damage * this.stats.damageMul;
+    this.deathWave = { x, y };
     this.grid.forEachNear(x, y, E.radius + MAX_ENEMY_R, (e) => {
       if (!e.active) return;
       if (Math.hypot(e.x - x, e.y - y) > E.radius + e.r) return;
       this.hitEnemy(e, dmg, Math.atan2(e.y - y, e.x - x), E.knockback);
     });
+    this.deathWave = null;
     if (E.burnSec > 0) this.addBurn(x, y, E.radius * E.burnRadiusFrac, E.burnSec, E.burnDps);
     // 画面：有爆炸图就播图（画在光照图上面，自己发光），没有就用冲击环顶着
     const tex = 'vfx_px_explosion';

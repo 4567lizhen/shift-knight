@@ -58,3 +58,49 @@ export const HOWTO = {
   heat: { heatSec: 2.2, blinkSec: 0.5, boomSec: 0.6, text: "Don't Overheat" },
   back: { y: 650, text: 'Back' },
 } as const;
+
+/**
+ * 主菜单背景的动画（2026-11-25，美术把样图 1 拆成 13 层，叠回去和 menu_bg 逐像素一致）。
+ * Jacky 点名要动的：塔上的齿轮、烟囱、灯光、毒液，天上的云，黑暗笼罩的范围。其余不动。
+ * 坐标和速度都是美术像素（1 个 = 屏幕 2 像素），动的东西都按整格走（完美像素）。数是假设。
+ */
+export const MENU_BACKDROP = {
+  /** 有这张图（塔和地面那层）才用分层背景，没有就退回整图 menu_bg */
+  sceneId: 'menu_scene',
+  /** 云：往右飘（美术像素 / 秒），出了右边从左边绕回来 */
+  clouds: [
+    { id: 'menu_cloud_1', speed: 1.6 },
+    { id: 'menu_cloud_2', speed: 1.1 },
+  ],
+  /** 黑暗笼罩（塔顶那团黑烟）：慢慢往右下推出去再退回来，一个来回 periodSec 秒，最多 dx / dy 格（美术会话：16 格以内不露底） */
+  dark: { id: 'menu_dark', periodSec: 18, dx: 14, dy: 5, enabled: false },
+  /**
+   * 烟囱的烟。plumesId 有逐帧动画（美术在做：烟柱里的颜色往上滚，像毒液那样）就播它；只有静态图就摆静态图。
+   * codePuffs：代码画像素烟团（2026-11-25 试过：圆泡泡、颜色比原画亮，看着不像烟，关掉）。
+   * 黑烟 dark.enabled：黑烟层底边是直角方块、还混进了远处工厂烟囱的碎片，一推就露馅，美术修好之前不动
+   */
+  plumesId: 'menu_plumes',
+  codePuffs: false,
+  smoke: {
+    everySec: [0.45, 0.9] as [number, number],
+    lifeSec: 3.2,
+    rise: 46,
+    drift: 14,
+    /** 烟团半径从 r0 长到 r1（美术像素），分几档长，不连续缩放 */
+    r0: 2,
+    r1: 9,
+    /** 深色底、亮边（朝夕阳那一侧）、快散时的颜色（从原画烟层里取的） */
+    colors: { dark: 0x221c20, lit: 0x6f5247, fade: 0x423839 },
+  },
+  gears: ['menu_gear_big', 'menu_gear_small'] as readonly string[],
+  front: 'menu_front',
+  /** 窗灯三批：各自亮 onSec 秒、灭 offSec 秒（随机），偶尔连闪两下 */
+  lights: {
+    ids: ['menu_lights_a', 'menu_lights_b', 'menu_lights_c'] as readonly string[],
+    onSec: [1.5, 4.5] as [number, number],
+    offSec: [0.08, 0.5] as [number, number],
+    doubleChance: 0.3,
+  },
+  acid: 'menu_acid',
+  logo: 'menu_logo',
+} as const;

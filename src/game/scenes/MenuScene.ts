@@ -12,6 +12,7 @@ import { settings } from '../settings';
 import { SettingsPanel } from '../settingsPanel';
 import { displayScale } from '../assets';
 import { HowToPage } from '../howToPage';
+import { MenuBackdrop } from '../menuBackdrop';
 
 type Mode = 'menu' | 'settings' | 'howto' | 'quit';
 
@@ -29,6 +30,7 @@ export class MenuScene extends Phaser.Scene {
   private panel: SettingsPanel | null = null;
   private overlay: Phaser.GameObjects.Container | null = null;
   private howTo: HowToPage | null = null;
+  private backdrop: MenuBackdrop | null = null;
   private starting = false;
   /** Shift / 手柄 A 按住了多久（秒），null = 没按 */
   private holdT: number | null = null;
@@ -63,9 +65,11 @@ export class MenuScene extends Phaser.Scene {
       this.bus.destroy();
     });
 
-    const art = this.textures.exists(MENU.bg.id);
-    if (art) this.add.image(0, 0, MENU.bg.id).setOrigin(0).setScale(displayScale(this, MENU.bg.id));
-    else this.drawBackground();
+    // 分层会动的背景（美术拆好的 13 层）；缺层就退回整张 menu_bg，再没有就是旧的石板底
+    this.backdrop = MenuBackdrop.create(this);
+    const art = this.backdrop !== null || this.textures.exists(MENU.bg.id);
+    if (!this.backdrop && art) this.add.image(0, 0, MENU.bg.id).setOrigin(0).setScale(displayScale(this, MENU.bg.id));
+    else if (!art) this.drawBackground();
     if (!art || !MENU.bg.hasTitle) new PxText(this, width / 2, MENU.title.y, 'SHIFT KNIGHT', { size: MENU.title.size, color: UI.accent, origin: [0.5, 0.5], shadow: true });
 
     MENU.items.forEach((it, i) => {
@@ -246,6 +250,7 @@ export class MenuScene extends Phaser.Scene {
 
   override update(_t: number, deltaMs: number): void {
     this.markerLayer.render();
+    this.backdrop?.update(deltaMs / 1000);
     this.howTo?.update(deltaMs / 1000);
     // Shift / 手柄 A 长按 = 确认
     if (this.holdT !== null && !this.holdFired) {

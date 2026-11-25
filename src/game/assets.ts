@@ -17,6 +17,10 @@ export interface ArtEntry {
   loop?: boolean;
   /** 会发光的场景道具：x、y 是离锚点的美术像素，radius 是屏幕像素，color 如 "#FFB46A" */
   light?: { x: number; y: number; radius: number; color: string };
+  /** 摆在哪（美术像素，左上角），主菜单分层背景用 */
+  pos?: [number, number];
+  /** 烟囱口（美术像素），主菜单分层背景用 */
+  chimneys?: [number, number][];
   status?: string;
   /** 齿轮的咬合点（美术像素，相对锚点） */
   sparks?: { x: number; y: number }[];

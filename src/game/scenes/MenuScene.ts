@@ -1,3 +1,4 @@
+import { newRun } from '../runState';
 import Phaser from 'phaser';
 import { UI } from '../../data/hud';
 import { GROUND, PIXEL } from '../../data/pixel';
@@ -160,7 +161,9 @@ export class MenuScene extends Phaser.Scene {
   private start(): void {
     this.starting = true;
     if (settings().flashes) this.cameras.main.flash(120, 255, 210, 63);
-    this.time.delayedCall(140, () => this.scene.start('game'));
+    // 开新的一局：先到世界地图（村庄），选第一关
+    newRun(Date.now());
+    this.time.delayedCall(140, () => this.scene.start('map'));
   }
 
   private openSettings(): void {

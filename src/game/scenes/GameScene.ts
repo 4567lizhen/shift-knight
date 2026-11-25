@@ -8,6 +8,8 @@ import { COLORS, ENEMY_TEXTURE } from '../../data/placeholders';
 import { Corrosion, acidAt, acidSpans, layoutAcid, maskAt, maskInset, maskSpans, type AcidPool, type AlphaMask } from '../../rules/acid';
 import { clampToCircle, gateSpawnPoint, makeGates, pickGate, type Gate } from '../../rules/arena';
 import { Drivetrain } from '../../rules/drivetrain';
+import { MAP } from '../../data/map';
+import type { MapNode } from '../../rules/runMap';
 import { attackIntervalMul, chainNext, inChainZone, recallAt, zeroRange } from '../../rules/mods';
 import { DEG, TAU, facingSector, inSector, steer, wrapAngle } from '../../rules/geometry';
 import { Combo, Progression } from '../../rules/progression';
@@ -311,6 +313,13 @@ export class GameScene extends Phaser.Scene {
   private fxSeed = 0;
   /** 导弹冲刺还剩几秒；冲刺时每隔几帧往身后喷一股火 */
   private missileT = 0;
+  /**
+   * 这一关（世界地图上选的节点；null = 老的「一局打到底」，带调试参数直接开局时用）。clearing：关卡打完、正在回地图；
+   * intro：开场骑士站起来、起跑（MAP.intro）
+   */
+  stage: MapNode | null = null;
+  private clearing: { t: number; rewarded: boolean } | null = null;
+  private intro: { t: number; dashed: boolean; art: boolean } | null = null;
   /** 零档（零档射击改造）：现在的速度（降到 0 档后慢慢停）；按住 Shift 多久了、扫射了多久（-1 = 没在扫，真实秒）；子弹时间开着没 */
   private zeroV = 0;
   private zeroHoldT = 0;
@@ -374,7 +383,10 @@ export class GameScene extends Phaser.Scene {
     super('game');
   }
 
-  create(): void {
+  create(data?: { node?: MapNode }): void {
+    this.stage = data?.node ?? null;
+    this.clearing = null;
+    this.intro = null;
     this.stats = baseStats();
     if (DEBUG.gear5) this.stats.maxGear = 5;
     this.drive = new Drivetrain(() => this.stats);
@@ -534,6 +546,13 @@ export class GameScene extends Phaser.Scene {
 
     this.scene.stop('hud');
     this.scene.launch('hud');
+    // 世界地图：开第一关；之后每关打完这个场景睡着，地图选好下一关再叫醒（带着节点）
+    if (this.stage) this.startStage(this.stage, true);
+    const onWake = (_sys: unknown, d?: { node?: MapNode }): void => {
+      if (d?.node) this.startStage(d.node, false);
+    };
+    this.events.on('wake', onWake);
+    this.events.once('shutdown', () => this.events.off('wake', onWake));
     this.lastShiftVoiceAt = -999;
     this.events.once('shutdown', () => {
       this.audio.destroy();
@@ -560,6 +579,9 @@ export class GameScene extends Phaser.Scene {
     }
     const dt = this.feel.frame(realDt);
     this.elapsed += dt;
+    if (this.intro) this.updateIntro(dt);
+    if (this.stage && !this.clearing && !this.dying && this.stage.t1 !== null && this.elapsed >= this.stage.t1) this.stageClear();
+    if (this.clearing) this.updateClearing(dt);
 
     if (this.dying) this.updateDying(dt);
     else this.updateKnight(dt);
@@ -1205,6 +1227,156 @@ export class GameScene extends Phaser.Scene {
       if (this.drive.locked && !this.ended) this.audio.voice(VO.cooling, VO_PRIORITY.low);
     });
     this.announce('OVERHEAT!', COLORS.heat1, 48);
+  }
+
+  // ———————————————————————————— 关卡（世界地图） ————————————————————————————
+
+  /**
+   * 开一关：第一关在 create 里开；之后从地图回来，把场上清干净、骑士放回中间，时间线跳到这一关的起点（BOSS 关跳到 BOSS 进场前几秒），
+   * 然后播开场：骑士站起来、起跑（MAP.intro）。等级、升级、生命、改造都留着
+   */
+  startStage(node: MapNode, first: boolean): void {
+    this.stage = node;
+    this.clearing = null;
+    if (!first) {
+      for (const e of this.active) {
+        e.active = false;
+        e.sprite.setVisible(false).setActive(false).stop();
+        e.glow?.setVisible(false);
+      }
+      this.active.length = 0;
+      for (const gt of this.gates) {
+        gt.queue.length = 0;
+        gt.warnT = 0;
+        gt.glow = 0;
+      }
+      this.hazards = [];
+      this.deaths.clear();
+      this.rasterFx.clear();
+      this.fx = [];
+      this.tracers = [];
+      this.recalls = [];
+      this.chain = null;
+      this.missileT = 0;
+      this.slashDashT = 0;
+      this.pendingHits.length = 0;
+      for (const o of this.orbs) {
+        if (!o.active) continue;
+        o.active = false;
+        o.sprite.setVisible(false);
+      }
+      this.kx = WORLD.cx;
+      this.ky = WORLD.cy;
+      this.heading = -Math.PI / 2;
+      this.drive.heat = 0;
+      this.drive.locked = false;
+      this.drive.gear = 1;
+      this.zeroV = 0;
+      this.knight.clearTint().setAngle(0).setAlpha(1);
+      this.cameras.main.centerOn(this.kx, this.ky);
+      this.cameras.main.fadeIn(300, 0, 0, 0);
+      if (!this.music.start('music_main')) this.audio.playMusic('music_main');
+    }
+    this.elapsed = node.kind === 'boss' ? node.t0 : Math.max(this.elapsed, node.t0);
+    if (node.kind === 'boss') this.bossSpawned = false;
+    // 开场：骑士躺着 → 站起来 → 起跑。这段时间不刷怪、不能操作
+    this.controls.cancelHold();
+    this.controls.enabled = false;
+    const I = MAP.intro;
+    const art = this.textures.exists(I.id) && this.anims.exists(`${I.id}:loop`);
+    this.intro = { t: 0, dashed: false, art };
+    if (art) {
+      this.knight.anims.stop();
+      this.knight.setTexture(I.id, 0).setOrigin(...originOf(I.id));
+      this.knight.play({ key: `${I.id}:loop`, repeat: 0 });
+    } else {
+      this.knight.setTint(0x2a2530);
+    }
+    const floor = MAP.floors[Math.min(MAP.floors.length - 1, node.floor)];
+    // 晚一点报：第一关时 HUD 刚建，事件发早了收不到
+    const title = node.kind === 'boss' ? floor.name : `${floor.name}${node.kind === 'elite' ? '  ·  ELITE' : ''}`;
+    this.time.delayedCall(300, () => this.announce(title, floor.color, 40));
+    this.sfxOr('sfx_knight_standup', 'sfx_gauge_unlock', { volume: 0.8 });
+  }
+
+  /** 开场：没有美术的站起图时，用暗着一格格亮起来 + 背包冒烟当占位；到点了点火冲出去 */
+  private updateIntro(dt: number): void {
+    const I = MAP.intro;
+    const N = this.intro!;
+    N.t += dt;
+    if (!N.art) {
+      const k = Math.min(1, N.t / I.riseSec);
+      const steps = [0x2a2530, 0x55505a, 0x8a8590, 0xc8c4cc, 0xffffff];
+      const c = steps[Math.min(steps.length - 1, Math.floor(k * (steps.length - 1)))];
+      if (c === 0xffffff) this.knight.clearTint();
+      else this.knight.setTint(c);
+      if (Math.floor((N.t - dt) * 6) !== Math.floor(N.t * 6) && N.t < I.riseSec) {
+        const core = this.corePos();
+        this.feel.steam(core.x, core.y, 2, 6);
+      }
+    }
+    if (!N.dashed && N.t >= I.dashAt) {
+      N.dashed = true;
+      this.knight.clearTint();
+      this.boostT = SHIFT.upshiftBoostSec * 2;
+      this.upshiftFx(false);
+      this.feel.punch(this.heading + Math.PI, FEEL.punch.upshift);
+      this.sfxOr('sfx_knight_dash_off', 'sfx_upshift');
+    }
+    if (N.t >= I.endSec) {
+      this.intro = null;
+      this.controls.enabled = true;
+    }
+  }
+
+  /** 一关打完：一圈冲击波把场上的怪全清掉，零件全吸过来；精英关多升一级；然后回地图 */
+  private stageClear(): void {
+    this.clearing = { t: 0, rewarded: false };
+    this.setBulletTime(false);
+    this.chain = null;
+    this.iframes = 99;
+    this.announce(this.stage?.kind === 'elite' ? 'ELITE CLEARED!' : 'AREA CLEARED!', COLORS.heat0, 48);
+    this.sfxOr('sfx_stage_clear', 'sfx_levelup');
+    const R = 1600;
+    this.deathWave = { x: this.kx, y: this.ky, r: R, power: 0.7, ringDelay: 0 };
+    let n = 0;
+    for (const e of [...this.active]) {
+      if (!e.active || e.kind === 'boss') continue;
+      if (this.hitEnemy(e, 1e9, Math.atan2(e.y - this.ky, e.x - this.kx), 0)) n++;
+    }
+    this.deathWave = null;
+    for (const gt of this.gates) gt.queue.length = 0;
+    this.hazards = [];
+    this.feel.massKill('blast', n);
+    this.atmosphere.blow(this.kx, this.ky, 900, 1, 2);
+    const RL = FEEL.overheatFx.ring;
+    const seed = ++this.fxSeed;
+    this.rasterFx.add({ x: this.kx, y: this.ky, layer: 'fx', holds: RL.look.frames, tones: RL.tones, realtime: true, build: (f) => ringRuns({ r: 700 / PIXEL.scale, seed }, f, RL.look) });
+    // 地上的零件全吸过来
+    for (const o of this.orbs) if (o.active) o.homing = 0.3 + Math.random() * 0.3;
+  }
+
+  private updateClearing(dt: number): void {
+    const C = this.clearing!;
+    C.t += dt;
+    if (!C.rewarded && C.t >= 1.2 && this.stage?.kind === 'elite') {
+      C.rewarded = true;
+      this.pendingLevels += MAP.elite.bonusLevels;
+      this.openLevelUp();
+      return;
+    }
+    if (C.t >= MAP.clearSec && this.pendingLevels <= 0) this.leaveToMap();
+  }
+
+  private leaveToMap(): void {
+    this.clearing = null;
+    this.iframes = 0;
+    this.controls.cancelHold();
+    this.audio.stopLoops();
+    this.music.stop(MUSIC_FADE.end);
+    this.scene.sleep('hud');
+    this.scene.launch('map');
+    this.scene.sleep();
   }
 
   // ———————————————————————————— 机械改造 ————————————————————————————
@@ -2600,7 +2772,8 @@ export class GameScene extends Phaser.Scene {
   // ———————————————————————————— 刷怪与 BOSS ————————————————————————————
 
   private updateSpawning(dt: number): void {
-    if (!this.bossSpawned && this.elapsed >= BOSS.appearAt) {
+    if (this.intro || this.clearing) return;
+    if (!this.bossSpawned && this.elapsed >= BOSS.appearAt && (!this.stage || this.stage.kind === 'boss')) {
       this.bossSpawned = true;
       const g = this.gates[0];
       g.queue.unshift({ id: 'boss', elite: false });
@@ -2613,6 +2786,8 @@ export class GameScene extends Phaser.Scene {
       const queued = this.gates.reduce((n, g) => n + g.queue.length, 0);
       const orders = this.director.update(this.elapsed, dt, this.active.length + queued, this.rng);
       for (const o of orders) {
+        // 精英关：刷出来的怪有一部分变精英
+        if (this.stage?.kind === 'elite' && this.rng.next() < MAP.elite.eliteRate) o.elite = true;
         const g = this.gates[pickGate(this.gates.map((s) => s.gate), this.kx, this.ky, this.rng).index];
         if (g.queue.length === 0 && g.releaseT <= 0) g.warnT = ARENA.gateWarnSec;
         g.queue.push(o);

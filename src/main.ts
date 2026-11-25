@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { BootScene } from './game/scenes/BootScene';
+import { MapScene } from './game/scenes/MapScene';
 import { GameScene } from './game/scenes/GameScene';
 import { HudScene } from './game/scenes/HudScene';
 import { MenuScene } from './game/scenes/MenuScene';
@@ -20,7 +21,7 @@ const game = new Phaser.Game({
   // 全游戏原生像素画（2026-11-23）：最近邻缩放、整像素绘制
   render: { pixelArt: true, powerPreference: 'high-performance' },
   fps: { target: 60 },
-  scene: [BootScene, MenuScene, GameScene, HudScene],
+  scene: [BootScene, MenuScene, MapScene, GameScene, HudScene],
 });
 
 /**

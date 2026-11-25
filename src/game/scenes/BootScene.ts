@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { finalizeAssets, preloadManifests, queueAssets } from '../assets';
 import { PxText, loadTtfFonts } from '../pixelFont';
+import { newRun } from '../runState';
 
 /** 先读 manifest，再按 manifest 加载素材，缺的画占位，然后开局。 */
 export class BootScene extends Phaser.Scene {
@@ -35,6 +36,12 @@ export class BootScene extends Phaser.Scene {
     finalizeAssets(this);
     const p = new URLSearchParams(window.location.search);
     const debug = ['t', 'stress', 'god', 'gear5', 'seed', 'play'].some((k) => p.has(k));
+    // ?map：直接开一局走地图的（跳过主菜单）
+    if (p.has('map')) {
+      newRun(Number(p.get('map')) || Date.now());
+      this.scene.start('map');
+      return;
+    }
     this.scene.start(debug ? 'game' : 'menu');
   }
 }

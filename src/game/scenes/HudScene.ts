@@ -1,3 +1,4 @@
+import { RUN, newRun } from '../runState';
 import Phaser from 'phaser';
 import { COLORS } from '../../data/placeholders';
 import { HEAT, gearSpec } from '../../data/balance';
@@ -304,14 +305,22 @@ export class HudScene extends Phaser.Scene {
   }
 
   private toMenu(): void {
+    RUN.active = false;
     this.scene.stop('game');
     this.scene.start('menu');
   }
 
+  /** 再来一局：走地图的局回到村庄重新选；调试参数直接开的局照旧直接重开 */
   private restart(): void {
+    const mapRun = !!this.game_.stage;
     this.scene.stop('hud');
     this.scene.stop('game');
-    this.scene.start('game');
+    if (mapRun) {
+      newRun(Date.now());
+      this.scene.start('map');
+    } else {
+      this.scene.start('game');
+    }
   }
 
   // ———————————————————————————— 手柄菜单操作 ————————————————————————————

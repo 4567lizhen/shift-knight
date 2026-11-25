@@ -8,6 +8,7 @@ import { baseStats, type PlayerStats } from '../src/rules/stats';
 import { facingSector, inSector, steer, wrapAngle, DEG } from '../src/rules/geometry';
 import { Progression, Combo, comboTier } from '../src/rules/progression';
 import { attackIntervalMul, chainNext, inChainZone, recallAt, zeroRange } from '../src/rules/mods';
+import { buildRunMap } from '../src/rules/runMap';
 import { UpgradeBook, UPGRADES } from '../src/rules/upgrades';
 import { Rng } from '../src/rules/rng';
 import { TurnTracker } from '../src/rules/turning';
@@ -1458,5 +1459,25 @@ describe('机械改造', () => {
     expect(recallAt(0.6, 200, L)?.phase).toBe('back');
     expect(recallAt(0.6, 200, L)!.r).toBeLessThan(270);
     expect(recallAt(0.7, 200, L)).toBeNull();
+  });
+});
+
+describe('世界地图', () => {
+  it('村庄 → 每层每步左右两关 → BOSS；每步都能走到下一步任一关；时间线首尾相接', () => {
+    let k = 0;
+    const rand = () => ((k = (k * 9301 + 49297) % 233280) / 233280);
+    const nodes = buildRunMap({ floors: [2, 2], stageSec: 120, eliteChance: 0.7, bossAt: 536 }, rand);
+    expect(nodes[0].kind).toBe('start');
+    expect(nodes[nodes.length - 1].kind).toBe('boss');
+    expect(nodes.length).toBe(1 + 8 + 1);
+    expect(nodes[0].next.length).toBe(2);
+    const steps = nodes.filter((n) => n.kind === 'fight' || n.kind === 'elite');
+    for (const n of steps) {
+      expect(n.t1! - n.t0).toBe(120);
+      expect(n.next.length).toBeGreaterThan(0);
+    }
+    expect(Math.max(...steps.map((n) => n.t1!))).toBe(480);
+    for (let s = 1; s <= 4; s++) expect(steps.filter((n) => n.step === s && n.kind === 'elite').length).toBeLessThanOrEqual(1);
+    expect(nodes[nodes.length - 1].t1).toBeNull();
   });
 });

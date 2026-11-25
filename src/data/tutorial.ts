@@ -155,7 +155,13 @@ export const VILLAGE_FX = {
   motes: { count: 36, rise: 10, life: [2.5, 5] as [number, number], colors: [0xfff4c8, 0xd8c890] as readonly number[] },
   butterflies: { count: 7, speed: 46, height: 18, colors: [0xf8f4e8, 0xf2c84a, 0xe8a0c8] as readonly number[], body: 0x3a2a20 },
   /** 鸟影：每隔多少秒一群、飞多快、影子多深 */
-  birds: { everySec: [9, 16] as [number, number], speed: 320, alpha: 0.22 },
+  /** 鸟群：每隔多少秒一群、飞多快、影子多深；lift = 鸟画在影子左上多远（鸟在高处） */
+  birds: { everySec: [9, 16] as [number, number], speed: 320, alpha: 0.22, lift: [70, 150] as [number, number] },
+  /**
+   * 橡树落叶：多久掉一片、同时最多几片、落在哪一片（相对橡树锚点：左右半宽、往前 [近, 远]，屏幕像素；落叶从落点正上方 height 高处开始飘）、
+   * 从多高落下、每秒落多少、左右荡多远多快、落地后留几秒
+   */
+  leaves: { ids: ['village_px_leaf_green', 'village_px_leaf_yellow'] as readonly string[], everySec: [0.5, 1.4] as [number, number], max: 14, spread: [240, [16, 110]] as [number, [number, number]], height: [220, 360] as [number, number], fall: 38, sway: 40, swayHz: 0.45, stay: 2.5 },
 } as const;
 
 /** 教学关屏幕上方的木牌（src/game/tutorialBoard.ts）。屏幕像素。颜色：木头深浅、黄铜、键帽。数都是假设 */

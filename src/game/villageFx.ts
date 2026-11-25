@@ -1,12 +1,15 @@
 import Phaser from 'phaser';
 import { PIXEL } from '../data/pixel';
-import { ART } from './assets';
+import { ART, displayScale, originOf } from './assets';
 import { ysort } from './lighting';
-import { VILLAGE_FX } from '../data/tutorial';
+import { VILLAGE, VILLAGE_FX } from '../data/tutorial';
 import { bayer } from '../rules/groundMarks';
 import { hash, noise2 } from '../rules/pixelNoise';
 
 const S = PIXEL.scale;
+const TUFTS = ['village_px_tuft_short', 'village_px_tuft_tall', 'village_px_tuft_seed', 'village_px_tuft_wide', 'village_px_tuft_short'];
+const BLOOMS = ['village_px_bloom_daisy', 'village_px_bloom_poppy', 'village_px_bloom_cornflower', 'village_px_bloom_buttercup'];
+const FLIES = ['village_px_butterfly_orange', 'village_px_butterfly_white'];
 const snap = (v: number): number => Math.round(v / S) * S;
 
 /**
@@ -29,7 +32,14 @@ export class VillageFx {
   private readonly motes: { x: number; y: number; vy: number; ph: number; t: number; life: number }[] = [];
   private readonly flies: { x: number; y: number; tx: number; ty: number; ph: number; c: number; wait: number }[] = [];
   private readonly bunting: { g: Phaser.GameObjects.Graphics; pts: [number, number][] }[] = [];
-  private birds: { x: number; y: number; vx: number; vy: number; n: number } | null = null;
+  private birds: { x: number; y: number; vx: number; vy: number; n: number; spr: Phaser.GameObjects.Sprite[]; shadow: Phaser.GameObjects.Sprite[] } | null = null;
+  /** 美术的会动的小东西（草丛、小花丛、蝴蝶）：进村时摆好，出村一起收 */
+  private readonly sprites: Phaser.GameObjects.Sprite[] = [];
+  private readonly flySpr: Phaser.GameObjects.Sprite[] = [];
+  /** 橡树落叶：地上的落点（gx, gy）、离地多高（h）、落地后留了多久（-1 = 还在空中） */
+  private readonly leaves: { spr: Phaser.GameObjects.Sprite; gx: number; gy: number; h: number; ph: number; vh: number; t: number; landed: number }[] = [];
+  private leafT = 0;
+  private readonly bloomAt: [number, number][] = [];
   private birdT: number;
   private t = 0;
   private seed = 7;
@@ -45,6 +55,86 @@ export class VillageFx {
     this.scatter();
     this.makeClouds();
     this.makeBunting();
+    this.useArt();
+  }
+
+  /**
+   * 美术的会动的小东西到了就换上：草丛 / 小花丛每丛一只精灵（按风逐帧重画的循环，起始帧按 x 错开，看起来是一阵阵风从西往东推过去），
+   * 蝴蝶换成扇翅 4 帧的精灵。代码画的那份就不画了
+   */
+  private useArt(): void {
+    const sc = this.scene;
+    const wave = (x: number): number => Math.floor((((x * 0.0035 + this.rand() * 0.25) % 1) + 1) % 1 * 6);
+    const plant = (id: string, x: number, y: number, depth: number): void => {
+      const spr = sc.add.sprite(snap(x), snap(y), id).setOrigin(...originOf(id)).setScale(displayScale(sc, id)).setDepth(depth);
+      if (sc.anims.exists(`${id}:loop`)) spr.play({ key: `${id}:loop`, startFrame: wave(x) % (ART.get(id)?.frames ?? 1) });
+      this.sprites.push(spr);
+    };
+    if (sc.textures.exists(TUFTS[0])) {
+      for (const t of this.tufts) plant(TUFTS[Math.floor(this.rand() * TUFTS.length)], t.x, t.y, VILLAGE_FX.depth.tufts);
+      this.tufts.length = 0;
+    }
+    for (const [x, y] of this.bloomAt) {
+      const id = BLOOMS[Math.floor(this.rand() * BLOOMS.length)];
+      plant(id, x, y, VILLAGE_FX.depth.flowers);
+      // 一丛旁边常常再长一两丛同一种
+      if (this.rand() < 0.6) plant(id, x + (this.rand() < 0.5 ? -1 : 1) * (14 + this.rand() * 12), y + (this.rand() - 0.5) * 10, VILLAGE_FX.depth.flowers);
+    }
+    if (sc.textures.exists(FLIES[0])) {
+      this.flies.forEach((_, i) => {
+        const id = FLIES[i % FLIES.length];
+        const spr = sc.add.sprite(0, 0, id).setOrigin(...originOf(id)).setScale(displayScale(sc, id)).setDepth(VILLAGE_FX.depth.air);
+        if (sc.anims.exists(`${id}:loop`)) spr.play({ key: `${id}:loop`, startFrame: i % 4 });
+        this.flySpr.push(spr);
+      });
+    }
+  }
+
+  /** 橡树落叶：从树冠里随机一点放出来，往下飘、左右荡、在空中翻；落地停在那一帧，过一会儿几步淡掉 */
+  private updateLeaves(dt: number): void {
+    const L = VILLAGE_FX.leaves;
+    const sc = this.scene;
+    const oak = VILLAGE.decor.find((d) => d.id === 'village_px_oak_canopy');
+    if (!oak || !sc.textures.exists(L.ids[0])) return;
+    this.leafT -= dt;
+    if (this.leafT <= 0 && this.leaves.length < L.max) {
+      this.leafT = L.everySec[0] + this.rand() * (L.everySec[1] - L.everySec[0]);
+      const id = L.ids[this.rand() < 0.7 ? 0 : 1];
+      const gx = this.cx + oak.x + (this.rand() * 2 - 1) * L.spread[0];
+      // 落点在树干前面那片树荫里（落在树根后面会被树干挡住，看不见）
+      const gy = this.cy + oak.y + L.spread[1][0] + this.rand() * (L.spread[1][1] - L.spread[1][0]);
+      const spr = sc.add.sprite(0, 0, id).setOrigin(...originOf(id)).setScale(displayScale(sc, id)).setDepth(VILLAGE_FX.depth.air);
+      if (sc.anims.exists(`${id}:loop`)) spr.play({ key: `${id}:loop`, startFrame: Math.floor(this.rand() * 6) });
+      this.leaves.push({ spr, gx, gy, h: L.height[0] + this.rand() * (L.height[1] - L.height[0]), ph: this.rand() * 6, vh: L.fall * (0.8 + 0.4 * this.rand()), t: 0, landed: -1 });
+    }
+    for (let i = this.leaves.length - 1; i >= 0; i--) {
+      const f = this.leaves[i];
+      f.t += dt;
+      if (f.landed < 0) {
+        f.h -= f.vh * dt;
+        // 荡：往一边飘过去再荡回来
+        f.gx += Math.sin(f.t * L.swayHz * Math.PI * 2 + f.ph) * L.sway * dt;
+        if (f.h <= 0) {
+          f.h = 0;
+          f.landed = 0;
+          f.spr.anims.pause();
+          f.spr.setDepth(VILLAGE_FX.depth.tufts + 0.001);
+        }
+      } else {
+        f.landed += dt;
+        if (f.landed > L.stay) {
+          // 几步淡掉（不平滑淡出）
+          const k = Math.floor((f.landed - L.stay) / 0.15);
+          if (k >= 3) {
+            f.spr.destroy();
+            this.leaves.splice(i, 1);
+            continue;
+          }
+          f.spr.setAlpha(1 - (k + 1) * 0.25);
+        }
+      }
+      f.spr.setPosition(snap(f.gx), snap(f.gy - f.h));
+    }
   }
 
   private rand(): number {
@@ -95,6 +185,10 @@ export class VillageFx {
       if (Math.hypot(x - this.cx, y - this.cy) < this.yardR + 30) continue;
       const col = FL.colors[Math.floor(this.rand() * FL.colors.length)];
       const n = 3 + Math.floor(this.rand() * 4);
+      if (this.scene.textures.exists(BLOOMS[0])) {
+        this.bloomAt.push([x, y]);
+        continue;
+      }
       for (let k = 0; k < n; k++) {
         const fx = snap(x + (this.rand() - 0.5) * 30);
         const fy = snap(y + (this.rand() - 0.5) * 18);
@@ -240,6 +334,7 @@ export class VillageFx {
       }
     }
     this.drawBunting();
+    this.updateLeaves(dt);
     // 空中：花粉、蝴蝶、鸟影
     const a = this.air;
     a.clear();
@@ -278,9 +373,17 @@ export class VillageFx {
         }
       }
       if (f.x < v.x - 20 || f.x > v.right + 20 || f.y < v.y - 20 || f.y > v.bottom + 20) continue;
-      const open = Math.floor((this.t + f.ph) / (f.wait > 0 ? 0.3 : 0.09)) % 2 === 0;
       const x = snap(f.x);
       const y = snap(f.y - B.height);
+      const spr = this.flySpr[this.flies.indexOf(f)];
+      if (spr) {
+        a.fillStyle(0x000000, 0.18).fillRect(snap(f.x), snap(f.y), S * 2, S);
+        spr.setPosition(x, y);
+        // 停在花上时翅膀扇得慢
+        spr.anims.timeScale = f.wait > 0 ? 0.3 : 1;
+        continue;
+      }
+      const open = Math.floor((this.t + f.ph) / (f.wait > 0 ? 0.3 : 0.09)) % 2 === 0;
       // 身体 1 格，翅膀张开左右各两格、合上各一格；地上一点影子
       a.fillStyle(0x000000, 0.18).fillRect(snap(f.x), snap(f.y), S * 2, S);
       a.fillStyle(B.body, 1).fillRect(x, y, S, S * 2);
@@ -300,7 +403,21 @@ export class VillageFx {
       if (this.birdT <= 0) {
         this.birdT = BI.everySec[0] + this.rand() * (BI.everySec[1] - BI.everySec[0]);
         const ang = (this.rand() - 0.5) * 0.8;
-        this.birds = { x: v.x - 200, y: v.y + v.height * (0.2 + 0.6 * this.rand()), vx: Math.cos(ang) * BI.speed, vy: Math.sin(ang) * BI.speed, n: 4 + Math.floor(this.rand() * 4) };
+        const n = 4 + Math.floor(this.rand() * 4);
+        const spr: Phaser.GameObjects.Sprite[] = [];
+        const shadow: Phaser.GameObjects.Sprite[] = [];
+        if (this.scene.textures.exists('village_px_bird')) {
+          for (let i = 0; i < n; i++) {
+            const start = Math.floor(this.rand() * 4);
+            const b = this.scene.add.sprite(0, 0, 'village_px_bird').setScale(displayScale(this.scene, 'village_px_bird')).setDepth(F.depth.air + 0.1);
+            const sh = this.scene.add.sprite(0, 0, 'village_px_bird_shadow').setScale(displayScale(this.scene, 'village_px_bird_shadow')).setDepth(F.depth.clouds + 0.01);
+            if (this.scene.anims.exists('village_px_bird:loop')) b.play({ key: 'village_px_bird:loop', startFrame: start });
+            if (this.scene.anims.exists('village_px_bird_shadow:loop')) sh.play({ key: 'village_px_bird_shadow:loop', startFrame: start });
+            spr.push(b);
+            shadow.push(sh);
+          }
+        }
+        this.birds = { x: v.x - 200, y: v.y + v.height * (0.2 + 0.6 * this.rand()), vx: Math.cos(ang) * BI.speed, vy: Math.sin(ang) * BI.speed, n, spr, shadow };
       }
     } else {
       const b = this.birds;
@@ -312,13 +429,22 @@ export class VillageFx {
         const side = i % 2 === 0 ? 1 : -1;
         const bx = snap(b.x - row * 34);
         const by = snap(b.y + (i === 0 ? 0 : side * row * 22));
+        if (b.spr[i]) {
+          // 鸟在天上（画在影子左上一截），影子贴在地上
+          b.spr[i].setPosition(bx - BI.lift[0], by - BI.lift[1]);
+          b.shadow[i].setPosition(bx, by);
+          continue;
+        }
         g.fillStyle(0x000000, BI.alpha);
         // 一只鸟的影子：中间一格，两边翅膀（扇起来时往上翘一格）
         g.fillRect(bx, by, S, S);
         g.fillRect(bx - S * 3, by + (flap ? -S : 0), S * 3, S);
         g.fillRect(bx + S, by + (flap ? -S : 0), S * 3, S);
       }
-      if (b.x > v.right + 300) this.birds = null;
+      if (b.x > v.right + 300 + BI.lift[0]) {
+        for (const o of [...b.spr, ...b.shadow]) o.destroy();
+        this.birds = null;
+      }
     }
   }
 
@@ -329,5 +455,6 @@ export class VillageFx {
     this.warm.destroy();
     for (const c of this.clouds) c.img.destroy();
     for (const b of this.bunting) b.g.destroy();
+    for (const o of [...this.sprites, ...this.flySpr, ...this.leaves.map((l) => l.spr), ...(this.birds ? [...this.birds.spr, ...this.birds.shadow] : [])]) o.destroy();
   }
 }

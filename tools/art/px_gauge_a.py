@@ -409,7 +409,7 @@ def plugs_frames():
     return out
 
 
-def glow_frame(img):
+def glow_frame(img, ox=0, oy=0):
     """外框烧红：只染最外一圈金属（挨着外面或外描边的那层），按原来亮暗分 暗红 / 橙 / 琥珀；灯圈外唇一圈红。里面的细节不动。"""
     al = img[..., 3] > 0
     ink = (img[..., :3] == INK[:3]).all(-1) | (img[..., :3] == INK2[:3]).all(-1)
@@ -428,7 +428,7 @@ def glow_frame(img):
     f[edge & (L > 110)] = ORANGE
     f[edge & (L > 160)] = AMBER
     yy, xx = np.mgrid[:H, :W] + 0.5
-    r_dial = np.hypot(xx - CX, yy - CY)
+    r_dial = np.hypot(xx + ox - CX, yy + oy - CY)                # 图是裁过的：圆心按裁切偏移换算
     f[(r_dial > R_LAMP + 1.6) & (r_dial <= R_LAMP + 2.4) & al] = RED
     return f
 
@@ -509,6 +509,252 @@ def lock_frames():
     return out, (ox, oy)
 
 
+
+# ───────────────────────── 2026-11-25 Jacky 加的四样：剑变枪、挥剑亮光、开枪火光、齿轮烧红 ─────────────────────────
+# 坐标都按裁好的底图（126×72）算。剑身 = x 84–125、y 28–49 里的像素，去掉宝石脊（x 84–119、y 38–43，留在底图里一格不动）。
+BLADE_X0, BLADE_X1 = 84, 125
+SPINE = (84, 38, 119, 43)              # 宝石脊：左、上、右、下（含）
+HINGE_X = 84                           # 转轴：护手那头
+LIFT = [0, 1, 3, 5, 7, 9, 10, 10]      # 每帧剑尖那头上下各张开几格（按列错位）
+SHIFT = [0, 0, 1, 1, 2, 2, 2, 2]       # 每帧两片刃再整体往外挪几格（靠护手那头也张开一点）
+BARREL = [0, 0, 2, 5, 9, 13, 17, 18]   # 每帧枪管伸出脊末端（x 120）几格（不含枪口）
+MUZZLE_LEN = 4
+BLADE_BOX = (82, 14, 145, 63)          # 剑变枪那张图在底图里的框（左、上、右、下，不含右下）
+GLINT_BOX = (84, 28, 127, 50)
+MUZZLE_WH = (26, 22)
+
+
+def split_blade(base):
+    """从底图里把剑身拆出来：返回 (擦掉剑身的底图, 上半块, 下半块)，两块都是底图大小的 RGBA。"""
+    H, W = base.shape[:2]
+    al = base[..., 3] > 0
+    yy, xx = np.mgrid[:H, :W]
+    region = (xx >= BLADE_X0) & (xx <= BLADE_X1) & (yy >= 28) & (yy <= 49)
+    sx0, sy0, sx1, sy1 = SPINE
+    spine = (xx >= sx0) & (xx <= sx1) & (yy >= sy0) & (yy <= sy1)
+    blade = al & region & ~spine
+    mid = (sy0 + sy1) / 2.0                                   # 剑尖从脊的中线上下分开
+    up = blade & (yy < mid)
+    lo = blade & (yy >= mid)
+    U = np.zeros_like(base)
+    U[up] = base[up]
+    Lo = np.zeros_like(base)
+    Lo[lo] = base[lo]
+    rest = base.copy()
+    rest[blade] = 0
+    return rest, U, Lo
+
+
+def shear(part, lift, sign):
+    """按列错位：越靠剑尖抬（sign=-1 往上 / +1 往下）得越多，转轴在护手那头。"""
+    out = np.zeros_like(part)
+    H, W = part.shape[:2]
+    for x in range(W):
+        col = part[:, x]
+        if not col[..., 3].any():
+            continue
+        k = max(0.0, (x - HINGE_X) / (BLADE_X1 - HINGE_X))
+        d = int(round(sign * lift * k))
+        src = np.arange(H)
+        dst = src + d
+        ok = (dst >= 0) & (dst < H)
+        out[dst[ok], x] = col[src[ok]]
+    return out
+
+
+def barrel_img(H, W, length):
+    """枪管：从脊末端（x 120）往右 length 格，4 行高（y 39–42）；每 4 格一道黄铜箍；末端一圈枪口（y 38–43，3 格长）+ 黑洞口。"""
+    f = np.zeros((H, W, 4), np.uint8)
+    if length <= 0:
+        return f
+    x0 = SPINE[2] + 1
+    x1 = x0 + length
+    rows = {39: IRON[4], 40: IRON[3], 41: IRON[2], 42: IRON[1]}
+    m = np.zeros((H, W), bool)
+    for x in range(x0, min(W, x1)):
+        for y, c in rows.items():
+            f[y, x] = c
+            m[y, x] = True
+        if (x - x0) % 4 == 3:                                  # 黄铜箍
+            f[39, x], f[40, x], f[41, x], f[42, x] = BRASS[3], BRASS[2], BRASS[1], BRASS[0]
+    if length >= 6:                                            # 枪口：一圈 8 格高的黄铜环，正面挖一个 2×4 的黑洞口、外圈一格亮边
+        for x in range(x1, min(W, x1 + MUZZLE_LEN)):
+            for y in range(37, 45):
+                f[y, x] = BRASS[3] if y == 37 else (BRASS[2] if y < 40 else (BRASS[1] if y < 43 else BRASS[0]))
+                m[y, x] = True
+        ex = min(W - 1, x1 + MUZZLE_LEN - 1)
+        f[38:44, ex] = BRASS[3]                                # 正面的亮边
+        f[39:43, ex - 1:ex + 1] = INK                          # 黑洞口
+        f[39, ex - 1:ex + 1] = INK2
+    f[ring_out(m) & (f[..., 3] == 0)] = INK
+    return f
+
+
+def strut(f, x, y_top, y_bot):
+    """一根伸缩撑杆：脊和刃之间的竖杆，亮一格暗一格，外面一圈墨。"""
+    if y_bot - y_top < 1:
+        return
+    m = np.zeros(f.shape[:2], bool)
+    for y in range(y_top, y_bot + 1):
+        if f[y, x, 3] == 0:
+            f[y, x] = IRON[3] if (y % 2) else IRON[2]
+            m[y, x] = True
+    ro = ring_out(m) & (f[..., 3] == 0)
+    f[ro] = INK
+
+
+def blade_frames(U, Lo):
+    H, W0 = U.shape[:2]
+    x0, y0, x1, y1 = BLADE_BOX
+    W = max(W0, x1)                                            # 枪管伸出底图右边：画布加宽
+    U = np.concatenate([U, np.zeros((H, W - W0, 4), np.uint8)], axis=1)
+    Lo = np.concatenate([Lo, np.zeros((H, W - W0, 4), np.uint8)], axis=1)
+    out = []
+    for t in range(len(LIFT)):
+        f = np.zeros((H, W, 4), np.uint8)
+        lift = LIFT[t]
+        bar = barrel_img(H, W, BARREL[t])
+        f[bar[..., 3] > 0] = bar[bar[..., 3] > 0]              # 枪管在刃后面
+        u = shear(U, lift, -1)
+        lo = shear(Lo, lift, +1)
+        sh = SHIFT[t]
+        if sh:
+            u = np.roll(u, -sh, axis=0)
+            lo = np.roll(lo, sh, axis=0)
+        for part in (u, lo):
+            f[part[..., 3] > 0] = part[part[..., 3] > 0]
+        if lift >= 3:                                          # 刃和脊之间露出两根伸缩撑杆
+            for sx in (100, 112):
+                k = (sx - HINGE_X) / (BLADE_X1 - HINGE_X)
+                d = int(round(lift * k)) + SHIFT[t]
+                strut(f, sx, SPINE[1] - d + 1, SPINE[1] - 1)   # 上刃下沿 → 脊上沿
+                strut(f, sx, SPINE[3] + 1, SPINE[3] + d - 1)   # 脊下沿 → 下刃上沿
+        out.append(f[y0:y1, x0:x1].copy())
+    return out
+
+
+def glint_frames(U, Lo):
+    """挥剑亮光 5 帧：一道近白的斜光带从护手那头沿刀刃扫到剑尖；第 0、1 帧最亮最长，第 4 帧只剩剑尖一颗闪光。只画在刀刃像素上。"""
+    blade = np.zeros_like(U)
+    for part in (U, Lo):
+        blade[part[..., 3] > 0] = part[part[..., 3] > 0]
+    al = blade[..., 3] > 0
+    ink = (blade[..., :3] == INK[:3]).all(-1) | (blade[..., :3] == INK2[:3]).all(-1)
+    metal = al & ~ink
+    H, W = al.shape
+    yy, xx = np.mgrid[:H, :W]
+    x0, y0, x1, y1 = GLINT_BOX
+    plan = [(90, 9, 1.0), (101, 12, 1.0), (111, 9, 0.7), (119, 6, 0.45), (None, 0, 0)]
+    out = []
+    for (pos, half, k) in plan:
+        f = np.zeros((H, W, 4), np.uint8)
+        if pos is not None:
+            band = np.abs((xx - pos) + (yy - 39) * 0.6)        # 斜一点的光带
+            core = metal & (band <= half * 0.35)
+            soft = metal & (band <= half) & ~core
+            f[soft] = HOT if k > 0.6 else AMBER
+            f[core] = WHITE if k > 0.6 else HOT
+        else:                                                  # 最后一帧：剑尖一颗四角星
+            tx, ty = BLADE_X1 - 1, 39
+            for (dx, dy, c) in ((0, 0, WHITE), (1, 0, HOT), (-1, 0, HOT), (0, 1, HOT), (0, -1, HOT), (2, 0, AMBER), (0, -2, AMBER), (0, 2, AMBER)):
+                if 0 <= ty + dy < H and 0 <= tx + dx < W:
+                    f[ty + dy, tx + dx] = c
+        out.append(f[y0:y1, x0:x1].copy())
+    return out
+
+
+def muzzle_frames():
+    """开枪火光 4 帧（往右喷）：第 0 帧最大最亮（白芯 → 黄 → 橙的一朵炸开的火花），第 1 帧缩小发橙，第 2–3 帧碎成几颗火星和一小缕烟。"""
+    Wd, Hd = MUZZLE_WH
+    cy = Hd / 2
+    out = []
+    import math
+    for t in range(4):
+        f = np.zeros((Hd, Wd, 4), np.uint8)
+        if t <= 1:
+            R = (11.0, 7.0)[t]
+            for y in range(Hd):
+                for x in range(Wd):
+                    dx, dy = x + 0.5, y + 0.5 - cy
+                    a = math.atan2(dy, dx)
+                    spike = 0.55 + 0.45 * abs(math.cos(a * 3)) if abs(a) < 1.5 else 0
+                    r = math.hypot(dx * 0.85, dy * 1.25)
+                    lim = R * spike
+                    if lim <= 0 or r > lim:
+                        continue
+                    q = r / lim
+                    if t == 0:
+                        c = WHITE if q < 0.3 else (hx('#ffd878') if q < 0.6 else (ORANGE if q < 0.85 else hx('#be481a')))
+                    else:
+                        c = hx('#ffd878') if q < 0.3 else (ORANGE if q < 0.7 else hx('#be481a'))
+                    f[y, x] = c
+        else:
+            rng = np.random.default_rng(40 + t)
+            for i in range(5 if t == 2 else 3):
+                x = int(6 + rng.uniform(0, 14) + (t - 2) * 4)
+                y = int(cy + rng.uniform(-6, 6))
+                if 0 <= x < Wd and 0 <= y < Hd:
+                    f[y, x] = hx('#ffd878') if t == 2 else ORANGE
+            for (x, y) in ((4 + 3 * (t - 2), int(cy) - 1), (5 + 3 * (t - 2), int(cy) - 2), (6 + 3 * (t - 2), int(cy) - 1)):
+                if 0 <= x < Wd:
+                    f[y, x] = IRON[3] if t == 2 else IRON[2]    # 一小缕烟
+        out.append(f)
+    return out
+
+
+HOT_RAMP = [hx('#5c2f22'), hx('#7d3f28'), hx('#9e5532'), hx('#b87447')]
+
+
+def shade_hot(mask, c):
+    """烧红的齿轮：本体暗红铁色（按左上来光分明暗），挨着外面的那一圈（齿尖、外沿）发橙黄。"""
+    h, w = mask.shape
+    out = np.zeros((h, w, 4), np.uint8)
+    P_ = np.pad(mask, 1)
+    for y in range(h):
+        for x in range(w):
+            if not mask[y, x]:
+                continue
+            ul = not P_[y, x + 1] or not P_[y + 1, x]
+            dr = not P_[y + 2, x + 1] or not P_[y + 1, x + 2]
+            d = (x + 0.5 - c[0]) + (y + 0.5 - c[1])
+            k = 2 if d < -2 else (1 if d < 3 else 0)
+            out[y, x] = HOT_RAMP[k]
+            if ul or dr:
+                r = np.hypot(x + 0.5 - c[0], y + 0.5 - c[1])
+                out[y, x] = hx('#ffd878') if (ul and r > 4) else ORANGE
+    out[ring_out(mask)] = hx('#5e200c')
+    return out
+
+
+def cog_hot_frames(box):
+    """和 cog_frames 同一套几何（同样的 24 帧、同尺寸、同位置），换成烧红的颜色：逐帧对得上。"""
+    x0, y0, x1, y1 = box
+    Wd, Hd = x1 - x0, y1 - y0
+    c1 = (G1['c'][0] - x0, G1['c'][1] - y0)
+    c2 = (G2['c'][0] - x0, G2['c'][1] - y0)
+    phi = np.arctan2(c2[1] - c1[1], c2[0] - c1[0])
+    th1 = phi
+    th2 = phi + np.pi - 0.5 * 2 * np.pi / G2['T']
+    out = []
+    for t in range(N_COG):
+        frac = t / N_COG * COG_TEETH_PER_LOOP
+        a1 = th1 + frac * 2 * np.pi / G1['T']
+        a2 = th2 - frac * 2 * np.pi / G2['T']
+        m1 = gear_mask(Wd, Hd, c1, G1['T'], G1['rp'], a1, spokes=4)
+        m2 = gear_mask(Wd, Hd, c2, G2['T'], G2['rp'], a2, spokes=0)
+        f = np.zeros((Hd, Wd, 4), np.uint8)
+        s2 = shade_hot(m2, c2)
+        s1 = shade_hot(m1, c1)
+        f[s2[..., 3] > 0] = s2[s2[..., 3] > 0]
+        f[s1[..., 3] > 0] = s1[s1[..., 3] > 0]
+        hubr = disc(Wd, Hd, c2[0], c2[1], 1.9, ss=4) & ~disc(Wd, Hd, c2[0], c2[1], 0.9, ss=4)
+        f[hubr & (f[..., 3] > 0)] = HOT_RAMP[0]
+        for cc in (c1, c2):
+            f[int(cc[1]), int(cc[0])] = hx('#5e200c')
+        out.append(f)
+    return out
+
+
 # ───────────────────────── 导出 ─────────────────────────
 def save(name, frames):
     OUT.mkdir(parents=True, exist_ok=True)
@@ -524,7 +770,8 @@ def build(manifest=False):
     ys, xs = np.where(img[..., 3] > 0)
     bx0, by0 = min(xs.min(), cog_box[0]), min(ys.min(), cog_box[1])
     bx1, by1 = max(xs.max() + 1, cog_box[2]), max(ys.max() + 1, cog_box[3])
-    base = img[by0:by1, bx0:bx1]
+    base_full = img[by0:by1, bx0:bx1]
+    base, BU, BL = split_blade(base_full)                      # 剑身拆出去单独一层（宝石脊留在底图）
     arc_box = (int(CX - R_LAMP - 3), int(CY - R_LAMP - 3), int(CX + R_LAMP + 4), int(CY + R_LAMP + 4))
     dg = (int(round(CX - DW / 2)), int(round(CY - DH / 2)))
     parts = {
@@ -533,17 +780,23 @@ def build(manifest=False):
         'digit': digit_frames(),
         'gears': gears_frames(),
         'plugs': plugs_frames(),
-        'glow': [glow_frame(img)[by0:by1, bx0:bx1]],
+        'glow': [glow_frame(np.pad(base, ((2, 2), (2, 2), (0, 0))), bx0 - 2, by0 - 2)[2:-2, 2:-2]],   # 四周补 2 格透明边再算：贴图边的配重球也算挨着外面                            # 按擦掉剑身的底图算：剑会张开，红边不能留在原地悬空
         'steam': steam_frames(),
     }
     lock, lock_xy = lock_frames()
     parts['lock'] = lock
+    parts['blade'] = blade_frames(BU, BL)
+    parts['glint'] = glint_frames(BU, BL)
+    parts['muzzle'] = muzzle_frames()
+    parts['cog_hot'] = cog_hot_frames(cog_box)
     steam_xy = (int(VENT[0] - STEAM_WH[0] // 2), int(VENT[1] + 6 - STEAM_WH[1]))
     gb = gem_box()
     pos = {
         'cog': [cog_box[0] - bx0, cog_box[1] - by0], 'arc': [arc_box[0] - bx0, arc_box[1] - by0], 'digit': [dg[0] - bx0, dg[1] - by0],
         'gears': [gb[0] - bx0, gb[1] - by0], 'lock': [lock_xy[0] - bx0, lock_xy[1] - by0], 'steam': [steam_xy[0] - bx0, steam_xy[1] - by0],
         'glow': [0, 0], 'vent': [VENT[0] - bx0, VENT[1] - by0],
+        'blade': [BLADE_BOX[0], BLADE_BOX[1]], 'glint': [GLINT_BOX[0], GLINT_BOX[1]],
+        'muzzle': [SPINE[2] + 1 + BARREL[-1] + MUZZLE_LEN, int((SPINE[1] + SPINE[3]) / 2 + 0.5 - MUZZLE_WH[1] / 2)],
         'bars': [[b[0] - bx0, b[1] - by0, b[2], b[3]] for b in (gem_bar(i) for i in range(5))],
     }
     pos = json.loads(json.dumps(pos, default=int))             # numpy 整数 → 普通整数（不然 manifest 写不出去）
@@ -561,8 +814,9 @@ def write_manifest(base, parts, pos):
     ent = [{'id': 'hud_px_gauge', 'type': 'image', 'path': 'art/ui/px/hud_gauge.png', 'width': W, 'height': H, 'displayHeight': H * 2,
             'origin': [0, 1], 'pixelArt': True, 'status': 'sample', **pos,
             'note': '档位表「A 剑格」外框 + 表盘 + 剑（静态，锚点左下贴屏幕）：护手两头卷曲、剑柄配重球、剑身、王冠火口、表圈尖刺铆钉、百合垂饰；'
-                    '16 颗热量灯和剑脊 5 颗档位宝石都是灭的，表心留空。坐标（美术像素，相对本图左上）：cog / arc / digit / gears / lock / steam / glow = '
-                    '各层左上角；bars = 5 颗宝石能亮的那块 [左, 上, 宽, 高]；vent = 王冠火口正中（火的底边中点）。'}]
+                    '16 颗热量灯和剑脊 5 颗档位宝石都是灭的，表心留空。剑身（上下刃、剑尖）拆到 blade 那层，底图里只留宝石脊。坐标（美术像素，相对本图左上）：'
+                    'cog / arc / digit / gears / lock / steam / glow / blade / glint / muzzle = 各层左上角；bars = 5 颗宝石能亮的那块 [左, 上, 宽, 高]；'
+                    'vent = 王冠火口正中（火的底边中点）。'}]
     spec = {
         'cog': ('表后左上两只咬合的黄铜齿轮（大 11 齿 4 辐、小 7 齿 3 辐，反向转），24 帧一圈 = 各走 6 个齿，首尾接得上；每帧大齿轮转约 8°。代码每跳一格换一帧。', True),
         'arc': ('热量灯 34 帧：0–16 = 亮 0–16 颗（从表的左下顺时针，前 10 琥珀、11–13 橙、14–16 红），17–33 = 同样颗数全白。只画亮的灯。', False),
@@ -571,6 +825,11 @@ def write_manifest(base, parts, pos):
         'plugs': ('没解锁的宝石 5 帧：第 i 帧只画第 i+1 颗被铁盖铆死。', False),
         'glow': ('外框烧红叠加 1 帧：贴着描边那层金属变暗红 / 橙、亮的边变琥珀、灯圈外沿一圈红。快过热时闪、锁死时常亮。', False),
         'steam': ('表两侧喷蒸汽 6 帧循环：左股往左上、右股往右上，每股 6 帧走完（冒出 → 长大 → 出洞碎开），两股错开 3 帧。', True),
+        'blade': ('剑变枪 8 帧（24 fps，一次性）：第 0 帧 = 合拢的剑（和底图叠起来跟拆之前一模一样）；上刃、下刃以护手那头为轴像钳口一样往上下张开（剑尖那头各张开 10 格、两片再整体往外挪 2 格），'
+                  '中间一根钢枪管从脊末端伸出 18 格（黄铜箍，末端一圈 8 格高的黄铜枪口、正面 2×4 黑洞口），张开后刃和脊之间露出两根伸缩撑杆。升到 4 档正播停在最后一帧，降回 3 档以下倒播回第 0 帧。', False),
+        'glint': ('挥剑亮光 5 帧（30 fps，一次性）：一道近白斜光带从护手那头沿刀刃扫到剑尖，第 0、1 帧最亮最长，最后一帧只剩剑尖一颗四角星。只画亮的像素，只在合拢的剑上用。', False),
+        'muzzle': ('开枪火光 4 帧（30 fps，一次性，往右喷）：第 0 帧最大最亮（白芯 → #ffd878 → #f8882c → #be481a 的一朵三瓣火花），第 1 帧缩小发橙，第 2–3 帧碎成几颗火星和一小缕烟。', False),
+        'cog_hot': ('齿轮烧红版：和 hud_px_gauge_cog 同一套几何（24 帧、同尺寸、同位置、逐帧对得上），本体暗红铁色，齿尖和外沿发橙黄（刚出炉的铁）。代码按热量叠在原齿轮上面。', True),
         'lock': ('过热锁死 3 帧（落下 2 帧 + 扣住 1 帧，最后一帧停住）：一截铁链掉下来，最后两道链斜缠在剑身上压住宝石，中间挂一把红锁。', False),
     }
     for k, (note, loop) in spec.items():
@@ -582,6 +841,10 @@ def write_manifest(base, parts, pos):
             e.update(fps=10, loop=True)
         if k == 'lock':
             e.update(fps=20, loop=False)
+        if k == 'blade':
+            e.update(fps=24, loop=False)
+        if k in ('glint', 'muzzle'):
+            e.update(fps=30, loop=False)
         ent.append(e)
     EX.upsert(ent)
 

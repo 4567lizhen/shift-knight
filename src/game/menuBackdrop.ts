@@ -20,6 +20,8 @@ export class MenuBackdrop {
   private t = 0;
   private readonly clouds: { img: Phaser.GameObjects.Image; x0: number; y: number; w: number; speed: number }[] = [];
   private readonly dark: Phaser.GameObjects.Image;
+  /** 黑烟层的原位（美术像素；美术把它往左上多画了一圈，原位是负的） */
+  private readonly darkPos: [number, number];
   private readonly lights: { img: Phaser.GameObjects.Image; until: number; on: boolean; pending: number }[] = [];
   private readonly chimneys: { x: number; y: number; next: number }[] = [];
   private readonly puffs: Puff[] = [];
@@ -54,6 +56,7 @@ export class MenuBackdrop {
       this.clouds.push({ img, x0: x, y, w: img.width, speed: c.speed });
     }
     this.dark = place(B.dark.id, -18);
+    this.darkPos = ART.get(B.dark.id)?.pos ?? [0, 0];
     // 烟囱的烟：有逐帧动画就播，没有就摆原画的静态烟层；代码画的烟团默认关
     if (!B.codePuffs && scene.textures.exists(B.plumesId)) {
       const anim = scene.anims.exists(`${B.plumesId}:loop`);
@@ -89,7 +92,7 @@ export class MenuBackdrop {
 
     // 黑暗笼罩：慢慢往右下推出去再退回（0 → 最大 → 0），按整格
     const u = B.dark.enabled ? (1 - Math.cos((this.t / B.dark.periodSec) * Math.PI * 2)) / 2 : 0;
-    this.dark.setPosition(Math.round(u * B.dark.dx) * s, Math.round(u * B.dark.dy) * s);
+    this.dark.setPosition((this.darkPos[0] + Math.round(u * B.dark.dx)) * s, (this.darkPos[1] + Math.round(u * B.dark.dy)) * s);
 
     // 窗灯：三批各自亮一阵、灭一下，偶尔连闪两下
     for (const l of this.lights) {

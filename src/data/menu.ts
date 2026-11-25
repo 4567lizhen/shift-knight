@@ -73,11 +73,11 @@ export const MENU_BACKDROP = {
     { id: 'menu_cloud_2', speed: 1.1 },
   ],
   /** 黑暗笼罩（塔顶那团黑烟）：慢慢往右下推出去再退回来，一个来回 periodSec 秒，最多 dx / dy 格（美术会话：16 格以内不露底） */
-  dark: { id: 'menu_dark', periodSec: 18, dx: 14, dy: 5, enabled: false },
+  dark: { id: 'menu_dark', periodSec: 18, dx: 14, dy: 5, enabled: true },
   /**
    * 烟囱的烟。plumesId 有逐帧动画（美术在做：烟柱里的颜色往上滚，像毒液那样）就播它；只有静态图就摆静态图。
    * codePuffs：代码画像素烟团（2026-11-25 试过：圆泡泡、颜色比原画亮，看着不像烟，关掉）。
-   * 黑烟 dark.enabled：黑烟层底边是直角方块、还混进了远处工厂烟囱的碎片，一推就露馅，美术修好之前不动
+   * 黑烟 dark.enabled：第一版黑烟层底边是直角方块、混进了远处工厂烟囱的碎片，一推就露馅；2026-11-25 美术重做（654×365，放在 (-14,-5)），推到头也只露烟
    */
   plumesId: 'menu_plumes',
   codePuffs: false,

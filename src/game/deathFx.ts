@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { ENEMY_DEATH } from '../data/sprites';
 import { DEPTH, ENEMY_GLOW, LIGHTING, PIXEL } from '../data/pixel';
 import { ART } from './assets';
-import { corpseAlpha, launchAt, pickVariant, slideAt, variantId, type Launch } from '../rules/deaths';
+import { corpseAlpha, greyPixel, greyStep, launchAt, pickVariant, slideAt, variantId, type Launch } from '../rules/deaths';
 import { ysort } from './lighting';
 
 interface Body {
@@ -24,6 +24,9 @@ interface Body {
   /** 播完了（停在最后一帧，成了尸体）、成了尸体以后过了多久 */
   done: boolean;
   corpseT: number;
+  /** 尸体变灰：现在是第几步（-1 = 原色）、用哪张灰图（这只尸体那一帧的几步灰，第一次用到时算） */
+  grey: number;
+  greyTex: string | null;
   flashT: number;
   /** 被炸飞：抛物线；null = 原地倒（只滑一小段） */
   launch: Launch | null;
@@ -121,6 +124,8 @@ export class DeathFx {
     b.big = o.big;
     b.done = false;
     b.corpseT = 0;
+    b.grey = -1;
+    b.greyTex = null;
     b.flashT = ENEMY_DEATH.flashSec;
     b.launch = o.launch ?? null;
     b.realtime = b.launch !== null;
@@ -145,7 +150,7 @@ export class DeathFx {
 
   private make(tex: string): Body {
     const spr = this.scene.add.sprite(0, 0, tex);
-    return { spr, glow: null, tex, x: 0, y: 0, dir: 0, slide: 0, wait: 0, t: 0, land: 0, landed: false, big: false, done: false, corpseT: 0, flashT: 0, launch: null, realtime: false, r: 16 };
+    return { spr, glow: null, tex, x: 0, y: 0, dir: 0, slide: 0, wait: 0, t: 0, land: 0, landed: false, big: false, done: false, corpseT: 0, grey: -1, greyTex: null, flashT: 0, launch: null, realtime: false, r: 16 };
   }
 
   private release(i: number): void {
@@ -231,6 +236,15 @@ export class DeathFx {
         }
       } else {
         b.corpseT += step;
+        // 变灰：换成这一帧的灰图（几步，一步一张）
+        const gs = greyStep(b.corpseT, ENEMY_DEATH.grey);
+        if (gs !== b.grey) {
+          b.grey = gs;
+          if (gs >= 0) {
+            b.greyTex ??= this.greyTexture(b.spr.texture.key, b.spr.frame.name);
+            if (b.greyTex) b.spr.setTexture(b.greyTex, gs);
+          }
+        }
         const alpha = corpseAlpha(b.corpseT, ENEMY_DEATH.corpse);
         if (alpha <= 0) {
           this.release(i);
@@ -243,6 +257,43 @@ export class DeathFx {
       if (b.glow?.visible) b.glow.setPosition(b.spr.x, b.spr.y);
     }
     return landed;
+  }
+
+  /**
+   * 尸体那一帧的几步灰：一张横条，第 i 格 = 第 i 步（ENEMY_DEATH.grey.steps）。每种死亡图的每个尸体帧只算一次，之后所有尸体共用。
+   * 不给每具尸体挂着色器（一片几百具，每具一个着色器太费），也不用 tint（tint 是相乘，只会变暗、去不掉颜色）
+   */
+  private greyTexture(tex: string, frameName: string | number): string | null {
+    const key = `${tex}#${frameName}${GREY_SUFFIX}`;
+    const textures = this.scene.textures;
+    if (textures.exists(key)) return key;
+    const fr = textures.getFrame(tex, frameName);
+    if (!fr) return null;
+    const G = ENEMY_DEATH.grey;
+    const n = G.steps.length;
+    const w = fr.cutWidth;
+    const h = fr.cutHeight;
+    const canvas = textures.createCanvas(key, w * n, h);
+    if (!canvas) return null;
+    const ctx = canvas.getContext();
+    ctx.imageSmoothingEnabled = false;
+    for (let i = 0; i < n; i++) ctx.drawImage(fr.source.image as CanvasImageSource, fr.cutX, fr.cutY, w, h, i * w, 0, w, h);
+    const img = ctx.getImageData(0, 0, w * n, h);
+    const px = img.data;
+    for (let y = 0; y < h; y++) {
+      for (let xx = 0; xx < w * n; xx++) {
+        const o = (y * w * n + xx) * 4;
+        if (px[o + 3] === 0) continue;
+        const [r, g, b] = greyPixel(px[o], px[o + 1], px[o + 2], G.steps[Math.floor(xx / w)], G);
+        px[o] = r;
+        px[o + 1] = g;
+        px[o + 2] = b;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    for (let i = 0; i < n; i++) canvas.add(i, 0, i * w, 0, w, h);
+    canvas.refresh();
+    return key;
   }
 
   /** 还在空中的那些：地上影子的位置（地面坐标）、宽、离地多高（给调用方画影子） */
@@ -259,6 +310,9 @@ export class DeathFx {
     for (let i = this.bodies.length - 1; i >= 0; i--) this.release(i);
   }
 }
+
+/** 尸体灰图的编号尾巴：<死亡图编号>#<帧名>__grey */
+const GREY_SUFFIX = '__grey';
 
 function snapTo(v: number): number {
   return Math.round(v / PIXEL.scale) * PIXEL.scale;

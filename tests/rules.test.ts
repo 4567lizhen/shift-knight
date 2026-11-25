@@ -12,7 +12,7 @@ import { Rng } from '../src/rules/rng';
 import { TurnTracker } from '../src/rules/turning';
 import { slashFrameAt, slashRuns, slashTotalFrames, type SlashLook, type SlashSpec } from '../src/rules/slashRaster';
 import { Breakable, type BreakableSpec } from '../src/rules/breakables';
-import { corpseAlpha, launchAt, launchFor, pickVariant, ringArrival, shoveAt, shoveFor, slideAt, staggerDelay, variantId } from '../src/rules/deaths';
+import { corpseAlpha, greyPixel, greyStep, launchAt, launchFor, pickVariant, ringArrival, shoveAt, shoveFor, slideAt, staggerDelay, variantId } from '../src/rules/deaths';
 import { craterGlowRuns, craterRuns, dustRuns, groundingRuns } from '../src/rules/groundMarks';
 import { DARK_TONE, blastRuns, emberPoints, emberRuns, frameAt, groundFireRuns, ringRuns, scorchRuns, totalHold, type BlastLook, type RingLook } from '../src/rules/burstRaster';
 import { CogTicker, Morph, arcFrame, chargeHeight, digitFrame, gearBars, heatLevel, litSegments } from '../src/rules/gauge';
@@ -1322,5 +1322,37 @@ describe('几种死法随机挑', () => {
       expect(got.size).toBe(4);
     }
     expect(pickVariant(5, 2, 0.999999)).toBe(4);
+  });
+});
+
+describe('尸体变灰', () => {
+  const look = { steps: [0.45, 0.8, 1] as readonly number[], stepSec: 0.05, bright: 0.6, contrast: 0.7, mid: 110 };
+
+  it('倒地那一刻就开始灰，一步步变，0.15 秒内到全灰、之后一直灰', () => {
+    expect(greyStep(-0.01, look)).toBe(-1);
+    expect(greyStep(0, look)).toBe(0);
+    expect(greyStep(0.06, look)).toBe(1);
+    expect(greyStep(0.11, look)).toBe(2);
+    expect(greyStep(5, look)).toBe(2);
+  });
+
+  it('全灰时三个通道一样（没有颜色），比原来暗；毒绿这种艳色也变灰', () => {
+    const [r, g, b] = greyPixel(124, 255, 79, 1, look);
+    expect(r).toBe(g);
+    expect(g).toBe(b);
+    expect(r).toBeLessThan(0.299 * 124 + 0.587 * 255 + 0.114 * 79);
+    // 明暗拉平：最亮和最暗之间的差变小
+    const hi = greyPixel(255, 255, 255, 1, look)[0];
+    const lo = greyPixel(20, 20, 20, 1, look)[0];
+    expect(hi - lo).toBeLessThan((255 - 20) * 0.75);
+  });
+
+  it('中间那几步在原色和灰之间；k = 0 原样不动', () => {
+    expect(greyPixel(200, 60, 40, 0, look)).toEqual([200, 60, 40]);
+    const half = greyPixel(200, 60, 40, 0.45, look);
+    const full = greyPixel(200, 60, 40, 1, look);
+    expect(half[0]).toBeLessThan(200);
+    expect(half[0]).toBeGreaterThan(full[0]);
+    expect(Math.max(...half) - Math.min(...half)).toBeLessThan(160);
   });
 });

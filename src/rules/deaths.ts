@@ -6,6 +6,8 @@
  *   被刀砍死的随机晚 0–几帧，同一刀砍倒的一排不会整齐划一；
  * - 倒的时候顺着被打的方向滑多远（先快后慢，停住）；
  * - 尸体留多久、怎么一步步消失（不是平滑淡出）；
+ * - 倒地以后几帧内变灰、压暗（greyStep / greyPixel；2026-11-25 Jacky：「死亡倒下的敌人动画结束之后身体应该迅速呈灰色，
+ *   这样才能不影响玩家对于场上存活敌人的判断」）；
  * - 被爆炸炸死的不是原地倒，而是被冲击波掀飞（2026-11-25 Jacky：「被过热爆炸或者是火箭冲刺这样爆炸影响的敌人，应该实体受到冲击波的影响，
  *   向爆炸源的反方向飞出去」；刀和枪杀的照旧原地倒）：离爆心越近飞得越远、越高，画面上是一条抛物线，落地停住。
  * - 没炸死的也被冲击波推开（2026-11-25 Jacky：「未被爆炸击杀的敌人也应该会被击退」）：背离爆心贴地滑出去、小跳一下，停住后愣一会儿才接着走。
@@ -140,4 +142,28 @@ export function pickVariant(count: number, last: number, rand: number): number {
 /** 第 i 种死法的图编号：第 0 种 = <走路图编号>_death（原来那张），之后 _death2、_death3…… */
 export function variantId(base: string, suffix: string, i: number): string {
   return i === 0 ? base + suffix : `${base}${suffix}${i + 1}`;
+}
+
+export interface GreyLook {
+  /** 每一步多灰（0 = 原色，1 = 全灰），一步停 stepSec 秒；最后一步一直留着 */
+  steps: readonly number[];
+  stepSec: number;
+  /** 全灰时的亮度 = 原亮度 × bright；contrast < 1 把明暗拉平（往 mid 靠），尸体不抢眼 */
+  bright: number;
+  contrast: number;
+  mid: number;
+}
+
+/** 成了尸体以后过了 t 秒，该用第几步灰（-1 = 还是原色） */
+export function greyStep(t: number, look: GreyLook): number {
+  if (t < 0 || look.steps.length === 0) return -1;
+  return Math.min(look.steps.length - 1, Math.floor(t / look.stepSec));
+}
+
+/** 一个像素变灰：k = 这一步多灰（0–1）。灰的是亮度（按人眼的权重），再压暗、拉平明暗；k 介于中间就在原色和灰之间插 */
+export function greyPixel(r: number, g: number, b: number, k: number, look: GreyLook): [number, number, number] {
+  const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+  const grey = (look.mid + (lum - look.mid) * look.contrast) * look.bright;
+  const v = Math.max(0, Math.min(255, grey));
+  return [Math.round(r + (v - r) * k), Math.round(g + (v - g) * k), Math.round(b + (v - b) * k)];
 }

@@ -37,6 +37,7 @@ interface Body {
   realtime: boolean;
   /** 这只多宽（屏幕像素，给空中的影子用） */
   r: number;
+  keepColor: boolean;
 }
 
 export interface DeathSpawn {
@@ -58,6 +59,8 @@ export interface DeathSpawn {
   launch?: Launch | null;
   /** 这只怪的判定半径（屏幕像素），给空中的影子用 */
   r?: number;
+  /** 尸体不变灰（村庄木头人的残骸：和活着的木头人一眼分得开，灰了反而脏） */
+  keepColor?: boolean;
 }
 
 /**
@@ -98,6 +101,14 @@ export class DeathFx {
     return list;
   }
 
+  /** 收走 (x, y) 附近 r 以内的尸体（木头人原地重新立起来前，把那堆残骸收掉） */
+  clearNear(x: number, y: number, r: number): void {
+    for (let i = this.bodies.length - 1; i >= 0; i--) {
+      const b = this.bodies[i];
+      if (Math.hypot(b.x - x, b.y - y) <= r) this.release(i);
+    }
+  }
+
   spawn(o: DeathSpawn): boolean {
     const list = this.texturesFor(o.base);
     if (list.length === 0) return false;
@@ -133,6 +144,7 @@ export class DeathFx {
     b.launch = o.launch ?? null;
     b.realtime = b.launch !== null;
     b.r = o.r ?? 16;
+    b.keepColor = o.keepColor ?? false;
     b.spr.anims.stop();
     b.spr.anims.timeScale = 1;
     b.glow?.anims.stop();
@@ -153,7 +165,7 @@ export class DeathFx {
 
   private make(tex: string): Body {
     const spr = this.scene.add.sprite(0, 0, tex);
-    return { spr, glow: null, tex, x: 0, y: 0, dir: 0, slide: 0, wait: 0, t: 0, land: 0, landed: false, big: false, done: false, corpseT: 0, grey: -1, greyTex: null, flashT: 0, launch: null, realtime: false, r: 16 };
+    return { spr, glow: null, tex, x: 0, y: 0, dir: 0, slide: 0, wait: 0, t: 0, land: 0, landed: false, big: false, done: false, corpseT: 0, grey: -1, greyTex: null, flashT: 0, launch: null, realtime: false, r: 16, keepColor: false };
   }
 
   private release(i: number): void {
@@ -242,7 +254,7 @@ export class DeathFx {
       } else {
         b.corpseT += step;
         // 变灰：换成这一帧的灰图（几步，一步一张）
-        const gs = greyStep(b.corpseT, ENEMY_DEATH.grey);
+        const gs = b.keepColor ? -1 : greyStep(b.corpseT, ENEMY_DEATH.grey);
         if (gs !== b.grey) {
           b.grey = gs;
           if (gs >= 0) {

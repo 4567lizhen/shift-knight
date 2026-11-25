@@ -1486,7 +1486,10 @@ export class GameScene extends Phaser.Scene {
       r.t -= dt;
       if (r.t <= 0) {
         T.respawn.splice(i, 1);
-        if (this.tutStep?.id === 'attack') this.spawnEnemy('dummy', false, r.x, r.y);
+        if (this.tutStep?.id === 'attack') {
+          this.deaths.clearNear(r.x, r.y, 40);
+          this.spawnEnemy('dummy', false, r.x, r.y);
+        }
       }
     }
     if (T.pause > 0) {
@@ -2587,7 +2590,8 @@ export class GameScene extends Phaser.Scene {
       e.sprite.setPosition(snap(e.x + jx), snap(e.y - e.hop)).setDepth(ysort(e.y));
       // 从北边下水道出口进场的怪：还在高墙后面时藏起来，走出出口才看得见
       e.sprite.setVisible(!(e.entering && this.behindHighWall(e.x, e.y)));
-      e.sprite.setFlipX(this.kx < e.x);
+      // 木头人的图是「从左边挨打、往右歪」：骑士在右边就翻过来（翻转绕锚点，桩脚不动）
+      e.sprite.setFlipX(e.kind === 'dummy' ? this.kx > e.x : this.kx < e.x);
       if (e.actionT > 0) {
         e.actionT -= dt;
         if (e.actionT <= 0) this.enemyAction(e, null);
@@ -2657,6 +2661,8 @@ export class GameScene extends Phaser.Scene {
       // 木头人：每下崩几根草和木屑，铁桶头「当」一声
       this.feel.burst(e.x, e.y - e.r, 5, [0xd8b45a, 0xe8c870, 0x8a5a30]);
       this.sfxOr('sfx_dummy_hit', 'sfx_prop_hit', { volume: 0.7 });
+      // 美术的挨打 5 帧：一震歪过去、弹回来过头、回正，再接回站着晃的循环（每挨一下从头播）
+      if (e.hp > 0) this.enemyAction(e, 'hit');
     }
     if (e.kind !== 'boss' && e.kind !== 'dummy') {
       const k = e.elite ? knock * 0.3 : knock;
@@ -2765,6 +2771,8 @@ export class GameScene extends Phaser.Scene {
       slide: ENEMY_DEATH.slidePx * (e.elite ? ENEMY_DEATH.slideEliteMul : 1),
       delay: W ? ringArrival(Math.hypot(e.x - W.x, e.y - W.y) / Math.max(1, W.r), FEEL.overheatFx.ring.look.frames, W.ringDelay) : staggerDelay(Math.random(), ENEMY_DEATH.staggerFrames),
       big: e.elite || e.r > 28, flash: settings().flashes, launch, r: e.r,
+      // 木头人：原地碎掉（桩脚插在地上不动），残骸不变灰
+      ...(e.kind === 'dummy' ? { slide: 0, launch: null, keepColor: true } : {}),
     });
     this.feel.death(e.x, e.y, e.r, dir, e.elite);
     this.feel.bleed(e.x, e.y - e.r * 0.5, dir, e.elite ? FEEL.blood.eliteKill : Phaser.Math.Between(...FEEL.blood.kill), this.bloodColor(e), 80);

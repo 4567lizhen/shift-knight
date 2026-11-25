@@ -39,6 +39,11 @@ SKATE = ('roller skating forward with long smooth strides on the wheels of his b
 POSES = {
     # 名字: (帧数, 动作描述)
     'skate': (8, SKATE),
+    # 第二版（2026-11-25 主线：游戏大小下动得太细）：蹬地那一下腿伸得更开
+    'skate2': (8, 'powerful speed-skating strides on the wheels of his boots: with each push the skating leg kicks far back '
+                  'and out to the side until it is fully stretched, then snaps back under his body while the other leg glides, '
+                  'alternating legs; upper body leans slightly forward and stays still, arms stay still, head stays still, '
+                  'sword stays in the scabbard, seamless loop'),
     'bank_l': (4, 'leans his whole body to his left into a smooth curving turn while rolling on the wheels of his boots, '
                   'knees bent, both skates stay on the ground, then holds this leaning pose, sword stays in the scabbard'),
     'bank_r': (4, 'leans his whole body to his right into a smooth curving turn while rolling on the wheels of his boots, '
@@ -116,11 +121,43 @@ def anim_frames(name, direction):
 
 
 def place(a, dx, dy):
+    """放进 68 格子：图宽 64 时左移 dx（=2，居中）；图宽 68 时不挪。"""
     c = np.zeros((CELL, CELL, 4), np.uint8)
+    dx = (CELL - a.shape[1]) // 2
     for y in range(a.shape[0]):
         if 0 <= y + dy < CELL:
             c[y + dy, dx:dx + a.shape[1]] = a[y]
     return c
+
+
+def place_at(a, x, y):
+    """把 a 的左上角放在 68 格子的 (x, y)，超出格子的裁掉。"""
+    c = np.zeros((CELL, CELL, 4), np.uint8)
+    h, w = a.shape[:2]
+    x0, y0 = max(x, 0), max(y, 0)
+    x1, y1 = min(x + w, CELL), min(y + h, CELL)
+    if x1 > x0 and y1 > y0:
+        c[y0:y1, x0:x1] = a[y0 - y:y1 - y, x0 - x:x1 - x]
+    return c
+
+
+def placed_anim(src, direction):
+    """一段 AI 动画放进 68 格子：起始帧（64×64）按脚底落在第 50 行、左右居中放；
+    AI 回来的画布大小会变（64×68、72×68……），用它的第 0 帧（= 起始帧）找和起始帧逐像素重合的位置，整段按这个位置放。"""
+    raw = anim_frames(src, direction)
+    base = np.asarray(PAL.snap(base_frame(direction), 'base'))
+    by = (FOOT - 1) - feet_row(base)
+    bx = (CELL - base.shape[1]) // 2
+    ref = place_at(base, bx, by)
+    best = None
+    h, w = raw[0].shape[:2]
+    for y in range(by - 12, by + 13):
+        for x in range(bx - 12, bx + 13):
+            g = place_at(raw[0], x, y)
+            e = int(((g != ref).any(-1) & ((g[..., 3] > 0) | (ref[..., 3] > 0))).sum())
+            if best is None or e < best[0]:
+                best = (e, x, y)
+    return [place_at(r, best[1], best[2]) for r in raw], best[0]
 
 
 def feet_row(a):
@@ -197,7 +234,7 @@ def foot_pump(f, t):
     return o
 
 
-def core_of(f):
+def core_of(f, full=False):
     """核心 = 身体后半边最大的一团黄铜色（背包上那块板）的中心；找不到（背包被身体挡住）返回 None。"""
     m = np.zeros(f.shape[:2], bool)
     for c in BRASS:
@@ -206,7 +243,8 @@ def core_of(f):
     xs = np.where(al.any(0))[0]
     ys = np.where(al.any(1))[0]
     mid = (xs.min() + xs.max()) / 2
-    m[:, int(mid):] = False
+    if not full:                                            # 背朝镜头（朝上）时背包在正中间，整宽找
+        m[:, int(mid):] = False
     h = ys.max() - ys.min() + 1
     m[:ys.min() + 9] = False                                # 头不算
     m[int(ys.min() + 0.62 * h):] = False                    # 腰线以下（腰带扣、腿上的扣）不算
@@ -261,6 +299,236 @@ def build(direction='east'):
     return out
 
 
+# ───────────────────────── 8 向（第二轮，2026-11-25 主线 + 调研 骑士动作/01） ─────────────────────────
+DIRS8 = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east']
+GEN = ['east', 'south-east', 'south', 'north-east', 'north']           # 出图的 5 个；另外 3 个是镜像
+MIRROR = {'west': 'east', 'south-west': 'south-east', 'north-west': 'north-east'}
+HAIR_MODE = {'east': 'left', 'south-east': 'left', 'north-east': 'left', 'south': 'up', 'north': 'sides'}
+LATERAL = {'east': 0, 'south-east': 1, 'south': 1, 'north-east': 1, 'north': 1}   # 重心左右换的格数（朝右是侧面，换重心看不出，只靠蹬地下压）
+CORE_HIDDEN = {'south', 'south-east', 'south-west'}                   # 面朝镜头，背包被身体挡住
+SKATE_HOLD = [2, 1, 2, 1]                                             # 重心 A 停 2 拍 → 蹬 1 拍 → 重心 C 停 2 拍 → 蹬 1 拍（蹬快、滑慢）
+SKATE_FPS = 8.3                                                       # 1 拍 ≈ 120 毫秒
+
+
+def us(d):
+    return d.replace('-', '_')
+
+
+def hair_flutter3(f, phase, mode):
+    """头发 / 发梢飘：3 帧一圈。头发那几行（或几列）里，序号 ≡ phase (mod 3) 的那些行，发梢往后伸 1 格。
+    mode：left = 每行最左的发梢往左伸；up = 每列最上的发梢往上伸；sides = 每行左右两头轮流往外伸。"""
+    o = f.copy()
+    al = f[..., 3] > 0
+    L = 0.2126 * f[..., 0] + 0.7152 * f[..., 1] + 0.0722 * f[..., 2]
+    ys = np.where(al.any(1))[0]
+    top = ys.min()
+    if mode in ('left', 'sides'):
+        for y in range(top, top + 14):
+            xs = np.where(al[y])[0]
+            if len(xs) < 4:
+                continue
+            for side in ((-1,) if mode == 'left' else (-1, 1)):
+                if (y + phase + (0 if side < 0 else 1)) % 3:
+                    continue
+                if side < 0:
+                    xl = xs.min()
+                    if xl > 0 and (L[y, xl + 1:xl + 4] > 140).any():
+                        o[y, xl - 1:xl + 3] = f[y, xl:xl + 4]
+                else:
+                    xr = xs.max()
+                    if xr < CELL - 1 and (L[y, xr - 3:xr] > 140).any():
+                        o[y, xr - 2:xr + 2] = f[y, xr - 3:xr + 1]
+    else:
+        xs_all = np.where(al[top:top + 8].any(0))[0]
+        for x in xs_all:
+            if (x + phase) % 3:
+                continue
+            col = np.where(al[:, x])[0]
+            yt = col.min()
+            if yt > 0 and yt <= top + 6 and (L[yt + 1:yt + 4, x] > 140).any():
+                o[yt - 1:yt + 3, x] = f[yt:yt + 4, x]
+    return o
+
+
+def compose(legs, torso, hip, off):
+    """腰线以下取 legs，腰线以上取 torso（整格挪 off=(dx,dy)）盖上去。"""
+    o = np.zeros_like(legs)
+    o[hip:] = legs[hip:]
+    t = np.zeros_like(torso)
+    t[:hip] = torso[:hip]
+    dx, dy = off
+    t2 = np.zeros_like(t)
+    h, w = t.shape[:2]
+    t2[max(dy, 0):h + min(dy, 0), max(dx, 0):w + min(dx, 0)] = t[max(-dy, 0):h - max(dy, 0), max(-dx, 0):w - max(dx, 0)]
+    m = t2[..., 3] > 0
+    o[m] = t2[m]
+    return o
+
+
+def leg_diff(a, b, hip):
+    al = (a[hip:, :, 3] > 0) | (b[hip:, :, 3] > 0)
+    return int(((a[hip:] != b[hip:]).any(-1) & al).sum())
+
+
+def extension(x, m, hip):
+    """x 的脚（最底下 3 行）比母帧多伸出去几格（左 / 右各量，取大的）。"""
+    def ext(a):
+        al = a[..., 3] > 0
+        bot = np.where(al.any(1))[0].max()
+        xs = np.where(al[bot - 2:bot + 1].any(0))[0]
+        return xs.min(), xs.max()
+    a0, a1 = ext(m)
+    b0, b1 = ext(x)
+    return max(a0 - b0, b1 - a1)
+
+
+def stretch_leg(m, hip, side, ext):
+    """蹬地：把母帧腰线以下、身体中线 side 那一侧（-1 左 / +1 右）的腿往外拉，越往脚越拉得多，脚伸出去 ext 格。
+    按整列取最近的像素（复制，不插值），像素格不变，人还是同一个人。"""
+    o = m.copy()
+    al = m[..., 3] > 0
+    ys = np.where(al.any(1))[0]
+    feet = ys.max()
+    xs = np.where(al[hip:hip + 3].any(0))[0]
+    mid = int(round((xs.min() + xs.max()) / 2))
+    for y in range(hip, feet + 1):
+        t = (y - hip) / max(1, feet - hip)
+        e = int(round(ext * t))
+        if e <= 0:
+            continue
+        row = m[y]
+        rx = np.where(row[:, 3] > 0)[0]
+        if side < 0:
+            x0 = rx.min() if len(rx) else mid
+            if x0 >= mid:
+                continue
+            n0 = mid - x0
+            new = np.zeros((n0 + e, 4), np.uint8)
+            for i in range(n0 + e):
+                src = x0 + int(i * n0 / (n0 + e))
+                new[i] = row[src]
+            lo = max(0, x0 - e)
+            o[y, lo:mid] = new[(x0 - e) - lo if x0 - e < 0 else 0:][:mid - lo]
+        else:
+            x1 = rx.max() if len(rx) else mid
+            if x1 <= mid:
+                continue
+            n0 = x1 - mid + 1
+            new = np.zeros((n0 + e, 4), np.uint8)
+            for i in range(n0 + e):
+                src = mid + int(i * n0 / (n0 + e))
+                new[i] = row[min(src, x1)]
+            hi = min(CELL, mid + n0 + e)
+            o[y, mid:hi] = new[:hi - mid]
+    return o
+
+
+PUSH = {   # 朝向: (B 那一下：哪一侧、脚伸出去几格), (D 那一下)
+    'east': ((-1, 5), (-1, 3)), 'south-east': ((-1, 5), (1, 4)), 'south': ((-1, 5), (1, 5)),
+    'north-east': ((-1, 5), (1, 4)), 'north': ((-1, 5), (1, 5)),
+}
+
+
+def skate8(direction, src='skate2', hip_above=9):
+    """一个出图朝向的 skate：母帧 + 4 个身体状态 × 发梢 3 帧 = 12 帧。返回 (帧, 说明)。"""
+    F, mis = placed_anim(src, direction)
+    M = F[0]
+    # 脚的中心挪到格子正中（x = 34）：各朝向转来转去时人不左右跳
+    al = M[..., 3] > 0
+    bot = np.where(al.any(1))[0].max()
+    fx = np.where(al[bot - 2:bot + 1].any(0))[0].mean()
+    sh = int(round(CELL / 2 - 0.5 - fx))
+    M = shx(M, sh)
+    hip = FOOT - 1 - hip_above
+    (sb, eb), (sd, ed) = PUSH[direction]
+    lat = LATERAL[direction]
+    A = compose(M, M, hip, (0, 0))                          # 重心左右只换 1 格（A 不挪、C 挪 1）
+    B = compose(stretch_leg(M, hip, sb, eb), M, hip, (0, 1))
+    C = compose(M, M, hip, (lat, 0))
+    D = compose(stretch_leg(M, hip, sd, ed), M, hip, (0, 1))
+    states = [A, B, C, D]
+    frames = []
+    for r in range(3):
+        for st in states:
+            frames.append(hair_flutter3(st, len(frames) % 3, HAIR_MODE[direction]))
+    info = {'align_miss': mis, 'push_frames': ['母帧拉腿', '母帧拉腿'], 'ext': [extension(B, M, hip), extension(D, M, hip)],
+            'core': None if direction in CORE_HIDDEN else core_of(M, full=(direction == 'north'))}
+    return frames, info
+
+
+def mirror_frames(frames):
+    return [f[:, ::-1].copy() for f in frames]
+
+
+def ring_check(frames_by_dir, out_png, out_gif):
+    """8 个朝向的第 0 帧放同一位置：高、宽、脚底行、脚中心 x 列表，并出一张连成一圈的图和 GIF。"""
+    rows = []
+    for dname in DIRS8:
+        f = frames_by_dir[dname][0]
+        al = f[..., 3] > 0
+        ys, xs = np.where(al)
+        bot = ys.max()
+        fx = np.where(al[bot - 2:bot + 1].any(0))[0]
+        rows.append((dname, int(ys.max() - ys.min() + 1), int(xs.max() - xs.min() + 1), int(bot), round(float(fx.mean()), 1)))
+    S = 3
+    strip = Image.new('RGBA', (len(DIRS8) * (CELL * S + 6), CELL * S), (58, 54, 50, 255))
+    gif = []
+    for i, dname in enumerate(DIRS8):
+        im = Image.fromarray(frames_by_dir[dname][0]).resize((CELL * S, CELL * S), Image.NEAREST)
+        strip.alpha_composite(im, (i * (CELL * S + 6), 0))
+        g = Image.new('RGBA', (CELL * S, CELL * S), (58, 54, 50, 255))
+        g.alpha_composite(im)
+        gif.append(g.convert('RGB'))
+    strip.convert('RGB').save(out_png)
+    gif[0].save(out_gif, save_all=True, append_images=gif[1:], duration=250, loop=0)
+    return rows
+
+
+def export_set(name, frames_by_dir, extra_by_dir, note):
+    import px_export_showroom as EX
+    ent = []
+    for dname in DIRS8:
+        fr = frames_by_dir[dname]
+        nm = f'knight_px_{name}_{us(dname)}'
+        Image.fromarray(np.concatenate(fr, axis=1)).save(ART / f'{nm}.png')
+        e = {'id': nm, 'type': 'spritesheet', 'path': f'art/characters/px/{nm}.png', 'frameWidth': CELL, 'frameHeight': CELL,
+             'frames': len(fr), 'displayHeight': CELL * 2, 'origin': [0.5, 0.75], 'pixelArt': True, 'status': 'sample',
+             'note': note.format(d=dname)}
+        e.update(extra_by_dir[dname])
+        ent.append(e)
+    EX.upsert(ent)
+    return ent
+
+
+def build_skate8():
+    import knight_qc as QC
+    fr, info = {}, {}
+    for dname in GEN:
+        fr[dname], info[dname] = skate8(dname)
+    for dname, srcd in MIRROR.items():
+        fr[dname] = mirror_frames(fr[srcd])
+        c = info[srcd]['core']
+        info[dname] = dict(info[srcd], core=None if (c is None or dname in CORE_HIDDEN) else [round(CELL - c[0], 1), c[1]])
+    extra = {}
+    for dname in DIRS8:
+        extra[dname] = {'fps': SKATE_FPS, 'hold': SKATE_HOLD * 3, 'loop': True, 'core': info[dname]['core']}
+        q = QC.stats(fr[dname])
+        hipr = FOOT - 1 - 9
+        lg = [leg_diff(fr[dname][i], fr[dname][(i + 1) % len(fr[dname])], hipr + 2) /
+              max(1, (fr[dname][i][hipr + 2:, :, 3] > 0).sum()) for i in range(len(fr[dname]))]
+        info[dname]['legs_change'] = round(max(lg) * 100, 1)
+        print(f'skate {dname:11s} 腿部相邻最多 {max(lg) * 100:4.1f}% 对齐差 {info[dname]["align_miss"]}  蹬地帧 {info[dname]["push_frames"]} 多伸 {info[dname]["ext"]} 格  相邻最多 {q["change_max"] * 100:4.1f}%  '
+              f'横晃 {q["cx_sway"]:.2f} 竖晃 {q["cy_sway"]:.2f}  高 {q["h"]} 宽 {q["w"]} 脚底 {q["feet"]}  core {info[dname]["core"]}')
+    export_set('skate', fr, extra, '骑士直行滑行（{d}），12 帧 = 4 个身体状态（重心 A → 蹬 → 重心 C → 蹬，停 2/1/2/1 拍，fps 8.3 ≈ '
+                                  '240/120/240/120 毫秒）× 发梢 3 帧一圈。上身全是同一张母帧（只整格挪 1 格：蹬地时下压、换重心时左右），'
+                                  '蹬地两帧换成 AI 里腿伸得最开的那两帧。西、西南、西北是东、东南、东北的镜像。')
+    rows = ring_check(fr, str(ROOT / 'review' / '美术样张' / '量产' / '骑士_skate_8向一圈.png'),
+                      str(ROOT / 'review' / '美术样张' / '量产' / '骑士_skate_8向一圈.gif'))
+    for r in rows:
+        print('  一圈', r)
+    return fr
+
+
 if __name__ == '__main__':
     sys.stdout.reconfigure(encoding='utf-8')
     a = sys.argv[1:]
@@ -274,6 +542,8 @@ if __name__ == '__main__':
             PR.step(f'knight_poses_{d}', cost + 2, do_poses, d, *names)
         except P.ApiError as e:
             raise SystemExit(str(e))
+    elif a[0] == 'skate8':
+        build_skate8()
     elif a[0] == 'build':
         build(a[1] if len(a) > 1 else 'east')
     else:

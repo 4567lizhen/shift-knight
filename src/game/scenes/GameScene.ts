@@ -218,6 +218,8 @@ export class GameScene extends Phaser.Scene {
   /** 地上的擦痕（会淡掉）：每段一条短线 */
   private skids: { x0: number; y0: number; x1: number; y1: number; born: number; a: number }[] = [];
   private readonly poseOk = new Map<string, boolean>();
+  /** 骑士现在用的是哪套姿势（前缀），null = 旧的滑行图 */
+  private knightPose: string | null = null;
   /** 骑士现在用的图（含朝向）；换图时才 setTexture / play */
   private knightTex = '';
   private knightDirLen = 0;
@@ -595,6 +597,9 @@ export class GameScene extends Phaser.Scene {
     const bob = this.knightTex.startsWith(B.prefix) && !this.knight.anims.isPlaying ? Math.round(Math.sin(this.elapsed * Math.PI * 2 * B.hz)) * B.artPx * PIXEL.scale : 0;
     this.knight.setPosition(snap(this.kx), snap(this.ky) + bob).setDepth(ysort(this.ky));
     this.faceKnight();
+    // 滑行循环按档位放慢 / 加快（别的姿势照原速）
+    const SR = KNIGHT_DIRS.poses.skateRate;
+    this.knight.anims.timeScale = this.knightPose === KNIGHT_DIRS.poses.skate ? SR[Math.min(SR.length - 1, this.drive.gear - 1)] : 1;
     this.turnEffects(dt);
     this.knight.setAlpha(this.iframes > 0 && Math.floor(this.iframes * 20) % 2 === 0 ? 0.45 : 1);
   }
@@ -674,6 +679,7 @@ export class GameScene extends Phaser.Scene {
       this.knight.setTexture(tex, 0);
     }
     this.knight.setOrigin(...originOf(tex));
+    this.knightPose = pose;
   }
 
   /** 两只滑轮现在在哪（世界坐标）：行进方向的左、右两侧，稍微靠后 */

@@ -38,6 +38,11 @@ export const KNIGHT_DIRS = {
     drift: { l: 'knight_px_drift_l_', r: 'knight_px_drift_r_' },
     sprintFromGear: 3,
     dashFromGear: 4,
+    /**
+     * 滑行循环的播放倍率，按档位（1 档、2 档）。美术的图是「滑 240 毫秒、蹬 120 毫秒」，每 0.36 秒蹬一下（一秒 2.8 下），
+     * 像小跑；轮滑一秒蹬一两下才对（调研：重心一个来回约 0.8 秒），而且 Jacky 对抖动很敏感，慢一点稳。假设，他看了定
+     */
+    skateRate: [0.6, 0.75] as readonly number[],
   },
 } as const;
 

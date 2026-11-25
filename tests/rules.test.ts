@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ACID, ARENA, ENEMIES, GEARS, HEAT, SPAWN } from '../src/data/balance';
 import { clampToCircle, gateSpawnPoint, makeGates, pickGate } from '../src/rules/arena';
-import { Hitstop, SlowMo, TraumaShake, smoothNoise } from '../src/rules/feel';
+import { Hitstop, PunchCam, SlowMo, TraumaShake, smoothNoise } from '../src/rules/feel';
 import { Drivetrain } from '../src/rules/drivetrain';
 import { ShiftInput } from '../src/rules/shiftInput';
 import { baseStats, type PlayerStats } from '../src/rules/stats';
@@ -257,6 +257,21 @@ describe('feel：震屏 / 顿帧 / 慢动作', () => {
     expect(s.trauma).toBe(0);
     const o = s.update(1 / 60);
     expect(Math.abs(o.x)).toBeLessThan(0.5);
+  });
+
+  it('推镜按整格走、取最大不叠加、到时回零', () => {
+    const p = new PunchCam();
+    p.punch(0, { cells: 2, frames: 4 });
+    p.punch(0, { cells: 1, frames: 9 }); // 比正在推的小：忽略
+    const xs = [0, 1, 2, 3, 4].map(() => p.step().x);
+    expect(xs).toEqual([2, 2, 2, 1, 0]);
+    p.punch(Math.PI / 4, { cells: 1, frames: 2 });
+    const a = p.step();
+    expect([a.x, a.y]).toEqual([1, 1]);
+    expect(p.step()).toEqual({ x: 0, y: 0 });
+    p.punch(Math.PI, { cells: 3, frames: 3 });
+    p.punch(Math.PI, { cells: 3, frames: 3 });
+    expect(p.step().x).toBe(-3);
   });
 
   it('顿帧取最大值不叠加，期间世界几乎不动', () => {

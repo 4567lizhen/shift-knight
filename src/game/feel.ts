@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { FEEL } from '../data/feel';
 import { ARENA, WORLD } from '../data/balance';
 import { COLORS } from '../data/placeholders';
-import { Hitstop, SlowMo, TraumaShake } from '../rules/feel';
+import { Hitstop, PunchCam, SlowMo, TraumaShake, type Punch } from '../rules/feel';
 import { settings } from './settings';
 import { LIGHTING, PIXEL } from '../data/pixel';
 import { PixelLayer, even } from './pixelLayer';
@@ -24,6 +24,7 @@ interface HitMark {
  */
 export class FeelDirector {
   private readonly shake = new TraumaShake(FEEL.shake);
+  private readonly punchCam = new PunchCam();
   private readonly stop = new Hitstop();
   private readonly slow = new SlowMo();
   private frameTrauma = 0;
@@ -256,8 +257,9 @@ export class FeelDirector {
     this.shake.add(amount);
   }
 
-  kick(dir: number, px: number): void {
-    this.shake.kick(dir, px);
+  /** 推镜：朝 dir 推几格 × 几帧（FEEL.punch 里的一档）。同时来的只取最大的 */
+  punch(dir: number, p: Punch): void {
+    this.punchCam.punch(dir, p);
   }
 
   /** 每帧在世界更新之后调用：跟随 + 前置 + 缩放 + 震屏（震屏用真实时间，卡帧时镜头仍在晃） */
@@ -270,10 +272,14 @@ export class FeelDirector {
     this.camX += (tx - this.camX) * k;
     this.camY += (ty - this.camY) * k;
     const o = this.shake.update(realDt);
+    const pc = this.punchCam.step();
     const m = settings().shake;
-    cam.centerOn(this.camX + o.x * m, this.camY + o.y * m);
-    // 镜头对齐到美术像素格：震屏和跟随都按整格走，像素不会被切开
-    cam.setScroll(Math.round(cam.scrollX / PIXEL.scale) * PIXEL.scale, Math.round(cam.scrollY / PIXEL.scale) * PIXEL.scale);
+    const s = PIXEL.scale;
+    // 镜头对齐到美术像素格：跟随和 trauma 震屏先取整，推镜再按整格加上去（不能先加再取整，那样 1 格的推镜会被跟随的小数吃掉）
+    cam.setScroll(
+      Math.round((this.camX + o.x * m - cam.width / 2) / s) * s + Math.round(pc.x * m) * s,
+      Math.round((this.camY + o.y * m - cam.height / 2) / s) * s + Math.round(pc.y * m) * s,
+    );
     cam.setRotation(o.angle * m);
     const wantZoom = 1 - FEEL.speed.zoomPerGear * (gear - 1);
     cam.setZoom(Phaser.Math.Linear(cam.zoom, wantZoom, 1 - Math.exp(-realDt * 3)));

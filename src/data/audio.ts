@@ -63,10 +63,14 @@ export const VO_RULES = {
   coolingDelaySec: 1.3,
 };
 
-/** 引擎循环音随档位变化（假设）：音高 = rateBase + ratePerGear × (档位 − 1)，音量同理 */
+/**
+ * 引擎循环音随档位变化（假设）：音高 = rateBase × 2^(semitonesPerGear × (档位 − 1) / 12)，音量 = volumeBase + volumePerGear × (档位 − 1)。
+ * 2026-11-24「打击感」：原来是等差（0.80 / 0.95 / 1.10 / 1.25 / 1.40），换成半音是 +3.0 / +2.5 / +2.2 / +2.0，越高档越听不出差别；
+ * 改成每档同样的半音数（调研 04 号笔记 G 项；Forza 的音频负责人：开手动挡的玩家靠引擎声判断换挡）。1 档、5 档和原来差不多
+ */
 export const ENGINE = {
   rateBase: 0.8,
-  ratePerGear: 0.15,
+  semitonesPerGear: 2.5,
   volumeBase: 0.7,
   volumePerGear: 0.12,
   /** 过热锁档时引擎声压低 */
@@ -74,6 +78,18 @@ export const ENGINE = {
   lockedVolume: 0.5,
   /** 按住 Shift 蓄力时引擎往上拉转速（2026-11-24：没有档位格了，蓄力靠火焰和声音听出来） */
   holdRateBoost: 0.18,
+};
+
+/**
+ * 音效出口的限流（2026-11-24「打击感」，调研 04 号笔记 D 项，照虚幻引擎「声音并发」的四个旋钮）：
+ * 同一编号最多 perId 个、总共最多 total 个，满了顶掉最老的那个（原来是丢掉新的）；同一编号两次之间至少隔 retriggerMs 毫秒；
+ * 音效出口接一个压缩器，一大堆声音同时响时不爆音。数是假设
+ */
+export const SFX_LIMIT = {
+  perId: 6,
+  total: 24,
+  retriggerMs: 40,
+  compressor: { threshold: -14, knee: 8, ratio: 4, attack: 0.003, release: 0.15 },
 };
 
 /** 换曲和结算时的淡出时间 s */

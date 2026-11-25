@@ -14,24 +14,39 @@ export const FEEL = {
     /** 每帧普通事件累计的 trauma 上限，防止上百只怪同时挨打把屏幕震满 */
     perFrameCap: 0.15,
   },
+  /**
+   * trauma 震屏只留给稀有的重事件（位移 = maxOffset × trauma²，再按整格取）。
+   * 2026-11-24「打击感」：实测命中 0.03、击杀 0.06、升档 0.12、踩酸 0.12 取整后全是 0（日常战斗里看不见震屏），
+   * 这些小事件改走下面的 punch 表；精英击杀 0.3 → 0.63（约 4 格，原来只有 1 格），受伤 0.35 → 0.5（约 2–3 格）。
+   */
   trauma: {
-    hit: 0.03,
-    kill: 0.06,
-    eliteKill: 0.3,
-    playerHurt: 0.35,
-    upshift: 0.12,
+    eliteKill: 0.63,
+    playerHurt: 0.5,
     overheat: 0.85,
     bossHit: 0.05,
     bossDeath: 1,
-    /** 踩进腐蚀液那一下（假设） */
-    acidEnter: 0.12,
   },
-  /** 方向性推镜 px */
-  kick: {
-    strike: 5,
-    upshift: 14,
-    overheat: 0,
+  /**
+   * 推镜表：事件 → 沿一个方向推几格（美术像素，1 格 = 屏幕 2 像素）× 几帧。调研 04 号笔记第七节的起点：
+   * 轻 = 1 格 2–3 帧，中 = 2 格 4–6 帧。一刀打中几只只决定用哪一档（封顶 3 格），不叠加，防止震屏随怪物密度涨（两个差评样本都出在这上面）。
+   * 全部是假设，Jacky 试玩定。
+   */
+  punch: {
+    /** 打中了、没打死 */
+    hit: { cells: 1, frames: 3 },
+    /** 这一刀杀 1 只 / 2–4 只 / 5 只以上 */
+    kill1: { cells: 1, frames: 4 },
+    kill2: { cells: 2, frames: 4 },
+    kill5: { cells: 3, frames: 5 },
+    /** 升档：镜头往身后一推（像被推了一下）；到最高档那一下更大 */
+    upshift: { cells: 2, frames: 5 },
+    upshiftTop: { cells: 3, frames: 6 },
+    /** 降档：往前轻轻一顿 */
+    downshift: { cells: 1, frames: 3 },
+    /** 踩进腐蚀液那一下 */
+    acidEnter: { cells: 1, frames: 3 },
   },
+
   hitstop: {
     /** 普通命中：2 帧，150ms 冷却内不重复 */
     hit: 2 * F,
@@ -41,6 +56,8 @@ export const FEEL = {
     overheat: 12 * F,
     playerHurt: 4 * F,
     bossDeath: 18 * F,
+    /** 升档那一下整个世界顿 2 帧（换挡的「咔」），不受普通命中的冷却限制。假设 */
+    upshift: 2 * F,
     /** 普通命中 / 击杀卡帧的冷却。实测 0.15 时割草约 1/3 的帧在卡，太碎，改 0.4 */
     cooldown: 0.4,
   },
@@ -56,8 +73,15 @@ export const FEEL = {
     cooldown: 2.5,
   },
   target: {
-    /** 闪白 2 帧 */
-    flash: 2 * F,
+    /**
+     * 受击闪白（2026-11-24「打击感」，调研 12 号笔记：被打中的怪整只变成纯白剪影，是像素游戏最常见的命中反馈）：
+     * 我们不显示伤害数字，「这一刀打中了几只」只能靠白剪影的数量说。每刀离骑士最近的 whiteCount 只闪纯白，
+     * 其余闪 dimFill（半亮的剪影），免得大群同时纯白闪逼近光敏安全线（每秒 3 次、约两成屏幕）；设置里关掉闪烁时全部用 dimFill。
+     * 2 帧 → 3 帧。都是假设
+     */
+    flash: 3 * F,
+    whiteCount: 6,
+    dimFill: 0x9a9488,
     /**
      * 挤压：x 1.25 / y 0.8，100ms 弹回。2026-11-24 Jacky 定了「完美像素」（全游戏像素一样大），素材不能缩放显示，
      * 挤压关掉（squash: false）；受击靠闪白 + 击退 + 抖动（抖动按整格）。
@@ -101,10 +125,11 @@ export const FEEL = {
    * 命中溅几滴、击杀溅一摊，往打击方向喷、落地就没。血色只有哥布林是 Jacky 说的（绿），其余是假设，
    * 每种怪各用什么颜色、地上留不留血印，等第二版目标画面再定。
    */
+  /** 2026-11-24「打击感」减半（调研 12：怪多的游戏不留尸体，满屏的血点等于满屏的迷你尸体）。原值 hit 2–4、kill 10–16、eliteKill 30 */
   blood: {
-    hit: [2, 4] as [number, number],
-    kill: [10, 16] as [number, number],
-    eliteKill: 30,
+    hit: [1, 2] as [number, number],
+    kill: [5, 8] as [number, number],
+    eliteKill: 18,
     /** 哥布林绿：比毒绿（改造件、绿液、出入口）暗、偏橄榄，免得和危险的东西混 */
     colors: { goblin_wild: 0x6f9e2a, rivet_goblin: 0x6f9e2a } as Record<string, number>,
     /** 其余的怪（假设）：暗红 */
@@ -116,6 +141,48 @@ export const FEEL = {
    * dash / gap 是屏幕像素（会落在美术像素格上），width 是线宽。数是假设。
    */
   telegraph: { alphaMul: 0.55, lightMul: 0.5, dash: 12, gap: 8, width: 4, arrowHead: 22 },
+  /**
+   * 刀光（2026-11-24「打击感」，调研 12 号笔记看了 13 道参考刀光）：月牙形、前粗后尖、不透明硬边，
+   * 三个平涂色阶——刀锋一侧近白、身体暖色、内缘深色；大小取判定范围本身（1 档约骑士高的 1.5 倍，2–3 档约 2.5 倍）。
+   * 5 帧、每帧 2 个游戏帧（共约 0.17 秒）：起手一小片 → 长满扫过去（第 2–3 帧最大最亮）→ 收细 → 只剩刀尖一小块。
+   * 档位越高颜色越热：1 档奶白 + 琥珀 … 5 档白 + 橙红。不用洋红（洋红只给敌人的危险）。
+   * 突刺（4、5 档）画成矛头形：中间一条白芯、两边暖色、外缘深色，最宽处靠近刀尖。数都是假设，Jacky 看了定。
+   */
+  slash: {
+    frames: 5,
+    frameSec: 2 * F,
+    /** 弧形刀光的半径 = 判定半径 × radiusMul；最粗处 = 半径 × widthMul */
+    radiusMul: 1,
+    widthMul: 0.38,
+    /** 刀锋近白那条、内缘深色那条的宽度（屏幕像素，会落在美术像素格上） */
+    edgePx: 4,
+    innerPx: 6,
+    /** 刀光画在骑士身体的高度（判定还是按脚底算）：离脚底往上多少屏幕像素。原来画在脚底，矛像是从脚下戳出去的 */
+    liftPx: 26,
+    /** 突刺：从骑士身前 startPx 开始；最宽处（屏幕像素） */
+    thrustStartPx: 26,
+    thrustWidth: [32, 36] as [number, number],
+    /** 每档的颜色：刀锋、身体、内缘 */
+    tones: [
+      [0xfff1d6, 0xe6b04a, 0x6a3a16],
+      [0xfff4dc, 0xeea03c, 0x6c3212],
+      [0xffffff, 0xf2872c, 0x6e2a0e],
+      [0xffffff, 0xf2672a, 0x66200c],
+      [0xffffff, 0xe84a1e, 0x5a160a],
+    ] as readonly (readonly [number, number, number])[],
+  },
+  /**
+   * 换挡的招牌节拍（2026-11-24「打击感」）：升档 = 光圈瞬间撑大再回落 + 一圈雾被吹开 + 世界顿 2 帧 + 镜头往后推，档位越高越猛；
+   * 降档 = 光圈收一下 + 喷灰烟。引擎声跟着档位升降（data/audio.ts 的 ENGINE）。数都是假设
+   */
+  shiftBeat: {
+    /** 光圈：多一盏热量色的灯，半径 = 骑士灯 × (1 + radiusPerGear × 档位)，亮度 intensity，sec 秒内回落 */
+    pulse: { radiusPerGear: 0.12, intensity: 0.9, sec: 0.28 },
+    /** 降档：骑士灯暗一下（乘 1 − dip），sec 秒回来 */
+    dip: { amount: 0.35, sec: 0.25 },
+    /** 吹雾：半径 = base + perGear × 档位（屏幕像素） */
+    fog: { base: 180, perGear: 40, strength: 0.95, life: 1.3 },
+  },
   /** 野猪冲锋时脚下扬起的烟尘（Jacky 看 A3 时点名说好）：每秒几团、团的颜色 */
   chargeDust: { perSec: 40, tint: 0x9c958a, alpha: 0.4 },
   speed: {

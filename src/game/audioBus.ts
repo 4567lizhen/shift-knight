@@ -1,19 +1,26 @@
 import Phaser from 'phaser';
 import { AUDIO, type AudioEntry } from './assets';
 import { settings } from './settings';
+import { SFX_LIMIT } from '../data/audio';
 
 type Snd = Phaser.Sound.NoAudioSound | Phaser.Sound.HTML5AudioSound | Phaser.Sound.WebAudioSound;
 
+/** 每个音频上下文一个音效压缩器（场景重开不重复建） */
+const SFX_BUS = new WeakMap<AudioContext, AudioNode>();
+
 /**
  * 音效、旁白、循环音、不分层的曲子的统一出口。编号没登记就静音。
- * - 音效：同一编号多个变体时随机挑一个，再加 ±5% 音高；同类同时发声上限 6，总上限 24。
+ * - 音效：同一编号多个变体时随机挑一个，再加 ±5% 音高；同类同时发声上限、总上限、最短重触发间隔见 SFX_LIMIT，满了顶掉最老的；
+ *   音效经过一个压缩器再出去（只管音效，不压音乐）。
  * - 旁白：不加随机音高（同一个播报员的声音不能忽高忽低）；同一时间只放一句，优先级高的打断低的，否则跳过。
  * - 循环音：每帧调 setLoop 即可，可以改音高和音量。
  * 声音是挂在全局声音管理器上的，场景关掉时要调 destroy()。
  */
 export class AudioBus {
-  private readonly playing = new Map<string, number>();
-  private total = 0;
+  /** 正在响的音效：按编号分组，先来的在前（满了顶掉最前面那个） */
+  private readonly playing = new Map<string, Snd[]>();
+  private readonly order: { id: string; snd: Snd }[] = [];
+  private readonly lastAt = new Map<string, number>();
   private readonly warned = new Set<string>();
   private music: Snd | null = null;
   private musicBase = 0.7;
@@ -43,19 +50,66 @@ export class AudioBus {
   sfx(id: string, opts: { detune?: number; volume?: number } = {}): void {
     const entry = this.entry(id);
     if (!entry) return;
-    if ((this.playing.get(id) ?? 0) >= 6 || this.total >= 24) return;
+    const now = this.scene.game.loop.time;
+    // 同一编号太密就不再起新的（同一帧里的第二声往往听不出来，只会叠成一团）
+    if (now - (this.lastAt.get(id) ?? -1e9) < SFX_LIMIT.retriggerMs) return;
     const key = this.pick(entry);
     if (!key) return;
+    const list = this.playing.get(id) ?? [];
+    if (list.length >= SFX_LIMIT.perId) this.release(list[0]);
+    else if (this.order.length >= SFX_LIMIT.total) this.release(this.order[0].snd);
     const detune = (opts.detune ?? 0) + (Math.random() * 2 - 1) * 85; // ≈ ±5%
     const snd = this.scene.sound.add(key, { volume: (entry.volume ?? 1) * (opts.volume ?? 1) * settings().sfx, detune });
-    this.playing.set(id, (this.playing.get(id) ?? 0) + 1);
-    this.total++;
-    snd.once('complete', () => {
-      this.playing.set(id, (this.playing.get(id) ?? 1) - 1);
-      this.total--;
-      snd.destroy();
-    });
+    this.route(snd);
+    this.lastAt.set(id, now);
+    const mine = this.playing.get(id) ?? [];
+    mine.push(snd);
+    this.playing.set(id, mine);
+    this.order.push({ id, snd });
+    snd.once('complete', () => this.release(snd));
     snd.play();
+  }
+
+  /** 一个音效结束或被顶掉：从记账里拿掉并销毁 */
+  private release(snd: Snd): void {
+    const i = this.order.findIndex((o) => o.snd === snd);
+    if (i < 0) return;
+    const { id } = this.order[i];
+    this.order.splice(i, 1);
+    const list = this.playing.get(id);
+    if (list) {
+      const j = list.indexOf(snd);
+      if (j >= 0) list.splice(j, 1);
+    }
+    snd.destroy();
+  }
+
+  /** 把音效接到压缩器上（WebAudio 才有；接不上就照原样直接出去） */
+  private route(snd: Snd): void {
+    const ws = snd as Phaser.Sound.WebAudioSound & { pannerNode?: AudioNode | null; volumeNode?: AudioNode | null };
+    const sm = this.scene.sound as Phaser.Sound.WebAudioSoundManager;
+    const ctx = sm.context;
+    const out = ws.pannerNode ?? ws.volumeNode;
+    if (!ctx || !out) return;
+    try {
+      let bus = SFX_BUS.get(ctx);
+      if (!bus) {
+        const c = ctx.createDynamicsCompressor();
+        const C = SFX_LIMIT.compressor;
+        c.threshold.value = C.threshold;
+        c.knee.value = C.knee;
+        c.ratio.value = C.ratio;
+        c.attack.value = C.attack;
+        c.release.value = C.release;
+        c.connect(sm.destination);
+        SFX_BUS.set(ctx, c);
+        bus = c;
+      }
+      out.disconnect();
+      out.connect(bus);
+    } catch {
+      // 接不上就算了，声音照样从原来的出口出去
+    }
   }
 
   voice(id: string, priority = 1): void {
@@ -126,6 +180,7 @@ export class AudioBus {
 
   destroy(): void {
     this.stopMusic();
+    for (const o of [...this.order]) this.release(o.snd);
     for (const s of this.loops.values()) s.destroy();
     this.loops.clear();
     this.voiceSnd?.destroy();

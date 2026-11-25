@@ -94,7 +94,26 @@ interface Fx {
   life: number;
   color: number;
   len: number;
+  /** 刀光：从哪一侧挥向哪一侧（+1 / −1），用哪一档的颜色（0–4），突刺最宽处（屏幕像素） */
+  side: number;
+  tone: number;
+  width: number;
 }
+
+/** 刀光的 5 帧：露出的那一段 [u0, u1]（0 = 起手，1 = 挥完）、粗细倍率、要不要画刀锋白条。最大最亮在第 2–3 帧 */
+interface SlashFrame {
+  u0: number;
+  u1: number;
+  w: number;
+  edge: boolean;
+}
+const SLASH_FRAMES: readonly SlashFrame[] = [
+  { u0: 0, u1: 0.35, w: 0.55, edge: true },
+  { u0: 0, u1: 0.85, w: 1, edge: true },
+  { u0: 0.12, u1: 1, w: 1, edge: true },
+  { u0: 0.5, u1: 1, w: 0.7, edge: true },
+  { u0: 0.78, u1: 1, w: 0.4, edge: false },
+];
 
 interface Hazard {
   kind: 'shell' | 'burn';
@@ -167,6 +186,13 @@ export class GameScene extends Phaser.Scene {
   hp = PLAYER.maxHp;
   private iframes = 0;
   private boostT = 0;
+  /** 换挡节拍：升档光圈还剩几秒、降档变暗还剩几秒 */
+  private shiftPulseT = 0;
+  private shiftDipT = 0;
+  /** 刀光左右交替挥 */
+  private slashSide = 1;
+  /** 这一帧死了几只（击杀声一帧只放一次，按只数选档） */
+  private frameKills = { n: 0, big: false };
   private dashT = 0;
   private dashId = 0;
   private knight!: Phaser.GameObjects.Sprite;
@@ -429,6 +455,7 @@ export class GameScene extends Phaser.Scene {
     this.combo.update(dt);
     this.maxCombo = Math.max(this.maxCombo, this.combo.count);
     this.draw(dt);
+    this.flushKillSfx();
     this.flameLight = this.flames.update(dt, this.kx, this.ky, this.heading, this.drive.gear, this.heatColor(), this.drive.locked, this.holdForFlames());
     this.updateBody(dt);
     this.feel.motion(dt, this.knight, this.drive.gear, this.heading, this.heatColor());
@@ -451,7 +478,7 @@ export class GameScene extends Phaser.Scene {
     const g = this.drive.gear - 1;
     const locked = this.drive.locked;
     this.audio.setLoop('sfx_engine_loop', true, {
-      rate: locked ? ENGINE.lockedRate : ENGINE.rateBase + ENGINE.ratePerGear * g + ENGINE.holdRateBoost * this.holdForFlames(),
+      rate: locked ? ENGINE.lockedRate : ENGINE.rateBase * Math.pow(2, (ENGINE.semitonesPerGear * g) / 12) + ENGINE.holdRateBoost * this.holdForFlames(),
       volume: locked ? ENGINE.lockedVolume : ENGINE.volumeBase + ENGINE.volumePerGear * g,
     });
     this.audio.setLoop('sfx_cooldown', locked);
@@ -485,6 +512,9 @@ export class GameScene extends Phaser.Scene {
       else if (this.drive.shiftDown()) {
         this.audio.sfx('sfx_downshift');
         this.feel.steam(this.kx - Math.cos(this.heading) * FEEL.flame.back, this.ky + FEEL.flame.lift, FEEL.body.downshiftPuff, 10);
+        // 降档：光圈收一下，镜头往前轻轻一顿
+        this.shiftDipT = FEEL.shiftBeat.dip.sec;
+        this.feel.punch(this.heading, FEEL.punch.downshift);
       }
     }
 
@@ -629,9 +659,13 @@ export class GameScene extends Phaser.Scene {
     if (!this.drive.shiftUp()) return;
     this.boostT = SHIFT.upshiftBoostSec;
     this.audio.sfx('sfx_upshift', { detune: (this.drive.gear - 2) * 120 });
-    // 换挡：镜头往后一踢（像被推了一下）+ 尾部喷火花 + 一圈冲击环
-    this.feel.trauma(FEEL.trauma.upshift);
-    this.feel.kick(this.heading + Math.PI, FEEL.kick.upshift);
+    // 换挡的招牌节拍：世界顿 2 帧 + 镜头往后推（像被推了一下）+ 光圈撑大再回落 + 一圈雾被吹开 + 尾部喷火花 + 冲击环。档位越高越猛
+    const top = this.drive.gear === this.stats.maxGear;
+    this.feel.hitstop('upshift', true);
+    this.feel.punch(this.heading + Math.PI, top ? FEEL.punch.upshiftTop : FEEL.punch.upshift);
+    this.shiftPulseT = FEEL.shiftBeat.pulse.sec;
+    const SF = FEEL.shiftBeat.fog;
+    this.atmosphere.blow(this.kx, this.ky - 20, SF.base + SF.perGear * this.drive.gear, SF.strength, SF.life);
     this.feel.burst(this.kx - Math.cos(this.heading) * 20, this.ky - Math.sin(this.heading) * 20, 10 + this.drive.gear * 4, [0xffffff, COLORS.heat0, COLORS.heat1]);
     this.addFx({ kind: 'ring', x: this.kx, y: this.ky, r: 46 + this.drive.gear * 8, life: 0.22, color: COLORS.heat0 });
     if (this.stats.upshiftDash) {
@@ -985,13 +1019,14 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** 命中一个敌人。返回是否打死。 */
-  private hitEnemy(e: Enemy, dmg: number, dir: number, knock: number = FEEL.target.knockback): boolean {
+  /** bright：这只闪纯白剪影（每刀离骑士最近的几只）；否则闪半亮的剪影。设置里关掉闪烁时一律半亮 */
+  private hitEnemy(e: Enemy, dmg: number, dir: number, knock: number = FEEL.target.knockback, bright = true): boolean {
     if (!e.active) return false;
     e.hp -= dmg;
     e.flashT = FEEL.target.flash;
     e.squashT = FEEL.target.squashSec;
     e.jitterT = FEEL.hitstop.kill;
-    e.sprite.setTintFill(0xffffff);
+    e.sprite.setTintFill(bright && settings().flashes ? 0xffffff : FEEL.target.dimFill);
     const B = FEEL.blood;
     this.feel.bleed(e.x, e.y - e.r * 0.5, dir, Phaser.Math.Between(...B.hit), this.bloodColor(e));
     if (e.kind !== 'boss') {
@@ -1016,7 +1051,9 @@ export class GameScene extends Phaser.Scene {
       this.announce(`${milestone} COMBO!`, COLORS.comicYellow, 44);
       this.audio.voice(VO.combo(milestone), VO_PRIORITY.mid);
     }
-    this.audio.sfx(e.r > 28 ? 'sfx_kill_big' : 'sfx_kill_small');
+    // 击杀声不在这里放：这一帧死的攒起来，帧末按只数放一声（flushKillSfx）
+    this.frameKills.n++;
+    if (e.r > 28) this.frameKills.big = true;
     if (e.kind === 'boss') {
       this.feel.burst(e.x, e.y, 120, [0xffffff, COLORS.heat0, COLORS.toxic]);
       this.feel.death(e.x, e.y, e.r, dir, true);
@@ -1035,8 +1072,6 @@ export class GameScene extends Phaser.Scene {
       this.feel.bigTrauma(FEEL.trauma.eliteKill);
       this.feel.hitstop('eliteKill', true);
       this.feel.slowmo('eliteKill');
-    } else {
-      this.feel.trauma(FEEL.trauma.kill);
     }
     if (this.feel.noteKill()) this.announce('MULTI KILL!', COLORS.comicYellow, 38);
     // 掉能量：小于 5 拆成多颗小球，大于等于 5 掉一颗大球
@@ -1045,6 +1080,23 @@ export class GameScene extends Phaser.Scene {
     for (let i = 0; i < count; i++) {
       this.dropOrb(e.x + this.rng.range(-10, 10), e.y + this.rng.range(-10, 10), big ? e.energy : 1);
     }
+  }
+
+  /**
+   * 这一帧死的怪只放一声击杀声，按只数分三档（2026-11-24「打击感」：实测同一帧最多 25–31 次击杀声请求，
+   * 出口满了就丢新的，听起来是「先炸一团，然后半秒没声」）。1 只：按体型小 / 大；2–4 只：大；5 只以上：大 + 压低八度的小，更厚。
+   */
+  private flushKillSfx(): void {
+    const k = this.frameKills;
+    if (k.n <= 0) return;
+    if (k.n === 1) this.audio.sfx(k.big ? 'sfx_kill_big' : 'sfx_kill_small', { volume: 0.9 });
+    else if (k.n < 5) this.audio.sfx('sfx_kill_big', { volume: 1 });
+    else {
+      this.audio.sfx('sfx_kill_big', { volume: 1.15 });
+      this.audio.sfx('sfx_kill_small', { volume: 0.8, detune: -1200 });
+    }
+    k.n = 0;
+    k.big = false;
   }
 
   // ———————————————————————————— 攻击 ————————————————————————————
@@ -1092,17 +1144,27 @@ export class GameScene extends Phaser.Scene {
       if (hits < FEEL.hitmark.maxPerStrike) this.feel.hitmark(hx, hy, e.kind === 'boss' ? 34 : 18);
       this.feel.hitSparks(hx, hy, dir, hits === 0);
       if (e.kind === 'boss') bossHit = true;
-      if (this.hitEnemy(e, dmg, dir)) killed++;
+      if (this.hitEnemy(e, dmg, dir, FEEL.target.knockback, hits < FEEL.target.whiteCount)) killed++;
       hits++;
     }
     if (hits > 0) {
-      this.feel.trauma(bossHit ? FEEL.trauma.bossHit : FEEL.trauma.hit);
-      this.feel.kick(dir, FEEL.kick.strike);
+      if (bossHit) this.feel.trauma(FEEL.trauma.bossHit);
+      // 推镜：沿刀的方向推，按这一刀杀了几只分档（封顶 3 格），打中 20 只和打中 1 只都只推一次
+      const P = FEEL.punch;
+      this.feel.punch(dir, killed >= 5 ? P.kill5 : killed >= 2 ? P.kill2 : killed === 1 ? P.kill1 : P.hit);
       this.feel.hitstop(killed > 0 ? 'kill' : bossHit ? 'bossHit' : 'hit');
     }
-    // 不显示判定范围，只画一道刀光（弯月形拖影），半径取判定的 0.75，看起来是「挥过去」而不是「一块区域」
-    this.addFx({ kind: 'smear', x: this.kx, y: this.ky, dir, r: reach * 0.75, half: Math.min(half, 75 * DEG), life: 0.11, color: 0xffffff, len: atk.kind === 'thrust' ? 1 : 0 });
-    if (atk.wave) this.addFx({ kind: 'smear', x: this.kx, y: this.ky, dir, r: waveReach * 0.8, half: 10 * DEG, life: 0.14, color: COLORS.heat0, len: 1 });
+    // 刀光：三色月牙（突刺是矛头形），左右交替挥，颜色按档位变热。不画判定范围
+    const SL = FEEL.slash;
+    const tone = this.drive.gear - 1;
+    const thrust = atk.kind === 'thrust';
+    this.slashSide = -this.slashSide;
+    this.addFx({
+      kind: 'smear', x: this.kx, y: this.ky - SL.liftPx, dir, r: thrust ? reach : reach * SL.radiusMul, half: Math.min(half, 80 * DEG),
+      life: SL.frames * SL.frameSec, color: 0xffffff, len: thrust ? 1 : 0, side: this.slashSide, tone,
+      width: SL.thrustWidth[Math.min(1, Math.max(0, tone - 3))],
+    });
+    if (atk.wave) this.addFx({ kind: 'smear', x: this.kx, y: this.ky - SL.liftPx, dir, r: waveReach, half: 10 * DEG, life: SL.frames * SL.frameSec * 1.2, color: COLORS.heat0, len: 1, side: 1, tone: 4, width: 14 });
     this.audio.sfx(SLASH_SFX[atk.kind]);
     // 刀风把刀光那一块的雾吹开
     const FS = ATMOSPHERE.fog.slash;
@@ -1226,7 +1288,7 @@ export class GameScene extends Phaser.Scene {
       this.feel.fizz(this.kx, this.ky, L.splash, 30);
       this.feel.bleed(this.kx, this.ky - 4, -Math.PI / 2, L.wade.enterSplash, COLORS.toxic, 75);
       this.ripples.push({ x: this.kx, y: this.ky, t: 0, color: ACID_LOOK.glintColor });
-      this.feel.trauma(FEEL.trauma.acidEnter);
+      this.feel.punch(this.heading, FEEL.punch.acidEnter);
       this.audio.sfx('sfx_player_hurt', { volume: 0.5 });
     }
     this.audio.setLoop('sfx_acid_sizzle', inside);
@@ -1586,7 +1648,7 @@ export class GameScene extends Phaser.Scene {
   // ———————————————————————————— 画面 ————————————————————————————
 
   private addFx(f: Partial<Fx> & Pick<Fx, 'kind' | 'x' | 'y' | 'r' | 'life' | 'color'>): void {
-    this.fx.push({ dir: 0, half: 0, t: f.life, len: 0, ...f });
+    this.fx.push({ dir: 0, half: 0, t: f.life, len: 0, side: 1, tone: 0, width: 0, ...f });
   }
 
   announce(text: string, color: number, size: number): void {
@@ -1719,42 +1781,81 @@ export class GameScene extends Phaser.Scene {
       }
       const p = f.t / f.life;
       if (f.kind === 'arc') this.sector(g, f.x, f.y, f.dir, f.r, f.half, f.color, 0.55 * p);
-      else if (f.kind === 'ring') g.lineStyle(10 * p + 2, f.color, p).strokeCircle(f.x, f.y, f.r * (1.15 - 0.3 * p));
+      // 冲击环：不透明的细环往外扩，按三档变细后消失（原来是 12 像素粗、半透明淡出的实心圈，像界面元素）
+      else if (f.kind === 'ring') g.lineStyle(p > 0.6 ? 6 : p > 0.3 ? 4 : 2, f.color, 1).strokeCircle(f.x, f.y, f.r * (1.3 - 0.6 * p));
       else if (f.kind === 'disc') g.fillStyle(f.color, 0.6 * p).fillCircle(f.x, f.y, f.r);
       else if (f.kind === 'smear') this.smear(g, f, p);
     }
   }
 
-  /** 刀光：一道弯月形拖影，中间最粗、两端收尖，随时间变细变淡；len=1 为突刺（直线型） */
+  /**
+   * 刀光（FEEL.slash）：不透明的三色月牙，按 5 帧一跳（不是平滑淡出），画进半分辨率特效层，每个像素都在美术像素格上。
+   * 月牙：外弧是刀锋（近白一条），往里是身体（暖色），最里一条深色；前端（刀扫到的地方）最粗，尾端收尖。
+   * 突刺（len=1）：矛头形，中间白芯、两边暖色、外缘深色，最宽处在刀尖前面一点。
+   */
   private smear(g: Phaser.GameObjects.Graphics, f: Fx, p: number): void {
-    const steps = 14;
-    const outer: Phaser.Math.Vector2[] = [];
-    const inner: Phaser.Math.Vector2[] = [];
-    const sweep = 1 - p; // 0 → 1：刀光从起点扫到终点
-    const a0 = f.dir - f.half;
-    const span = f.half * 2;
-    const maxW = f.len === 1 ? f.r * 0.12 : f.r * 0.32;
-    for (let i = 0; i <= steps; i++) {
-      const u = i / steps;
-      const a = a0 + span * Math.min(1, u * (0.35 + sweep * 1.2));
-      const w = Math.sin(u * Math.PI) * maxW * (0.4 + 0.6 * p);
-      if (f.len === 1) {
-        // 突刺：沿方向的细长楔形
-        const along = f.r * (0.25 + 0.75 * u);
-        const nx = Math.cos(f.dir + Math.PI / 2);
-        const ny = Math.sin(f.dir + Math.PI / 2);
+    const SL = FEEL.slash;
+    const frame = Math.min(SL.frames - 1, Math.floor((1 - p) * SL.frames));
+    const [edgeC, bodyC, innerC] = SL.tones[Phaser.Math.Clamp(f.tone, 0, SL.tones.length - 1)];
+    const tint = f.color !== 0xffffff ? f.color : 0;
+    // 每帧：露出的那一段 [u0, u1]（0 = 起手，1 = 挥完）、粗细倍率、要不要画刀锋白条
+    const FR = SLASH_FRAMES[frame];
+    if (f.len === 1) {
+      this.thrustShape(g, f, FR, edgeC, tint || bodyC, innerC);
+      return;
+    }
+    const steps = 18;
+    const a0 = f.dir - f.side * f.half;
+    const span = f.side * f.half * 2;
+    const maxW = f.r * SL.widthMul * FR.w;
+    const band = (thick: (w: number) => number, color: number) => {
+      const outer: Phaser.Math.Vector2[] = [];
+      const inner: Phaser.Math.Vector2[] = [];
+      for (let i = 0; i <= steps; i++) {
+        const v = i / steps;
+        const u = FR.u0 + (FR.u1 - FR.u0) * v;
+        const a = a0 + span * u;
+        // v=0 是尾端（细），v=1 是前端（粗，最后一小段收圆）
+        const w = maxW * Math.pow(v, 0.75) * (v > 0.9 ? 0.4 + 6 * (1 - v) : 1);
+        const r1 = f.r - Math.max(0, thick(w));
+        outer.push(new Phaser.Math.Vector2(f.x + Math.cos(a) * f.r, f.y + Math.sin(a) * f.r));
+        inner.push(new Phaser.Math.Vector2(f.x + Math.cos(a) * r1, f.y + Math.sin(a) * r1));
+      }
+      g.fillStyle(color, 1).fillPoints(outer.concat(inner.reverse()), true);
+    };
+    // 先整块深色，再身体，再刀锋：后画的盖前面的
+    band((w) => w, innerC);
+    band((w) => w - SL.innerPx, tint || bodyC);
+    if (FR.edge) band((w) => Math.min(SL.edgePx, w - SL.innerPx), edgeC);
+  }
+
+  /** 突刺的矛头形（见 smear） */
+  private thrustShape(g: Phaser.GameObjects.Graphics, f: Fx, FR: SlashFrame, edgeC: number, bodyC: number, innerC: number): void {
+    const SL = FEEL.slash;
+    const nx = Math.cos(f.dir + Math.PI / 2);
+    const ny = Math.sin(f.dir + Math.PI / 2);
+    const start = SL.thrustStartPx;
+    const steps = 12;
+    const shape = (scale: number, color: number) => {
+      const left: Phaser.Math.Vector2[] = [];
+      const right: Phaser.Math.Vector2[] = [];
+      for (let i = 0; i <= steps; i++) {
+        const v = i / steps;
+        const u = FR.u0 + (FR.u1 - FR.u0) * v;
+        const along = start + (f.r - start) * u;
+        // 按露出来的这一段算：尾端细、往前慢慢变宽，最宽处在前面 80%，然后收成尖（每一帧都是两头尖的矛头，不是平头的光束）
+        const prof = v < 0.8 ? Math.pow(v / 0.8, 0.7) : (1 - v) / 0.2;
+        const w = (f.width * FR.w * prof * scale) / 2;
         const bx = f.x + Math.cos(f.dir) * along;
         const by = f.y + Math.sin(f.dir) * along;
-        outer.push(new Phaser.Math.Vector2(bx + nx * w * 0.5, by + ny * w * 0.5));
-        inner.push(new Phaser.Math.Vector2(bx - nx * w * 0.5, by - ny * w * 0.5));
-      } else {
-        outer.push(new Phaser.Math.Vector2(f.x + Math.cos(a) * f.r, f.y + Math.sin(a) * f.r));
-        inner.push(new Phaser.Math.Vector2(f.x + Math.cos(a) * (f.r - w), f.y + Math.sin(a) * (f.r - w)));
+        left.push(new Phaser.Math.Vector2(bx + nx * w, by + ny * w));
+        right.push(new Phaser.Math.Vector2(bx - nx * w, by - ny * w));
       }
-    }
-    const pts = outer.concat(inner.reverse());
-    g.fillStyle(COLORS.outline, 0.5 * p).fillPoints(pts.map((v) => new Phaser.Math.Vector2(v.x + 3, v.y + 3)), true);
-    g.fillStyle(f.color, Math.min(1, 1.4 * p)).fillPoints(pts, true);
+      g.fillStyle(color, 1).fillPoints(left.concat(right.reverse()), true);
+    };
+    shape(1, innerC);
+    shape(0.72, bodyC);
+    if (FR.edge) shape(0.28, edgeC);
   }
 
   /**
@@ -1909,7 +2010,16 @@ export class GameScene extends Phaser.Scene {
     const L = this.lighting;
     if (!L) return;
     const K = LIGHTING.knight;
-    L.add(this.kx, this.ky + K.offsetY, K.radius, K.color, K.intensity);
+    const SB = FEEL.shiftBeat;
+    this.shiftDipT = Math.max(0, this.shiftDipT - realDt);
+    const dip = 1 - SB.dip.amount * (this.shiftDipT / SB.dip.sec);
+    L.add(this.kx, this.ky + K.offsetY, K.radius, K.color, K.intensity * dip);
+    // 升档：多一盏热量色的灯，瞬间撑大再回落（档位越高越大）
+    if (this.shiftPulseT > 0) {
+      this.shiftPulseT = Math.max(0, this.shiftPulseT - realDt);
+      const u = this.shiftPulseT / SB.pulse.sec;
+      L.add(this.kx, this.ky + K.offsetY, K.radius * (1 + SB.pulse.radiusPerGear * this.drive.gear) * (0.7 + 0.3 * u), this.heatColor(), SB.pulse.intensity * u * u);
+    }
     const H = LIGHTING.heat;
     const heat = this.drive.heatFrac;
     L.add(this.kx, this.ky + H.offsetY, H.radiusMin + (H.radiusMax - H.radiusMin) * heat, this.heatColor(), H.intensityMin + (H.intensityMax - H.intensityMin) * heat);

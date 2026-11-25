@@ -35,6 +35,47 @@ export interface ShakeConfig {
   decayPerSec: number;
 }
 
+/**
+ * 推镜（2026-11-24「打击感」，调研 04 号笔记 B 项）：完美像素下镜头只能按整格（美术像素）动，
+ * 连续公式算出来的零点几像素一取整就是 0（实测日常命中、击杀、升档的震屏全是 0）。
+ * 所以小事件直接写成「推几格 × 几帧」：沿一个方向推 cells 格，停 frames 帧，最后一帧退一半。
+ * 同时来的几次只取最大的那次（打中 20 只和打中 1 只是同一次推镜，只是格数按档封顶），不叠加。
+ */
+export interface Punch {
+  cells: number;
+  frames: number;
+}
+
+export class PunchCam {
+  private x = 0;
+  private y = 0;
+  private cells = 0;
+  private left = 0;
+  private total = 0;
+
+  /** 朝 dir（弧度）推 cells 格、持续 frames 帧；比正在推的小就忽略 */
+  punch(dir: number, p: Punch): void {
+    if (p.cells <= 0 || p.frames <= 0) return;
+    if (this.left > 0 && p.cells < this.cells) return;
+    this.cells = p.cells;
+    this.x = Math.cos(dir) * p.cells;
+    this.y = Math.sin(dir) * p.cells;
+    this.left = p.frames;
+    this.total = p.frames;
+  }
+
+  /** 每帧调用一次，返回这一帧的整格偏移（格数，不是像素） */
+  step(): { x: number; y: number } {
+    if (this.left <= 0) return { x: 0, y: 0 };
+    const last = this.left === 1 && this.total > 1;
+    this.left--;
+    const k = last ? 0.5 : 1;
+    // 往零取整：最后一帧退一半（1 格就直接回 0），斜向推时两个方向各自取整
+    const q = (v: number) => Math.trunc(v * k + Math.sign(v) * 0.5 * (last ? 0 : 1));
+    return { x: q(this.x), y: q(this.y) };
+  }
+}
+
 export class TraumaShake {
   trauma = 0;
   private t = 0;

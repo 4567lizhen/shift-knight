@@ -24,47 +24,83 @@ export const UI = {
    */
   cardLockSec: 0.4,
   /**
-   * 左下角的「档位 + 热量」表（2026-11-25 Jacky：「做一个热力条和档位的 UI……放在屏幕的左下角，并且把这个热力值和档位融合起来，
-   * 也是要像素画风，要直观炫酷，而且有创意」）。这条是他明确要的，所以不受上面「尽可能减少 ui」那句管。
-   * 规则在 src/rules/gauge.ts，画在 src/game/shiftGauge.ts。
-   * 样子：左边一只圆表，一圈 16 颗分段灯是热量（琥珀 → 橙 → 红，红区 = 快过热），表心的大数字是档位；
-   * 右边一排直线排开的 5 个档位格子，一格比一格高：几档亮几格，按住 Shift 时下一格从下往上涨；没解锁的档位封死；
-   * 过热时格子全灭、一条横杠扣住、数字锁死。
-   * 第一版右边是汽车的 H 型换挡槽，当天被否——Jacky：「档位做的不直接。我想要的是那种，就是一条直线代表你的档位，
-   * 或者说是一个单纯的数字代表档位，就不要用这种车的这种档位……一点也不直观。而且现在就很少人会开手动挡了」。
-   * 有美术的整套图（编号以 id 开头）就用图、坐标从 manifest 读；没有就按 fallback 用代码画占位的。单位：美术像素。数都是假设
+   * 左下角的「档位 + 热量」表（2026-11-25 Jacky 明确要的，所以不受上面「尽可能减少 ui」那句管）。
+   * 规则在 src/rules/gauge.ts、src/rules/pixelFire.ts，画在 src/game/shiftGauge.ts。三轮意见：
+   * - 第一版右边是汽车的 H 型换挡槽，被否：「档位做的不直接。我想要的是那种，就是一条直线代表你的档位，或者说是一个单纯的数字代表档位」。
+   * - 第二版是长方形底板 + 圆表 + 一排格子，被否：「我不喜欢这种就是有这种条条框框约束的这种仪表盘……这个圆形的仪表我能接受，
+   *   能不能搞成再机械朋克一点，然后稍微带点中世纪的风格，然后有个什么就像哈迪斯那样有个什么很好看的框框，而不是这么一个长方形规规矩矩的框。
+   *   然后稍微再狂野一点，就比如说到高档的时候，会有那种粒子的火焰特效升起来。然后低档的时候，就是可能有嘎哒嘎哒的那种背景音效，
+   *   然后就有那种齿轮的旋转的那种感觉……就是做很多层，把整个系统这个视觉效果做的复杂一点」。
+   * 现在（第三版）：一只圆表，分层——表后面露出来的齿轮（按档位一格一格地跳，低档每格「嘎哒」一声）、表顶的火（3 档起往上窜，越高档越旺）、
+   * 表盘、外圈一圈 16 颗热量灯（琥珀 → 橙 → 红）、表心的大数字 = 档位、数字下面一排 5 颗档位小灯（一条直线）。没有底板。
+   * 装饰外框的正式造型等美术出样图、Jacky 选；在那之前用代码画圆的占位版。单位：美术像素。数都是假设
    */
   gauge: {
     id: 'hud_px_gauge',
     /** 离屏幕左边、下边多远 */
-    margin: 6,
+    margin: 4,
     segments: 16,
-    /** 一共几个档位格子 */
+    /** 一共几颗档位小灯 */
     gears: 5,
     /** 快过热时亮着的灯每秒闪几次；锁档时数字每秒闪几次 */
     warnBlinkHz: 6,
     lockBlinkHz: 3,
     /** 换挡后数字停在「两档之间」多久（秒） */
     rollSec: 0.07,
-    /** 按住 Shift 蓄力时，下一格里往上涨的那块的颜色 */
+    /** 按住 Shift 蓄力时，下一颗小灯里往上涨的那块的颜色 */
     chargeColor: 0xffeaa4,
     /** 卡扣的声音：没有就不响 */
     sfxLock: 'sfx_gauge_lock',
     sfxUnlock: 'sfx_gauge_unlock',
+    /** 表后面的齿轮每秒跳几格（1–5 档）：低档一格一格地跳，高档转成一片 */
+    cogStepsPerSec: [3, 5, 9, 15, 24] as readonly number[],
+    /** 齿轮跳一格的「嘎哒」声：只在前几档响（volume 的长度 = 响到第几档），之后引擎声接管。没有这个声音就不响 */
+    tick: { id: 'sfx_gauge_tick', volume: [0.5, 0.32] as readonly number[] },
+    /** 表顶的火点着的那一声 */
+    sfxIgnite: 'sfx_gauge_ignite',
+    /**
+     * 表顶的火（规则在 rules/pixelFire.ts）。w、h：火的格子多大（美术像素）；stepsPerSec：每秒算几步（一步一张新画，20 上下是逐帧画的感觉）；
+     * 按档位 1–5：source 火源强度（0 = 不烧）、sourceWidth 火源多宽、decay 每往上一格凉多少（越小火越高）。
+     * taper：火苗往中间收多少（越大越尖）；dieDecay：换到低档后火按这个速度灭；warnBoost：快过热时火源再加这么多；sparksPerSec / sparkRise：火星每秒几颗、每秒往上飘多少像素；
+     * levels：热量到多少换一个色阶（从最冷到最热，对应刀光那套 5 个色阶）
+     */
+    fire: {
+      w: 34,
+      h: 46,
+      stepsPerSec: 20,
+      source: [0, 0, 0.6, 0.82, 1] as readonly number[],
+      sourceWidth: [0, 0, 8, 13, 18] as readonly number[],
+      decay: [0.3, 0.3, 0.05, 0.026, 0.014] as readonly number[],
+      taper: 0.9,
+      dieDecay: 0.2,
+      warnBoost: 0.15,
+      sparksPerSec: [0, 0, 2, 5, 10] as readonly number[],
+      sparkRise: 34,
+      levels: [0.06, 0.18, 0.34, 0.52, 0.72] as readonly number[],
+    },
     fallback: {
-      w: 88,
-      h: 48,
-      /** 圆表：圆心、灯所在的半径；灯从 startDeg 顺时针排到 endDeg（0° 朝右，屏幕 y 朝下） */
-      dial: { cx: 24, cy: 24, r: 19, startDeg: 135, endDeg: 405 },
+      /** 占位版整块占多大（火要往上窜，所以比表高一截） */
+      w: 70,
+      h: 100,
+      /**
+       * 圆表：圆心；从外到里：黄铜外圈（半径 r）→ 一圈放热量灯的暗槽（channel）→ 表面（face）。lamps = 热量灯所在的半径、lamp = 每颗灯多大。
+       * 灯从 startDeg 顺时针排到 endDeg（0° 朝右，屏幕 y 朝下）
+       */
+      dial: { cx: 35, cy: 65, r: 23, channel: 21, face: 16, lamps: 18.5, lamp: 3, startDeg: 135, endDeg: 405 },
       /** 前 10 颗琥珀、11–13 橙、之后红 */
       zones: [10, 13] as [number, number],
-      /** 5 个档位格子里能亮的那块：[左, 上, 宽, 高]。一格比一格高，底边都在 y = 39 */
-      bars: [[51, 29, 5, 10], [58, 25, 5, 14], [65, 21, 5, 18], [72, 17, 5, 22], [79, 13, 5, 26]] as [number, number, number, number][],
-      /** 过热时那条横杠的 y */
-      lockY: 30,
+      /** 档位数字的中心 */
+      digit: [35, 61] as [number, number],
+      /** 5 颗档位小灯能亮的那块：[左, 上, 宽, 高]，一条直线排在数字下面 */
+      bars: [[23, 72, 4, 4], [28, 72, 4, 4], [33, 72, 4, 4], [38, 72, 4, 4], [43, 72, 4, 4]] as [number, number, number, number][],
+      /** 火从哪里往上窜（火的格子底边中点）：贴着表顶，火根被外圈压住一点 */
+      vent: [35, 45] as [number, number],
+      /** 表后面的齿轮：先借墙上的小齿轮（66×66，36 帧转一圈），左上角摆在这里（和表同心） */
+      cog: { id: 'prop_px_gear_small', at: [2, 32] as [number, number] },
       colors: {
-        plate: 0x1c1712, rim: 0x7a5626, groove: 0x080605, off: 0x3a2e22, seg: [0xf4b446, 0xf8882c, 0xee4c1e] as number[],
-        digit: 0xffeaa4, gear: [0xf4b446, 0xf6a238, 0xf8882c, 0xf66a28, 0xee4c1e] as number[], sealed: 0x5a4630, lock: 0xc8341c,
+        plate: 0x16110d, rim: 0x8a6228, rimDark: 0x4a3416, channel: 0x0c0907, outline: 0x080605, groove: 0x080605, off: 0x2a211a,
+        seg: [0xf4b446, 0xf8882c, 0xee4c1e] as number[], digit: 0xffeaa4,
+        gear: [0xf4b446, 0xf6a238, 0xf8882c, 0xf66a28, 0xee4c1e] as number[], sealed: 0x6a5238, lock: 0xc8341c,
       },
     },
   },

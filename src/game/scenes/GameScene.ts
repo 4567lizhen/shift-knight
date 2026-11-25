@@ -2273,7 +2273,8 @@ export class GameScene extends Phaser.Scene {
     this.breakProps = new BreakProps(this);
     this.blastLights = [];
     this.pickupSmall = PICKUPS.small.filter((id) => this.textures.exists(id));
-    const ids = [...ART.keys()].filter((id) => id.startsWith(PROPS.prefix) && !PROPS.exclude.includes(id) && this.textures.exists(id));
+    // 碎裂动画的图（<物件编号>_break）编号也是 prop_px_ 开头，不是拿来摆的
+    const ids = [...ART.keys()].filter((id) => id.startsWith(PROPS.prefix) && !id.endsWith(PROPS.breakSuffix) && !PROPS.exclude.includes(id) && this.textures.exists(id));
     if (ids.length === 0) return;
     const rng = new Rng(PROPS.seed);
     const placed: { x: number; y: number }[] = [];

@@ -51,10 +51,18 @@ export class HudScene extends Phaser.Scene {
     this.endShown = false;
     this.g = this.add.graphics();
     // 左下角的档位 + 热量表：先建，升级卡、暂停面板都盖在它上面
-    this.gauge = new ShiftGauge(this, (locked) => {
-      const audio = this.game_.audio;
-      const id = locked ? UI.gauge.sfxLock : UI.gauge.sfxUnlock;
-      if (audio.has(id)) audio.sfx(id);
+    const audio = this.game_.audio;
+    const play = (id: string, volume = 1): void => {
+      if (audio.has(id)) audio.sfx(id, { volume });
+    };
+    this.gauge = new ShiftGauge(this, {
+      lock: (locked) => play(locked ? UI.gauge.sfxLock : UI.gauge.sfxUnlock),
+      // 齿轮跳一格「嘎哒」一声：只在前几档响
+      tick: (gear) => {
+        const v = UI.gauge.tick.volume[gear - 1];
+        if (v) play(UI.gauge.tick.id, v);
+      },
+      ignite: () => play(UI.gauge.sfxIgnite),
     });
     const { width } = this.scale;
 

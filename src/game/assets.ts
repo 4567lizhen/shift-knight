@@ -30,14 +30,16 @@ export interface ArtEntry {
   /** 骑士背包核心的中心（美术像素，相对帧左上角）；null = 这个朝向被身体挡住，不画 */
   core?: [number, number] | null;
   /**
-   * 左下角档位表（hud_px_gauge）各零件摆在哪：美术像素，相对底板图片的左上角。
-   * arc 热量弧、digit 档位数字、gears 档位格子的叠加图、lock 卡扣、steam 蒸汽 = 各自图片的左上角；
-   * bars = 5 个档位格子里能亮的那块 [左, 上, 宽, 高]（代码按它画蓄力时往上涨的填充）
+   * 左下角档位表（hud_px_gauge）各零件摆在哪：美术像素，相对底图的左上角。
+   * cog 表后面的齿轮、arc 热量灯、digit 档位数字、gears 档位小灯的叠加图、lock 卡扣、steam 蒸汽 = 各自图片的左上角；
+   * bars = 5 颗档位小灯里能亮的那块 [左, 上, 宽, 高]（代码按它画蓄力时往上涨的填充）；vent = 火从哪里往上窜（火的底边中点）
    */
+  cog?: [number, number];
   arc?: [number, number];
   digit?: [number, number];
   gears?: [number, number];
   bars?: [number, number, number, number][];
+  vent?: [number, number];
   lock?: [number, number];
   steam?: [number, number];
   /** 摆在哪（美术像素，左上角），主菜单分层背景用 */

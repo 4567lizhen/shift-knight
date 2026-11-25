@@ -12,7 +12,8 @@ import { Rng } from '../src/rules/rng';
 import { TurnTracker } from '../src/rules/turning';
 import { slashFrameAt, slashRuns, slashTotalFrames, type SlashLook, type SlashSpec } from '../src/rules/slashRaster';
 import { Breakable, type BreakableSpec } from '../src/rules/breakables';
-import { arcFrame, chargeHeight, digitFrame, gearBars, litSegments } from '../src/rules/gauge';
+import { CogTicker, arcFrame, chargeHeight, digitFrame, gearBars, litSegments } from '../src/rules/gauge';
+import { PixelFire, fireTone } from '../src/rules/pixelFire';
 import { SkateTrail, type TrailLook } from '../src/rules/skateTrail';
 import { SpatialGrid } from '../src/rules/spatialGrid';
 import { SpawnDirector } from '../src/rules/spawn';
@@ -820,5 +821,64 @@ describe('档位 + 热量表', () => {
       expect(h).toBeGreaterThanOrEqual(prev);
       prev = h;
     }
+  });
+});
+
+describe('档位表：齿轮和火', () => {
+  it('齿轮按档位一格一格地跳：1 档一秒 3 格，5 档一秒 24 格；卡死时不动', () => {
+    const rates = [3, 5, 9, 15, 24];
+    const count = (gear: number, jammed: boolean) => {
+      const c = new CogTicker(rates);
+      let n = 0;
+      for (let i = 0; i < 600; i++) n += c.update(1 / 60, gear, jammed);
+      return n;
+    };
+    // 10 秒
+    expect(count(1, false)).toBeGreaterThanOrEqual(29);
+    expect(count(1, false)).toBeLessThanOrEqual(30);
+    expect(count(5, false)).toBeGreaterThanOrEqual(239);
+    expect(count(5, false)).toBeLessThanOrEqual(240);
+    expect(count(3, true)).toBe(0);
+  });
+
+  it('火：火源越强、凉得越慢，窜得越高；热量都在 0–1 之间', () => {
+    const grow = (source: number, width: number, decay: number) => {
+      const f = new PixelFire(34, 46, 7);
+      for (let i = 0; i < 120; i++) f.step(source, width, decay);
+      let ok = true;
+      for (let y = 0; y < f.h; y++) for (let x = 0; x < f.w; x++) if (f.at(x, y) < 0 || f.at(x, y) > 1) ok = false;
+      expect(ok).toBe(true);
+      return f.height(0.1);
+    };
+    const mid = grow(0.6, 10, 0.085);
+    const high = grow(1, 18, 0.034);
+    expect(mid).toBeGreaterThan(4);
+    expect(high).toBeGreaterThan(mid + 8);
+    expect(high).toBeLessThanOrEqual(46);
+  });
+
+  it('火：没有火源就自己灭掉；同一个种子每次算出来一样', () => {
+    const f = new PixelFire(34, 46, 7);
+    for (let i = 0; i < 80; i++) f.step(1, 18, 0.034);
+    expect(f.height()).toBeGreaterThan(10);
+    for (let i = 0; i < 60; i++) f.step(0, 0, 0.2);
+    expect(f.height()).toBe(0);
+    const a = new PixelFire(20, 20, 3);
+    const b = new PixelFire(20, 20, 3);
+    for (let i = 0; i < 30; i++) {
+      a.step(0.8, 8, 0.06);
+      b.step(0.8, 8, 0.06);
+    }
+    let same = true;
+    for (let y = 0; y < 20; y++) for (let x = 0; x < 20; x++) if (a.at(x, y) !== b.at(x, y)) same = false;
+    expect(same).toBe(true);
+  });
+
+  it('火的色阶：越热越靠前，太凉不画', () => {
+    const levels = [0.1, 0.24, 0.42, 0.62, 0.82];
+    expect(fireTone(0.05, levels)).toBe(-1);
+    expect(fireTone(0.1, levels)).toBe(4);
+    expect(fireTone(0.5, levels)).toBe(2);
+    expect(fireTone(0.95, levels)).toBe(0);
   });
 });

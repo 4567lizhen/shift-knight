@@ -278,6 +278,8 @@ export const PROPS = {
   gateClearDeg: 16,
   /** 只摆在离圆心 [内, 外] × 场地半径 的环带里 */
   ring: [0.3, 0.93] as [number, number],
+  /** 以这个结尾的编号是物件的碎裂动画，不摆（2026-11-25：碎裂图一登记就被当成物件摆了出来，满场发白的箱子） */
+  breakSuffix: '_break',
   /** 不摆的道具。路灯：Jacky 2026-11-24 说地牢里不该有路灯；墙上齿轮另外摆（WALL_GEARS） */
   exclude: ['prop_px_lamp', 'prop_px_gear_big', 'prop_px_gear_small'] as readonly string[],
   /** 离腐蚀液边缘至少这么远（屏幕像素），道具不泡在液里 */

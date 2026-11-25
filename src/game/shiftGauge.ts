@@ -1,7 +1,9 @@
 import Phaser from 'phaser';
+import { FEEL } from '../data/feel';
 import { UI } from '../data/hud';
 import { PIXEL } from '../data/pixel';
-import { arcFrame, chargeHeight, digitFrame, gearBars, litSegments } from '../rules/gauge';
+import { CogTicker, arcFrame, chargeHeight, digitFrame, gearBars, litSegments } from '../rules/gauge';
+import { PixelFire, fireTone } from '../rules/pixelFire';
 import { ART } from './assets';
 import { PxText } from './pixelFont';
 
@@ -21,51 +23,83 @@ export interface GaugeState {
 type Rect = [number, number, number, number];
 
 /**
- * 左下角的「档位 + 热量」表（UI.gauge；规则在 rules/gauge.ts）。
- * 左边一只圆表：一圈分段灯是热量，表心的大数字是档位；右边一排直线排开的档位格子：几档亮几格，
- * 按住 Shift 时下一格从下往上涨，换挡成功那一格亮起来；还没解锁的档位是封死的；过热时格子全灭、卡扣扣住、数字锁死。
- * （第一版右边是汽车的 H 型换挡槽，Jacky 2026-11-25 否了：不直观。）
- * 有美术的整套图（hud_px_gauge 开头）就用图，各零件摆在哪从 manifest 读；图还没到时用代码按同样的布局画一个占位的。
- * 所有东西都落在美术像素格上（1 美术像素 = PIXEL.scale 个屏幕像素），不缩放、不旋转。
+ * 左下角的「档位 + 热量」表（UI.gauge；规则在 rules/gauge.ts、rules/pixelFire.ts）。
+ * 一只圆表，分好几层（2026-11-25 Jacky：「做很多层，把整个系统这个视觉效果做的复杂一点」）：
+ * ① 表后面露出来的齿轮：按档位一格一格地跳，低档慢、每跳一格「嘎哒」一声，高档转成一片；过热时卡死；
+ * ② 表顶上的火：3 档起从表后面往上窜，档位越高越旺（按像素逐帧算，不是一张图在缩放），还往上飘火星；
+ * ③ 表盘和外圈；④ 外圈上一圈分段灯 = 热量；⑤ 表心的大数字 = 档位；⑥ 数字下面一排小灯 = 档位（几档亮几颗，
+ *    按住 Shift 时下一颗往上涨，没解锁的封死）；⑦ 过热：小灯全灭、数字锁死。
+ * 有美术的整套图（hud_px_gauge 开头，manifest 里带 bars）就用图；图还没到时用代码画圆的占位版，
+ * 齿轮先借墙上的那张（UI.gauge.fallback.cog）。所有东西都落在美术像素格上，不缩放、不旋转。
  */
 export class ShiftGauge {
   private readonly useArt: boolean;
   private readonly x0: number;
   private readonly y0: number;
-  /** 5 个格子里能亮的那块矩形（美术像素，相对底板左上角） */
+  /** 5 颗档位小灯能亮的那块（美术像素，相对左上角） */
   private readonly bars: Rect[];
+  /** 火的格子左上角、底边中点（美术像素，相对左上角） */
+  private readonly fireX: number;
+  private readonly fireY: number;
+  private readonly fire: PixelFire;
+  private readonly cog: CogTicker;
+  private fireAcc = 0;
+  private sparks: { x: number; y: number; vx: number; life: number; t: number }[] = [];
+  private sparkAcc = 0;
+  private cogFrame = 0;
   private shownGear = 1;
   private rollFrom = 1;
   private rollT = 0;
   private clock = 0;
   private wasLocked = false;
+  private seed = 12345;
 
-  // 用图时
+  private cogImg: Phaser.GameObjects.Image | null = null;
   private arcImg: Phaser.GameObjects.Image | null = null;
   private digitImg: Phaser.GameObjects.Image | null = null;
   private gearsImg: Phaser.GameObjects.Image | null = null;
   private sealImgs: Phaser.GameObjects.Image[] = [];
   private lockSpr: Phaser.GameObjects.Sprite | null = null;
   private steamSpr: Phaser.GameObjects.Sprite | null = null;
-  // 占位时的全部内容；用图时只用来画蓄力的填充
+  /** 火：画在齿轮上面、表盘下面 */
+  private readonly gFire: Phaser.GameObjects.Graphics;
+  /** 占位时的表盘；用图时只用来画蓄力的填充 */
   private readonly g: Phaser.GameObjects.Graphics;
   private digitText: PxText | null = null;
 
-  /** onLock：卡扣扣上 / 弹开的那一下（给声音用） */
-  constructor(private readonly scene: Phaser.Scene, private readonly onLock: (locked: boolean) => void = () => {}) {
+  /**
+   * onLock：卡扣扣上 / 弹开的那一下；onTick：齿轮跳了一格（参数是档位）；onIgnite：表顶的火刚点着。都是给声音用的
+   */
+  constructor(
+    private readonly scene: Phaser.Scene,
+    private readonly on: { lock?: (locked: boolean) => void; tick?: (gear: number) => void; ignite?: () => void } = {},
+  ) {
     const G = UI.gauge;
+    const F = G.fallback;
     const s = PIXEL.scale;
     const a = ART.get(G.id);
     this.useArt = !!a && scene.textures.exists(G.id) && !!a.bars && a.bars.length >= G.gears;
-    const h = this.useArt ? scene.textures.get(G.id).getSourceImage().height : G.fallback.h;
+    const h = this.useArt ? scene.textures.get(G.id).getSourceImage().height : F.h;
     this.x0 = G.margin * s;
     this.y0 = scene.scale.height - (G.margin + h) * s;
-    this.bars = this.useArt ? a!.bars! : G.fallback.bars;
+    this.bars = this.useArt ? a!.bars! : F.bars;
+    const vent = this.useArt && a!.vent ? a!.vent : F.vent;
+    this.fireX = vent[0] - Math.floor(G.fire.w / 2);
+    this.fireY = vent[1] - G.fire.h;
+    this.fire = new PixelFire(G.fire.w, G.fire.h, 7);
+    this.cog = new CogTicker(G.cogStepsPerSec);
 
+    const at = (p: [number, number] | undefined): [number, number] => [this.x0 + (p?.[0] ?? 0) * s, this.y0 + (p?.[1] ?? 0) * s];
+    const img = (id: string, x: number, y: number): Phaser.GameObjects.Image => scene.add.image(x, y, id).setOrigin(0, 0).setScale(s);
+    const has = (id: string): boolean => scene.textures.exists(id);
+
+    // ① 齿轮（最底下）
+    const cogId = this.useArt ? `${G.id}_cog` : F.cog.id;
+    if (has(cogId)) this.cogImg = img(cogId, ...at(this.useArt ? a!.cog : F.cog.at));
+    // ② 火
+    this.gFire = scene.add.graphics();
     if (this.useArt) {
-      const at = (p: [number, number] | undefined): [number, number] => [this.x0 + (p?.[0] ?? 0) * s, this.y0 + (p?.[1] ?? 0) * s];
-      const img = (id: string, x: number, y: number): Phaser.GameObjects.Image => scene.add.image(x, y, id).setOrigin(0, 0).setScale(s);
-      const has = (id: string): boolean => scene.textures.exists(id);
+      // ③–⑦ 用图
       img(G.id, this.x0, this.y0);
       if (has(`${G.id}_arc`)) this.arcImg = img(`${G.id}_arc`, ...at(a!.arc));
       if (has(`${G.id}_digit`)) this.digitImg = img(`${G.id}_digit`, ...at(a!.digit));
@@ -73,15 +107,18 @@ export class ShiftGauge {
       if (has(`${G.id}_plugs`)) {
         for (let i = 0; i < G.gears; i++) this.sealImgs.push(img(`${G.id}_plugs`, ...at(a!.gears)).setFrame(i).setVisible(false));
       }
-      // 蓄力的填充画在格子上面、卡扣下面
       this.g = scene.add.graphics();
       if (has(`${G.id}_lock`)) this.lockSpr = scene.add.sprite(...at(a!.lock), `${G.id}_lock`).setOrigin(0, 0).setScale(s).setVisible(false);
       if (has(`${G.id}_steam`)) this.steamSpr = scene.add.sprite(...at(a!.steam), `${G.id}_steam`).setOrigin(0, 0).setScale(s).setVisible(false);
     } else {
       this.g = scene.add.graphics();
-      const F = G.fallback;
-      this.digitText = new PxText(scene, this.x0 + F.dial.cx * s, this.y0 + F.dial.cy * s, '1', { size: 3, color: F.colors.digit, origin: [0.5, 0.5], font: 'title' });
+      this.digitText = new PxText(scene, this.x0 + F.digit[0] * s, this.y0 + F.digit[1] * s, '1', { size: 3, color: F.colors.digit, origin: [0.5, 0.5], font: 'title' });
     }
+  }
+
+  private rand(): number {
+    this.seed = (Math.imul(this.seed, 1103515245) + 12345) | 0;
+    return (this.seed >>> 0) / 4294967296;
   }
 
   /** 每帧调用。dt 用真实时间（升级弹窗、暂停时表不用动，调用方传 0 就行） */
@@ -90,6 +127,8 @@ export class ShiftGauge {
     this.clock += dt;
     // 换挡：数字先停在「两档之间」一小会儿
     if (st.gear !== this.shownGear) {
+      const lit = (g: number): boolean => G.fire.source[Math.max(0, Math.min(G.fire.source.length - 1, g - 1))] > 0;
+      if (!lit(this.shownGear) && lit(st.gear) && !st.locked) this.on.ignite?.();
       this.rollFrom = this.shownGear;
       this.shownGear = st.gear;
       this.rollT = G.rollSec;
@@ -97,7 +136,7 @@ export class ShiftGauge {
     this.rollT = Math.max(0, this.rollT - dt);
     if (st.locked !== this.wasLocked) {
       this.wasLocked = st.locked;
-      this.onLock(st.locked);
+      this.on.lock?.(st.locked);
       if (this.lockSpr) {
         this.lockSpr.setVisible(st.locked);
         const key = `${G.id}_lock:loop`;
@@ -110,6 +149,17 @@ export class ShiftGauge {
         else this.steamSpr.anims.stop();
       }
     }
+    // ① 齿轮：跳几格换几帧，每格响一声
+    const steps = this.cog.update(dt, st.gear, st.locked);
+    if (steps > 0 && this.cogImg) {
+      const total = Math.max(1, this.cogImg.texture.frameTotal - 1);
+      this.cogFrame = (this.cogFrame + steps) % total;
+      this.cogImg.setFrame(this.cogFrame);
+      this.on.tick?.(st.gear);
+    }
+    // ② 火
+    this.stepFire(dt, st);
+
     const flash = st.warn && Math.floor(this.clock * G.warnBlinkHz * 2) % 2 === 0;
     const lockBlink = st.locked && Math.floor(this.clock * G.lockBlinkHz * 2) % 2 === 0;
     this.g.clear();
@@ -118,13 +168,75 @@ export class ShiftGauge {
     this.drawCharge(st);
   }
 
-  /** 按美术像素画一个方块（相对底板左上角） */
-  private box(x: number, y: number, w: number, h: number, color: number): void {
+  /** 按美术像素画一个方块（相对左上角） */
+  private box(g: Phaser.GameObjects.Graphics, x: number, y: number, w: number, h: number, color: number): void {
     const s = PIXEL.scale;
-    this.g.fillStyle(color, 1).fillRect(this.x0 + Math.round(x) * s, this.y0 + Math.round(y) * s, w * s, h * s);
+    g.fillStyle(color, 1).fillRect(this.x0 + Math.round(x) * s, this.y0 + Math.round(y) * s, w * s, h * s);
   }
 
-  /** 按住 Shift 蓄力：下一格从下往上涨（用图和占位都由代码画，涨多高是连续变的，没法做成固定几帧） */
+  /** 实心圆，一行一行铺（落在美术像素格上） */
+  private disc(g: Phaser.GameObjects.Graphics, cx: number, cy: number, r: number, color: number): void {
+    for (let dy = -r; dy < r; dy++) {
+      const hw = Math.floor(Math.sqrt(r * r - (dy + 0.5) * (dy + 0.5)) + 0.5);
+      if (hw > 0) this.box(g, cx - hw, cy + dy, hw * 2, 1, color);
+    }
+  }
+
+  /** ② 表顶的火：按固定节拍一步步算（一步一张新的像素画），再飘几颗火星 */
+  private stepFire(dt: number, st: GaugeState): void {
+    const G = UI.gauge;
+    const FI = G.fire;
+    const gi = Math.max(0, Math.min(FI.source.length - 1, st.gear - 1));
+    const burning = !st.locked && FI.source[gi] > 0;
+    const boost = st.warn ? FI.warnBoost : 0;
+    this.fireAcc += dt * FI.stepsPerSec;
+    let stepped = false;
+    while (this.fireAcc >= 1) {
+      this.fireAcc -= 1;
+      this.fire.step(burning ? Math.min(1, FI.source[gi] + boost) : 0, burning ? FI.sourceWidth[gi] : 0, burning ? FI.decay[gi] : FI.dieDecay, FI.taper);
+      stepped = true;
+    }
+    // 火星：从火里往上飘，一格一格地走
+    if (burning) {
+      this.sparkAcc += dt * FI.sparksPerSec[gi];
+      while (this.sparkAcc >= 1) {
+        this.sparkAcc -= 1;
+        const top = this.fire.height();
+        if (top <= 2) break;
+        this.sparks.push({ x: this.fireX + FI.w / 2 + (this.rand() - 0.5) * FI.sourceWidth[gi], y: this.fireY + FI.h - top * (0.4 + 0.5 * this.rand()), vx: (this.rand() - 0.5) * 10, life: 0.5 + 0.5 * this.rand(), t: 0 });
+      }
+    }
+    for (let i = this.sparks.length - 1; i >= 0; i--) {
+      const p = this.sparks[i];
+      p.t += dt;
+      p.y -= FI.sparkRise * dt;
+      p.x += p.vx * dt;
+      if (p.t >= p.life) this.sparks.splice(i, 1);
+    }
+    if (!stepped && this.sparks.length === 0 && dt <= 0) return;
+    // 重画
+    const g = this.gFire;
+    g.clear();
+    const tones = FEEL.slash.tones[Math.max(0, Math.min(FEEL.slash.tones.length - 1, st.gear - 1))];
+    for (let y = 0; y < FI.h; y++) {
+      let run = -1;
+      let start = 0;
+      for (let x = 0; x <= FI.w; x++) {
+        const tone = x < FI.w ? fireTone(this.fire.at(x, y), FI.levels) : -1;
+        if (tone !== run) {
+          if (run >= 0) this.box(g, this.fireX + start, this.fireY + y, x - start, 1, tones[Math.min(tones.length - 1, run)]);
+          run = tone;
+          start = x;
+        }
+      }
+    }
+    for (const p of this.sparks) {
+      const k = p.t / p.life;
+      this.box(g, p.x, p.y, 1, 1, k < 0.3 ? tones[0] : k < 0.65 ? tones[1] : tones[2]);
+    }
+  }
+
+  /** 按住 Shift 蓄力：下一颗小灯从下往上涨 */
   private drawCharge(st: GaugeState): void {
     const G = UI.gauge;
     const bars = gearBars(G.gears, st.gear, st.maxGear, st.hold, st.locked);
@@ -132,9 +244,7 @@ export class ShiftGauge {
       if (bars[i].charge <= 0) continue;
       const [x, y, w, h] = this.bars[i];
       const fill = chargeHeight(bars[i].charge, h);
-      this.box(x, y + h - fill, w, fill, G.chargeColor);
-      // 涨到的那条线亮一点
-      this.box(x, y + h - fill, w, 1, 0xffffff);
+      this.box(this.g, x, y + h - fill, w, fill, G.chargeColor);
     }
   }
 
@@ -153,49 +263,41 @@ export class ShiftGauge {
     for (let i = 0; i < this.sealImgs.length; i++) this.sealImgs[i].setVisible(i + 1 > st.maxGear);
   }
 
-  /** 图还没到时的占位：同样的布局，全用整格的方块拼 */
+  /** 图还没到时的占位：一只圆表，全用整格的方块拼 */
   private drawFallback(st: GaugeState, flash: boolean, lockBlink: boolean): void {
     const G = UI.gauge;
     const F = G.fallback;
     const C = F.colors;
-    // 底板：一圈黄铜边
-    this.box(0, 0, F.w, F.h, st.locked && lockBlink ? C.lock : C.rim);
-    this.box(1, 1, F.w - 2, F.h - 2, C.plate);
-    // 圆表：一圈分段灯
-    const lit = litSegments(st.heatFrac, G.segments);
     const D = F.dial;
+    const g = this.g;
+    // ③ 表盘：深色描边 → 黄铜外圈（过热时闪红）→ 放热量灯的暗槽 → 一道细的内圈 → 表面
+    this.disc(g, D.cx, D.cy, D.r + 1, C.outline);
+    this.disc(g, D.cx, D.cy, D.r, st.locked && lockBlink ? C.lock : C.rim);
+    this.disc(g, D.cx, D.cy, D.channel, C.channel);
+    this.disc(g, D.cx, D.cy, D.face + 1, C.rimDark);
+    this.disc(g, D.cx, D.cy, D.face, C.plate);
+    // ④ 外圈上的一圈分段灯
+    const lit = litSegments(st.heatFrac, G.segments);
     for (let i = 0; i < G.segments; i++) {
       const a = ((D.startDeg + ((D.endDeg - D.startDeg) * (i + 0.5)) / G.segments) * Math.PI) / 180;
       const on = i < lit;
       const zone = i < F.zones[0] ? 0 : i < F.zones[1] ? 1 : 2;
       const color = !on ? C.off : flash ? 0xffffff : C.seg[zone];
-      this.box(D.cx + Math.cos(a) * D.r - 1, D.cy + Math.sin(a) * D.r - 1, 3, 3, color);
+      this.box(g, D.cx + Math.cos(a) * D.lamps - D.lamp / 2, D.cy + Math.sin(a) * D.lamps - D.lamp / 2, D.lamp, D.lamp, color);
     }
-    // 档位数字
+    // ⑤ 档位数字
     this.digitText!.set(st.locked ? (lockBlink ? 'X' : ' ') : String(st.gear)).color(st.locked ? C.lock : this.rollT > 0 ? 0xffffff : C.digit);
-    // 一排档位格子：一格比一格高，底边对齐
+    // ⑥ 数字下面一排档位小灯
     const bars = gearBars(G.gears, st.gear, st.maxGear, st.hold, st.locked);
     for (let i = 0; i < bars.length; i++) {
       const [x, y, w, h] = this.bars[i];
       const b = bars[i];
-      this.box(x - 1, y - 1, w + 2, h + 2, C.groove);
-      if (b.state === 'sealed') {
-        // 没解锁：封死的盖板，中间一颗铆钉
-        this.box(x, y, w, h, C.sealed);
-        this.box(x + Math.floor(w / 2) - 1, y + Math.floor(h / 2) - 1, 2, 2, C.groove);
-      } else if (b.state === 'lit') {
-        this.box(x, y, w, h, C.gear[Math.min(C.gear.length - 1, i)]);
-        // 当前档位那一格顶上一条亮边
-        if (b.current) this.box(x, y, w, 2, 0xffffff);
-      } else {
-        this.box(x, y, w, h, C.off);
-      }
-    }
-    // 过热：一条横杠扣在格子上
-    if (st.locked) {
-      const first = this.bars[0];
-      const last = this.bars[this.bars.length - 1];
-      this.box(first[0] - 2, F.lockY, last[0] + last[2] - first[0] + 4, 3, C.lock);
+      this.box(g, x - 1, y - 1, w + 2, h + 2, C.groove);
+      if (b.state === 'sealed') this.box(g, x, y + Math.floor(h / 2), w, 1, C.sealed);
+      else if (b.state === 'lit') {
+        this.box(g, x, y, w, h, C.gear[Math.min(C.gear.length - 1, i)]);
+        if (b.current) this.box(g, x, y, w, 1, 0xffffff);
+      } else this.box(g, x, y, w, h, C.off);
     }
   }
 }

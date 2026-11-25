@@ -69,3 +69,23 @@ export function chargeHeight(charge: number, fullPx: number): number {
   if (charge <= 0) return 0;
   return Math.max(1, Math.min(fullPx, Math.round(charge * fullPx)));
 }
+
+/**
+ * 表后面那只齿轮：按档位一格一格地跳（低档慢，听得出一声声「嘎哒」；高档快到连成一片）。
+ * 过热锁档时卡死不动。update 返回这一帧跳了几格，调用方按格数换帧、放声音。
+ */
+export class CogTicker {
+  private acc = 0;
+
+  /** stepsPerSec：1 档到最高档每秒各跳几格 */
+  constructor(private readonly stepsPerSec: readonly number[]) {}
+
+  update(dt: number, gear: number, jammed: boolean): number {
+    if (jammed || dt <= 0) return 0;
+    const rate = this.stepsPerSec[Math.max(0, Math.min(this.stepsPerSec.length - 1, gear - 1))];
+    this.acc += rate * dt;
+    const n = Math.floor(this.acc);
+    this.acc -= n;
+    return n;
+  }
+}

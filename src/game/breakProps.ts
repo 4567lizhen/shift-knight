@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { BREAK, BREAKABLES } from '../data/balance';
-import { DEPTH } from '../data/pixel';
+import { DEPTH, PROPS } from '../data/pixel';
 import { Breakable, type HitResult } from '../rules/breakables';
 import { inSector } from '../rules/geometry';
 import { displayScale, originOf } from './assets';
@@ -113,7 +113,7 @@ export class BreakProps {
       p.flashT = 0;
       this.broken.push(p);
       this.lightsCache = null;
-      const key = `${p.id}_break`;
+      const key = `${p.id}${PROPS.breakSuffix}`;
       if (this.scene.textures.exists(key)) {
         const s = this.scene.add.sprite(p.x, p.y, key).setOrigin(...originOf(key)).setScale(displayScale(this.scene, key)).setFlipX(p.flip).setDepth(ysort(p.y));
         p.rubble = s;
@@ -132,7 +132,7 @@ export class BreakProps {
 
   /** 有没有碎裂动画的图（没有的话调用方补粒子） */
   hasBreakArt(p: Prop): boolean {
-    return this.scene.textures.exists(`${p.id}_break`);
+    return this.scene.textures.exists(`${p.id}${PROPS.breakSuffix}`);
   }
 
   /** 每帧：闪白计时；碎了的到时间、骑士又离得够远就回来 */

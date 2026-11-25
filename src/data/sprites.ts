@@ -39,6 +39,14 @@ export const KNIGHT_DIRS = {
     sprintFromGear: 3,
     dashFromGear: 4,
     /**
+     * 一次性的过渡和挥刀（美术 2026-11-25，新造型；最后一帧等于要接上的那一套的第 0 帧）：
+     * 滑行 → 前探 up1、前探 → 冲刺 up2、冲刺 / 前探 → 滑行 down；挥刀 slash（出刀那一下播，上一刀没播完不重播）
+     */
+    shiftUp1: 'knight_px_shift_up1_',
+    shiftUp2: 'knight_px_shift_up2_',
+    shiftDown: 'knight_px_shift_down_',
+    slash: 'knight_px_slash_',
+    /**
      * 滑行循环的播放倍率，按档位（1 档、2 档）。美术的图是「滑 240 毫秒、蹬 120 毫秒」，每 0.36 秒蹬一下（一秒 2.8 下），
      * 像小跑；轮滑一秒蹬一两下才对（调研：重心一个来回约 0.8 秒），而且 Jacky 对抖动很敏感，慢一点稳。假设，他看了定
      */

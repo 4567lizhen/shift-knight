@@ -234,6 +234,8 @@ export class GameScene extends Phaser.Scene {
   private knightPhase = '';
   /** 骑士现在用的图（含朝向）；换图时才 setTexture / play */
   private knightTex = '';
+  /** 正在播的一次性动作（换挡过渡、挥刀）的动画编号；播完回到按朝向挑图 */
+  private knightClip: string | null = null;
   private knightDirLen = 0;
   /** 这一帧死了几只（击杀声一帧只放一次，按只数选档） */
   private frameKills = { n: 0, big: false };
@@ -740,7 +742,7 @@ export class GameScene extends Phaser.Scene {
     if (!this.intro?.art) this.faceKnight();
     // 滑行循环按档位放慢 / 加快（别的姿势照原速）
     const SR = KNIGHT_DIRS.poses.skateRate;
-    this.knight.anims.timeScale = this.knightPose === KNIGHT_DIRS.poses.skate ? SR[Math.max(0, Math.min(SR.length - 1, this.drive.gear - 1))] : 1;
+    if (!this.knightClip) this.knight.anims.timeScale = this.knightPose === KNIGHT_DIRS.poses.skate ? SR[Math.max(0, Math.min(SR.length - 1, this.drive.gear - 1))] : 1;
     this.turnEffects(dt);
     this.knight.setAlpha(this.iframes > 0 && Math.floor(this.iframes * 20) % 2 === 0 ? 0.45 : 1);
   }
@@ -807,6 +809,22 @@ export class GameScene extends Phaser.Scene {
     }
     const dirName = KNIGHT_DIRS.names[this.knightFacing];
     const pose = this.knightPosePrefix(dirName);
+    // 一次性动作还在播：不换图
+    if (this.knightClip) {
+      if (this.knight.anims.isPlaying && this.knight.anims.currentAnim?.key === this.knightClip) return;
+      this.knightClip = null;
+      this.knightTex = '';
+    }
+    // 换了一套直行姿势（滑行 / 前探 / 冲刺）：先播过渡
+    const P = KNIGHT_DIRS.poses;
+    const fam = (p: string | null): number => (p === P.skate ? 1 : p === P.sprint ? 2 : p === P.dash ? 3 : 0);
+    const from = fam(this.knightPose);
+    const to = fam(pose);
+    if (from && to && from !== to) {
+      const clip = to > from ? (to === 2 ? P.shiftUp1 : P.shiftUp2) : to === 1 ? P.shiftDown : null;
+      this.knightPose = pose;
+      if (clip && this.playKnightClip(clip)) return;
+    }
     const tex = `${pose ?? this.knightPrefix}${dirName}`;
     // 倾身分两段：转的时候从浅倾播到全倾并停住（in）；转完回正前退回浅倾（out）
     const isBank = pose === KNIGHT_DIRS.poses.bank.l || pose === KNIGHT_DIRS.poses.bank.r;
@@ -843,6 +861,21 @@ export class GameScene extends Phaser.Scene {
     }
     this.knight.setOrigin(...originOf(tex));
     this.knightPose = pose;
+  }
+
+  /** 播一段一次性动作（KNIGHT_DIRS.poses 里的过渡、挥刀），朝向用现在的；没有这张图返回 false */
+  private playKnightClip(prefix: string): boolean {
+    if (this.knightFacing === null || this.intro || this.dying) return false;
+    const tex = prefix + KNIGHT_DIRS.names[this.knightFacing];
+    const key = `${tex}:loop`;
+    if (!this.textures.exists(tex) || !this.anims.exists(key)) return false;
+    this.knight.anims.stop();
+    this.knight.setTexture(tex, 0).setOrigin(...originOf(tex));
+    this.knight.play({ key, repeat: 0 });
+    this.knight.anims.timeScale = 1;
+    this.knightClip = key;
+    this.knightTex = tex;
+    return true;
   }
 
   /** 两只滑轮现在在哪（世界坐标）：行进方向的左、右两侧，稍微靠后 */
@@ -2341,6 +2374,8 @@ export class GameScene extends Phaser.Scene {
     this.audio.sfx(SLASH_SFX[atk.kind]);
     // 左下角的档位表跟着出刀：剑身亮一下 / 枪口冒火
     this.events.emit('strike', atk.kind);
+    // 骑士挥刀（上一刀、换挡过渡没播完就不打断）
+    if (!this.knightClip && this.turn.kind === 'none') this.playKnightClip(KNIGHT_DIRS.poses.slash);
     // 刀风把刀光那一块的雾吹开
     const FS = ATMOSPHERE.fog.slash;
     this.atmosphere.blow(this.kx + Math.cos(dir) * reach * 0.6, this.ky + Math.sin(dir) * reach * 0.6, reach * FS.radiusMul, FS.strength, FS.life);

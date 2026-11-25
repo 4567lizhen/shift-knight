@@ -122,9 +122,42 @@ export class ComboMeter {
     const color = this.flashT > 0 ? 0xffffff : C.colors[tier];
     const bump = this.bumpT > 0 ? C.bumpPx : 0;
     const text = `${count}`;
+    const W = this.scene.scale.width / s;
+    const g = this.g;
+    g.clear();
+    if (this.frameImg) {
+      this.layoutArt(dt, visible, text, color, bump, tier, W);
+    } else {
+      this.layoutPlate(dt, visible, text, color, bump, tier, W);
+    }
+
+    // 断了：旧数字变红、往下掉、几步消失
+    if (this.breakT >= 0) {
+      this.breakT += dt;
+      const step = Math.floor(this.breakT / C.breakStepSec);
+      if (step >= C.breakSteps || !this.ghost) {
+        this.breakT = -1;
+        this.ghost?.obj.setVisible(false);
+      } else {
+        this.ghost.obj.setVisible(true).setAlpha(1 - step / C.breakSteps);
+        this.ghost.set(`${this.breakFrom}`).at(this.cx * s, (this.cy + step * 2) * s);
+        // 断了以后铭牌已经收起来了：鬼影贴着屏幕右边往下掉
+        if (count < C.showFrom) this.ghost.at((this.scene.scale.width / s - C.margin - Math.ceil(this.ghost.width / s) / 2 - C.plate.padX) * s, (C.margin + C.fireRoom + 8 + step * 2) * s);
+      }
+    }
+  }
+
+  private box(g: Phaser.GameObjects.Graphics, x: number, y: number, w: number, h: number, color: number): void {
+    const s = PIXEL.scale;
+    g.fillStyle(color, 1).fillRect(Math.round(x) * s, Math.round(y) * s, w * s, h * s);
+  }
+
+  /** 没有美术框时：代码画的铭牌（原来的样子） */
+  private layoutPlate(dt: number, visible: boolean, text: string, color: number, bump: number, tier: number, W: number): void {
+    const C = UI.combo;
+    const s = PIXEL.scale;
     // 排版：铭牌顶边固定（上面留出火的位置），右边贴屏幕右边；按字形实际占的格子算大小（字体自带的行高不算）
     const P = C.plate;
-    const W = this.scene.scale.width / s;
     let numW = 0;
     let numH = 0;
     let offY = 0;
@@ -151,7 +184,6 @@ export class ComboMeter {
 
     // 铭牌 / 美术框
     const g = this.g;
-    g.clear();
     if (visible) {
       if (this.frameImg) {
         this.frameImg.setVisible(true).setPosition((px + pw) * s, py * s);
@@ -178,25 +210,43 @@ export class ComboMeter {
     // 顶上的火
     this.stepFire(dt, visible ? tier : 0, px + pw / 2, py);
 
-    // 断了：旧数字变红、往下掉、几步消失
-    if (this.breakT >= 0) {
-      this.breakT += dt;
-      const step = Math.floor(this.breakT / C.breakStepSec);
-      if (step >= C.breakSteps || !this.ghost) {
-        this.breakT = -1;
-        this.ghost?.obj.setVisible(false);
-      } else {
-        this.ghost.obj.setVisible(true).setAlpha(1 - step / C.breakSteps);
-        this.ghost.set(`${this.breakFrom}`).at(this.cx * s, (this.cy + step * 2) * s);
-        // 断了以后铭牌已经收起来了：鬼影贴着屏幕右边往下掉
-        if (count < C.showFrom) this.ghost.at((this.scene.scale.width / s - C.margin - Math.ceil(this.ghost.width / s) / 2 - C.plate.padX) * s, (C.margin + C.fireRoom + 8 + step * 2) * s);
-      }
-    }
   }
 
-  private box(g: Phaser.GameObjects.Graphics, x: number, y: number, w: number, h: number, color: number): void {
+  /**
+   * 美术的「炉门舷窗」框（hud_px_combo，Jacky 2026-11-25 选样图 ③）：右上角贴边，数字放进 manifest 给的 digits 空位（放不下就换小一号字），
+   * 档位叠加图 hud_px_combo_tier 第 n−1 帧 = 第 n 档，火从 vent（炉顶冠形口）往上窜。框自己有装饰，不再画齿轮和 COMBO 字
+   */
+  private layoutArt(dt: number, visible: boolean, text: string, color: number, bump: number, tier: number, W: number): void {
+    const C = UI.combo;
     const s = PIXEL.scale;
-    g.fillStyle(color, 1).fillRect(Math.round(x) * s, Math.round(y) * s, w * s, h * s);
+    const art = ART.get(C.id)!;
+    const fw = this.frameImg!.width;
+    const left = W - C.margin - fw;
+    // 炉顶的火往上窜：框往下让出火的高度
+    const top = C.margin + C.artFireRoom;
+    this.frameImg!.setVisible(visible).setPosition((W - C.margin) * s, top * s);
+    this.tierImg?.setVisible(visible && tier > 0).setPosition((W - C.margin) * s, top * s).setFrame(Math.max(0, tier - 1));
+    this.label.obj.setVisible(false);
+    this.cogImg?.setVisible(false);
+    const [dx, dy, dw, dh] = (art as unknown as { digits?: [number, number, number, number] }).digits ?? [fw / 2 - 16, 40, 32, 16];
+    this.cx = left + dx + dw / 2;
+    this.cy = top + dy + dh / 2;
+    if (visible) {
+      // 放得进空位的最大字号
+      for (const size of [2, 1]) {
+        this.num = this.numAt(size);
+        this.setVisible(true);
+        this.label.obj.setVisible(false);
+        this.num.set(text).color(color).at(0, 0);
+        if (this.num.obj.getTextBounds(true).global.width / s <= dw + 2) break;
+      }
+      const b = this.num.obj.getTextBounds(true).global;
+      const offY = (b.y - this.num.obj.y) / s;
+      const h = b.height / s;
+      this.num.at(this.cx * s, (this.cy - h / 2 - offY + this.num.obj.height / s / 2 - bump) * s);
+    }
+    const vent = (art as unknown as { vent?: [number, number] }).vent ?? [fw / 2, 0];
+    this.stepFire(dt, visible ? tier : 0, left + vent[0], top + vent[1]);
   }
 
   /** 代码画的铭牌：深色底 + 黄铜边，两头削角；第 1 档起四角铆钉，第 4 档起边烧红 */

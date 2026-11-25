@@ -36,6 +36,8 @@ export const UI = {
     margin: 6,
     /** 铭牌上面留给火的高度 */
     fireRoom: 18,
+    /** 用美术框（炉门舷窗）时，框顶上留给炉顶火的高度 */
+    artFireRoom: 12,
     showFrom: 2,
     thresholds: [25, 50, 100, 200, 500] as readonly number[],
     /** 每一档数字的字号（字的 1 点 = 几个美术像素）和颜色；下标 = 档 */

@@ -603,8 +603,8 @@ export class GameScene extends Phaser.Scene {
     const fell = this.deaths.update(dt, this.realDt, this.realDt * this.feel.slowFactor);
     this.playFallSfx(fell);
     for (const p of fell.dust) this.landDust(p.x, p.y, p.r, p.dir);
-    this.flameLight = this.flames.update(dt, this.knight.x, this.knight.y, this.heading, this.drive.gear, this.drive.locked || !!this.dying, this.dying ? 0 : this.holdForFlames());
-    this.trailFx.update(this.elapsed, this.skatePos(), this.drive.gear, !this.drive.locked && !this.dying);
+    this.flameLight = this.flames.update(dt, this.knight.x, this.knight.y, this.heading, this.drive.gear, this.drive.locked || !!this.dying || (!!this.intro && !this.intro.dashed), this.dying || this.intro ? 0 : this.holdForFlames());
+    this.trailFx.update(this.elapsed, this.skatePos(), this.drive.gear, !this.drive.locked && !this.dying && !(this.intro && !this.intro.dashed));
     this.trailFx.draw(this.elapsed, this.drive.gear);
     this.updateBody(dt);
     this.feel.motion(dt, this.knight, this.drive.gear, this.heading, this.heatColor());
@@ -736,7 +736,8 @@ export class GameScene extends Phaser.Scene {
     this.knight.setPosition(snap(this.kx), snap(this.ky) + bob).setDepth(ysort(this.ky));
     this.flamesBehind.setDepth(this.knight.depth - 2e-4);
     this.underLayer.setDepth(this.knight.depth - 3e-4);
-    this.faceKnight();
+    // 开场在播起身图时不换图
+    if (!this.intro?.art) this.faceKnight();
     // 滑行循环按档位放慢 / 加快（别的姿势照原速）
     const SR = KNIGHT_DIRS.poses.skateRate;
     this.knight.anims.timeScale = this.knightPose === KNIGHT_DIRS.poses.skate ? SR[Math.max(0, Math.min(SR.length - 1, this.drive.gear - 1))] : 1;
@@ -1327,6 +1328,8 @@ export class GameScene extends Phaser.Scene {
     if (N.t >= I.endSec) {
       this.intro = null;
       this.controls.enabled = true;
+      // 起身图播完：下一帧按朝向重新挑图
+      this.knightTex = '';
     }
   }
 

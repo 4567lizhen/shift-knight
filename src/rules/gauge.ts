@@ -89,3 +89,40 @@ export class CogTicker {
     return n;
   }
 }
+
+/**
+ * 表后齿轮烧红到第几级：热量越过第几道门槛就是第几级（0 = 不红）。分级而不是连续变，像素画里颜色是一档一档换的。
+ * 2026-11-25 Jacky：「让这个剑上面的两个齿轮在高档位下转的更快……并且逐渐的发红发热」。
+ */
+export function heatLevel(heatFrac: number, thresholds: readonly number[]): number {
+  let n = 0;
+  for (const t of thresholds) if (heatFrac >= t) n++;
+  return n;
+}
+
+/**
+ * 剑变枪的变形进度（2026-11-25 Jacky：4、5 档武器变成突刺时，表上的剑「两侧的剑刃突然向上和向下张开，然后中间伸出一个枪管」）。
+ * 进度是「现在播到精灵表的第几帧」：要张开就往最后一帧走，要合上就往第 0 帧走，每秒走 fps 帧；半路反悔就从半路往回走，不跳帧。
+ */
+export class Morph {
+  pos = 0;
+
+  /** 返回这一帧该显示第几帧 */
+  update(dt: number, open: boolean, frames: number, fps: number): number {
+    const target = open ? Math.max(0, frames - 1) : 0;
+    const step = Math.max(0, fps * dt);
+    if (this.pos < target) this.pos = Math.min(target, this.pos + step);
+    else if (this.pos > target) this.pos = Math.max(target, this.pos - step);
+    return Math.round(this.pos);
+  }
+
+  /** 完全张开了（最后一帧） */
+  isOpen(frames: number): boolean {
+    return this.pos >= frames - 1;
+  }
+
+  /** 完全合上了（第 0 帧） */
+  isClosed(): boolean {
+    return this.pos <= 0;
+  }
+}

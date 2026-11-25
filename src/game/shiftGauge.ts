@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { FEEL } from '../data/feel';
 import { UI } from '../data/hud';
 import { PIXEL } from '../data/pixel';
-import { CogTicker, arcFrame, chargeHeight, digitFrame, gearBars, litSegments } from '../rules/gauge';
+import { CogTicker, Morph, arcFrame, chargeHeight, digitFrame, gearBars, heatLevel, litSegments } from '../rules/gauge';
 import { PixelFire, fireTone } from '../rules/pixelFire';
 import { ART } from './assets';
 import { PxText } from './pixelFont';
@@ -18,6 +18,8 @@ export interface GaugeState {
   locked: boolean;
   /** 按住 Shift 蓄力的进度 0–1 */
   hold: number;
+  /** 这一档的攻击是突刺（4、5 档）：表上的剑变成枪 */
+  gun: boolean;
 }
 
 type Rect = [number, number, number, number];
@@ -29,6 +31,8 @@ type Rect = [number, number, number, number];
  * ② 表顶上的火：3 档起从表后面往上窜，档位越高越旺（按像素逐帧算，不是一张图在缩放），还往上飘火星；
  * ③ 表盘和外圈；④ 外圈上一圈分段灯 = 热量；⑤ 表心的大数字 = 档位；⑥ 数字下面一排小灯 = 档位（几档亮几颗，
  *    按住 Shift 时下一颗往上涨，没解锁的封死）；⑦ 过热：小灯全灭、数字锁死。
+ * 2026-11-25 Jacky 看了剑格版又加了几样：齿轮高档转得更快、随热量烧红；4、5 档（攻击变成突刺）时剑变成枪——
+ * 两片刃上下张开、中间伸出枪管；每挥一刀剑身「噌」地亮一下，每开一枪枪口冒火、整把往后一坐。
  * 有美术的整套图（hud_px_gauge 开头，manifest 里带 bars）就用图；图还没到时用代码画圆的占位版，
  * 齿轮先借墙上的那张（UI.gauge.fallback.cog）。所有东西都落在美术像素格上，不缩放、不旋转。
  */
@@ -64,6 +68,22 @@ export class ShiftGauge {
   /** 外框烧红的叠加图：快过热时一闪一闪，过热锁死时常亮 */
   private glowImg: Phaser.GameObjects.Image | null = null;
   private steamOn = false;
+  /** 烧红的齿轮：有美术的烧红版就叠它，没有就把同一张图用叠加发光染红 */
+  private cogHot: Phaser.GameObjects.Image | null = null;
+  private cogHotArt = false;
+  private cogLevel = -1;
+  /** 剑变枪：有美术的 blade 精灵表就播它；没有就用代码画一根从剑尖伸出来的枪管 */
+  private bladeImg: Phaser.GameObjects.Image | null = null;
+  private bladeAt: [number, number] = [0, 0];
+  private readonly morph = new Morph();
+  private gBlade: Phaser.GameObjects.Graphics | null = null;
+  private glintSpr: Phaser.GameObjects.Sprite | null = null;
+  private muzzleSpr: Phaser.GameObjects.Sprite | null = null;
+  /** 没有亮光 / 枪口火的图时代码画：还剩几秒 */
+  private glintT = 0;
+  private muzzleT = 0;
+  private recoilT = 0;
+  private gun = false;
   /** 火：画在齿轮上面、表盘下面 */
   private readonly gFire: Phaser.GameObjects.Graphics;
   /** 占位时的表盘；用图时只用来画蓄力的填充 */
@@ -96,14 +116,27 @@ export class ShiftGauge {
     const img = (id: string, x: number, y: number): Phaser.GameObjects.Image => scene.add.image(x, y, id).setOrigin(0, 0).setScale(s);
     const has = (id: string): boolean => scene.textures.exists(id);
 
-    // ① 齿轮（最底下）
+    // ① 齿轮（最底下），上面叠一层烧红的
     const cogId = this.useArt ? `${G.id}_cog` : F.cog.id;
-    if (has(cogId)) this.cogImg = img(cogId, ...at(this.useArt ? a!.cog : F.cog.at));
+    if (has(cogId)) {
+      const cogAt = at(this.useArt ? a!.cog : F.cog.at);
+      this.cogImg = img(cogId, ...cogAt);
+      this.cogHotArt = this.useArt && has(`${G.id}_cog_hot`);
+      this.cogHot = img(this.cogHotArt ? `${G.id}_cog_hot` : cogId, ...cogAt).setAlpha(0);
+      if (!this.cogHotArt) this.cogHot.setBlendMode(Phaser.BlendModes.ADD).setTint(G.cogHot.glow);
+    }
     // ② 火
     this.gFire = scene.add.graphics();
     if (this.useArt) {
       // ③–⑦ 用图
       img(G.id, this.x0, this.y0);
+      // 剑身（会变成枪的那一层）：在底图上面、宝石下面
+      if (has(`${G.id}_blade`) && a!.blade) {
+        this.bladeAt = at(a!.blade);
+        this.bladeImg = img(`${G.id}_blade`, ...this.bladeAt);
+      } else {
+        this.gBlade = scene.add.graphics();
+      }
       if (has(`${G.id}_arc`)) this.arcImg = img(`${G.id}_arc`, ...at(a!.arc));
       if (has(`${G.id}_digit`)) this.digitImg = img(`${G.id}_digit`, ...at(a!.digit));
       if (has(`${G.id}_gears`)) this.gearsImg = img(`${G.id}_gears`, ...at(a!.gears));
@@ -112,6 +145,10 @@ export class ShiftGauge {
       }
       this.g = scene.add.graphics();
       if (has(`${G.id}_glow`)) this.glowImg = img(`${G.id}_glow`, ...at(a!.glow)).setVisible(false);
+      // 挥剑的亮光、开枪的火光：有图用图，没图代码画（画在 this.g 上）
+      const W = G.weapon.fallback;
+      if (has(`${G.id}_glint`)) this.glintSpr = scene.add.sprite(...at(a!.glint ?? [W.from, W.edges[0] - 2]), `${G.id}_glint`).setOrigin(0, 0).setScale(s).setVisible(false);
+      if (has(`${G.id}_muzzle`)) this.muzzleSpr = scene.add.sprite(...at(a!.muzzle ?? [W.tip[0] + W.barrelLen, W.tip[1] - 4]), `${G.id}_muzzle`).setOrigin(0, 0).setScale(s).setVisible(false);
       if (has(`${G.id}_lock`)) this.lockSpr = scene.add.sprite(...at(a!.lock), `${G.id}_lock`).setOrigin(0, 0).setScale(s).setVisible(false);
       if (has(`${G.id}_steam`)) this.steamSpr = scene.add.sprite(...at(a!.steam), `${G.id}_steam`).setOrigin(0, 0).setScale(s).setVisible(false);
     } else {
@@ -164,6 +201,8 @@ export class ShiftGauge {
       this.cogImg.setFrame(this.cogFrame);
       this.on.tick?.(st.gear);
     }
+    this.updateCogHeat(st);
+    this.updateWeapon(dt, st);
     // ② 火
     this.stepFire(dt, st);
 
@@ -173,6 +212,120 @@ export class ShiftGauge {
     if (this.useArt) this.drawArt(st, flash, lockBlink);
     else this.drawFallback(st, flash, lockBlink);
     this.drawCharge(st);
+    if (this.useArt) this.drawWeaponFallback();
+  }
+
+  /**
+   * 骑士挥了一刀（剑的时候：剑身亮一下）或者捅了一下（枪的时候：枪口冒火、往后一坐）。
+   * 正在变形的半路上不放，免得亮光画在半开的刃上。
+   */
+  strike(): void {
+    if (!this.useArt) return;
+    const G = UI.gauge;
+    const frames = this.bladeFrames();
+    if (this.gun && this.morph.isOpen(frames)) {
+      this.recoilT = G.weapon.recoilSec;
+      if (this.muzzleSpr) this.playOnce(this.muzzleSpr, `${G.id}_muzzle`);
+      else this.muzzleT = G.weapon.fallback.muzzleSec;
+    } else if (!this.gun && this.morph.isClosed()) {
+      if (this.glintSpr) this.playOnce(this.glintSpr, `${G.id}_glint`);
+      else this.glintT = G.weapon.fallback.glintSec;
+    }
+  }
+
+  private playOnce(spr: Phaser.GameObjects.Sprite, id: string): void {
+    const key = `${id}:loop`;
+    if (!this.scene.anims.exists(key)) return;
+    spr.setVisible(true).play({ key, repeat: 0 });
+    spr.once(Phaser.Animations.Events.ANIMATION_COMPLETE, () => spr.setVisible(false));
+  }
+
+  private bladeFrames(): number {
+    return this.bladeImg ? Math.max(1, this.bladeImg.texture.frameTotal - 1) : UI.gauge.weapon.fallback.frames;
+  }
+
+  /** 齿轮烧红：按热量分级，换级的那一帧才改 */
+  private updateCogHeat(st: GaugeState): void {
+    if (!this.cogImg || !this.cogHot) return;
+    const H = UI.gauge.cogHot;
+    const lv = heatLevel(st.heatFrac, H.thresholds);
+    // 烧红那层跟着齿轮换帧
+    if (this.cogHot.frame.name !== this.cogImg.frame.name) this.cogHot.setFrame(this.cogImg.frame.name);
+    if (lv === this.cogLevel) return;
+    this.cogLevel = lv;
+    this.cogHot.setAlpha(H.alpha[lv]);
+    // 没有美术的烧红版：本体也往暗红里压一点（叠加发光只能变亮，压不出「红」）
+    if (!this.cogHotArt) this.cogImg.setTint(H.bodyTint[lv]);
+  }
+
+  /** 剑变枪：4、5 档张开，其余合上；开枪后坐 */
+  private updateWeapon(dt: number, st: GaugeState): void {
+    const G = UI.gauge;
+    this.gun = st.gun && !st.locked;
+    const frames = this.bladeFrames();
+    const f = this.morph.update(dt, this.gun, frames, G.weapon.fps);
+    this.recoilT = Math.max(0, this.recoilT - dt);
+    this.glintT = Math.max(0, this.glintT - dt);
+    this.muzzleT = Math.max(0, this.muzzleT - dt);
+    if (this.bladeImg) {
+      this.bladeImg.setFrame(f);
+      const kick = this.recoilT > 0 ? G.weapon.recoilPx * PIXEL.scale : 0;
+      this.bladeImg.setPosition(this.bladeAt[0] - kick, this.bladeAt[1]);
+    }
+  }
+
+  /** 没有剑变枪 / 亮光 / 枪口火的图时，代码画的占位：从剑尖伸出一根枪管、沿刃扫一道白光、枪口一朵火 */
+  private drawWeaponFallback(): void {
+    const W = UI.gauge.weapon.fallback;
+    const kick = this.recoilT > 0 ? UI.gauge.weapon.recoilPx : 0;
+    if (this.gBlade) {
+      const g = this.gBlade;
+      g.clear();
+      const frames = W.frames;
+      const k = this.morph.pos / Math.max(1, frames - 1);
+      const len = Math.round(W.barrelLen * k);
+      if (len > 0) {
+        const [tx, ty] = W.tip;
+        const x = tx - 3 - kick;
+        this.box(g, x, ty - 2, len + 3, 5, 0x0c0a0a);
+        this.box(g, x, ty - 1, len + 3, 3, 0x4a4650);
+        this.box(g, x, ty - 1, len + 3, 1, 0x9a96a4);
+        // 枪口：一圈亮边 + 黑洞
+        if (k >= 1) {
+          this.box(g, x + len + 2, ty - 2, 2, 5, 0x6a6672);
+          this.box(g, x + len + 3, ty, 1, 1, 0x000000);
+        }
+      }
+    }
+    if (this.glintT > 0 && !this.glintSpr) {
+      const p = 1 - this.glintT / W.glintSec;
+      const span = W.tip[0] - W.from;
+      const head = W.from + Math.round(span * p);
+      // 一道亮光沿着上下两条刃扫过去，光头最白、后面拖一段淡黄
+      for (const y of W.edges) {
+        const tail = Math.max(W.from, head - 12);
+        this.box(this.g, tail, y, Math.max(1, head - tail - 3), 1, 0xffd878);
+        this.box(this.g, Math.max(W.from, head - 3), y - 1, Math.min(4, head - W.from + 1), 2, 0xffffff);
+      }
+      if (p > 0.7) this.box(this.g, W.tip[0] - 1, W.tip[1] - 1, 2, 2, 0xffffff);
+    }
+    if (this.muzzleT > 0 && !this.muzzleSpr) {
+      const p = 1 - this.muzzleT / W.muzzleSec;
+      const mx = W.tip[0] + W.barrelLen + 1 - kick;
+      const my = W.tip[1];
+      if (p < 0.34) {
+        this.box(this.g, mx, my - 3, 5, 7, 0xffd878);
+        this.box(this.g, mx + 1, my - 2, 6, 5, 0xffffff);
+        this.box(this.g, mx + 6, my - 1, 3, 3, 0xffd878);
+      } else if (p < 0.67) {
+        this.box(this.g, mx + 2, my - 2, 4, 5, 0xf8882c);
+        this.box(this.g, mx + 3, my - 1, 2, 3, 0xffd878);
+      } else {
+        this.box(this.g, mx + 5, my - 3, 1, 1, 0xf8882c);
+        this.box(this.g, mx + 7, my + 1, 1, 1, 0xbe481a);
+        this.box(this.g, mx + 3, my + 3, 1, 1, 0xbe481a);
+      }
+    }
   }
 
   /** 按美术像素画一个方块（相对左上角） */

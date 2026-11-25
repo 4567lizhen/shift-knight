@@ -1400,6 +1400,8 @@ export class GameScene extends Phaser.Scene {
     });
     if (atk.wave) this.addFx({ kind: 'smear', x: this.kx, y: this.ky - SL.liftPx, dir, r: waveReach, half: 0, life, color: 0xffffff, len: 1, side: 1, tone: -1, width: SL.waveWidth, seed: ++this.slashSeed });
     this.audio.sfx(SLASH_SFX[atk.kind]);
+    // 左下角的档位表跟着出刀：剑身亮一下 / 枪口冒火
+    this.events.emit('strike', atk.kind);
     // 刀风把刀光那一块的雾吹开
     const FS = ATMOSPHERE.fog.slash;
     this.atmosphere.blow(this.kx + Math.cos(dir) * reach * 0.6, this.ky + Math.sin(dir) * reach * 0.6, reach * FS.radiusMul, FS.strength, FS.life);

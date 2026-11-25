@@ -43,6 +43,10 @@ export interface ArtEntry {
   lock?: [number, number];
   steam?: [number, number];
   glow?: [number, number];
+  /** 档位表的剑变枪那层、挥剑亮光、开枪火光：各自图片的左上角（美术像素，相对底图左上角，可以是负数） */
+  blade?: [number, number];
+  glint?: [number, number];
+  muzzle?: [number, number];
   /** 摆在哪（美术像素，左上角），主菜单分层背景用 */
   pos?: [number, number];
   /** 烟囱口（美术像素），主菜单分层背景用 */

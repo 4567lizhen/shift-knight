@@ -12,7 +12,7 @@ import { Rng } from '../src/rules/rng';
 import { TurnTracker } from '../src/rules/turning';
 import { slashFrameAt, slashRuns, slashTotalFrames, type SlashLook, type SlashSpec } from '../src/rules/slashRaster';
 import { Breakable, type BreakableSpec } from '../src/rules/breakables';
-import { CogTicker, arcFrame, chargeHeight, digitFrame, gearBars, litSegments } from '../src/rules/gauge';
+import { CogTicker, Morph, arcFrame, chargeHeight, digitFrame, gearBars, heatLevel, litSegments } from '../src/rules/gauge';
 import { PixelFire, fireTone } from '../src/rules/pixelFire';
 import { SkateTrail, type TrailLook } from '../src/rules/skateTrail';
 import { SpatialGrid } from '../src/rules/spatialGrid';
@@ -881,5 +881,38 @@ describe('档位表：齿轮和火', () => {
     expect(fireTone(0.1, levels)).toBe(4);
     expect(fireTone(0.5, levels)).toBe(2);
     expect(fireTone(0.95, levels)).toBe(0);
+  });
+});
+
+describe('档位表：齿轮烧红、剑变枪', () => {
+  it('齿轮烧红按热量分级，热量只涨时级数不倒退', () => {
+    const t = [0.3, 0.5, 0.7, 0.88];
+    expect(heatLevel(0, t)).toBe(0);
+    expect(heatLevel(0.29, t)).toBe(0);
+    expect(heatLevel(0.3, t)).toBe(1);
+    expect(heatLevel(0.75, t)).toBe(3);
+    expect(heatLevel(1, t)).toBe(4);
+  });
+
+  it('变形：张开时一帧帧走到最后一帧，合上时走回第 0 帧；半路反悔从半路往回走', () => {
+    const m = new Morph();
+    const seen: number[] = [];
+    for (let i = 0; i < 30; i++) seen.push(m.update(1 / 60, true, 8, 24));
+    expect(m.isOpen(8)).toBe(true);
+    expect(seen[seen.length - 1]).toBe(7);
+    // 一帧最多走 24 / 60 = 0.4 帧：显示的帧号不跳
+    for (let i = 1; i < seen.length; i++) expect(seen[i] - seen[i - 1]).toBeLessThanOrEqual(1);
+    // 合上到一半又要张开
+    for (let i = 0; i < 6; i++) m.update(1 / 60, false, 8, 24);
+    const mid = m.pos;
+    expect(mid).toBeGreaterThan(0);
+    expect(mid).toBeLessThan(7);
+    m.update(1 / 60, true, 8, 24);
+    expect(m.pos).toBeGreaterThan(mid);
+    for (let i = 0; i < 60; i++) m.update(1 / 60, false, 8, 24);
+    expect(m.isClosed()).toBe(true);
+    // 暂停（dt = 0）时不动
+    m.update(0, true, 8, 24);
+    expect(m.pos).toBe(0);
   });
 });

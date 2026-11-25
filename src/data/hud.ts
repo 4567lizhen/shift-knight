@@ -53,7 +53,31 @@ export const UI = {
     sfxLock: 'sfx_gauge_lock',
     sfxUnlock: 'sfx_gauge_unlock',
     /** 表后面的齿轮每秒跳几格（1–5 档）：低档一格一格地跳，高档转成一片 */
-    cogStepsPerSec: [3, 5, 9, 15, 24] as readonly number[],
+    cogStepsPerSec: [3, 5, 12, 26, 44] as readonly number[],
+    /**
+     * 齿轮烧红（2026-11-25 Jacky：「让这个剑上面的两个齿轮在高档位下转的更快……并且逐渐的发红发热」）：
+     * 热量过了 thresholds 的第几道就是第几级；每级烧红那层的不透明度 alpha。没有美术的烧红版（hud_px_gauge_cog_hot）时，
+     * 用同一张齿轮叠加发光染成 glow 色，本体再乘 bodyTint 压暗压红
+     */
+    cogHot: {
+      thresholds: [0.3, 0.5, 0.7, 0.88] as readonly number[],
+      alpha: [0, 0.18, 0.3, 0.42, 0.55] as readonly number[],
+      glow: 0xff2a10,
+      bodyTint: [0xffffff, 0xffc8b0, 0xffa080, 0xff7c5c, 0xff5c40] as readonly number[],
+    },
+    /**
+     * 剑变枪（2026-11-25 Jacky：4、5 档「剑两侧的剑刃突然向上和向下张开，然后中间伸出一个枪管」；挥刀时「剑上面……噌的一下亮下光」，
+     * 「枪的话，就是枪开个火」）。哪一档是枪看这一档的攻击是不是突刺（balance.ts 的 GEARS）。
+     * fps：变形每秒走几帧；recoilPx / recoilSec：开枪往后坐多少美术像素、坐多久。
+     * fallback：还没有美术的 blade / glint / muzzle 图时代码画的占位——剑尖位置、刃的上下两条边的 y、刃从哪里开始、枪管多长、
+     * 变形几帧、亮光和枪口火各多久（美术像素 / 秒）
+     */
+    weapon: {
+      fps: 24,
+      recoilPx: 1,
+      recoilSec: 0.05,
+      fallback: { tip: [125, 40] as [number, number], edges: [33, 46] as readonly number[], from: 84, barrelLen: 12, frames: 8, glintSec: 0.12, muzzleSec: 0.12 },
+    },
     /** 齿轮跳一格的「嘎哒」声：只在前几档响（volume 的长度 = 响到第几档），之后引擎声接管。没有这个声音就不响 */
     tick: { id: 'sfx_gauge_tick', volume: [0.5, 0.32] as readonly number[] },
     /** 表顶的火点着的那一声 */

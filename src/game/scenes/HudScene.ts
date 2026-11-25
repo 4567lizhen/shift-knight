@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { COLORS } from '../../data/placeholders';
-import { HEAT } from '../../data/balance';
+import { GEARS, HEAT } from '../../data/balance';
 import { UI } from '../../data/hud';
 import { ShiftGauge } from '../shiftGauge';
 import { PxText } from '../pixelFont';
@@ -77,6 +77,10 @@ export class HudScene extends Phaser.Scene {
     const onLevel = (choices: UpgradeChoice[]) => this.showCards(choices);
     const onAnnounce = (text: string, color: number, size: number) => this.announce(text, color, size);
     const onEnd = (s: RunSummary) => this.showEnd(s);
+    // 骑士每出一刀，表上的剑亮一下 / 枪开一枪
+    const onStrike = () => this.gauge.strike();
+    ev.on('strike', onStrike);
+    this.events.once('shutdown', () => ev.off('strike', onStrike));
     ev.on('levelup', onLevel);
     ev.on('announce', onAnnounce);
     ev.on('end', onEnd);
@@ -125,6 +129,7 @@ export class HudScene extends Phaser.Scene {
       warn: !locked && gm.drive.heat >= HEAT.warnAt,
       locked,
       hold: gm.shiftHold,
+      gun: GEARS[gm.drive.gear - 1]?.attack.kind === 'thrust',
     });
 
     // 计时

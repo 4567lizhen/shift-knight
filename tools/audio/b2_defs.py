@@ -552,11 +552,14 @@ SFX = [
      "text": "A heavy armored machine getting up from the floor: a short servo whirr and groaning steel plates "
              "straightening, ending with a solid boot stomp and a small latch click. About one second. Dry, close, no "
              "voice, no music, no reverb."},
-    # 成品：knight_standup_2 的「撑起来」（前 660 ms）+ knight_standup_1 的「站定」（那一脚落在约 0.68 秒处），总长约 1 秒。
-    {"file": "knight_standup", "id": "sfx_knight_standup", "group": "开场站起", "what": "站起 · 伺服一路转上去撑起身，0.68 秒处一脚踏实",
-     "from": {"raw": "knight_standup_2", "at_ms": 32, "len_ms": 660, "pre_ms": 0},
-     "seconds": 0.66, "batch": 8, "head_db": -70, "tail_db": -70, "hp_hz": 60, "fade_in_ms": 15, "max_ms": 1100, "hold_ms": 950,
-     "layers": [{"raw": "knight_standup_1", "head_db": -30, "skip_ms": 330, "delay_ms": 560, "gain_db": 4}],
+    # 成品：knight_standup_2 的「撑起来」（前 660 ms）+ knight_standup_1 的「站定」的那一脚。
+    # 第一版那一脚落在 0.70 秒（代码还没接时我自己定的）。接进去以后对了代码：骑士站起来用 1.1 秒（MAP.intro.riseSec），
+    # 1.3 秒冲出去——那一脚早了 0.4 秒，人还没站直就「咚」了。所以把「撑起来」放慢到 0.66 倍（拉到 1 秒，音高低 7 个半音，
+    # 伺服听起来更重），那一脚挪到 1.05 秒：快站直的时候落地，甲片的余响在 1.3 秒起跑前收完。
+    {"file": "knight_standup", "id": "sfx_knight_standup", "group": "开场站起", "what": "站起 · 伺服一路转上去撑起身，1.05 秒处一脚踏实",
+     "from": {"raw": "knight_standup_2", "at_ms": 32, "len_ms": 660, "pre_ms": 0}, "speed": 0.66,
+     "seconds": 0.66, "batch": 8, "head_db": -70, "tail_db": -70, "hp_hz": 60, "fade_in_ms": 15, "max_ms": 1400, "hold_ms": 1260,
+     "layers": [{"raw": "knight_standup_1", "head_db": -30, "skip_ms": 330, "delay_ms": 930, "gain_db": 4}],
      "text": "（不是单独生成的：knight_standup_2 的前 660 ms + knight_standup_1 从 330 ms 起的那一脚）"},
     {"file": "knight_dash_off_1", "id": "sfx_knight_dash_off", "group": "开场站起", "what": "起跑 · 一脚蹬地，脚跟的小火箭「呼」地喷出去",
      # 蹬地那一下好（前 140 ms，51% 的能量在 150 Hz 以下），但后面喷火的呼啸比它低 14–27 dB，等于没有。
@@ -656,14 +659,19 @@ SFX = [
      "text": "One gentle, soft tap on a small glass bell with a felt mallet: a quiet, warm, rounded ding, very short. "
              "Dry, one note only, no melody, no reverb, no voice."},
     # 冲击波倒吸：成熟做法是把爆炸倒放，正好收在撞击那一下上。这里倒放的就是游戏里过热爆炸自己的原始文件
-    # （overheat_boom_1 开头最响的 650 ms），所以「吸回来」和「炸出去」是同一个声音的正反两面；不花积分。
-    # 倒放以后前 500 ms 淡入（越吸越响），末尾停在原来起音的地方，紧接着垫一声砸在身上的闷响（大怪倒地那条的原始文件）。
+    # （overheat_boom_1 开头最响的一段），所以「吸回来」和「炸出去」是同一个声音的正反两面；不花积分。
+    # 倒放以后淡入（越吸越响），末尾停在原来起音的地方，紧接着垫一声砸在身上的闷响（大怪倒地那条的原始文件）。
     {"file": "shockwave_return", "id": "sfx_shockwave_return", "group": "火箭冲刺改造", "what": "冲击波倒吸 · 过热爆炸倒放，收在身上一声闷响",
-     "from": {"raw": "overheat_boom_1", "at_ms": 101, "len_ms": 650, "pre_ms": 0}, "reverse": True,
-     "batch": 8, "head_db": -70, "tail_db": -70, "fade_in_ms": 500,
+     # 第一版吸了 0.64 秒才落到身上（代码还没接时我自己定的）。接进去以后对了代码：声音在环开始往回缩的那一刻放，
+     # 环缩到骑士身上只用 0.3 秒（MODS.rocket.recall.returnSec）——闷响晚了 0.34 秒，环都到了声音还在吸。
+     # 所以改成只倒放 300 ms，前 220 ms 淡入，闷响落在 0.30 秒。
+     # 取的是原始文件 400–700 ms 这一段（爆炸最响、最平的地方）：取最开头 300 ms 的话，倒过来是先响后弱（−6 → −12 dB）再接闷响，
+     # 不是越吸越响；这一段倒过来一路升到最响，直接撞上闷响。
+     "from": {"raw": "overheat_boom_1", "at_ms": 400, "len_ms": 300, "pre_ms": 0}, "reverse": True,
+     "batch": 8, "head_db": -70, "tail_db": -70, "fade_in_ms": 220,
      # 闷响 +4 dB：−1 dB 时它比吸回来那段最响处低 8 dB，成了尾巴；它应该是重音。
-     "layers": [{"raw": "fall_big_4", "head_db": -30, "gain_db": 4, "delay_ms": 640}],
-     "max_ms": 1000, "hold_ms": 880, "hp_hz": 50, "seconds": 0.65,
+     "layers": [{"raw": "fall_big_4", "head_db": -30, "gain_db": 4, "delay_ms": 295}],
+     "max_ms": 700, "hold_ms": 580, "hp_hz": 50, "seconds": 0.3,
      "text": "（不是生成的：overheat_boom_1 的原始文件倒放 + fall_big_4 的原始文件）"},
     {"file": "shockwave_return_gen", "id": "sfx_shockwave_return", "group": "火箭冲刺改造", "what": "备选，没进游戏 · 模型直接出的倒吸（只有一团低频，前 0.8 秒是空的）",
      # 原始文件前 0.8 秒几乎没声，76% 的能量在 150 Hz 以下：一团低频在最后鼓起来，听不出「吸回来」。留作备选。
@@ -813,11 +821,14 @@ SFX = [
      # 这一条是一大团又厚又重的声音（100–400 ms 低频一直是满的），是那一记冲击；但刀扫一圈的呼啸不明显。
      # chain_finisher_2 正相反：全是 2 kHz 以上的钢的呼啸、没有分量。所以让它先响 120 ms（低 5 dB），再接上这一条：
      # 先是刀扫过来，然后重的一下。
-     "seconds": 1.2, "batch": 8, "head_db": -22, "max_ms": 950, "hold_ms": 650, "hp_hz": 45,
+     # 接进游戏以后对了代码：声音在大斩那一刻放，同时卡帧 7 帧（约 0.12 秒）。前面那 0.12 秒的呼啸正好盖住卡帧；
+     # 但第一版重的那一下是慢慢鼓起来的（到 0.35 秒才最响），卡帧放开、冲击环炸出去的时候声音还没到。
+     # head_db 从 −22 改成 −10（卡到快到顶的地方），低频那层从 230 ms 提前到 130 ms：重的一下从 0.12 秒起就是满的。
+     "seconds": 1.2, "batch": 8, "head_db": -10, "max_ms": 950, "hold_ms": 650, "hp_hz": 45,
      # 第二层：过热爆炸变体 2 的原始文件（66% 的能量在 150 Hz 以下），低 7 dB，落在冲击那一下上：150 Hz 以下原来只有 11%，
      # 技能的最后一击不够沉。用的是玩家自己过热爆炸的低频，和「过热斩击」是一家的。
      "layers": [{"raw": "chain_finisher_2", "head_db": -22, "gain_db": -5, "delay_ms": -120},
-                {"raw": "overheat_boom_2", "head_db": -20, "gain_db": -7, "delay_ms": 230}],
+                {"raw": "overheat_boom_2", "head_db": -20, "gain_db": -7, "delay_ms": 130}],
      "text": "A huge 360-degree spinning sword slash: a wide, heavy blade whoosh sweeping all the way around, "
              "immediately followed by a massive metallic impact and a shockwave burst. Powerful and final. About one "
              "second. Dry, no voice, no music, no long rumble."},

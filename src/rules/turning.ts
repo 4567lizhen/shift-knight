@@ -29,6 +29,8 @@ export interface TurnConfig {
   uturnLeadSec: number;
   /** 急转 / 掉头结束后的恢复时间（秒）：这段时间姿势退回缓转的倾身，再回正 */
   recoverSec: number;
+  /** 缓转结束后的回正时间（秒）：这段时间停在浅倾上（调研：松手时原路退回，先过一下浅倾） */
+  releaseSec: number;
   /** 每一级至少保持多久（秒） */
   minHold: Record<Exclude<TurnKind, 'none'>, number>;
   /** 每一级画面超前多少（弧度） */
@@ -97,8 +99,10 @@ export class TurnTracker {
         if (this.kind !== 'gentle') {
           exited = true;
           this.recover = c.recoverSec;
-          this.recoverSide = this.side;
+        } else {
+          this.recover = c.releaseSec;
         }
+        this.recoverSide = this.side;
         this.kind = 'none';
         this.side = 0;
         this.t = 0;

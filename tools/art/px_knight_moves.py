@@ -66,6 +66,36 @@ POSES = {
 }
 
 
+# 8 向（第二轮）：左 / 右一律按画面方向说（「他自己的左边」朝右时模型理解反）
+SIDE = {   # 朝向: (骑士左手边在画面上是哪边, 右手边)
+    'east': ('the top of the screen, away from the viewer', 'the bottom of the screen, toward the viewer'),
+    'south-east': ('the upper right of the screen', 'the lower left of the screen'),
+    'south': ('the right side of the screen', 'the left side of the screen'),
+    'north-east': ('the upper left of the screen', 'the lower right of the screen'),
+    'north': ('the left side of the screen', 'the right side of the screen'),
+}
+
+
+def pose_text(name, direction):
+    l, r = SIDE[direction]
+    side = l if name.endswith('_l') or name[:-1].endswith('_l') else r
+    if name.startswith('bank'):
+        return (f'starts a gentle curve: turns his upper body a little toward {side} and leans into the curve, '
+                'arms slightly out for balance, both skates stay on the ground, then holds this pose, sword stays in the scabbard')
+    if name.startswith('drift'):
+        return (f'sharp skidding drift turn toward {side}: drops into a very low crouch with the body tilted hard toward {side}, '
+                'the outer leg stretched out sideways with that skate scraping along the ground, then holds this low drifting pose, '
+                'sword stays in the scabbard, no dust, no smoke, no sparks, no shadow on the ground')
+    raise KeyError(name)
+
+
+POSES.update({
+    'bank_l3': (4, None), 'bank_r3': (4, None), 'drift_l2': (4, None), 'drift_r2': (4, None), 'drift_r3': (4, None),
+    'sprint3': (4, 'skating fast: his upper body leans far forward so his head is clearly ahead of his feet, knees bent, '
+                   'arms swinging back, then holds this strong forward lean, sword stays in the scabbard'),
+})
+
+
 def b64(im):
     buf = io.BytesIO()
     im.save(buf, 'PNG')
@@ -82,6 +112,7 @@ def do_poses(s, direction='east', *names):
     jobs = {}
     for i, n in enumerate(names):
         fc, text = POSES[n]
+        text = text or pose_text(n.rstrip('0123456789'), direction)
         r = P.animate(CHAR_ID, note=f'骑士动作 {n} {direction}', mode='v3', action_description=text,
                       animation_name=f'move {n} {direction}', frame_count=fc, directions=[direction],
                       custom_start_frame=b64(start), target_palette=PAL.target_palette('base'), seed=7100 + 17 * i)
@@ -234,7 +265,7 @@ def foot_pump(f, t):
     return o
 
 
-def core_of(f, full=False):
+def core_of(f, full=False, low=0.62):
     """核心 = 身体后半边最大的一团黄铜色（背包上那块板）的中心；找不到（背包被身体挡住）返回 None。"""
     m = np.zeros(f.shape[:2], bool)
     for c in BRASS:
@@ -247,15 +278,18 @@ def core_of(f, full=False):
         m[:, int(mid):] = False
     h = ys.max() - ys.min() + 1
     m[:ys.min() + 9] = False                                # 头不算
-    m[int(ys.min() + 0.62 * h):] = False                    # 腰线以下（腰带扣、腿上的扣）不算
+    m[int(ys.min() + low * h):] = False                     # 腰线以下（腰带扣、腿上的扣）不算
     import cv2
-    n, lab, st, cen = cv2.connectedComponentsWithStats(m.astype(np.uint8), connectivity=8)
+    grown = cv2.dilate(m.astype(np.uint8), np.ones((3, 3), np.uint8))       # 黄铜板常是零散几颗，先连成一团
+    n, lab, st, _ = cv2.connectedComponentsWithStats(grown, connectivity=8)
     if n < 2:
         return None
-    i = 1 + int(np.argmax(st[1:, 4]))
-    if st[i, 4] < 3:
+    cnt = [int((m & (lab == i)).sum()) for i in range(n)]
+    i = 1 + int(np.argmax(cnt[1:]))
+    if cnt[i] < 3:
         return None
-    return [round(float(cen[i][0]), 1), round(float(cen[i][1]), 1)]
+    yy, xx = np.where(m & (lab == i))
+    return [round(float(xx.mean()), 1), round(float(yy.mean()), 1)]          # 和 skate 同一个约定（像素序号的平均）
 
 
 def build(direction='east'):
@@ -529,6 +563,212 @@ def build_skate8():
     return fr
 
 
+# ───────────────────────── 8 向：bank / drift / sprint / dash ─────────────────────────
+# 挑帧（看过总览图后填）：(套, 朝向) -> (AI 动画, [帧号...])
+PICK = {
+    # 倾身：[浅倾, 全倾]
+    ('bank_l', 'east'): ('bank_l2', [2, 3]), ('bank_r', 'east'): ('bank_r2', [1, 2]),
+    ('bank_l', 'south-east'): ('bank_l3', [2, 3]), ('bank_r', 'south-east'): ('bank_r3', [2, 3]),
+    ('bank_l', 'south'): ('bank_l3', [2, 3]), ('bank_r', 'south'): ('bank_r3', [2, 3]),
+    ('bank_l', 'north-east'): ('bank_l3', [2, 3]), ('bank_r', 'north-east'): ('bank_r3', [2, 3]),
+    ('bank_l', 'north'): ('bank_l3', [1, 2]), ('bank_r', 'north'): ('bank_r3', [2, 4]),      # 北左第 3–4 帧剑鞘横甩
+    # 甩尾：关键帧
+    ('drift_l', 'east'): ('drift_l', [4]), ('drift_r', 'east'): ('drift_r2', [4]),
+    ('drift_l', 'south-east'): ('drift_l2', [4]), ('drift_r', 'south-east'): ('drift_r3', [4]),   # r2 脚下画了烟尘，重出
+    ('drift_l', 'south'): ('drift_l2', [3]), ('drift_r', 'south'): ('drift_r2', [4]),
+    ('drift_l', 'north-east'): ('drift_l2', [4]), ('drift_r', 'north-east'): ('drift_r2', [4]),
+    ('drift_l', 'north'): ('drift_l2', [4]), ('drift_r', 'north'): ('@mirror', 'drift_l'),   # 北 r2 也往左倒，用左的镜像
+    # 前探 / 冲刺：关键帧
+    ('sprint', 'east'): ('sprint3', [3]), ('sprint', 'south-east'): ('sprint3', [3]), ('sprint', 'south'): ('sprint3', [3]),
+    ('sprint', 'north-east'): ('sprint3', [3]), ('sprint', 'north'): ('sprint3', [2]),               # 北第 3–4 帧手举得怪
+    ('dash', 'east'): ('dash', [4]), ('dash', 'south-east'): ('dash', [4]), ('dash', 'south'): ('dash', [4]),
+    ('dash', 'north-east'): ('dash', [4]), ('dash', 'north'): ('dash', [4]),
+}
+MIRROR_LR = {'bank_l': 'bank_r', 'bank_r': 'bank_l', 'drift_l': 'drift_r', 'drift_r': 'drift_l', 'sprint': 'sprint', 'dash': 'dash'}
+
+
+def mother_shift(direction):
+    """skate 母帧那次的左右挪动（脚中心 → x 34）；同一朝向的所有套都挪一样多，换套时人不左右跳。"""
+    F, _ = placed_anim('skate2', direction)
+    M = F[0]
+    al = M[..., 3] > 0
+    bot = np.where(al.any(1))[0].max()
+    fx = np.where(al[bot - 2:bot + 1].any(0))[0].mean()
+    return int(round(CELL / 2 - 0.5 - fx))
+
+
+def align_feet(f):
+    """整帧上下挪到最低一行 = 第 50 行（脚底接触线不变）。"""
+    al = f[..., 3] > 0
+    bot = np.where(al.any(1))[0].max()
+    d = (FOOT - 1) - bot
+    o = np.zeros_like(f)
+    if d >= 0:
+        o[d:] = f[:CELL - d]
+    else:
+        o[:d] = f[-d:]
+    return o
+
+
+def clean_specks(f):
+    """只留和身体连着的：去掉 AI 顺手画的火花点、碎屑（不和最大那块相连、且少于 12 格的）。"""
+    import cv2
+    al = (f[..., 3] > 0).astype(np.uint8)
+    n, lab, st, _ = cv2.connectedComponentsWithStats(al, connectivity=8)
+    main = 1 + int(np.argmax(st[1:, 4])) if n > 1 else 0
+    o = f.copy()
+    for i in range(1, n):
+        if i != main and st[i, 4] < 12:
+            o[lab == i] = 0
+    # 脚边贴着鞋的白色火花点（滑轮是浅灰 b8b1a8，不会被误删）
+    L = 0.2126 * o[..., 0] + 0.7152 * o[..., 1] + 0.0722 * o[..., 2]
+    ys = np.where(o[..., 3].any(1))[0]
+    bot = ys.max()
+    spark = (o[..., 3] > 0) & (L > 225)
+    spark[:bot - 5] = False
+    o[spark] = 0
+    return o
+
+
+def pose(direction, src, idx):
+    F, _ = placed_anim(src, direction)
+    return align_feet(clean_specks(shx(F[idx], mother_shift(direction))))
+
+
+def outer_side(f):
+    """脚伸得更远的那一侧（-1 左 / +1 右）：最底下 6 行的左右两头离身体中线谁更远。"""
+    al = f[..., 3] > 0
+    ys = np.where(al.any(1))[0]
+    bot = ys.max()
+    xs = np.where(al[ys.min():ys.min() + 20].any(0))[0]
+    mid = (xs.min() + xs.max()) / 2
+    fx = np.where(al[bot - 5:bot + 1].any(0))[0]
+    return -1 if (mid - fx.min()) >= (fx.max() - mid) else 1
+
+
+def foot_jitter(f, side):
+    """外侧那只脚（最底 6 行、那一侧最外 8 列）抬 1 格：蹭地 / 蹬地的抖，只动这十几个像素。"""
+    o = f.copy()
+    al = f[..., 3] > 0
+    bot = np.where(al.any(1))[0].max()
+    xs = np.where(al[bot - 5:bot + 1].any(0))[0]
+    box = np.zeros(al.shape, bool)
+    if side < 0:
+        box[bot - 5:bot + 1, xs.min():xs.min() + 8] = True
+    else:
+        box[bot - 5:bot + 1, xs.max() - 7:xs.max() + 1] = True
+    R = box & al
+    o[R] = 0
+    yy, xx = np.where(R)
+    o[yy - 1, xx] = f[yy, xx]
+    return o
+
+
+CORE_FIX = {('drift_r', 'east'): [34.3, 32.0]}    # 压低前扑，背包在身体正中、黄铜板零散，自动找会落到腰带扣上（看图手数的 7 颗黄铜）
+
+
+def core_any(f, direction):
+    if direction in CORE_HIDDEN:
+        return None
+    full = direction == 'north'
+    return core_of(f, full) or core_of(f, full, low=0.85)        # 压得很低的姿势背包也低，放宽再找一次
+
+
+def make_set(kind, direction):
+    """一个出图朝向的一套。返回 (帧, manifest 额外字段)。"""
+    src, idx = PICK[(kind, direction)]
+    if src == '@mirror':                                          # 同一朝向用另一侧那套左右翻
+        fr, ex = make_set(idx, direction)
+        fr = mirror_frames(fr)
+        c = ex['core']
+        return fr, dict(ex, core=None if c is None else [round(CELL - c[0], 1), c[1]])
+    hm = HAIR_MODE[direction]
+    full = direction == 'north'
+    if kind.startswith('bank'):
+        fr = [pose(direction, src, i) for i in idx]               # [浅倾, 全倾]
+        return fr, {'fps': 14, 'loop': False, 'core': core_any(fr[-1], direction)}
+    key = pose(direction, src, idx[0])
+    core = CORE_FIX.get((kind, direction)) or core_any(key, direction)
+    if kind.startswith('drift'):
+        side = outer_side(key)
+        fr = [hair_flutter3(key, t, hm) for t in range(3)]
+        fr[1] = foot_jitter(fr[1], side)                         # 3 拍里外脚抖 1 拍
+        return fr, {'fps': 12, 'loop': True, 'core': core}
+    if kind == 'dash':
+        side = outer_side(key)
+        fr = [hair_flutter3(key, t, hm) for t in range(3)]
+        fr[1] = foot_jitter(fr[1], side)
+        return fr, {'fps': 6, 'loop': True, 'core': core}       # 一秒蹬 2 下
+    if kind == 'sprint':
+        hip = FOOT - 1 - 9
+        (sb, eb), (sd, ed) = PUSH[direction]
+        A = key
+        B = compose(stretch_leg(key, hip, sb, eb), key, hip, (0, 1))     # 只在蹬地那一拍沉 1 格
+        D = compose(stretch_leg(key, hip, sd, ed), key, hip, (0, 1))
+        states = [A, B, A, D]
+        fr = []
+        for r in range(3):
+            for st in states:
+                fr.append(hair_flutter3(st, len(fr) % 3, hm))
+        return fr, {'fps': 8, 'hold': [3, 1, 3, 1] * 3, 'loop': True, 'core': core}   # 一圈 1 秒、蹬 2 下
+    raise KeyError(kind)
+
+
+def build_set8(kind):
+    """kind = bank_l / bank_r / drift_l / drift_r / sprint / dash。西、西南、西北取东、东南、东北那边「镜像套」的镜像。"""
+    import knight_qc as QC
+    fr, extra = {}, {}
+    need = {kind} | ({MIRROR_LR[kind]} if MIRROR_LR[kind] != kind else set())
+    got = {}
+    for k in need:
+        for d in GEN:
+            got[(k, d)] = make_set(k, d)
+    for d in GEN:
+        fr[d], extra[d] = got[(kind, d)]
+    for d, srcd in MIRROR.items():
+        f2, e2 = got[(MIRROR_LR[kind], srcd)]
+        fr[d] = mirror_frames(f2)
+        c = e2['core']
+        extra[d] = dict(e2, core=None if (c is None or d in CORE_HIDDEN) else [round(CELL - c[0], 1), c[1]])
+    for d in DIRS8:
+        q = QC.stats(fr[d]) if len(fr[d]) > 1 else QC.stats(fr[d] + fr[d])
+        print(f'{kind:8s} {d:11s} 帧 {len(fr[d])}  相邻最多 {q["change_max"] * 100:4.1f}%  横晃 {q["cx_sway"]:.2f} 竖晃 {q["cy_sway"]:.2f}  '
+              f'高 {q["h"]} 宽 {q["w"]} 脚底 {q["feet"]}  core {extra[d]["core"]}')
+    notes = {
+        'bank_l': '骑士缓转往自己左手边倾（{d}）：第 0 帧浅倾、第 1 帧全倾，不循环（播到第 1 帧停住；松手时退回第 0 帧）。',
+        'bank_r': '骑士缓转往自己右手边倾（{d}）：第 0 帧浅倾、第 1 帧全倾，不循环（播到第 1 帧停住；松手时退回第 0 帧）。',
+        'drift_l': '骑士急转往自己左手边甩尾（{d}）：3 帧一圈，上身不动，只有发梢飘、外侧脚 3 拍里抖 1 拍（蹭地）。火花擦痕代码加。',
+        'drift_r': '骑士急转往自己右手边甩尾（{d}）：3 帧一圈，上身不动，只有发梢飘、外侧脚 3 拍里抖 1 拍（蹭地）。火花擦痕代码加。',
+        'sprint': '骑士 3 档前倾滑（{d}）：12 帧 = 4 个状态（前倾母帧 → 蹬（只这一拍沉 1 格）→ 母帧 → 另一条腿蹬）停 3/1/3/1 拍、fps 8'
+                  '（一圈 1 秒、蹬 2 下）× 发梢 3 帧一圈。上身不左右挪。',
+        'dash': '骑士 4–5 档深蹲冲刺（{d}）：3 帧一圈 fps 6，上身不动，发梢飘、后脚 3 拍里抖 1 拍（一秒 2 下）。',
+    }
+    export_set(kind, fr, extra, notes[kind] + ' 西、西南、西北是东、东南、东北镜像（左右互换）。')
+    rows = ring_check(fr, str(ROOT / 'review' / '美术样张' / '量产' / f'骑士_{kind}_8向一圈.png'),
+                      str(ROOT / 'review' / '美术样张' / '量产' / f'骑士_{kind}_8向一圈.gif'))
+    for r in rows:
+        print('  一圈', r)
+    return fr
+
+
+def sheet_of(src_by_dir, out_png):
+    """看帧用的总览：每个朝向一行，AI 动画的所有帧（已对齐、已挪到母帧位置）。"""
+    from PIL import ImageDraw
+    S = 3
+    rows = list(src_by_dir.items())
+    cw = CELL * S
+    out = Image.new('RGBA', (6 * (cw + 4) + 130, len(rows) * (cw + 4)), (70, 72, 84, 255))
+    dr = ImageDraw.Draw(out)
+    for j, (label, (src, d)) in enumerate(rows):
+        F, _ = placed_anim(src, d)
+        sh = mother_shift(d)
+        dr.text((4, j * (cw + 4) + 6), label, fill=(255, 255, 0))
+        for i, f in enumerate(F[:6]):
+            out.alpha_composite(Image.fromarray(shx(f, sh)).resize((cw, cw), Image.NEAREST), (130 + i * (cw + 4), j * (cw + 4)))
+            dr.text((130 + i * (cw + 4) + 3, j * (cw + 4) + 3), str(i), fill=(0, 255, 255))
+    out.convert('RGB').save(out_png)
+
+
 if __name__ == '__main__':
     sys.stdout.reconfigure(encoding='utf-8')
     a = sys.argv[1:]
@@ -542,6 +782,8 @@ if __name__ == '__main__':
             PR.step(f'knight_poses_{d}', cost + 2, do_poses, d, *names)
         except P.ApiError as e:
             raise SystemExit(str(e))
+    elif a[0] == 'set8':
+        build_set8(a[1])
     elif a[0] == 'skate8':
         build_skate8()
     elif a[0] == 'build':

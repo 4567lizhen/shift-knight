@@ -207,6 +207,7 @@ export class GameScene extends Phaser.Scene {
     leadRate: FEEL.turn.leadRate,
     uturnLeadSec: FEEL.turn.uturnLeadSec,
     recoverSec: FEEL.turn.recoverSec,
+    releaseSec: FEEL.turn.releaseSec,
   });
   private turn: TurnSnapshot = TURN_IDLE;
   private skidSparkT = 0;
@@ -220,6 +221,8 @@ export class GameScene extends Phaser.Scene {
   private readonly poseOk = new Map<string, boolean>();
   /** 骑士现在用的是哪套姿势（前缀），null = 旧的滑行图 */
   private knightPose: string | null = null;
+  /** 倾身的阶段：'in' 转弯中、'out' 回正前、'' 不是倾身 */
+  private knightPhase = '';
   /** 骑士现在用的图（含朝向）；换图时才 setTexture / play */
   private knightTex = '';
   private knightDirLen = 0;
@@ -661,14 +664,21 @@ export class GameScene extends Phaser.Scene {
     const dirName = KNIGHT_DIRS.names[this.knightFacing];
     const pose = this.knightPosePrefix(dirName);
     const tex = `${pose ?? this.knightPrefix}${dirName}`;
-    if (tex === this.knightTex || !this.textures.exists(tex)) return;
-    const sameFamily = this.knightTex.slice(0, this.knightTex.length - this.knightDirLen) === (pose ?? this.knightPrefix);
+    // 倾身分两段：转的时候从浅倾播到全倾并停住（in）；转完回正前退回浅倾（out）
+    const isBank = pose === KNIGHT_DIRS.poses.bank.l || pose === KNIGHT_DIRS.poses.bank.r;
+    const phase = !isBank ? '' : this.turn.kind !== 'none' ? 'in' : 'out';
+    if ((tex === this.knightTex && phase === this.knightPhase) || !this.textures.exists(tex)) return;
+    const sameFamily = this.knightTex.slice(0, this.knightTex.length - this.knightDirLen) === (pose ?? this.knightPrefix) && phase === this.knightPhase;
     this.knightTex = tex;
+    this.knightPhase = phase;
     this.knightDirLen = dirName.length;
     const key = `${tex}:loop`;
     if (pose === null && this.knightStill()) {
       this.knight.anims.stop();
       this.knight.setTexture(tex, KNIGHT_DIRS.glideStill.frame);
+    } else if (phase === 'out') {
+      this.knight.anims.stop();
+      this.knight.setTexture(tex, 0);
     } else if (this.anims.exists(key)) {
       // 同一套姿势只是换朝向：接着原来的帧播，不从头来
       const cur = this.knight.anims.currentFrame;

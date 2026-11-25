@@ -211,6 +211,7 @@ export const FEEL = {
     leadRate: 12,
     uturnLeadSec: 0.25,
     recoverSec: 0.15,
+    releaseSec: 0.07,
     driftFromGear: 3,
     uturnAccentFromGear: 4,
     /** 外侧滑轮蹭地的火花：每隔 everySec 崩一次；进入急转 / 掉头那一下额外崩几次 */

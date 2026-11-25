@@ -454,7 +454,7 @@ describe('TurnTracker：转弯分级', () => {
     gentleFrom: 15 * DEG, gentleOut: 8 * DEG, sharpFrom: 50 * DEG, uturnFrom: 120 * DEG, done: 15 * DEG,
     minHold: { gentle: 0.12, sharp: 0.25, uturn: 0.25 },
     lead: { gentle: 0, sharp: 28 * DEG, uturn: 45 * DEG },
-    leadRate: 12, uturnLeadSec: 0.25, recoverSec: 0.15,
+    leadRate: 12, uturnLeadSec: 0.25, recoverSec: 0.15, releaseSec: 0.07,
   };
   /** 模拟骑士按 turnRate 朝 target 转，返回每帧的分级 */
   const run = (target: number, turnRate: number, seconds: number, t = new TurnTracker(cfg), heading = 0) => {
@@ -496,7 +496,7 @@ describe('TurnTracker：转弯分级', () => {
     expect(kinds.filter((k) => k === 'sharp').length).toBeGreaterThanOrEqual(Math.floor(0.25 * 60));
   });
 
-  it('急转结束后有一小段恢复（往同一边倾），缓转结束没有', () => {
+  it('急转结束后有一小段恢复（往同一边倾），缓转结束只有很短的回正', () => {
     const t = new TurnTracker(cfg);
     let heading = 0;
     let exits = 0;
@@ -517,8 +517,9 @@ describe('TurnTracker：转弯分级', () => {
     let s = g.update(1, 0, 2 * DEG);
     expect(s.kind).toBe('none');
     expect(s.exited).toBe(false);
-    expect(s.recover).toBe(0);
-    s = g.update(1 / 60, 0, null);
+    expect(s.recover).toBeCloseTo(0.07);
+    expect(s.recoverSide).toBe(1);
+    s = g.update(0.1, 0, null);
     expect(s.recover).toBe(0);
   });
 

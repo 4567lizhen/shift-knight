@@ -280,10 +280,22 @@ export const PROPS = {
   ring: [0.3, 0.93] as [number, number],
   /** 以这个结尾的编号是物件的碎裂动画，不摆（2026-11-25：碎裂图一登记就被当成物件摆了出来，满场发白的箱子） */
   breakSuffix: '_break',
-  /** 不摆的道具。路灯：Jacky 2026-11-24 说地牢里不该有路灯；墙上齿轮另外摆（WALL_GEARS） */
-  exclude: ['prop_px_lamp', 'prop_px_gear_big', 'prop_px_gear_small'] as readonly string[],
+  /**
+   * 不摆的道具。路灯：Jacky 2026-11-24 说地牢里不该有路灯；墙上齿轮另外摆（WALL_GEARS）；
+   * 水管：2026-11-25 Jacky「移除掉这个场景内没有实际作用的一些物品」——只有水管打不碎、没有作用
+   */
+  exclude: ['prop_px_lamp', 'prop_px_gear_big', 'prop_px_gear_small', 'prop_px_pipe'] as readonly string[],
   /** 离腐蚀液边缘至少这么远（屏幕像素），道具不泡在液里 */
   acidClear: 50,
+  /**
+   * 接地影子（rules/groundMarks.ts 的 groundingRuns）。2026-11-25 Jacky：物件「太突兀了，就感觉好像是直接用 Photoshop 贴上去的一样」。
+   * 落影半宽、半高、往右下偏多少（占物件宽的比例），贴底边最深的一条多宽多高，四周碎土撒多远多密；
+   * colors：每一级的颜色和不透明度（0 最深、1 落影是半透明的黑；2 碎土、3 小石子是不透明的土色）。数都是假设
+   */
+  grounding: {
+    look: { rx: 0.62, ry: 0.2, dx: 0.1, dy: 0.12, coreRx: 0.46, coreH: 2, dirtReach: 1.5, dirt: 0.5 },
+    colors: [[0x000000, 0.5], [0x000000, 0.26], [0x2a1e16, 1], [0x7a6a58, 1]] as readonly (readonly [number, number])[],
+  },
 } as const;
 
 /**

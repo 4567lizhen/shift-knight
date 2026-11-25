@@ -26,7 +26,8 @@ import { BreakProps, type Prop } from '../breakProps';
 import { RasterFx } from '../rasterFx';
 import { DeathFx } from '../deathFx';
 import { deathDelay } from '../../rules/deaths';
-import { blastRuns, emberPoints, emberRuns, groundFireRuns, ringRuns, scorchRuns } from '../../rules/burstRaster';
+import { blastRuns, emberPoints, emberRuns, groundFireRuns, ringRuns } from '../../rules/burstRaster';
+import { craterGlowRuns, craterRuns } from '../../rules/groundMarks';
 import { SkateTrailFx } from '../skateTrailFx';
 import { Flames } from '../flames';
 import { Atmosphere } from '../atmosphere';
@@ -815,6 +816,25 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  /** 物件脚下的接地影子和碎土（PROPS.grounding；每件物件算一次存着，只画镜头里、还立着的） */
+  private drawGrounding(gg: Phaser.GameObjects.Graphics): void {
+    const S = PIXEL.scale;
+    const C = PROPS.grounding.colors;
+    const view = this.cameras.main.worldView;
+    for (const p of this.breakProps.all) {
+      if (!p.sprite.visible || !p.grounding) continue;
+      if (p.x < view.x - 120 || p.x > view.right + 120 || p.y < view.y - 60 || p.y > view.bottom + 120) continue;
+      const ox = Math.round(p.x / S) * S;
+      const oy = Math.round(p.y / S) * S;
+      for (let t = 0; t < p.grounding.length; t++) {
+        const list = p.grounding[t];
+        if (list.length === 0) continue;
+        gg.fillStyle(C[t][0], C[t][1]);
+        for (const r of list) gg.fillRect(ox + r.x * S, oy + r.y * S, r.len * S, S);
+      }
+    }
+  }
+
   /** 画地上的擦痕：到寿命的 60% 之后分两档变淡，到时删掉（画在地面图层，落在美术像素格上） */
   private drawSkids(g: Phaser.GameObjects.Graphics): void {
     const K = FEEL.turn.skid;
@@ -1023,17 +1043,21 @@ export class GameScene extends Phaser.Scene {
     // 火球和冲击环按真实时间播：过热的卡帧会让第一帧的白色实心圆停太久
     this.rasterFx.add({ x, y: y - O.blast.lift * S, layer: 'fx', holds: frames, tones: O.blast.tones, realtime: true, build: (f) => blastRuns(blastSpec, f + skip, O.blast.look) });
     this.rasterFx.add({ x, y, layer: 'fx', holds: O.ring.look.frames, tones: O.ring.tones, delay: O.ring.delay, realtime: true, build: (f) => ringRuns({ r: R, seed: seed + 1 }, f, O.ring.look) });
-    // 焦痕：先整块留着，最后 fadeSec 秒分几步一块块消失
+    // 爆炸坑（每次的形状、裂缝、碎石都不一样）：先整块留着，最后 fadeSec 秒分几步一块块消失
     const SC = O.scorch;
     const steps = 4;
     const stay = Math.round((SC.sec - SC.fadeSec) * 60);
     const fadeHold = Math.round((SC.fadeSec * 60) / steps);
     const scorchHolds = [{ hold: stay }, ...Array.from({ length: steps }, () => ({ hold: fadeHold }))];
-    const scorchSpec = { r: R * SC.rMul, seed: seed + 2 };
-    this.rasterFx.add({ x, y, layer: 'ground', holds: scorchHolds, tones: SC.tones, build: (f) => scorchRuns(scorchSpec, f / (steps + 1), SC.look) });
+    const craterR = R * SC.rMul;
+    const craterSeed = seed + 2 + Math.floor(Math.random() * 100000);
+    this.rasterFx.add({ x, y, layer: 'ground', holds: scorchHolds, tones: SC.tones, build: (f) => craterRuns(craterR, craterSeed, f / (steps + 1), SC.look) });
+    // 坑里的裂缝先发红，从外往里一截截灭（画在光照上面）
+    const glowN = Math.max(1, Math.round((SC.glow.sec * 60) / 6));
+    this.rasterFx.add({ x, y, layer: 'fx', holds: Array.from({ length: glowN }, () => ({ hold: 6 })), tones: SC.glow.tones, delay: 6, build: (f) => craterGlowRuns(craterR, craterSeed, f / glowN, SC.look) });
     // 余烬：每 6 个游戏帧看一次哪些灭了
     const EM = O.embers;
-    const points = emberPoints({ r: R * EM.rMul, seed: seed + 3 }, EM.count, SC.look.squash);
+    const points = emberPoints({ r: R * EM.rMul, seed: seed + 3 }, EM.count, 1);
     const n = Math.max(1, Math.round((EM.sec * 60) / 6));
     this.rasterFx.add({ x, y, layer: 'fx', holds: Array.from({ length: n }, () => ({ hold: 6 })), tones: EM.tones, delay: 8, build: (f) => emberRuns(points, f / n) });
   }
@@ -2143,6 +2167,7 @@ export class GameScene extends Phaser.Scene {
 
     this.drawAcidSurface(gg);
     this.drawSkids(gg);
+    this.drawGrounding(gg);
     this.rasterFx.update(dt, this.realDt);
     this.rasterFx.draw({ fx: g, under: this.underG, floor: this.floorG, ground: gg });
 

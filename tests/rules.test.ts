@@ -13,6 +13,7 @@ import { TurnTracker } from '../src/rules/turning';
 import { slashFrameAt, slashRuns, slashTotalFrames, type SlashLook, type SlashSpec } from '../src/rules/slashRaster';
 import { Breakable, type BreakableSpec } from '../src/rules/breakables';
 import { corpseAlpha, deathDelay, slideAt } from '../src/rules/deaths';
+import { craterGlowRuns, craterRuns, groundingRuns } from '../src/rules/groundMarks';
 import { DARK_TONE, blastRuns, emberPoints, emberRuns, frameAt, groundFireRuns, ringRuns, scorchRuns, totalHold, type BlastLook, type RingLook } from '../src/rules/burstRaster';
 import { CogTicker, Morph, arcFrame, chargeHeight, digitFrame, gearBars, heatLevel, litSegments } from '../src/rules/gauge';
 import { PixelFire, fireTone } from '../src/rules/pixelFire';
@@ -1164,5 +1165,44 @@ describe('敌人倒下', () => {
     expect(corpseAlpha(3.55, look)).toBe(0.66);
     expect(corpseAlpha(3.65, look)).toBe(0.33);
     expect(corpseAlpha(3.75, look)).toBe(0);
+  });
+});
+
+describe('爆炸坑和物件的接地影子', () => {
+  const look = { lobes: [3, 6] as [number, number], lobeAmp: 0.13, stretch: [1, 1.3] as [number, number], bowl: 0.36, rim: 0.72, cracks: [4, 8] as [number, number], crackLen: [0.7, 1.3] as [number, number], rays: 9, rayReach: 1.5, rubble: 0.55, rockCell: 4.5, ash: 0.035, dither: 1, tones: 6 };
+  const count = (runs: { len: number }[]) => runs.reduce((n, r) => n + r.len, 0);
+
+  it('同一个种子每次一样；换个种子坑就不一样', () => {
+    expect(craterRuns(48, 5, 0, look)).toEqual(craterRuns(48, 5, 0, look));
+    expect(craterRuns(48, 6, 0, look)).not.toEqual(craterRuns(48, 5, 0, look));
+  });
+
+  it('坑里色阶都在范围里、而且用到了好几级（不是一两块平涂）；消失时一块块变少', () => {
+    const runs = craterRuns(48, 9, 0, look);
+    const tones = new Set(runs.map((r) => r.tone));
+    expect([...tones].every((t) => t >= 0 && t < look.tones)).toBe(true);
+    expect(tones.size).toBeGreaterThanOrEqual(5);
+    const a = count(runs);
+    expect(count(craterRuns(48, 9, 0.5, look))).toBeLessThan(a * 0.7);
+    expect(count(craterRuns(48, 9, 0.95, look))).toBeLessThan(a * 0.2);
+  });
+
+  it('发红的裂缝越往后越短，最后没了', () => {
+    const n = [0, 0.5, 1].map((t) => craterGlowRuns(48, 9, t, look).length);
+    expect(n[0]).toBeGreaterThan(10);
+    expect(n[1]).toBeLessThan(n[0]);
+    expect(n[2]).toBe(0);
+  });
+
+  it('接地影子：最深那条贴着底边，落影偏右下，碎土在四周', () => {
+    const g = { rx: 0.62, ry: 0.2, dx: 0.1, dy: 0.12, coreRx: 0.46, coreH: 2, dirtReach: 1.5, dirt: 0.5 };
+    const runs = groundingRuns(32, 3, g);
+    const core = runs.filter((r) => r.tone === 0);
+    expect(core.length).toBeGreaterThan(0);
+    expect(core.every((r) => r.y >= -1 && r.y <= 2)).toBe(true);
+    const shade = runs.filter((r) => r.tone === 1);
+    const cx = shade.reduce((s, r) => s + (r.x + r.len / 2) * r.len, 0) / count(shade);
+    expect(cx).toBeGreaterThan(0);
+    expect(runs.some((r) => r.tone === 2)).toBe(true);
   });
 });

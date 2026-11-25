@@ -1,6 +1,8 @@
 import Phaser from 'phaser';
 import { BREAK, BREAKABLES } from '../data/balance';
 import { DEPTH, PROPS } from '../data/pixel';
+import { groundingRuns } from '../rules/groundMarks';
+import type { PixelRun } from '../rules/pixelNoise';
 import { Breakable, type HitResult } from '../rules/breakables';
 import { inSector } from '../rules/geometry';
 import { displayScale, originOf } from './assets';
@@ -25,6 +27,8 @@ export interface Prop {
   /** 碎了以后留在地上的那一堆（碎裂动画的最后一帧） */
   rubble: Phaser.GameObjects.Sprite | null;
   flashT: number;
+  /** 脚下的接地影子和碎土，按色阶分好（PROPS.grounding） */
+  grounding: PixelRun[][] | null;
 }
 
 /**
@@ -44,7 +48,11 @@ export class BreakProps {
   add(id: string, x: number, y: number, flip: boolean, light: PropLight | null): Prop {
     const sprite = this.scene.add.image(x, y, id).setOrigin(...originOf(id)).setScale(displayScale(this.scene, id)).setFlipX(flip).setDepth(ysort(y));
     const spec = BREAKABLES[id];
-    const p: Prop = { id, x, y, flip, sprite, state: spec ? new Breakable(spec) : null, light, rubble: null, flashT: 0 };
+    // 接地影子：按这件物件的宽度算一次（美术像素），种子按位置，每件都不一样
+    const w = this.scene.textures.get(id).getSourceImage().width;
+    const byTone: PixelRun[][] = PROPS.grounding.colors.map(() => []);
+    for (const r of groundingRuns(w, Math.round(x * 7 + y * 13), PROPS.grounding.look)) byTone[r.tone]?.push(r);
+    const p: Prop = { id, x, y, flip, sprite, state: spec ? new Breakable(spec) : null, light, rubble: null, flashT: 0, grounding: byTone };
     this.all.push(p);
     this.lightsCache = null;
     return p;

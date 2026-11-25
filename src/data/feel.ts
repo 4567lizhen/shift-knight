@@ -274,13 +274,34 @@ export const FEEL = {
       },
       tones: [0xffffff, 0xffe6a0, 0xffb040, 0xf0601e, 0xa82814] as readonly number[],
     },
+    /**
+     * 爆炸坑（rules/groundMarks.ts 的 craterRuns；2026-11-25 Jacky：「这个坑里面可以多做点细节……让每次炸出来的坑都不太一样……
+     * 随机的这种纹理的堆叠」，原来的三圈平涂像大色块）。每次的轮廓瓣数、拉伸、裂缝数和走向、焦黑条纹、碎块都按种子随机；
+     * 色阶之间用抖点过渡。sec 留多久、最后 fadeSec 秒一块块消失；glow：坑里的裂缝先发红 sec 秒、从外往里一截截灭。数都是假设
+     */
     scorch: {
       rMul: 0.42,
-      /** 留多久（秒），最后 fadeSec 秒一块块消失 */
-      sec: 6,
+      sec: 7,
       fadeSec: 1.6,
-      look: { levels: [0.5, 0.25, 0.08] as readonly number[], jag: 0.16, speckle: 0.42, squash: 1 },
-      tones: [0x0c0807, 0x1a1210, 0x2a1e18] as readonly number[],
+      look: {
+        lobes: [3, 6] as [number, number],
+        lobeAmp: 0.13,
+        stretch: [1, 1.3] as [number, number],
+        bowl: 0.36,
+        rim: 0.72,
+        cracks: [4, 8] as [number, number],
+        crackLen: [0.7, 1.3] as [number, number],
+        rays: 9,
+        rayReach: 1.5,
+        rubble: 0.55,
+        rockCell: 4.5,
+        ash: 0.035,
+        dither: 1,
+        tones: 6,
+      },
+      /** 从最暗到最亮：焦黑 → 炭 → 焦褐 → 灰土 → 碎石 → 碎石亮面 */
+      tones: [0x0b0807, 0x161009, 0x241912, 0x33271d, 0x4a3c2f, 0x645444] as readonly number[],
+      glow: { sec: 1.8, tones: [0xffa040, 0xa82814] as readonly number[] },
     },
     embers: {
       count: 54,

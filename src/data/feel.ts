@@ -183,6 +183,33 @@ export const FEEL = {
     /** 吹雾：半径 = base + perGear × 档位（屏幕像素） */
     fog: { base: 180, perGear: 40, strength: 0.95, life: 1.3 },
   },
+  /**
+   * 转弯的动作分级（2026-11-25 Jacky：「急转弯和缓慢转弯，所进行的动作衔接应该是不一样的」；规则在 src/rules/turning.ts）。
+   * 只改画面，不改骑士实际怎么走。角度是「还差多少度转到目标方向」。数都是假设，Jacky 看了定。
+   * - 缓转（gentleDeg 起）：换成往弯里倾身的姿势（knight_px_bank_l/r_*）；
+   * - 急转（sharpDeg 起）：漂移姿势（knight_px_drift_l/r_*），身体朝向超前 leadDeg 度（脚下还往原方向滑，像甩尾），
+   *   外侧滑轮蹭地崩火花、地上留擦痕；
+   * - 掉头（uturnDeg 起）：同样用漂移姿势，超前更多，进入时一大片火花 + 往原来前进的方向扬一团尘 + 镜头往前顿一下。
+   * 没有对应姿势的图时自动退回普通滑行图，火花、擦痕、超前照样有。
+   */
+  turn: {
+    gentleDeg: 12,
+    sharpDeg: 50,
+    uturnDeg: 120,
+    doneDeg: 8,
+    minHold: { gentle: 0.12, sharp: 0.2, uturn: 0.3 },
+    leadDeg: { gentle: 0, sharp: 30, uturn: 60 },
+    leadRate: 14,
+    /** 外侧滑轮蹭地的火花：每隔 everySec 崩一次；进入急转 / 掉头那一下额外崩几次 */
+    sparks: { everySec: 0.05, enterSharp: 2, enterUturn: 6 },
+    /** 地上的擦痕：两只滑轮各一道，宽 width 屏幕像素，颜色和不透明度 */
+    skid: { width: 4, color: 0x120f0d, alpha: 0.55, side: 7, back: 6 },
+    /** 掉头：扬尘团数、镜头往原方向顿几格 × 几帧 */
+    uturnDust: 10,
+    uturnPunch: { cells: 1, frames: 4 },
+    /** 急转 / 掉头时的滑轮摩擦声（循环音；音频会话还没做，没有就静音） */
+    sfx: 'sfx_skid',
+  },
   /** 野猪冲锋时脚下扬起的烟尘（Jacky 看 A3 时点名说好）：每秒几团、团的颜色 */
   chargeDust: { perSec: 40, tint: 0x9c958a, alpha: 0.4 },
   speed: {

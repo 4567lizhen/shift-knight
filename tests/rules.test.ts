@@ -9,6 +9,7 @@ import { facingSector, inSector, steer, wrapAngle, DEG } from '../src/rules/geom
 import { Progression, Combo } from '../src/rules/progression';
 import { UpgradeBook, UPGRADES } from '../src/rules/upgrades';
 import { Rng } from '../src/rules/rng';
+import { TurnTracker } from '../src/rules/turning';
 import { SpatialGrid } from '../src/rules/spatialGrid';
 import { SpawnDirector } from '../src/rules/spawn';
 import { Corrosion, acidAt, acidSpans, inAcid, layoutAcid, maskAt, maskInset, maskSpans, type AcidLayout, type AlphaMask } from '../src/rules/acid';
@@ -445,5 +446,79 @@ describe('腐蚀液', () => {
     expect(second.damage).toBeCloseTo(2.5);
     expect(c.update(0.1, false).damage).toBe(0);
     expect(c.update(0.1, true).entered).toBe(true);
+  });
+});
+
+describe('TurnTracker：转弯分级', () => {
+  const cfg = {
+    gentleFrom: 12 * DEG, sharpFrom: 50 * DEG, uturnFrom: 120 * DEG, done: 8 * DEG,
+    minHold: { gentle: 0.12, sharp: 0.2, uturn: 0.3 },
+    lead: { gentle: 0, sharp: 30 * DEG, uturn: 60 * DEG },
+    leadRate: 14,
+  };
+  /** 模拟骑士按 turnRate 朝 target 转，返回每帧的分级 */
+  const run = (target: number, turnRate: number, seconds: number, t = new TurnTracker(cfg), heading = 0) => {
+    const out: { kind: string; side: number; lead: number; left: number; entered: boolean }[] = [];
+    const dt = 1 / 60;
+    for (let i = 0; i < Math.round(seconds * 60); i++) {
+      const s = t.update(dt, heading, target);
+      out.push({ kind: s.kind, side: s.side, lead: s.lead, left: Math.abs(wrapAngle(target - heading)), entered: s.entered });
+      heading = steer(heading, target, turnRate, dt);
+    }
+    return out;
+  };
+
+  it('小修正不算转弯，没有输入也不算', () => {
+    const t = new TurnTracker(cfg);
+    expect(t.update(1 / 60, 0, 5 * DEG).kind).toBe('none');
+    expect(t.update(1 / 60, 0, null).kind).toBe('none');
+  });
+
+  it('按角度分缓转、急转、掉头，方向分左右', () => {
+    expect(run(30 * DEG, 200 * DEG, 0.05)[0]).toMatchObject({ kind: 'gentle', side: 1, entered: true });
+    expect(run(-90 * DEG, 200 * DEG, 0.05)[0]).toMatchObject({ kind: 'sharp', side: -1 });
+    expect(run(170 * DEG, 200 * DEG, 0.05)[0]).toMatchObject({ kind: 'uturn', side: 1 });
+  });
+
+  it('急转转到一半不降级，转完并保持够久才结束', () => {
+    // 90°、每秒 330°：约 0.27 秒转完
+    const r = run(90 * DEG, 330 * DEG, 0.6);
+    const kinds = r.map((x) => x.kind);
+    expect(kinds[0]).toBe('sharp');
+    // 剩余角度落进「缓转」区间时仍然是急转
+    const mid = r.find((x) => x.left < 40 * DEG && x.left > 10 * DEG)!;
+    expect(mid.kind).toBe('sharp');
+    expect(kinds.includes('gentle')).toBe(false);
+    expect(kinds[kinds.length - 1]).toBe('none');
+    // 只进入一次，不来回闪
+    expect(r.filter((x) => x.entered).length).toBe(1);
+    // 至少保持 minHold
+    expect(kinds.filter((k) => k === 'sharp').length).toBeGreaterThanOrEqual(Math.floor(0.2 * 60));
+  });
+
+  it('画面超前量不超过剩余转角，转完归零', () => {
+    const r = run(90 * DEG, 200 * DEG, 1);
+    for (const x of r) expect(Math.abs(x.lead)).toBeLessThanOrEqual(x.left + 1e-9);
+    expect(Math.max(...r.map((x) => x.lead))).toBeGreaterThan(15 * DEG);
+    expect(r[r.length - 1].lead).toBe(0);
+  });
+
+  it('缓转升级成急转；中途反向算新的转弯', () => {
+    const t = new TurnTracker(cfg);
+    expect(t.update(1 / 60, 0, 30 * DEG).kind).toBe('gentle');
+    const up = t.update(1 / 60, 0, 100 * DEG);
+    expect(up).toMatchObject({ kind: 'sharp', entered: true, side: 1 });
+    const rev = t.update(1 / 60, 0, -60 * DEG);
+    expect(rev).toMatchObject({ kind: 'sharp', entered: true, side: -1 });
+  });
+
+  it('目标在门槛附近抖动时，缓转不来回闪', () => {
+    const t = new TurnTracker(cfg);
+    let enters = 0;
+    for (let i = 0; i < 30; i++) {
+      const s = t.update(1 / 60, 0, (i % 2 === 0 ? 13 : 11) * DEG);
+      if (s.entered) enters++;
+    }
+    expect(enters).toBeLessThanOrEqual(3);
   });
 });

@@ -19,6 +19,7 @@ import { UI } from '../../data/hud';
 import { ENEMY_ACTIONS, KNIGHT_DIRS, ORB_SPRITE } from '../../data/sprites';
 import { ACID_LOOK, ATMOSPHERE, BACK_WALL, LIQUID, REFLECT, WALL_FOOT, CEILING, DECALS, DEPTH, ENEMY_GLOW, GROUND, HIGH_WALL, LIGHTING, MACHINERY, PIXEL, PROPS, WALL, WALL_GEARS } from '../../data/pixel';
 import { Lighting, OLD_LIGHT, snap, ysort } from '../lighting';
+import { TurnTracker, type TurnSnapshot } from '../../rules/turning';
 import { Flames } from '../flames';
 import { Atmosphere } from '../atmosphere';
 import { Reflections } from '../reflections';
@@ -191,6 +192,23 @@ export class GameScene extends Phaser.Scene {
   private shiftDipT = 0;
   /** 刀光左右交替挥 */
   private slashSide = 1;
+  /** 转弯分级（缓转 / 急转 / 掉头），只影响画面 */
+  private readonly turnTracker = new TurnTracker({
+    gentleFrom: FEEL.turn.gentleDeg * DEG,
+    sharpFrom: FEEL.turn.sharpDeg * DEG,
+    uturnFrom: FEEL.turn.uturnDeg * DEG,
+    done: FEEL.turn.doneDeg * DEG,
+    minHold: FEEL.turn.minHold,
+    lead: { gentle: FEEL.turn.leadDeg.gentle * DEG, sharp: FEEL.turn.leadDeg.sharp * DEG, uturn: FEEL.turn.leadDeg.uturn * DEG },
+    leadRate: FEEL.turn.leadRate,
+  });
+  private turn: TurnSnapshot = { kind: 'none', side: 0, lead: 0, entered: false, t: 0, fromHeading: 0 };
+  private skidSparkT = 0;
+  /** 上一帧两只滑轮的位置（画擦痕用），null = 上一帧没在漂 */
+  private skidPrev: { lx: number; ly: number; rx: number; ry: number } | null = null;
+  /** 骑士现在用的图（含朝向）；换图时才 setTexture / play */
+  private knightTex = '';
+  private knightDirLen = 0;
   /** 这一帧死了几只（击杀声一帧只放一次，按只数选档） */
   private frameKills = { n: 0, big: false };
   private dashT = 0;
@@ -388,6 +406,11 @@ export class GameScene extends Phaser.Scene {
     this.knight.setScale(this.knightBaseScale).setOrigin(...originOf(kTex));
     if (this.knightStill()) this.knight.setFrame(KNIGHT_DIRS.glideStill.frame);
     else if (this.anims.exists(`${kTex}:loop`)) this.knight.play(`${kTex}:loop`);
+    this.knightTex = kTex;
+    this.knightDirLen = this.knightFacing !== null ? KNIGHT_DIRS.names[this.knightFacing].length : 0;
+    this.turnTracker.reset();
+    this.turn = { kind: 'none', side: 0, lead: 0, entered: false, t: 0, fromHeading: this.heading };
+    this.skidPrev = null;
 
     this.fxG = this.add.graphics().setDepth(20);
     this.fxLayer = new PixelLayer(this, this.fxG, 20);
@@ -532,6 +555,8 @@ export class GameScene extends Phaser.Scene {
 
     const gear = GEARS[this.drive.gear - 1];
     const target = this.controls.targetAngle(this.kx, this.ky);
+    // 转弯分级要看转之前还差多少度
+    this.turn = this.turnTracker.update(dt, this.heading, target);
     if (target !== null) this.heading = steer(this.heading, target, gear.turnDegPerSec * DEG, dt);
 
     let speed = gear.speed;
@@ -554,9 +579,10 @@ export class GameScene extends Phaser.Scene {
 
     // 滑行起伏：按整格上下动，像素不会被切开
     const B = KNIGHT_DIRS.glideBob;
-    const bob = this.knightPrefix === B.prefix && !this.knight.anims.isPlaying ? Math.round(Math.sin(this.elapsed * Math.PI * 2 * B.hz)) * B.artPx * PIXEL.scale : 0;
+    const bob = this.knightTex.startsWith(B.prefix) && !this.knight.anims.isPlaying ? Math.round(Math.sin(this.elapsed * Math.PI * 2 * B.hz)) * B.artPx * PIXEL.scale : 0;
     this.knight.setPosition(snap(this.kx), snap(this.ky) + bob).setDepth(ysort(this.ky));
     this.faceKnight();
+    this.turnEffects(dt);
     this.knight.setAlpha(this.iframes > 0 && Math.floor(this.iframes * 20) % 2 === 0 ? 0.45 : 1);
   }
 
@@ -566,34 +592,106 @@ export class GameScene extends Phaser.Scene {
     return KNIGHT_DIRS.glideStill.enabled && this.knightPrefix === KNIGHT_DIRS.glideBob.prefix;
   }
 
+  /**
+   * 骑士这一帧用哪套姿势：按转弯分级和档位，从最合适的往下找第一个有图的前缀（见 KNIGHT_DIRS.poses）。
+   * 都没有就返回 null，用原来的滑行图。
+   */
+  private knightPosePrefix(dirName: string): string | null {
+    const P = KNIGHT_DIRS.poses;
+    const side = this.turn.side > 0 ? 'r' : 'l';
+    const list: string[] = [];
+    if (this.turn.kind === 'sharp' || this.turn.kind === 'uturn') list.push(P.drift[side], P.bank[side]);
+    else if (this.turn.kind === 'gentle') list.push(P.bank[side]);
+    if (this.drive.gear >= P.dashFromGear) list.push(P.dash, P.sprint);
+    else if (this.drive.gear >= P.sprintFromGear) list.push(P.sprint);
+    list.push(P.skate);
+    return list.find((pre) => this.textures.exists(pre + dirName)) ?? null;
+  }
+
   private faceKnight(): void {
     if (this.knightFacing === null) {
       this.knight.setFlipX(Math.cos(this.heading) < 0);
       return;
     }
     const n = KNIGHT_DIRS.names.length;
-    const next = facingSector(this.heading, n, this.knightFacing, KNIGHT_DIRS.hysteresisDeg * DEG);
-    if (next === this.knightFacing) return;
-    this.knightFacing = next;
-    const tex = `${this.knightPrefix}${KNIGHT_DIRS.names[next]}`;
+    // 画面朝向 = 行进方向 + 转弯时的超前量（急转时身体先转过去）
+    this.knightFacing = facingSector(this.heading + this.turn.lead, n, this.knightFacing, KNIGHT_DIRS.hysteresisDeg * DEG);
+    const dirName = KNIGHT_DIRS.names[this.knightFacing];
+    const pose = this.knightPosePrefix(dirName);
+    const tex = `${pose ?? this.knightPrefix}${dirName}`;
+    if (tex === this.knightTex || !this.textures.exists(tex)) return;
+    const sameFamily = this.knightTex.slice(0, this.knightTex.length - this.knightDirLen) === (pose ?? this.knightPrefix);
+    this.knightTex = tex;
+    this.knightDirLen = dirName.length;
     const key = `${tex}:loop`;
-    if (this.knightStill() && this.textures.exists(tex)) {
+    if (pose === null && this.knightStill()) {
       this.knight.anims.stop();
       this.knight.setTexture(tex, KNIGHT_DIRS.glideStill.frame);
+    } else if (this.anims.exists(key)) {
+      // 同一套姿势只是换朝向：接着原来的帧播，不从头来
+      const cur = this.knight.anims.currentFrame;
+      const total = this.anims.get(key).frames.length;
+      this.knight.play({ key, startFrame: sameFamily && cur ? (cur.index - 1) % total : 0 });
+    } else {
+      this.knight.anims.stop();
+      this.knight.setTexture(tex, 0);
+    }
+    this.knight.setOrigin(...originOf(tex));
+  }
+
+  /** 两只滑轮现在在哪（世界坐标）：行进方向的左、右两侧，稍微靠后 */
+  private skatePos(): { lx: number; ly: number; rx: number; ry: number } {
+    const K = FEEL.turn.skid;
+    const fx = Math.cos(this.heading);
+    const fy = Math.sin(this.heading);
+    // 右手边 = 行进方向顺时针转 90°（屏幕 y 朝下）
+    const rx = -fy;
+    const ry = fx;
+    const bx = this.kx - fx * K.back;
+    const by = this.ky - fy * K.back;
+    return { lx: bx - rx * K.side, ly: by - ry * K.side * 0.6, rx: bx + rx * K.side, ry: by + ry * K.side * 0.6 };
+  }
+
+  /** 急转 / 掉头的火花、擦痕、扬尘、摩擦声（都是画面和声音，不改怎么走） */
+  private turnEffects(dt: number): void {
+    const T = FEEL.turn;
+    const sliding = this.turn.kind === 'sharp' || this.turn.kind === 'uturn';
+    this.audio.setLoop(T.sfx, sliding && !this.ended);
+    if (!sliding) {
+      this.skidPrev = null;
       return;
     }
-    if (!this.anims.exists(key)) {
-      // 单帧素材：直接换图
-      if (this.textures.exists(tex)) {
-        this.knight.anims.stop();
-        this.knight.setTexture(tex);
+    const p = this.skatePos();
+    // 外侧那只滑轮蹭地：往右转（side > 0）时外侧是左脚
+    const outer = this.turn.side > 0 ? { x: p.lx, y: p.ly } : { x: p.rx, y: p.ry };
+    // 火花往外侧后方崩
+    const out = this.heading - this.turn.side * (Math.PI / 2) * 0.8 + Math.PI * 0.15 * -this.turn.side;
+    if (this.turn.entered) {
+      const n = this.turn.kind === 'uturn' ? T.sparks.enterUturn : T.sparks.enterSharp;
+      for (let i = 0; i < n; i++) this.feel.hitSparks(outer.x, outer.y, out + this.rng.range(-0.5, 0.5), i === 0);
+      this.skidSparkT = T.sparks.everySec;
+      if (this.turn.kind === 'uturn') {
+        // 掉头：往原来前进的方向扬一团尘，镜头往那边顿一下
+        this.feel.chargeDust(this.kx, this.ky, this.turn.fromHeading + Math.PI, T.uturnDust);
+        this.feel.punch(this.turn.fromHeading, T.uturnPunch);
       }
-      return;
     }
-    const cur = this.knight.anims.currentFrame;
-    const total = this.anims.get(key).frames.length;
-    // currentFrame.index 从 1 数，startFrame 从 0 数
-    this.knight.play({ key, startFrame: cur ? (cur.index - 1) % total : 0 });
+    this.skidSparkT -= dt;
+    if (this.skidSparkT <= 0) {
+      this.skidSparkT = T.sparks.everySec;
+      this.feel.hitSparks(outer.x, outer.y, out + this.rng.range(-0.4, 0.4));
+    }
+    if (this.skidPrev) {
+      const q = this.skidPrev;
+      this.feel.skidMarks(
+        [
+          { x0: q.lx, y0: q.ly, x1: p.lx, y1: p.ly },
+          { x0: q.rx, y0: q.ry, x1: p.rx, y1: p.ry },
+        ],
+        T.skid.width, T.skid.color, T.skid.alpha,
+      );
+    }
+    this.skidPrev = p;
   }
 
   /** 要倒映的角色：看得见、在镜头里、脚底在某摊液面附近（倒影从脚底往下伸），按前后排好 */
@@ -641,6 +739,14 @@ export class GameScene extends Phaser.Scene {
   /** 背包核心的位置：以画出来的骑士为准（已对齐格子、含起伏），偏移也按整格，不会和身体错开一格来回闪 */
   private corePos(): { x: number; y: number; visible: boolean } {
     const C = FEEL.body.core;
+    const art = ART.get(this.knightTex);
+    if (art && art.core !== undefined) {
+      // 美术在 manifest 里登记了核心在这张图上的位置（美术像素，相对帧左上角）
+      if (art.core === null) return { x: this.knight.x, y: this.knight.y, visible: false };
+      const k = this.knight;
+      const sc = PIXEL.scale;
+      return { x: k.x + (art.core[0] - k.originX * (art.frameWidth ?? k.width)) * sc, y: k.y + (art.core[1] - k.originY * (art.frameHeight ?? k.height)) * sc, visible: true };
+    }
     const s = Math.sin(this.heading);
     return { x: this.knight.x + snap(-Math.cos(this.heading) * C.back), y: this.knight.y + snap(C.lift - s * C.back * 0.5), visible: s < C.hideFacingDown };
   }

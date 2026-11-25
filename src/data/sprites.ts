@@ -25,6 +25,20 @@ export const KNIGHT_DIRS = {
    * 骑士本来就是踩着滑轮滑行，身体稳住，速度靠脚跟火焰和地面滚动表现，再加上面那个很慢的 1 像素起伏。
    */
   glideStill: { enabled: true, frame: 0 },
+  /**
+   * 骑士按状态选姿势（2026-11-25，美术在出图；编号 = 前缀 + 朝向名）。从前往后找第一个有图的，都没有就用上面的滑行图。
+   * 直行按档位：dash（4–5 档深蹲冲刺）→ sprint（3 档前探）→ skate（滑轮滑行循环）。
+   * 转弯：bank = 缓转倾身，drift = 急转 / 掉头的漂移；l / r = 往骑士自己的左 / 右手边转。
+   */
+  poses: {
+    skate: 'knight_px_skate_',
+    sprint: 'knight_px_sprint_',
+    dash: 'knight_px_dash_',
+    bank: { l: 'knight_px_bank_l_', r: 'knight_px_bank_r_' },
+    drift: { l: 'knight_px_drift_l_', r: 'knight_px_drift_r_' },
+    sprintFromGear: 3,
+    dashFromGear: 4,
+  },
 } as const;
 
 /**

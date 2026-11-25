@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import {
+  BREAK,
   ACID, ARENA, BOSS, CHARGER, ELITE, ENEMIES, GEARS, HEAT, OVERHEAT, PLAYER, RANGED, SHIFT, WORLD,
   type AttackSpec, type EnemyId, type EnemySpec,
 } from '../../data/balance';
@@ -17,10 +18,11 @@ import { baseStats, type PlayerStats } from '../../rules/stats';
 import { UpgradeBook, type UpgradeChoice } from '../../rules/upgrades';
 import { FEEL } from '../../data/feel';
 import { UI } from '../../data/hud';
-import { ENEMY_ACTIONS, KNIGHT_DIRS, ORB_SPRITE } from '../../data/sprites';
+import { ENEMY_ACTIONS, KNIGHT_DIRS, ORB_SPRITE, PICKUPS } from '../../data/sprites';
 import { ACID_LOOK, ATMOSPHERE, BACK_WALL, LIQUID, REFLECT, WALL_FOOT, CEILING, DECALS, DEPTH, ENEMY_GLOW, GROUND, HIGH_WALL, LIGHTING, MACHINERY, PIXEL, PROPS, WALL, WALL_GEARS } from '../../data/pixel';
 import { Lighting, OLD_LIGHT, snap, ysort } from '../lighting';
 import { TurnTracker, type TurnSnapshot } from '../../rules/turning';
+import { BreakProps, type Prop } from '../breakProps';
 import { SkateTrailFx } from '../skateTrailFx';
 import { Flames } from '../flames';
 import { Atmosphere } from '../atmosphere';
@@ -283,6 +285,11 @@ export class GameScene extends Phaser.Scene {
   private fxLayer!: PixelLayer;
   private flamesBehind!: PixelLayer;
   private trailFx!: SkateTrailFx;
+  private breakProps!: BreakProps;
+  /** 爆炸的闪光：亮一下就灭 */
+  private blastLights: { x: number; y: number; t: number }[] = [];
+  private pickupSmall: string[] = [];
+  private pickupSeq = 0;
   private slashSeed = 0;
   private groundG!: Phaser.GameObjects.Graphics;
   private fxG!: Phaser.GameObjects.Graphics;
@@ -491,6 +498,7 @@ export class GameScene extends Phaser.Scene {
     this.updateEnemies(dt);
     if (this.boss) this.updateBoss(dt);
     this.updateAttack(dt);
+    this.breakProps.update(dt, this.elapsed, this.kx, this.ky);
     this.updateHazards(dt);
     this.updateGears(dt);
     this.updateOrbs(dt);
@@ -1334,8 +1342,10 @@ export class GameScene extends Phaser.Scene {
     const atk = GEARS[this.drive.gear - 1].attack;
     const reach = atk.radius * this.stats.rangeMul;
     const target = this.grid.nearest(this.kx, this.ky, reach, (e) => e.active);
-    if (!target) return;
-    const dir = Math.atan2(target.y - this.ky, target.x - this.kx);
+    // 身边没有怪时，顺手砍够得着的箱子、油桶（有怪先打怪，物件只会被这一刀顺带扫到）
+    const prop = target ? null : this.breakProps.nearest(this.kx, this.ky, reach);
+    if (!target && !prop) return;
+    const dir = target ? Math.atan2(target.y - this.ky, target.x - this.kx) : Math.atan2(this.breakProps.midY(prop!) - this.ky, prop!.x - this.kx);
     this.strike(dir, atk, reach);
     for (let h = 1; h < atk.hits; h++) this.pendingHits.push({ t: 0.12 * h, dir, atk, reach });
     this.attackT = atk.interval;
@@ -1365,6 +1375,10 @@ export class GameScene extends Phaser.Scene {
       if (this.hitEnemy(e, dmg, dir, FEEL.target.knockback, hits < FEEL.target.whiteCount)) killed++;
       hits++;
     }
+    // 这一刀扫到的箱子、油桶
+    const propsHit = this.breakProps.inSector(this.kx, this.ky, dir, reach, half);
+    for (const p of propsHit) this.hitProp(p, dir);
+    if (hits === 0 && propsHit.length > 0) this.feel.punch(dir, FEEL.punch.hit);
     if (hits > 0) {
       if (bossHit) this.feel.trauma(FEEL.trauma.bossHit);
       // 推镜：沿刀的方向推，按这一刀杀了几只分档（封顶 3 格），打中 20 只和打中 1 只都只推一次
@@ -1394,6 +1408,76 @@ export class GameScene extends Phaser.Scene {
   }
 
   // ———————————————————————————— 地面危险 ————————————————————————————
+
+  /** 新声音还没做出来时退回旧的 */
+  private sfxOr(id: string, fallback: string, opts: { detune?: number; volume?: number } = {}): void {
+    this.audio.sfx(this.audio.has(id) ? id : fallback, opts);
+  }
+
+  // ———————————————————————————— 能打碎的物件 ————————————————————————————
+
+  /** 砍到一件物件：没碎闪白，碎了掉零件；油桶、铁罐会炸 */
+  private hitProp(p: Prop, dir: number): void {
+    const my = this.breakProps.midY(p);
+    const res = this.breakProps.hit(p, this.elapsed);
+    if (res === 'ignored') return;
+    const hx = p.x - Math.cos(dir) * 8;
+    const hy = my - Math.sin(dir) * 8;
+    this.feel.hitmark(hx, hy, 18);
+    this.feel.hitSparks(hx, hy, dir, true);
+    if (res === 'dented') {
+      this.sfxOr('sfx_prop_hit', 'sfx_hit', { volume: 0.7 });
+      return;
+    }
+    const spec = p.state!.spec;
+    // 还没有碎裂动画的图时，用击杀的碎屑顶一下
+    if (!this.breakProps.hasBreakArt(p)) this.feel.death(p.x, my, spec.radius, dir, false);
+    const loot = p.state!.loot(() => this.rng.next());
+    for (let i = 0; i < loot.small + loot.big; i++) {
+      const a = this.rng.range(0, TAU);
+      const d = this.rng.range(6, BREAK.scatterPx);
+      this.dropOrb(p.x + Math.cos(a) * d, p.y - 6 + Math.sin(a) * d * 0.6, i < loot.big ? ORB_SPRITE.bigValue : 1);
+    }
+    if (spec.explodes) this.explodeProp(p.x, my, p);
+    else this.sfxOr(p.id === 'prop_px_gearbox' ? 'sfx_gearbox_break' : 'sfx_crate_break', 'sfx_kill_big', { volume: 0.8 });
+  }
+
+  /** 油桶、铁罐爆炸：炸怪、烧一小片地、把旁边的物件也炸一下。不伤骑士 */
+  private explodeProp(x: number, y: number, source: Prop): void {
+    const E = BREAK.explosion;
+    const dmg = E.damage * this.stats.damageMul;
+    this.grid.forEachNear(x, y, E.radius + MAX_ENEMY_R, (e) => {
+      if (!e.active) return;
+      if (Math.hypot(e.x - x, e.y - y) > E.radius + e.r) return;
+      this.hitEnemy(e, dmg, Math.atan2(e.y - y, e.x - x), E.knockback);
+    });
+    if (E.burnSec > 0) this.hazards.push({ kind: 'burn', x, y, r: E.radius * E.burnRadiusFrac, t: E.burnSec, life: E.burnSec, damage: E.burnDps });
+    // 画面：有爆炸图就播图（画在光照图上面，自己发光），没有就用冲击环顶着
+    const tex = 'vfx_px_explosion';
+    if (this.textures.exists(tex)) {
+      const boom = this.add.sprite(snap(x), snap(y), tex).setOrigin(...originOf(tex)).setScale(displayScale(this, tex)).setDepth(LIGHTING.depth + 1.2);
+      boom.once(Phaser.Animations.Events.ANIMATION_COMPLETE, () => boom.destroy());
+      if (this.anims.exists(`${tex}:loop`)) boom.play(`${tex}:loop`);
+      else this.time.delayedCall(300, () => boom.destroy());
+    } else {
+      this.addFx({ kind: 'disc', x, y, r: E.radius * 0.6, life: 0.2, color: COLORS.heat2 });
+      this.addFx({ kind: 'ring', x, y, r: E.radius * 0.7, life: 0.3, color: COLORS.heat0 });
+    }
+    this.addFx({ kind: 'ring', x, y, r: E.radius, life: 0.35, color: COLORS.heat1 });
+    this.feel.burst(x, y, FEEL.particles.propBlastSparks, [0xffffff, COLORS.heat0, COLORS.heat1]);
+    this.feel.punch(Math.atan2(y - this.ky, x - this.kx), FEEL.punch.kill2);
+    this.blastLights.push({ x, y, t: E.lightSec });
+    const FO = ATMOSPHERE.fog.overheat;
+    this.atmosphere.blow(x, y, E.radius * FO.radiusMul, FO.strength, FO.life);
+    this.sfxOr('sfx_barrel_explode', 'sfx_mortar_land', { volume: 0.9 });
+    // 连锁：范围里别的物件隔一小会儿也挨一下（油桶接着炸，木箱被炸碎）
+    for (const q of this.breakProps.inCircle(x, y, E.radius)) {
+      if (q === source) continue;
+      this.time.delayedCall(E.chainDelaySec * 1000, () => {
+        if (!this.ended) this.hitProp(q, Math.atan2(q.y - y, q.x - x));
+      });
+    }
+  }
 
   private updateHazards(dt: number): void {
     for (let i = this.hazards.length - 1; i >= 0; i--) {
@@ -1640,10 +1724,14 @@ export class GameScene extends Phaser.Scene {
     o.speed = 0;
     // 大球：有原生大图 orb_big 就换图（完美像素，不放大）；没有才退回放大小球
     const big = value >= ORB_SPRITE.bigValue;
-    const tex = big && this.textures.exists(ORB_SPRITE.bigId) ? ORB_SPRITE.bigId : 'orb';
+    // 机械零件（PICKUPS）：小的几种轮着用，大的单独一张；哪张图还没有就退回原来的能量球
+    const part = big
+      ? (this.textures.exists(PICKUPS.big) ? PICKUPS.big : null)
+      : (this.pickupSmall.length > 0 ? this.pickupSmall[this.pickupSeq++ % this.pickupSmall.length] : null);
+    const tex = part ?? (big && this.textures.exists(ORB_SPRITE.bigId) ? ORB_SPRITE.bigId : 'orb');
     const scale = displayScale(this, tex) * (big && tex === 'orb' ? ORB_SPRITE.bigScale : 1);
     // 锚点按整格取（小球是 11×11，锚点 0.5 会落在半个美术像素上，整颗错开 1 个屏幕像素；2026-11-24 实测 842 颗全偏）
-    o.sprite.setPosition(snap(x), snap(y)).setVisible(true).setScale(scale).setOrigin(...originOf(tex)).setTint(OLD_LIGHT ? 0xffffff : ORB_SPRITE.tint);
+    o.sprite.setPosition(snap(x), snap(y)).setVisible(true).setScale(scale).setOrigin(...originOf(tex)).setTint(OLD_LIGHT || part ? 0xffffff : ORB_SPRITE.tint);
     const key = `${tex}:loop`;
     if (o.sprite.texture.key !== tex || !o.sprite.anims.isPlaying) {
       o.sprite.setTexture(tex);
@@ -1675,7 +1763,7 @@ export class GameScene extends Phaser.Scene {
         o.sprite.setVisible(false);
         this.orbStreak = Math.min(this.orbStreak + 1, 24);
         this.orbStreakT = 0.6;
-        this.audio.sfx('sfx_orb', { detune: this.orbStreak * 60, volume: 0.6 });
+        this.sfxOr(o.value >= ORB_SPRITE.bigValue ? PICKUPS.sfxBig : PICKUPS.sfx, 'sfx_orb', { detune: this.orbStreak * 60, volume: 0.6 });
         const gained = this.progression.add(o.value);
         if (gained > 0) {
           this.pendingLevels += gained;
@@ -2182,6 +2270,9 @@ export class GameScene extends Phaser.Scene {
   /** 场景道具：manifest 里 prop_px_ 开头的图，按固定种子散放在环带里，避开开局位置和出入口。只是装饰，不挡路 */
   private scatterProps(): void {
     this.propLights = [];
+    this.breakProps = new BreakProps(this);
+    this.blastLights = [];
+    this.pickupSmall = PICKUPS.small.filter((id) => this.textures.exists(id));
     const ids = [...ART.keys()].filter((id) => id.startsWith(PROPS.prefix) && !PROPS.exclude.includes(id) && this.textures.exists(id));
     if (ids.length === 0) return;
     const rng = new Rng(PROPS.seed);
@@ -2200,16 +2291,14 @@ export class GameScene extends Phaser.Scene {
       placed.push({ x, y });
       const id = ids[Math.floor(rng.next() * ids.length)];
       const flip = rng.next() < 0.5;
-      this.add.image(x, y, id).setOrigin(...originOf(id)).setScale(displayScale(this, id)).setFlipX(flip).setDepth(ysort(y));
       const l = ART.get(id)?.light;
-      if (l) {
-        this.propLights.push({
-          x: x + (flip ? -l.x : l.x) * PIXEL.scale,
-          y: y + l.y * PIXEL.scale,
-          r: l.radius,
-          color: parseInt(l.color.replace('#', ''), 16),
-        });
-      }
+      // 物件自己管自己的灯：打碎了灯就灭（见 BreakProps.lights）
+      this.breakProps.add(id, x, y, flip, l ? {
+        x: x + (flip ? -l.x : l.x) * PIXEL.scale,
+        y: y + l.y * PIXEL.scale,
+        r: l.radius,
+        color: parseInt(l.color.replace('#', ''), 16),
+      } : null);
     }
   }
 
@@ -2242,6 +2331,19 @@ export class GameScene extends Phaser.Scene {
       this.trailFx.lights(this.elapsed, (x, y, k) => L.add(x, y, tr, COLORS.heat0, TL.intensity * k));
     }
     for (const p of this.propLights) L.add(p.x, p.y, p.r, p.color);
+    for (const p of this.breakProps.lights()) L.add(p.x, p.y, p.r, p.color);
+    // 爆炸的闪光
+    const EX = BREAK.explosion;
+    for (let i = this.blastLights.length - 1; i >= 0; i--) {
+      const b = this.blastLights[i];
+      b.t -= realDt;
+      if (b.t <= 0) {
+        this.blastLights.splice(i, 1);
+        continue;
+      }
+      const k = b.t / EX.lightSec;
+      L.add(b.x, b.y, EX.radius * (1.2 + 0.6 * k), COLORS.heat1, k);
+    }
     const GI = WALL_GEARS.idle;
     for (const a of this.gearAxles) L.add(a.x, a.y, GI.radius, GI.color, GI.intensity);
     const GL = WALL_GEARS.light;
@@ -2901,6 +3003,11 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** HUD 用：BOSS 当前血量比例 */
+  /** 按住 Shift 蓄力的进度 0–1（已经是最高档或锁档时为 0）。给左下角的档位表用 */
+  get shiftHold(): number {
+    return this.holdForFlames();
+  }
+
   get bossFrac(): number | null {
     return this.boss && this.boss.e.active ? Math.max(0, this.boss.e.hp / this.boss.e.maxHp) : null;
   }

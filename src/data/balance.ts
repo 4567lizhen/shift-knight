@@ -1,5 +1,7 @@
 // 全部数值的唯一来源。标「假设」的都还没试玩过（见 docs/规范/设计规范.md）。
 
+import type { BreakableSpec } from '../rules/breakables';
+
 export type AttackKind = 'slash' | 'sweep' | 'combo' | 'thrust';
 
 export interface AttackSpec {
@@ -67,6 +69,34 @@ export const OVERHEAT = {
   burnSec: 3,
   burnDps: 20,
   burnRadiusFrac: 0.6,
+};
+
+/**
+ * 能打碎的场景物件（规则在 src/rules/breakables.ts）。2026-11-25 Jacky：「场景中的这些物品，比如说这些油罐和箱子，没有任何意义……
+ * 角色靠近的时候会攻击这些箱子，这些箱子有他们自己的被击碎的动画……会掉一些机械齿轮这些的」。
+ * 编号 = 场景物件的美术编号；这里没有的（水管）只是摆设。hits 挨几下碎，radius 判定半径（屏幕像素），parts 掉几颗零件，
+ * bigChance 出一颗大零件的概率，explodes 会不会炸。数都是假设，Jacky 试玩定。
+ */
+export const BREAKABLES: Record<string, BreakableSpec> = {
+  prop_px_crate: { hits: 1, radius: 22, parts: [3, 5], bigChance: 0, explodes: false },
+  prop_px_gearbox: { hits: 2, radius: 18, parts: [6, 9], bigChance: 0.3, explodes: false },
+  prop_px_barrel: { hits: 1, radius: 16, parts: [1, 2], bigChance: 0, explodes: true },
+  prop_px_boiler: { hits: 2, radius: 18, parts: [2, 3], bigChance: 0, explodes: true },
+};
+
+export const BREAK = {
+  /** 碎了以后多久在原地刷新回来；骑士离它至少这么远才刷（不在眼前冒出来）。「固定刷新」是 Jacky 的要求，时间是假设 */
+  respawnSec: 45,
+  respawnAwayPx: 900,
+  /** 没碎的那一下闪白多久（秒） */
+  flashSec: 0.07,
+  /** 零件洒在物件周围多远以内（屏幕像素） */
+  scatterPx: 34,
+  /**
+   * 油桶、铁罐爆炸：只伤怪、不伤骑士（骑士靠近会自动砍它，伤到自己就成了陷阱；假设）。
+   * 会把范围内别的物件也炸一下（油桶连着炸）。烧一小片地，烧怪不烧骑士。
+   */
+  explosion: { radius: 130, damage: 45, knockback: 380, burnSec: 2.5, burnDps: 12, burnRadiusFrac: 0.55, chainDelaySec: 0.12, lightSec: 0.35 },
 };
 
 export const PLAYER = {

@@ -29,6 +29,16 @@ export interface ArtEntry {
   loopFrom?: number;
   /** 骑士背包核心的中心（美术像素，相对帧左上角）；null = 这个朝向被身体挡住，不画 */
   core?: [number, number] | null;
+  /**
+   * 左下角档位表（hud_px_gauge）各零件摆在哪：美术像素，相对底板图片的左上角。
+   * arc 热量弧、digit 档位数字、lock 卡扣、steam 蒸汽 = 各自图片的左上角；slots = 1–5 档球头的中心；neutralY = H 槽中间横槽的 y
+   */
+  arc?: [number, number];
+  digit?: [number, number];
+  slots?: [number, number][];
+  neutralY?: number;
+  lock?: [number, number];
+  steam?: [number, number];
   /** 摆在哪（美术像素，左上角），主菜单分层背景用 */
   pos?: [number, number];
   /** 烟囱口（美术像素），主菜单分层背景用 */

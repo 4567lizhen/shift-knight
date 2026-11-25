@@ -106,6 +106,8 @@ export const FEEL = {
     deathDebris: [2, 4] as [number, number],
     eliteDebris: 10,
     overheatSparks: 70,
+    /** 油桶、铁罐爆炸崩的火星（比过热的少） */
+    propBlastSparks: 14,
   },
   hitmark: {
     /** 命中星是美漫效果，Jacky 2026-11-24 定了全游戏去掉美漫风格，关掉。命中反馈靠火花、卡帧、受击闪白和抖动 */

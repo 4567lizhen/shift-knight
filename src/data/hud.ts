@@ -23,6 +23,46 @@ export const UI = {
    * 时长是假设。
    */
   cardLockSec: 0.4,
+  /**
+   * 左下角的「档位 + 热量」表（2026-11-25 Jacky：「做一个热力条和档位的 UI。具体可以参考真实档位，但是做的稍微炫酷一点，
+   * 然后放在屏幕的左下角，并且把这个热力值和档位融合起来，也是要像素画风，要直观炫酷，而且有创意」）。
+   * 这条是他明确要的，所以不受上面「尽可能减少 ui」那句管。规则在 src/rules/gauge.ts，画在 src/game/shiftGauge.ts。
+   * 样子：左边一只圆表，一圈 16 颗分段灯是热量（琥珀 → 橙 → 红，红区 = 快过热），表心的大数字是档位；
+   * 右边一块 H 型换挡槽板（1 3 5 在上、2 4 在下，和真车的换挡杆一样），球头停在当前档位；按住 Shift 时球头往下一档顶，
+   * 换挡时沿槽滑过去；过热时卡扣扣住槽板、数字锁死。
+   * 有美术的整套图（编号以 id 开头）就用图、坐标从 manifest 读；没有就按 fallback 用代码画占位的。单位：美术像素。数都是假设
+   */
+  gauge: {
+    id: 'hud_px_gauge',
+    /** 离屏幕左边、下边多远 */
+    margin: 6,
+    segments: 16,
+    /** 快过热时亮着的灯每秒闪几次；锁档时数字每秒闪几次 */
+    warnBlinkHz: 6,
+    lockBlinkHz: 3,
+    /** 换挡后数字停在「两档之间」多久（秒）；球头沿槽走多快（美术像素 / 秒）；蓄满时球头顶到去下一档那段路的几成 */
+    rollSec: 0.07,
+    knobSpeed: 220,
+    holdReach: 0.5,
+    /** 卡扣的声音：没有就不响 */
+    sfxLock: 'sfx_gauge_lock',
+    sfxUnlock: 'sfx_gauge_unlock',
+    fallback: {
+      w: 84,
+      h: 48,
+      /** 圆表：圆心、灯所在的半径；灯从 startDeg 顺时针排到 endDeg（0° 朝右，屏幕 y 朝下） */
+      dial: { cx: 24, cy: 24, r: 19, startDeg: 135, endDeg: 405 },
+      /** 前 10 颗琥珀、11–13 橙、之后红 */
+      zones: [10, 13] as [number, number],
+      /** 1–5 档的槽口（球头中心） */
+      slots: [[54, 11], [54, 37], [65, 11], [65, 37], [76, 11]] as [number, number][],
+      neutralY: 24,
+      colors: {
+        plate: 0x1c1712, rim: 0x7a5626, groove: 0x080605, off: 0x3a2e22, seg: [0xf4b446, 0xf8882c, 0xee4c1e] as number[],
+        digit: 0xffeaa4, knob: 0xd8d2c4, knobHot: 0xffbc5c, lock: 0xc8341c, plug: 0x5a4630,
+      },
+    },
+  },
   /** 脚下血条（世界坐标，跟着骑士）：宽、高、离脚底多远；低于 low 变红 */
   hpBar: { width: 48, height: 4, below: 18, color: 0x6fd85a, lowColor: 0xff4a1c, low: 0.3 },
   // 开局底部那行操作提示（HOLD SHIFT: GEAR UP · TAP SHIFT: GEAR DOWN）2026-11-24 Jacky：「操作提示不保留」，已删。

@@ -47,6 +47,11 @@ export class AudioBus {
     return this.scene.cache.audio.exists(key) ? key : null;
   }
 
+  /** 这个编号有没有素材（给「新声音还没做出来时退回旧声音」用，不会打印缺素材的提示） */
+  has(id: string): boolean {
+    return (AUDIO.get(id)?.keys.length ?? 0) > 0;
+  }
+
   sfx(id: string, opts: { detune?: number; volume?: number } = {}): void {
     const entry = this.entry(id);
     if (!entry) return;

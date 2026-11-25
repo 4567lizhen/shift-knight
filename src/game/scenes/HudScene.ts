@@ -1,6 +1,8 @@
 import Phaser from 'phaser';
 import { COLORS } from '../../data/placeholders';
+import { HEAT } from '../../data/balance';
 import { UI } from '../../data/hud';
+import { ShiftGauge } from '../shiftGauge';
 import { PxText } from '../pixelFont';
 import type { UpgradeChoice } from '../../rules/upgrades';
 import type { GameScene, RunSummary } from './GameScene';
@@ -22,6 +24,7 @@ export class HudScene extends Phaser.Scene {
   /** 只有网址带 ?debug 才显示 */
   private debugText: Phaser.GameObjects.Text | null = null;
   private bossLabel!: PxText;
+  private gauge!: ShiftGauge;
   private cards: Phaser.GameObjects.Container[] = [];
   private choices: UpgradeChoice[] = [];
   /** -1 = 没有选中（弹出时不默认选第一张，免得误按） */
@@ -47,6 +50,12 @@ export class HudScene extends Phaser.Scene {
     this.panel = null;
     this.endShown = false;
     this.g = this.add.graphics();
+    // 左下角的档位 + 热量表：先建，升级卡、暂停面板都盖在它上面
+    this.gauge = new ShiftGauge(this, (locked) => {
+      const audio = this.game_.audio;
+      const id = locked ? UI.gauge.sfxLock : UI.gauge.sfxUnlock;
+      if (audio.has(id)) audio.sfx(id);
+    });
     const { width } = this.scale;
 
     const { height } = this.scale;
@@ -86,7 +95,7 @@ export class HudScene extends Phaser.Scene {
 
   }
 
-  override update(): void {
+  override update(_time: number, delta: number): void {
     const gm = this.game_;
     if (!gm.drive) return;
     this.pollPad();
@@ -97,6 +106,18 @@ export class HudScene extends Phaser.Scene {
     // 能量条（左上细条，青色）
     const E = UI.energy;
     this.bar(g, E.x, E.y, width * E.widthFrac, E.height, gm.progression.frac, COLORS.energy, false);
+
+    // 档位 + 热量表（游戏停在升级卡、暂停时表也停）
+    const live = this.scene.isActive('game');
+    const locked = gm.drive.locked;
+    this.gauge.update(live ? Math.min(delta / 1000, 1 / 20) : 0, {
+      gear: gm.drive.gear,
+      maxGear: gm.stats.maxGear,
+      heatFrac: gm.drive.heatFrac,
+      warn: !locked && gm.drive.heat >= HEAT.warnAt,
+      locked,
+      hold: gm.shiftHold,
+    });
 
     // 计时
     const t = Math.floor(gm.elapsed);

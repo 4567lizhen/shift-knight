@@ -56,6 +56,19 @@ export const KNIGHT_DIRS = {
  */
 export const ORB_SPRITE = { bigValue: 5, bigId: 'orb_big', bigScale: 1.5, tint: 0xa8b8b8 } as const;
 
+/**
+ * 掉落物改成机械零件（2026-11-25 Jacky：「敌人掉落的不应该是一些经验球……掉的应该都是些机械的部件」）。
+ * 小零件有几种，轮着用；值 ≥ ORB_SPRITE.bigValue 的用大零件。哪张图还没有就退回原来的能量球（orb / orb_big）。
+ * 玩法不变：还是靠近吸过来、攒满升级。
+ */
+export const PICKUPS = {
+  small: ['pickup_px_gear', 'pickup_px_nut', 'pickup_px_bolt'] as readonly string[],
+  big: 'pickup_px_core',
+  /** 捡到的声音：没有就退回 sfx_orb */
+  sfx: 'sfx_part',
+  sfxBig: 'sfx_part_big',
+} as const;
+
 /** 击杀碎片：vfx_px_debris 每帧一种零件，随机挑；另外带几颗毒绿火星（改造件）。数是假设 */
 export const DEBRIS = {
   id: 'vfx_px_debris',

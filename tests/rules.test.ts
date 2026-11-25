@@ -11,6 +11,8 @@ import { UpgradeBook, UPGRADES } from '../src/rules/upgrades';
 import { Rng } from '../src/rules/rng';
 import { TurnTracker } from '../src/rules/turning';
 import { slashFrameAt, slashRuns, slashTotalFrames, type SlashLook, type SlashSpec } from '../src/rules/slashRaster';
+import { Breakable, type BreakableSpec } from '../src/rules/breakables';
+import { arcFrame, digitFrame, gateDistance, knobTarget, litSegments, stepGate } from '../src/rules/gauge';
 import { SkateTrail, type TrailLook } from '../src/rules/skateTrail';
 import { SpatialGrid } from '../src/rules/spatialGrid';
 import { SpawnDirector } from '../src/rules/spawn';
@@ -709,5 +711,116 @@ describe('滑轮身后的火带', () => {
     // 0.4 秒 × 440 像素 / 秒 = 176 像素以内
     expect(Math.min(...pts.map((p) => p.x))).toBeGreaterThan(440 * now - 180);
     expect(t.lightPoints(now + 1, 20).length).toBe(0);
+  });
+});
+
+describe('能打碎的场景物件', () => {
+  const crate: BreakableSpec = { hits: 1, radius: 20, parts: [3, 5], bigChance: 0, explodes: false };
+  const box: BreakableSpec = { hits: 2, radius: 18, parts: [6, 9], bigChance: 1, explodes: false };
+
+  it('木箱一下碎，齿轮箱两下；碎了以后不再响应', () => {
+    const a = new Breakable(crate);
+    expect(a.hit(1)).toBe('broken');
+    expect(a.alive).toBe(false);
+    expect(a.hit(2)).toBe('ignored');
+    const b = new Breakable(box);
+    expect(b.hit(1)).toBe('dented');
+    expect(b.alive).toBe(true);
+    expect(b.hit(2)).toBe('broken');
+  });
+
+  it('过了刷新时间、骑士又离得够远才回来，回来以后又是完整的', () => {
+    const b = new Breakable(box);
+    b.hit(10);
+    b.hit(11);
+    expect(b.tryRespawn(30, 2000, 40, 900)).toBe(false); // 时间没到
+    expect(b.tryRespawn(60, 300, 40, 900)).toBe(false); // 骑士就在旁边
+    expect(b.tryRespawn(60, 2000, 40, 900)).toBe(true);
+    expect(b.alive).toBe(true);
+    expect(b.tryRespawn(61, 2000, 40, 900)).toBe(false);
+    expect(b.hit(62)).toBe('dented');
+  });
+
+  it('掉落：颗数在范围里；出大零件时小的少一颗；同一个随机种子结果一样', () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const r1 = new Rng(seed);
+      const r2 = new Rng(seed);
+      const a = new Breakable(box).loot(() => r1.next());
+      const b = new Breakable(box).loot(() => r2.next());
+      expect(a).toEqual(b);
+      expect(a.big).toBe(1);
+      expect(a.small + a.big).toBeGreaterThanOrEqual(6);
+      expect(a.small + a.big).toBeLessThanOrEqual(9);
+      const c = new Breakable(crate).loot(() => r1.next());
+      expect(c.big).toBe(0);
+      expect(c.small).toBeGreaterThanOrEqual(3);
+      expect(c.small).toBeLessThanOrEqual(5);
+    }
+  });
+});
+
+describe('档位 + 热量表', () => {
+  it('热量弧：没热量全灭，有一点就亮第一颗，满了才亮最后一颗', () => {
+    expect(litSegments(0, 16)).toBe(0);
+    expect(litSegments(0.001, 16)).toBe(1);
+    expect(litSegments(0.5, 16)).toBe(8);
+    expect(litSegments(0.99, 16)).toBe(15);
+    expect(litSegments(1, 16)).toBe(16);
+    // 热量只涨不跌时，亮的颗数也不会倒退
+    let prev = 0;
+    for (let h = 0; h <= 1.0001; h += 0.01) {
+      const n = litSegments(Math.min(1, h), 16);
+      expect(n).toBeGreaterThanOrEqual(prev);
+      prev = n;
+    }
+  });
+
+  it('热量弧的帧：闪的时候用后一半的白色帧；全灭时没什么可闪', () => {
+    expect(arcFrame(0.5, 16, false)).toBe(8);
+    expect(arcFrame(0.5, 16, true)).toBe(17 + 8);
+    expect(arcFrame(0, 16, true)).toBe(0);
+    expect(arcFrame(1, 16, true)).toBe(33);
+  });
+
+  it('档位滚筒：停住时是数字帧，刚换挡时是两档之间那一帧，锁档时是锁死帧', () => {
+    const idle = { locked: false, blink: false, rolling: false, from: 1 };
+    expect([1, 2, 3, 4, 5].map((g) => digitFrame(g, 11, idle))).toEqual([0, 2, 4, 6, 8]);
+    expect(digitFrame(3, 11, { ...idle, rolling: true, from: 2 })).toBe(3); // 2→3
+    expect(digitFrame(2, 11, { ...idle, rolling: true, from: 3 })).toBe(3); // 3→2 用同一帧
+    expect(digitFrame(1, 11, { ...idle, rolling: true, from: 5 })).toBe(1); // 过热从 5 档掉回 1 档
+    expect(digitFrame(4, 11, { ...idle, locked: true })).toBe(9);
+    expect(digitFrame(4, 11, { ...idle, locked: true, blink: true })).toBe(10);
+  });
+
+  // H 槽：1 3 5 在上排，2 4 在下排，中间横槽 y = 10
+  const slots = [{ x: 0, y: 0 }, { x: 0, y: 20 }, { x: 12, y: 0 }, { x: 12, y: 20 }, { x: 24, y: 0 }];
+  const NY = 10;
+
+  it('球头只沿槽走：同一条竖槽直上直下，换竖槽要先回横槽', () => {
+    // 1 → 2：同一条竖槽
+    expect(stepGate(slots[0], slots[1], NY, 5)).toEqual({ x: 0, y: 5 });
+    expect(gateDistance(slots[0], slots[1], NY)).toBe(20);
+    // 2 → 3：上到横槽（10），横走 12，再上 10
+    expect(gateDistance(slots[1], slots[2], NY)).toBe(32);
+    let p = slots[1];
+    const seen: { x: number; y: number }[] = [];
+    for (let i = 0; i < 40 && (p.x !== slots[2].x || p.y !== slots[2].y); i++) {
+      p = stepGate(p, slots[2], NY, 3);
+      seen.push(p);
+      // 任何时刻要么在某条竖槽里，要么在横槽上
+      expect(p.y === NY || [0, 12, 24].includes(p.x)).toBe(true);
+    }
+    expect(p).toEqual(slots[2]);
+    expect(seen.length).toBe(Math.ceil(32 / 3));
+  });
+
+  it('按住蓄力时球头往下一档顶过去一段；最高档没有下一档就不动', () => {
+    expect(knobTarget(slots, NY, 1, 0, 0.5)).toEqual(slots[0]);
+    // 1 → 2 全程 20，蓄满顶到一半
+    expect(knobTarget(slots, NY, 1, 1, 0.5)).toEqual({ x: 0, y: 10 });
+    expect(knobTarget(slots, NY, 1, 0.5, 0.5)).toEqual({ x: 0, y: 5 });
+    // 2 → 3 全程 32，蓄满顶到 16：上 10、横 6
+    expect(knobTarget(slots, NY, 2, 1, 0.5)).toEqual({ x: 6, y: 10 });
+    expect(knobTarget(slots, NY, 5, 1, 0.5)).toEqual(slots[4]);
   });
 });

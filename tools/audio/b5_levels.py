@@ -53,7 +53,7 @@ if __name__ == "__main__":
     vol_of = {s["file"]: D.SFX_VOLUME.get(s["id"], 0.6) for s in D.SFX}
     id_of = {s["file"]: s["id"] for s in D.SFX}
     if not names:
-        names = [s["file"] for s in D.SFX if s.get("batch") in (5, 6) and not s.get("layer_only")] + REFS
+        names = [s["file"] for s in D.SFX if s.get("batch") in (5, 6, 7) and not s.get("layer_only")] + REFS
     out = {}
     for n in names:
         r = level(n)

@@ -22,6 +22,7 @@ import process as P
 SR = 44100
 RAW = el.RAW / "b2" / "sfx"
 TMP = P.WORK / "b2" / "sfx"
+BATCHES = (7,)  # 现在在做的这一批；回头看旧的就改这里
 
 
 def check(name: str, mp3=None) -> dict:
@@ -55,7 +56,7 @@ if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     pre = sys.argv[1:]
     for s in D.SFX:
-        if s.get("batch") != 5 or (pre and not any(s["file"].startswith(x) for x in pre)):
+        if s.get("batch") not in BATCHES or (pre and not any(s["file"].startswith(x) for x in pre)):
             continue
         r = check(s["file"])
         print(f"{s['file']:18s} 原始 {r['raw_s']}s 起于 {r['starts_ms']}ms 最响 {r['peak_ms']}ms | {r['note']} {r['f0']}Hz 清晰度 {r['clarity']} 次峰 {r['second']}"

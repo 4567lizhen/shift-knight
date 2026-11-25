@@ -453,6 +453,29 @@
       "note": "2026-11-25 新增：升到 3 档时表顶的火点着的一小声「呼」，340 ms，低调。会和 sfx_upshift 叠在一起。Jacky 还没听。音量是假设。"
     },
     {
+      "id": "sfx_fall_small",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/fall_small_4",
+        "audio/sfx/fall_small_5",
+        "audio/sfx/fall_small_6"
+      ],
+      "volume": 0.7,
+      "status": "sample",
+      "note": "2026-11-25 新增：小怪倒地，180 ms 的一声闷响带一点铁件，三个变体已拉平响度，起音都在 5 ms 以内。垫在击杀声后面用：按声级比 sfx_kill_small 的平均低约 4 dB。Jacky 还没听。音量是假设，代码按只数另乘的倍率没算在内。"
+    },
+    {
+      "id": "sfx_fall_big",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/fall_big_1",
+        "audio/sfx/fall_big_4"
+      ],
+      "volume": 0.8,
+      "status": "sample",
+      "note": "2026-11-25 新增：大怪倒地，380 ms，重重砸地 + 铁壳哐的一声，两个变体已拉平响度。按声级比 sfx_kill_big 的平均低约 4 dB。Jacky 还没听。音量是假设，代码按只数另乘的倍率没算在内。"
+    },
+    {
       "id": "sfx_boss_intro",
       "type": "sfx",
       "variants": [

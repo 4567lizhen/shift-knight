@@ -327,7 +327,7 @@ TEMPLATE = r"""<!doctype html>
   // ---------- 一次性音效的调度（连打、模拟打斗、能量连拾共用） ----------
   const oneShots = [];
   const groups = {};
-  for (const s of SK.sfx) (groups[s.id] = groups[s.id] || []).push(s);
+  for (const s of SK.sfx) if (!s.hold) (groups[s.id] = groups[s.id] || []).push(s);  // 备选的不进游戏，连打和模拟里也不用
   async function shot(id, when, detune = 0, gain = 1) {
     const vs = groups[id]; if (!vs) return;
     const v = vs[Math.floor(Math.random() * vs.length)];
@@ -497,6 +497,20 @@ TEMPLATE = r"""<!doctype html>
       b.onclick = async () => { await preload(['sfx_upshift', 'sfx_gauge_ignite']); const t0 = ctx.currentTime + 0.05;
         shot('sfx_upshift', t0, 120); shot('sfx_gauge_ignite', t0); live(); };
       row.append(b); card.append(row); }
+    // 敌人倒地：游戏里同一帧倒下的攒成一声、同一编号 40 ms 内不重复触发，所以最密是每 40 ms 一声
+    if (items.some(s => s.id === 'sfx_fall_small')) { const row = el('div', {class: 'row'});
+      const mk = (label, fn) => { const b = el('button', {}, label);
+        b.onclick = async () => { await preload(['sfx_fall_small', 'sfx_fall_big', 'sfx_kill_small', 'sfx_kill_big']); fn(ctx.currentTime + 0.05); live(); };
+        row.append(b); };
+      // 代码里（2026-11-25 看到的，主线标的是假设）：一帧里倒 n 只小怪，音量乘 min(1.2, 0.55 + 0.07n)；大怪 min(1.2, 0.7 + 0.1n)
+      const smallGain = () => Math.min(1.2, 0.55 + 0.07 * (1 + Math.floor(Math.random() * 9)));
+      mk('小怪成片倒下：半秒里连响 12 声', t0 => { for (let i = 0; i < 12; i++) shot('sfx_fall_small', t0 + i * 0.04, 0, smallGain()); });
+      mk('大怪倒地 3 只（隔 0.25 秒）', t0 => { for (let i = 0; i < 3; i++) shot('sfx_fall_big', t0 + i * 0.25, 0, 0.8); });
+      // 一炮打死一片：击杀声照代码里 5 只以上的放法（大的 ×1.15 + 压低八度的小的 ×0.8），0.3 秒后开始由近到远倒下
+      mk('一炮下去：击杀声，随后成片倒地', t0 => { shot('sfx_kill_big', t0, 0, 1.15); shot('sfx_kill_small', t0, -1200, 0.8);
+        for (let i = 0; i < 10; i++) shot('sfx_fall_small', t0 + 0.3 + i * 0.045, 0, smallGain());
+        shot('sfx_fall_big', t0 + 0.3 + 0.2, 0, 0.8); });
+      card.append(row); }
     $('#sfx').append(card);
   }
   sync();
@@ -524,6 +538,7 @@ TEMPLATE = r"""<!doctype html>
     <li>音效和音乐的音量平衡没在游戏里听过。</li>
     <li>循环音（引擎、冷却）游戏代码还没接；过热警报代码现在是一次性播放，所以我做成了一次性的。</li>
     <li>档位表的嘎哒声要一直当背景响：连着听 15 秒烦不烦、叠在音乐上（先点上面的主战斗曲再点嘎哒的按钮）抢不抢戏，要你听。点火声很低调，和升档声叠在一起还听不听得出来，也要你听。</li>
+    <li>敌人倒地（2026-11-25 新增）：我只量了起音、频谱、响度，和照最密的放法叠 12 声以后的样子，没人听过。「一炮下去」那个按钮里，倒地声在击杀声之后 0.3 秒开始、每 45 ms 一声，是我假设的节奏，不等于游戏里的；垫在击杀声后面够不够低、成片倒下像不像，要你听。</li>
     <li>2026-11-25 新增的三组（零件拾取、可破坏物件、档位热量表）：我只量了音高、起音、频谱和响度，没人听过。小零件的三个变体量出来是同一个音（G6），连捡升调好不好听、升到顶刺不刺耳要你听。</li>
     <li>Safari 和 Firefox 下的循环没测。</li>
   </ul>`;

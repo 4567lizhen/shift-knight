@@ -383,6 +383,106 @@ SFX = [
              "with no low rumble, starting at once and fading quickly. Dry, one-shot, no click, no pop, no crackle, no "
              "reverb, no voice."},
 
+    # ---- 2026-11-25 主线追加：敌人倒地声（美术在画每种怪倒地的动画，代码在倒地那一帧放；同一帧倒下的攒成一声）。
+    # 成片倒下时半秒里会连着响好几声，所以每条都要一上来就到顶、很快收干净，70–110 Hz 以下切掉（好几声叠起来低频会糊）。
+    # 它垫在击杀声后面：击杀声是「碎 / 爆」，亮、长（0.9–1.9 秒）；倒地声是「闷的一下 + 一点铁件」，短、偏中低。
+    # 成熟做法：倒地声 = 身体砸地的闷响 + 身上材质的细节（盔甲、零件）；提示词里写具体的东西，不写「低沉 / 巨大」。
+    {"file": "fall_small_1", "id": "sfx_fall_small", "group": "敌人倒地", "what": "（只当垫层用）铁皮壳里一串零件的叮当",
+     # 出来不是闷响，是一串亮的叮当：74% 的能量在 4 kHz 以上，300 ms 里连响 5 下。单用不行，
+     # 只取 2 kHz 以上，小声垫在 fall_small_4 的闷响上当「零件磕了两下」。
+     "seconds": 0.5, "batch": 7, "layer_only": True,
+     "text": "A small clockwork rat made of tin and brass, the size of a fist, dropping dead onto a stone floor: one "
+             "short dull thump with a quick rattle of loose cogs inside its tin shell, starting instantly at full "
+             "volume and over at once. Tight, dry, very short one-shot game sound. No bounce, no ringing, no lead-in, "
+             "no reverb, no voice."},
+    {"file": "fall_small_2", "id": "sfx_fall_small", "group": "敌人倒地", "what": "备选，没进游戏 · 披破铁甲的哥布林软软倒下（偏长）",
+     # 身体 + 甲片的声音都有，但前 110 ms 一直是满的、最响处在 53 ms：成片倒下时连着响会糊成一片，不够干脆。留作备选。
+     "seconds": 0.5, "batch": 7, "hold": True, "head_db": -30, "max_ms": 180, "hold_ms": 80, "hp_hz": 110,
+     "text": "A small goblin in scrap-metal armor collapsing onto a stone floor: one short, soft, dull body thud with a "
+             "brief clack of thin armor plates, starting instantly at full volume and over at once. Tight, dry, very "
+             "short one-shot game sound. No grunt, no groan, no bounce, no ringing, no lead-in, no reverb, no voice."},
+    {"file": "fall_small_3", "id": "sfx_fall_small", "group": "敌人倒地", "what": "备选，没进游戏 · 机械蝙蝠掉在地上（偏亮的一声「嗒」）",
+     # 77% 的能量在 1–4 kHz，是一声硬的「嗒」，不是闷响。留作备选。
+     "seconds": 0.5, "batch": 7, "hold": True, "head_db": -30, "max_ms": 180, "hold_ms": 80, "hp_hz": 110,
+     "text": "A small mechanical bat with thin sheet-metal wings dropping onto a stone floor: one short light thump "
+             "with a quick flat clatter of thin metal, starting instantly at full volume and over at once. Tight, dry, "
+             "very short one-shot game sound. No flapping, no squeak, no bounce, no ringing, no lead-in, no reverb, "
+             "no voice."},
+    {"file": "fall_small_4", "id": "sfx_fall_small", "group": "敌人倒地", "what": "小怪倒地 · 一小袋零件掉在地上，闷响 + 零件磕两下",
+     # 闷响本身很好（72% 在 150 Hz–1 kHz，约 50 ms 掉 20 dB），但 1 kHz 以上只有 20%，听不出金属零件。
+     # 垫一层 fall_small_1 的叮当（只留 2 kHz 以上，比闷响低 13 dB；−10 dB 时那一下只比闷响低 11 dB，太抢）：落地的同时和 70 ms 后各磕一下。
+     # head_db −10：原始文件开头有 10 ms 的小声（−13 dB），卡到最响的那一下上。
+     "layers": [{"raw": "fall_small_1", "head_db": -30, "gain_db": -13, "hp_hz": 2000}],
+     "seconds": 0.5, "batch": 7, "gain_db": -3.0, "head_db": -10, "max_ms": 180, "hold_ms": 80, "hp_hz": 110,
+     "text": "A small cloth sack of nuts and bolts dropped onto a stone floor: one short dull thud with a brief "
+             "muffled metallic crunch, starting instantly at full volume and over at once. Tight, dry, very short "
+             "one-shot game sound. No bounce, no jingle, no ringing, no lead-in, no reverb, no voice."},
+    {"file": "fall_big_1", "id": "sfx_fall_big", "group": "敌人倒地", "what": "大怪倒地 · 铁甲野猪重重砸地，铁壳哐的一声",
+     # 砸地的分量和铁壳的声音都有（处理后 27% 在 150 Hz 以下、50% 在 1–4 kHz），约 150 ms 掉 20 dB。
+     # head_db −12：原始文件开头有 10 ms 的小声（−22 dB），卡掉。
+     # 最响的是开头 10 ms 的一个尖，身体比它低 7 dB 以上：同样的峰值下比另一个变体轻 4.5 dB。
+     # 10 ms 以后整体抬 4 dB（等于把尖压 4 dB），差距缩到 2.3 dB，剩下的由另一条的 gain_db 拉平（声级都是 −20.4 dB），
+     # 也不用把清单音量开到 1 以上。
+     "tail_lift": {"from_ms": 8, "db": 4, "ramp_ms": 6},
+     "seconds": 0.6, "batch": 7, "head_db": -12, "max_ms": 380, "hold_ms": 200, "hp_hz": 80,
+     "text": "A heavy beast covered in thick iron plates crashing down dead onto a stone floor: one loud, heavy body "
+             "slam with the iron shell clanging once, weighty in the low-mids, starting instantly at full volume and "
+             "damped quickly. Short, dry one-shot game sound. No animal sound, no squeal, no bounce, no ringing tail, "
+             "no lead-in, no reverb, no voice."},
+    {"file": "fall_big_2", "id": "sfx_fall_big", "group": "敌人倒地", "what": "备选，没进游戏 · 铸铁壳子拍在石板上（像敲锅，没分量）",
+     # 73% 在 1–4 kHz、150 Hz 以下只有 3%，有明显的音高（2.4 kHz）：像敲了一下铁锅，没有砸地的分量。留作备选。
+     "seconds": 0.6, "batch": 7, "hold": True, "head_db": -30, "max_ms": 380, "hold_ms": 200, "hp_hz": 80,
+     "text": "A heavy cast-iron stove tipped over flat onto a stone slab: one loud, solid, hollow metallic clang and "
+             "thud with a short rattle of one loose plate, starting instantly at full volume and damped within a third "
+             "of a second. Short, dry one-shot game sound. No bounce, no ringing tail, no lead-in, no reverb, no voice."},
+    {"file": "fall_big_3", "id": "sfx_fall_big", "group": "敌人倒地", "what": "备选，没进游戏 · 全身板甲哗啦倒下（偏亮偏长）",
+     # 前 90 ms 一直是满的，28% 在 4 kHz 以上，200 ms 才掉 20 dB，频谱和 kill_small_2 只差 3.9 dB：
+     # 会和击杀声混在一起，连着响也太吵。留作备选。
+     "seconds": 0.6, "batch": 7, "hold": True, "head_db": -30, "max_ms": 380, "hold_ms": 200, "hp_hz": 80,
+     "text": "A knight in full plate armor falling flat onto a stone floor: one heavy thud with a loud clank of steel "
+             "plates crashing together, starting instantly at full volume and damped quickly. Short, dry one-shot game "
+             "sound. No grunt, no groan, no bounce, no ringing tail, no lead-in, no reverb, no voice."},
+    # 第一轮 7 条量下来：「sack … dropped … dull thud … muffled」出来的是闷响（fall_small_4）；
+    # 「tin and brass … rattle of loose cogs」出来的是一串亮的叮当（fall_small_1，74% 在 4 kHz 以上，连响 5 下）。
+    # 所以补的两条小怪沿用「一袋 / 一团东西掉在地上 + 闷」的写法；大怪里 fall_big_1 的写法对，照原样再出一条，另换一个说法出一条。
+    {"file": "fall_small_5", "id": "sfx_fall_small", "group": "敌人倒地", "what": "小怪倒地 · 一小皮袋铁屑掉在地上，闷响里带一声铁件",
+     # 闷响和铁件的「咯」是同一下（60% 在 150 Hz–1 kHz，21% 在 1 kHz 以上），最紧的一条。
+     # head_db −10：原始文件开头有 10 ms 的小声（−18 dB），卡掉。
+     # 最响的只是开头 10 ms 的一个尖，后面马上掉 8 dB，听起来会像「嗒」而不是「咚」：10 ms 以后整体抬 4 dB，
+     # 等于把那个尖压 4 dB，闷响的身体就出来了（掉 20 dB 的时间从 36 ms 变成 40 ms；声级只高了 0.2 dB，它还是三条里最轻的，
+     # 另外两条往下对齐到它：b5_levels.py 的声级都是 −25.7 dB）。
+     # 高通 150 Hz：110 Hz 时它 28% 的能量在 150 Hz 以下，照最密的放法叠 12 声（b7_cascade.py）有 35% 在 150 Hz 以下，会糊。
+     "tail_lift": {"from_ms": 8, "db": 4, "ramp_ms": 6},
+     "seconds": 0.5, "batch": 7, "head_db": -10, "max_ms": 180, "hold_ms": 80, "hp_hz": 150,
+     "text": "A small leather pouch of iron scrap and gears dropped onto a stone floor: one short dull thud with a "
+             "muffled clunk of metal pieces knocking together inside, starting instantly at full volume and over at "
+             "once. Tight, dry, very short one-shot game sound. No bounce, no jingle, no ringing, no lead-in, no "
+             "reverb, no voice."},
+    {"file": "fall_small_6", "id": "sfx_fall_small", "group": "敌人倒地", "what": "小怪倒地 · 软软摔下的一声闷响，随后铁片磕一下",
+     # 最闷的一条：原始文件 51% 的能量在 150 Hz 以下，所以高通提到 140 Hz（好几声叠起来低频才不糊）。
+     # 落地 70 ms 后有一下铁片磕石头的声音，但比闷响低 18 dB 以上，会听不见；闷响自己也只有开头 10 ms 是满的。
+     # 所以从 8 ms 起慢慢往上抬，到 60 ms 抬满 8 dB：闷响的身体多一点，后面那一下铁片也听得见。
+     "tail_lift": {"from_ms": 8, "db": 8, "ramp_ms": 52},
+     "seconds": 0.5, "batch": 7, "gain_db": -0.8, "head_db": -10, "max_ms": 180, "hold_ms": 80, "hp_hz": 140,
+     "text": "A small dead creature wearing a few iron plates dropped limp onto a stone floor: one short dull body "
+             "thud and a single muffled clank of iron on stone, starting instantly at full volume and over at once. "
+             "Tight, dry, very short one-shot game sound. No bounce, no jingle, no ringing, no lead-in, no reverb, "
+             "no voice."},
+    {"file": "fall_big_4", "id": "sfx_fall_big", "group": "敌人倒地", "what": "大怪倒地 · 铁甲野猪砸地，更厚更闷的一条",
+     # 一上来就到顶，45% 在 150 Hz–1 kHz、37% 在 1–4 kHz，约 180 ms 掉 20 dB，比上面那条厚一点。
+     "seconds": 0.6, "batch": 7, "gain_db": -2.3, "head_db": -30, "max_ms": 380, "hold_ms": 200, "hp_hz": 80,
+     "text": "A heavy beast covered in thick iron plates crashing down dead onto a stone floor: one loud, heavy body "
+             "slam with the iron shell clanging once, weighty in the low-mids, starting instantly at full volume and "
+             "damped quickly. Short, dry one-shot game sound. No animal sound, no squeal, no bounce, no ringing tail, "
+             "no lead-in, no reverb, no voice."},
+    {"file": "fall_big_5", "id": "sfx_fall_big", "group": "敌人倒地", "what": "备选，没进游戏 · 铁壳机器翻倒（哐的一声很清楚，但没分量）",
+     # 62% 在 1–4 kHz、150 Hz 以下只有 4%，带音高（1.35 kHz）：铁壳的「哐」有了，砸地的分量没有。留作备选。
+     "seconds": 0.6, "batch": 7, "hold": True, "head_db": -30, "max_ms": 380, "hold_ms": 200, "hp_hz": 80,
+     "text": "An iron-clad war machine the size of an ox toppling over dead onto a stone floor: one loud, heavy slam, "
+             "the thick iron hull clanging once against the stone, weighty in the low-mids, starting instantly at full "
+             "volume and damped quickly. Short, dry one-shot game sound. No engine, no steam, no bounce, no ringing "
+             "tail, no lead-in, no reverb, no voice."},
+
     # ---- BOSS
     {"file": "boss_intro", "id": "sfx_boss_intro", "group": "BOSS", "what": "登场", "seconds": 3.5,
      "text": "A giant war machine powering up and stepping into an arena: a massive boiler igniting, a deep metallic groan, a heavy footstep slam and a menacing blast from a steam horn. Epic, ominous, cinematic game boss entrance sound, no voice."},
@@ -411,6 +511,9 @@ SFX_VOLUME = {
     "sfx_gauge_tick": 0.6,
     "sfx_gauge_ignite": 0.45,  # 比升档声低约 4–7 dB（两个升档变体不一样响），会和它叠在一起
     "sfx_gauge_lock": 0.9, "sfx_gauge_unlock": 0.65,  # 扣死和过热爆炸同时响，要给足；弹开比扣死低约 3.5 dB
+    # 倒地声垫在击杀声后面：按 b5_levels.py 的声级，小怪 −25.7 dB × 0.7 = −28.8（击杀声三个变体是 −27.5 / −23.4 / −23.7），
+    # 大怪 −20.4 dB × 0.8 = −22.3（击杀声 −18.7 / −17.3）：都比击杀声的平均低 4 dB 上下。代码按只数另乘的倍率不算在内。
+    "sfx_fall_small": 0.7, "sfx_fall_big": 0.8,
     "sfx_gear_clank": 0.6,  # 贴脸时峰值和横扫挥砍相当、整体响度低约 6 dB，比 1 档引擎声高约 1 dB；代码还会按距离乘 0.2–1
     "sfx_acid_sizzle": 0.5,  # 按响度算：成品 −18.2 LUFS，冷却声 −11.5 LUFS；0.5 时在游戏里比冷却声（0.4）低约 5 dB
     "sfx_ui_move": 0.4, "sfx_ui_confirm": 0.5,

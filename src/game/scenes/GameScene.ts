@@ -322,6 +322,8 @@ export class GameScene extends Phaser.Scene {
    * intro：开场骑士站起来、起跑（MAP.intro）
    */
   stage: MapNode | null = null;
+  /** 这一层的难度（MAP.difficulty）；null = 调试直接开局的老规矩 */
+  private floorDiff: { timeOffset: number; hpMul: number; bossHpMul: number } | null = null;
   private clearing: { t: number; rewarded: boolean } | null = null;
   private intro: { t: number; dashed: boolean; art: boolean } | null = null;
   /** 零档（零档射击改造）：现在的速度（降到 0 档后慢慢停）；按住 Shift 多久了、扫射了多久（-1 = 没在扫，真实秒）；子弹时间开着没 */
@@ -401,6 +403,7 @@ export class GameScene extends Phaser.Scene {
     this.book = new UpgradeBook();
     this.rng = new Rng(DEBUG.seed);
     this.director = new SpawnDirector();
+    this.floorDiff = null;
     this.grid = new SpatialGrid<Enemy>(WORLD.width, WORLD.height, WORLD.gridCell, MAX_ENEMY_R);
     this.enemies = [];
     this.active = [];
@@ -1409,8 +1412,13 @@ export class GameScene extends Phaser.Scene {
       this.cameras.main.fadeIn(300, 0, 0, 0);
       if (!this.music.start('music_main')) this.audio.playMusic('music_main');
     }
-    this.elapsed = node.kind === 'boss' ? node.t0 : Math.max(this.elapsed, node.t0);
-    if (node.kind === 'boss') this.bossSpawned = false;
+    // 每层从 0 计时，10:00 这一层的 BOSS 进场；刷怪时间线从这一层的 timeOffset 起
+    this.floorDiff = MAP.difficulty[Math.max(0, Math.min(MAP.difficulty.length - 1, node.floor - 1))];
+    this.elapsed = 0;
+    this.bossSpawned = false;
+    this.boss = null;
+    this.winning = false;
+    this.director = new SpawnDirector(this.floorDiff.timeOffset);
     // 开场：骑士躺着 → 站起来 → 起跑。这段时间不刷怪、不能操作
     this.controls.cancelHold();
     this.controls.enabled = false;
@@ -1426,7 +1434,7 @@ export class GameScene extends Phaser.Scene {
     }
     const floor = MAP.floors[Math.min(MAP.floors.length - 1, node.floor)];
     // 晚一点报：第一关时 HUD 刚建，事件发早了收不到
-    const title = node.kind === 'boss' ? floor.name : `${floor.name}${node.kind === 'elite' ? '  ·  ELITE' : ''}`;
+    const title = `${floor.name}${node.kind === 'elite' ? '  ·  ELITE' : ''}`;
     this.time.delayedCall(300, () => this.announce(title, floor.color, 40));
     this.sfxOr('sfx_knight_standup', 'sfx_gauge_unlock', { volume: 0.8 });
   }
@@ -1469,7 +1477,7 @@ export class GameScene extends Phaser.Scene {
     this.setBulletTime(false);
     this.chain = null;
     this.iframes = 99;
-    this.announce(this.stage?.kind === 'elite' ? 'ELITE CLEARED!' : 'AREA CLEARED!', COLORS.heat0, 48);
+    this.announce('FLOOR CLEARED!', COLORS.heat0, 48);
     this.sfxOr('sfx_stage_clear', 'sfx_levelup');
     const R = 1600;
     this.deathWave = { x: this.kx, y: this.ky, r: R, power: 0.7, ringDelay: 0 };
@@ -2014,7 +2022,7 @@ export class GameScene extends Phaser.Scene {
     e.elite = elite;
     e.active = true;
     e.r = (spec ? spec.radius : BOSS.radius) * scaleMul;
-    e.maxHp = e.hp = (spec ? spec.hp : BOSS.hp) * (elite ? ELITE.hpMul : 1);
+    e.maxHp = e.hp = (spec ? spec.hp * (this.floorDiff?.hpMul ?? 1) : BOSS.hp * (this.floorDiff?.bossHpMul ?? 1)) * (elite ? ELITE.hpMul : 1);
     e.speed = spec ? spec.speed : BOSS.speed;
     e.contact = spec ? spec.contactDamage : BOSS.contactDamage;
     e.energy = (spec ? spec.energy : 0) * (elite ? ELITE.energyMul : 1);
@@ -2355,6 +2363,11 @@ export class GameScene extends Phaser.Scene {
       this.feel.slowmo('bossDeath');
       this.flash(160, 255, 255, 255);
       this.audio.sfx('sfx_boss_down');
+      if (this.stage && !this.stage.last) {
+        // 这一层打赢了：清场、回地图进下一层
+        this.time.delayedCall(900, () => this.stageClear());
+        return;
+      }
       this.winning = true;
       this.time.delayedCall(900, () => this.endRun(true));
       return;
@@ -2955,7 +2968,7 @@ export class GameScene extends Phaser.Scene {
 
   private updateSpawning(dt: number): void {
     if (this.intro || this.clearing) return;
-    if (!this.bossSpawned && this.elapsed >= BOSS.appearAt && (!this.stage || this.stage.kind === 'boss')) {
+    if (!this.bossSpawned && this.elapsed >= (this.stage ? MAP.floorSec : BOSS.appearAt)) {
       this.bossSpawned = true;
       const g = this.gates[0];
       g.queue.unshift({ id: 'boss', elite: false });
@@ -2966,7 +2979,7 @@ export class GameScene extends Phaser.Scene {
     }
     if (!this.bossSpawned) {
       const queued = this.gates.reduce((n, g) => n + g.queue.length, 0);
-      const orders = this.director.update(this.elapsed, dt, this.active.length + queued, this.rng);
+      const orders = this.director.update(this.elapsed + (this.floorDiff?.timeOffset ?? 0), dt, this.active.length + queued, this.rng);
       for (const o of orders) {
         // 精英关：刷出来的怪有一部分变精英
         if (this.stage?.kind === 'elite' && this.rng.next() < MAP.elite.eliteRate) o.elite = true;

@@ -11,7 +11,12 @@ const IDS = Object.keys(ENEMIES) as EnemyId[];
 /** 按时间决定刷什么、刷多快。到 BOSS 时间由场景叫停。 */
 export class SpawnDirector {
   private acc = 0;
-  private nextElite = ELITE.everySec;
+  private nextElite: number;
+
+  /** startAt：时间线从第几秒起（后面的层从后期开始，精英也按这个时间往后排） */
+  constructor(startAt = 0) {
+    this.nextElite = startAt + ELITE.everySec;
+  }
 
   rate(t: number): number {
     return Math.min(SPAWN.maxRate, SPAWN.baseRate + SPAWN.perMinute * (t / 60));

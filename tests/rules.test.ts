@@ -1474,22 +1474,24 @@ describe('机械改造', () => {
 });
 
 describe('世界地图', () => {
-  it('村庄 → 每层每步左右两关 → BOSS；每步都能走到下一步任一关；时间线首尾相接', () => {
+  it('村庄 → 三层，每层左右两关（普通 / 精英最多一个），能走到下一层任一关；每关从 0 计时、打到 BOSS 死，最后一层打赢通关', () => {
     let k = 0;
     const rand = () => ((k = (k * 9301 + 49297) % 233280) / 233280);
-    const nodes = buildRunMap({ floors: [2, 2], stageSec: 120, eliteChance: 0.7, bossAt: 536 }, rand);
+    const nodes = buildRunMap({ floors: [1, 1, 1], eliteChance: 0.7 }, rand);
     expect(nodes[0].kind).toBe('start');
-    expect(nodes[nodes.length - 1].kind).toBe('boss');
-    expect(nodes.length).toBe(1 + 8 + 1);
+    expect(nodes.length).toBe(1 + 6);
     expect(nodes[0].next.length).toBe(2);
-    const steps = nodes.filter((n) => n.kind === 'fight' || n.kind === 'elite');
-    for (const n of steps) {
-      expect(n.t1! - n.t0).toBe(120);
-      expect(n.next.length).toBeGreaterThan(0);
+    for (let f = 1; f <= 3; f++) {
+      const row = nodes.filter((n) => n.floor === f);
+      expect(row.length).toBe(2);
+      expect(row.filter((n) => n.kind === 'elite').length).toBeLessThanOrEqual(1);
+      for (const n of row) {
+        expect(n.t0).toBe(0);
+        expect(n.t1).toBeNull();
+        expect(n.last).toBe(f === 3);
+        expect(n.next.length).toBe(f === 3 ? 0 : 2);
+      }
     }
-    expect(Math.max(...steps.map((n) => n.t1!))).toBe(480);
-    for (let s = 1; s <= 4; s++) expect(steps.filter((n) => n.step === s && n.kind === 'elite').length).toBeLessThanOrEqual(1);
-    expect(nodes[nodes.length - 1].t1).toBeNull();
   });
 });
 

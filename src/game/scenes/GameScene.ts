@@ -39,7 +39,7 @@ import { Controls } from '../controls';
 import { FeelDirector } from '../feel';
 import { settings } from '../settings';
 import { MusicEngine } from '../music';
-import { ENGINE, MUSIC_FADE, SLASH_SFX, VO, VO_PRIORITY, VO_RULES } from '../../data/audio';
+import { ENGINE, MUSIC_FADE, SFX_LIMIT, SLASH_SFX, VO, VO_PRIORITY, VO_RULES } from '../../data/audio';
 
 type MoveState = 'walk' | 'aim' | 'charge' | 'recover';
 
@@ -295,6 +295,9 @@ export class GameScene extends Phaser.Scene {
   /** 敌人倒下的动画；deathWave = 正在结算的爆炸中心（这一刻炸死的按离它的远近依次倒） */
   private deaths!: DeathFx;
   private deathWave: { x: number; y: number } | null = null;
+  /** 倒地声：攒着的只数、上一声的时刻（毫秒） */
+  private fallAcc = { small: 0, big: 0 };
+  private fallAt = -1e9;
   private underG!: Phaser.GameObjects.Graphics;
   private underLayer!: PixelLayer;
   private floorG!: Phaser.GameObjects.Graphics;
@@ -1505,9 +1508,18 @@ export class GameScene extends Phaser.Scene {
 
   /** 这一帧砸到地上的怪攒成一声倒地声：有大怪就放大的，倒得越多越响 */
   private playFallSfx(n: { small: number; big: number }): void {
+    // 攒着：音效出口对同一个声音有 SFX_LIMIT.retriggerMs 的重复保护，按帧放的话后一帧会被丢掉，
+    // 「倒得越多越响」就体现不出来（音频会话 2026-11-25 指出）。所以攒够这段时间再放一声，只数是这段时间里倒下的总数
+    this.fallAcc.small += n.small;
+    this.fallAcc.big += n.big;
+    const now = this.time.now;
+    if (this.fallAcc.small + this.fallAcc.big === 0 || now - this.fallAt < SFX_LIMIT.retriggerMs) return;
     const F = ENEMY_DEATH.sfx;
-    if (n.big > 0 && this.audio.has(F.big)) this.audio.sfx(F.big, { volume: Math.min(1.2, 0.7 + 0.1 * n.big) });
-    else if (n.small > 0 && this.audio.has(F.small)) this.audio.sfx(F.small, { volume: Math.min(1.2, 0.55 + 0.07 * n.small) });
+    const { small, big } = this.fallAcc;
+    if (big > 0 && this.audio.has(F.big)) this.audio.sfx(F.big, { volume: Math.min(1.2, 0.7 + 0.1 * big + 0.03 * small) });
+    else if (small > 0 && this.audio.has(F.small)) this.audio.sfx(F.small, { volume: Math.min(1.2, 0.55 + 0.07 * small) });
+    this.fallAcc = { small: 0, big: 0 };
+    this.fallAt = now;
   }
 
   // ———————————————————————————— 攻击 ————————————————————————————

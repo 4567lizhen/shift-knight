@@ -81,10 +81,15 @@ export const MODS = {
     /** ①停稳后按住 Shift 多久开火（从按下算）；最多扫多久；每秒几发；每发伤害按 4 档；射程；每发加多少热；每发把怪推多远 */
     chargeSec: 2.5,
     fireSec: 3,
-    shotsPerSec: 8,
+    /** 2026-11-25 Jacky：射速「再翻三倍」（原来 8）；每发画成 4 档那种粗的突刺光，热量按发数摊薄 */
+    shotsPerSec: 24,
     damageGear: 4,
     range: 260,
-    heatPerShot: 2.2,
+    heatPerShot: 0.75,
+    /** 一发光束多粗（屏幕像素） */
+    beamWidth: 22,
+    /** 扫完直接挂到几档冲出去（Jacky：「在射击完成之后，让人物直接加速到二档」） */
+    afterGear: 2,
     knockback: 120,
     /** ②火力倾斜：射程在 fireSec 秒内涨到 × maxRangeMul */
     maxRangeMul: 2,
@@ -107,12 +112,26 @@ export const MODS = {
      * 再找它身后 hopRange 以内（顺着冲的方向左右 hopConeDeg 以内）最近的一只，一跳 hopSec 秒，最多 maxHops 跳；
      * 每刀 hopDamage；砍完停 pauseSec，然后 360° 一圈大斩（半径 finisherR、伤害 finisherDamage）并把圈里的怪推开。全程无敌
      */
-    zoneRange: 210,
+    /** 2026-11-25 Jacky：「过热斩击的判定距离给的太远了，应该再缩近一点儿，不然玩家可以无限使用」：210 → 140、跳的距离 170 → 125、最多 14 → 8 跳 */
+    zoneRange: 140,
     zoneHalfDeg: 32,
-    hopRange: 170,
+    hopRange: 125,
     hopConeDeg: 70,
     hopSec: 0.1,
-    maxHops: 14,
+    maxHops: 8,
+    /**
+     * 冷却（Jacky：「每三秒只能使用一次。这个冷却的表现方式就体现在玩家面前的虚线上，虚线当做一个这个冷却 CD 的充能条，虚线充能满的时候会闪几下」）：
+     * 指示区那圈点线按冷却进度一格格亮起来，满了闪 readyBlinks 下（每下 blinkSec 秒）
+     */
+    cooldownSec: 3,
+    readyBlinks: 3,
+    blinkSec: 0.12,
+    /**
+     * 连锁过程里时停（Jacky：「在触发这个连斩的过程中，应该添加一些时停。并且让玩家在怪物的群中显得更加可见」）：
+     * 骑士以外的世界慢到 worldScale（几乎停住，被砍飞的也停在半空），画面压暗 dim，骑士画到最上层、不受光照压暗
+     */
+    worldScale: 0.04,
+    dim: 0.45,
     hopDamage: 60,
     pauseSec: 0.16,
     finisherR: 180,
@@ -275,12 +294,12 @@ export interface EnemySpec {
 }
 
 export const ENEMIES: Record<EnemyId, EnemySpec> = {
-  cog_rat: { hp: 8, speed: 130, radius: 14, contactDamage: 5, move: 'chase', energy: 1, appearAt: 0, weight: 10 },
+  cog_rat: { hp: 8, speed: 105, radius: 14, contactDamage: 5, move: 'chase', energy: 1, appearAt: 0, weight: 10 },
   // 自然哥布林（Jacky 2026-11-23 加的：没改造过的普通哥布林）。定位 Jacky 2026-11-23 定了：
   // 开局的弱哥布林，0:30 起；4:00 起逐渐被改造哥布林取代，6:00 后不再出现。具体数值和权重是假设，没试玩过。
-  goblin_wild: { hp: 16, speed: 90, radius: 20, contactDamage: 6, move: 'wobble', energy: 1, appearAt: 30, weight: 6, fadeFrom: 240, fadeTo: 360 },
-  rivet_goblin: { hp: 25, speed: 95, radius: 22, contactDamage: 8, move: 'wobble', energy: 2, appearAt: 60, weight: 6 },
-  steel_bat: { hp: 12, speed: 170, radius: 14, contactDamage: 6, move: 'orbit', energy: 1, appearAt: 150, weight: 5 },
+  goblin_wild: { hp: 16, speed: 72, radius: 20, contactDamage: 6, move: 'wobble', energy: 1, appearAt: 30, weight: 6, fadeFrom: 240, fadeTo: 360 },
+  rivet_goblin: { hp: 25, speed: 76, radius: 22, contactDamage: 8, move: 'wobble', energy: 2, appearAt: 60, weight: 6 },
+  steel_bat: { hp: 12, speed: 150, radius: 14, contactDamage: 6, move: 'orbit', energy: 1, appearAt: 150, weight: 5 },
   iron_boar: { hp: 70, speed: 80, radius: 32, contactDamage: 15, move: 'charger', energy: 5, appearAt: 240, weight: 2 },
   mortar_beetle: { hp: 90, speed: 50, radius: 32, contactDamage: 6, move: 'ranged', energy: 6, appearAt: 360, weight: 1.5 },
 };
@@ -356,9 +375,16 @@ export const BOSS = {
   chargeSec: 1.0,
 };
 
+/**
+ * 升到下一级要多少能量：first + step × (等级 − 1) + curve × (等级 − 1)²，一级比一级多、越往后多得越快。
+ * 2026-11-25 Jacky：「玩家的升级速度太快了，应该每一级需要比上一级更多的经验值」。原来是 5 + 4 × (等级 − 1)，地图模式实测
+ * （自动绕圈、2 档）去掉清场掉落后四关打完到 21 级；按每关捡到的能量 146 / 223 / 238 / 306 重定成这条曲线：
+ * 同样的打法约 5 / 8 / 9 / 11 级（再加精英关的奖励级），机械改造在第 3、6、9、12 级。真人杀得多会快一些。数是假设
+ */
 export const LEVELING = {
-  first: 5,
-  step: 4,
+  first: 12,
+  step: 8,
+  curve: 1.2,
 };
 
 /** 一局总长（秒），超过 BOSS 出现时间后由 BOSS 战决定结束 */

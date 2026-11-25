@@ -6,7 +6,8 @@ export class Progression {
   energy = 0;
 
   needed(level = this.level): number {
-    return LEVELING.first + LEVELING.step * (level - 1);
+    const k = level - 1;
+    return Math.round(LEVELING.first + LEVELING.step * k + LEVELING.curve * k * k);
   }
 
   get frac(): number {

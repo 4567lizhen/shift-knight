@@ -260,11 +260,22 @@ describe('geometry', () => {
 describe('Progression / Combo', () => {
   it('能量满了升级，溢出的保留，一次可以连升', () => {
     const p = new Progression();
-    expect(p.add(4)).toBe(0);
+    expect(p.add(p.needed() - 1)).toBe(0);
     expect(p.add(1)).toBe(1);
     expect(p.level).toBe(2);
-    expect(p.add(9 + 13)).toBe(2);
+    expect(p.add(p.needed(2) + p.needed(3))).toBe(2);
     expect(p.level).toBe(4);
+  });
+
+  it('每一级要的能量都比上一级多，而且多出来的越来越多', () => {
+    const p = new Progression();
+    let prevGap = 0;
+    for (let l = 2; l < 30; l++) {
+      const gap = p.needed(l) - p.needed(l - 1);
+      expect(gap).toBeGreaterThan(0);
+      expect(gap).toBeGreaterThanOrEqual(prevGap);
+      prevGap = gap;
+    }
   });
 
   it('连击窗口内累加，到里程碑报数，断了归零', () => {

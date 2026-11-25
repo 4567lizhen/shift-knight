@@ -31,7 +31,7 @@ export interface ArtEntry {
   core?: [number, number] | null;
   /**
    * 左下角档位表（hud_px_gauge）各零件摆在哪：美术像素，相对底图的左上角。
-   * cog 表后面的齿轮、arc 热量灯、digit 档位数字、gears 档位小灯的叠加图、lock 卡扣、steam 蒸汽 = 各自图片的左上角；
+   * cog 表后面的齿轮、arc 热量灯、digit 档位数字、gears 档位小灯的叠加图、lock 卡扣、steam 蒸汽、glow 外框烧红的叠加图 = 各自图片的左上角；
    * bars = 5 颗档位小灯里能亮的那块 [左, 上, 宽, 高]（代码按它画蓄力时往上涨的填充）；vent = 火从哪里往上窜（火的底边中点）
    */
   cog?: [number, number];
@@ -42,6 +42,7 @@ export interface ArtEntry {
   vent?: [number, number];
   lock?: [number, number];
   steam?: [number, number];
+  glow?: [number, number];
   /** 摆在哪（美术像素，左上角），主菜单分层背景用 */
   pos?: [number, number];
   /** 烟囱口（美术像素），主菜单分层背景用 */

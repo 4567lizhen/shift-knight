@@ -61,6 +61,9 @@ export class ShiftGauge {
   private sealImgs: Phaser.GameObjects.Image[] = [];
   private lockSpr: Phaser.GameObjects.Sprite | null = null;
   private steamSpr: Phaser.GameObjects.Sprite | null = null;
+  /** 外框烧红的叠加图：快过热时一闪一闪，过热锁死时常亮 */
+  private glowImg: Phaser.GameObjects.Image | null = null;
+  private steamOn = false;
   /** 火：画在齿轮上面、表盘下面 */
   private readonly gFire: Phaser.GameObjects.Graphics;
   /** 占位时的表盘；用图时只用来画蓄力的填充 */
@@ -108,6 +111,7 @@ export class ShiftGauge {
         for (let i = 0; i < G.gears; i++) this.sealImgs.push(img(`${G.id}_plugs`, ...at(a!.gears)).setFrame(i).setVisible(false));
       }
       this.g = scene.add.graphics();
+      if (has(`${G.id}_glow`)) this.glowImg = img(`${G.id}_glow`, ...at(a!.glow)).setVisible(false);
       if (has(`${G.id}_lock`)) this.lockSpr = scene.add.sprite(...at(a!.lock), `${G.id}_lock`).setOrigin(0, 0).setScale(s).setVisible(false);
       if (has(`${G.id}_steam`)) this.steamSpr = scene.add.sprite(...at(a!.steam), `${G.id}_steam`).setOrigin(0, 0).setScale(s).setVisible(false);
     } else {
@@ -142,12 +146,15 @@ export class ShiftGauge {
         const key = `${G.id}_lock:loop`;
         if (st.locked && this.scene.anims.exists(key)) this.lockSpr.play(key);
       }
-      if (this.steamSpr) {
-        this.steamSpr.setVisible(st.locked);
-        const key = `${G.id}_steam:loop`;
-        if (st.locked && this.scene.anims.exists(key)) this.steamSpr.play(key);
-        else this.steamSpr.anims.stop();
-      }
+    }
+    // 蒸汽：快过热和锁死时都喷
+    const steam = st.locked || st.warn;
+    if (this.steamSpr && steam !== this.steamOn) {
+      this.steamOn = steam;
+      this.steamSpr.setVisible(steam);
+      const key = `${G.id}_steam:loop`;
+      if (steam && this.scene.anims.exists(key)) this.steamSpr.play(key);
+      else this.steamSpr.anims.stop();
     }
     // ① 齿轮：跳几格换几帧，每格响一声
     const steps = this.cog.update(dt, st.gear, st.locked);
@@ -261,6 +268,8 @@ export class ShiftGauge {
     }
     if (this.gearsImg) this.gearsImg.setFrame(st.locked ? 0 : Math.max(0, Math.min(G.gears, st.gear)));
     for (let i = 0; i < this.sealImgs.length; i++) this.sealImgs[i].setVisible(i + 1 > st.maxGear);
+    // 外框烧红：快过热时跟着灯一起闪，锁死时常亮
+    this.glowImg?.setVisible(st.locked || flash);
   }
 
   /** 图还没到时的占位：一只圆表，全用整格的方块拼 */

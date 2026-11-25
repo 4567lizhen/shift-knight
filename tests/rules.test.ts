@@ -12,7 +12,7 @@ import { Rng } from '../src/rules/rng';
 import { TurnTracker } from '../src/rules/turning';
 import { slashFrameAt, slashRuns, slashTotalFrames, type SlashLook, type SlashSpec } from '../src/rules/slashRaster';
 import { Breakable, type BreakableSpec } from '../src/rules/breakables';
-import { arcFrame, digitFrame, gateDistance, knobTarget, litSegments, stepGate } from '../src/rules/gauge';
+import { arcFrame, chargeHeight, digitFrame, gearBars, litSegments } from '../src/rules/gauge';
 import { SkateTrail, type TrailLook } from '../src/rules/skateTrail';
 import { SpatialGrid } from '../src/rules/spatialGrid';
 import { SpawnDirector } from '../src/rules/spawn';
@@ -792,35 +792,33 @@ describe('档位 + 热量表', () => {
     expect(digitFrame(4, 11, { ...idle, locked: true, blink: true })).toBe(10);
   });
 
-  // H 槽：1 3 5 在上排，2 4 在下排，中间横槽 y = 10
-  const slots = [{ x: 0, y: 0 }, { x: 0, y: 20 }, { x: 12, y: 0 }, { x: 12, y: 20 }, { x: 24, y: 0 }];
-  const NY = 10;
-
-  it('球头只沿槽走：同一条竖槽直上直下，换竖槽要先回横槽', () => {
-    // 1 → 2：同一条竖槽
-    expect(stepGate(slots[0], slots[1], NY, 5)).toEqual({ x: 0, y: 5 });
-    expect(gateDistance(slots[0], slots[1], NY)).toBe(20);
-    // 2 → 3：上到横槽（10），横走 12，再上 10
-    expect(gateDistance(slots[1], slots[2], NY)).toBe(32);
-    let p = slots[1];
-    const seen: { x: number; y: number }[] = [];
-    for (let i = 0; i < 40 && (p.x !== slots[2].x || p.y !== slots[2].y); i++) {
-      p = stepGate(p, slots[2], NY, 3);
-      seen.push(p);
-      // 任何时刻要么在某条竖槽里，要么在横槽上
-      expect(p.y === NY || [0, 12, 24].includes(p.x)).toBe(true);
-    }
-    expect(p).toEqual(slots[2]);
-    expect(seen.length).toBe(Math.ceil(32 / 3));
+  it('档位格子：几档亮几格，最右边亮着的是当前档；没解锁的封死', () => {
+    const b = gearBars(5, 3, 4, 0, false);
+    expect(b.map((x) => x.state)).toEqual(['lit', 'lit', 'lit', 'off', 'sealed']);
+    expect(b.map((x) => x.current)).toEqual([false, false, true, false, false]);
+    expect(b.every((x) => x.charge === 0)).toBe(true);
   });
 
-  it('按住蓄力时球头往下一档顶过去一段；最高档没有下一档就不动', () => {
-    expect(knobTarget(slots, NY, 1, 0, 0.5)).toEqual(slots[0]);
-    // 1 → 2 全程 20，蓄满顶到一半
-    expect(knobTarget(slots, NY, 1, 1, 0.5)).toEqual({ x: 0, y: 10 });
-    expect(knobTarget(slots, NY, 1, 0.5, 0.5)).toEqual({ x: 0, y: 5 });
-    // 2 → 3 全程 32，蓄满顶到 16：上 10、横 6
-    expect(knobTarget(slots, NY, 2, 1, 0.5)).toEqual({ x: 6, y: 10 });
-    expect(knobTarget(slots, NY, 5, 1, 0.5)).toEqual(slots[4]);
+  it('按住蓄力：只有下一档那一格在涨；最高档、封死的档位、锁档时都不涨', () => {
+    expect(gearBars(5, 2, 5, 0.6, false).map((x) => x.charge)).toEqual([0, 0, 0.6, 0, 0]);
+    // 已经是解锁范围里的最高档：下一格是封死的，不涨
+    expect(gearBars(5, 4, 4, 0.6, false).map((x) => x.charge)).toEqual([0, 0, 0, 0, 0]);
+    // 过热锁档：全灭，也不蓄力；封死的还是封死
+    const locked = gearBars(5, 1, 4, 0.6, true);
+    expect(locked.map((x) => x.state)).toEqual(['off', 'off', 'off', 'off', 'sealed']);
+    expect(locked.every((x) => x.charge === 0)).toBe(true);
+  });
+
+  it('蓄力的填充：一按就至少 1 像素，蓄满正好填满，中间只涨不跌', () => {
+    expect(chargeHeight(0, 18)).toBe(0);
+    expect(chargeHeight(0.001, 18)).toBe(1);
+    expect(chargeHeight(0.5, 18)).toBe(9);
+    expect(chargeHeight(1, 18)).toBe(18);
+    let prev = 0;
+    for (let c = 0; c <= 1.0001; c += 0.02) {
+      const h = chargeHeight(Math.min(1, c), 18);
+      expect(h).toBeGreaterThanOrEqual(prev);
+      prev = h;
+    }
   });
 });

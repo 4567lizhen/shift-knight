@@ -1,17 +1,12 @@
 /**
- * 左下角「档位 + 热量」表的规则（2026-11-25 Jacky：「做一个热力条和档位的 UI……参考真实档位……把这个热力值和档位融合起来，
- * 也是要像素画风，要直观炫酷」）。这里只算「现在该显示哪一帧、球头在哪」，不依赖 Phaser：
+ * 左下角「档位 + 热量」表的规则（2026-11-25 Jacky：「做一个热力条和档位的 UI……把这个热力值和档位融合起来，也是要像素画风，要直观炫酷」）。
+ * 第一版把档位画成汽车的 H 型换挡槽，被否了：「档位做的不直接。我想要的是那种，就是一条直线代表你的档位，或者说是一个单纯的数字代表档位，
+ * 就不要用这种车的这种档位……一点也不直观」。所以现在档位只有两样：一个大数字，和一排直线排开的格子（几档亮几格）。
+ * 这里只算「现在该显示哪一帧、每一格什么状态」，不依赖 Phaser：
  * - 热量弧：一圈分段灯，热量每涨一段亮一颗；快过热时亮着的灯在正常色和白色之间闪；
- * - 档位滚筒：换挡的一瞬间先显示「滚到一半」的那一帧，再落到新数字；过热锁档时显示锁死；
- * - 球头：在 H 型槽里走，只能沿槽走（先竖着回到中间的横槽，再横着走，再竖着进新档位的槽）。
- *   按住 Shift 蓄力时，球头先往下一档的方向顶过去一段，蓄满才真正进槽。
- * 单位：美术像素。
+ * - 档位数字：换挡的一瞬间先显示「滚到一半」的那一帧，再落到新数字；过热锁档时显示锁死；
+ * - 档位格子：当前是几档就从左亮几格；按住 Shift 蓄力时下一格从下往上涨；还没解锁的档位是封死的；过热锁档时全灭。
  */
-
-export interface Pt {
-  x: number;
-  y: number;
-}
 
 /** 热量 0–1 → 亮几颗灯（0 = 全灭；只要有一点热量就亮第一颗；满了才亮最后一颗） */
 export function litSegments(heatFrac: number, segments: number): number {
@@ -29,7 +24,7 @@ export function arcFrame(heatFrac: number, segments: number, flash: boolean): nu
 }
 
 /**
- * 档位滚筒该用第几帧。帧的顺序：1、1→2、2、2→3、3、3→4、4、4→5、5、锁死、锁死（闪）。
+ * 档位数字该用第几帧。帧的顺序：1、1→2、2、2→3、3、3→4、4、4→5、5、锁死、锁死（闪）。
  * rolling：刚换挡、还在滚的那一小会儿；from 是换之前的档位。
  */
 export function digitFrame(gear: number, maxFrames: number, opts: { locked: boolean; blink: boolean; rolling: boolean; from: number }): number {
@@ -44,39 +39,33 @@ export function digitFrame(gear: number, maxFrames: number, opts: { locked: bool
   return (g - 1) * 2;
 }
 
-/** 球头从 p 沿 H 槽往 target 走最多 maxStep，返回新位置。neutralY 是中间横槽的 y */
-export function stepGate(p: Pt, target: Pt, neutralY: number, maxStep: number): Pt {
-  let { x, y } = p;
-  let left = maxStep;
-  const move = (cur: number, to: number): number => {
-    const d = to - cur;
-    const s = Math.min(Math.abs(d), left);
-    left -= s;
-    return cur + Math.sign(d) * s;
-  };
-  if (x !== target.x) {
-    // 不在同一条竖槽里：先回横槽，再横着走
-    if (y !== neutralY) y = move(y, neutralY);
-    if (left > 0 && y === neutralY) x = move(x, target.x);
-  }
-  if (left > 0 && x === target.x) y = move(y, target.y);
-  return { x, y };
-}
-
-/** 沿 H 槽从 a 到 b 的路有多长 */
-export function gateDistance(a: Pt, b: Pt, neutralY: number): number {
-  if (a.x === b.x) return Math.abs(a.y - b.y);
-  return Math.abs(a.y - neutralY) + Math.abs(a.x - b.x) + Math.abs(b.y - neutralY);
+/** 一格档位的状态 */
+export interface GearBar {
+  /** lit 亮着；off 没到这一档；sealed 这一档还没解锁 */
+  state: 'lit' | 'off' | 'sealed';
+  /** 是不是当前档位那一格（最右边亮着的） */
+  current: boolean;
+  /** 正在蓄力往这一档升：涨了几成（0–1）；别的格子是 0 */
+  charge: number;
 }
 
 /**
- * 球头现在该往哪走：平时是当前档位的槽；按住 Shift 蓄力时，是「往下一档走了 hold × reach 这么远」的那个点
- * （reach = 0.5 就是蓄满时顶到半路，换挡成功那一下再滑完后半程）。
+ * 一排档位格子各是什么状态。count 一共几格；gear 当前档位（1 起）；maxGear 解锁到几档；
+ * hold 按住 Shift 蓄力的进度 0–1；locked 过热锁档中（全灭，也不蓄力）。
  */
-export function knobTarget(slots: readonly Pt[], neutralY: number, gear: number, hold: number, reach: number): Pt {
-  const cur = slots[Math.max(0, Math.min(slots.length - 1, gear - 1))];
-  const next = slots[gear];
-  if (!next || hold <= 0) return cur;
-  const total = gateDistance(cur, next, neutralY);
-  return stepGate(cur, next, neutralY, total * Math.min(1, hold) * reach);
+export function gearBars(count: number, gear: number, maxGear: number, hold: number, locked: boolean): GearBar[] {
+  const out: GearBar[] = [];
+  for (let i = 1; i <= count; i++) {
+    if (i > maxGear) out.push({ state: 'sealed', current: false, charge: 0 });
+    else if (locked) out.push({ state: 'off', current: false, charge: 0 });
+    else if (i <= gear) out.push({ state: 'lit', current: i === gear, charge: 0 });
+    else out.push({ state: 'off', current: false, charge: i === gear + 1 ? Math.max(0, Math.min(1, hold)) : 0 });
+  }
+  return out;
+}
+
+/** 蓄力的填充涨到多高（整数个美术像素）：一开始按就至少有 1 像素，蓄满正好填满 */
+export function chargeHeight(charge: number, fullPx: number): number {
+  if (charge <= 0) return 0;
+  return Math.max(1, Math.min(fullPx, Math.round(charge * fullPx)));
 }

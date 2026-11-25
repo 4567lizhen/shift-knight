@@ -31,12 +31,13 @@ export interface ArtEntry {
   core?: [number, number] | null;
   /**
    * 左下角档位表（hud_px_gauge）各零件摆在哪：美术像素，相对底板图片的左上角。
-   * arc 热量弧、digit 档位数字、lock 卡扣、steam 蒸汽 = 各自图片的左上角；slots = 1–5 档球头的中心；neutralY = H 槽中间横槽的 y
+   * arc 热量弧、digit 档位数字、gears 档位格子的叠加图、lock 卡扣、steam 蒸汽 = 各自图片的左上角；
+   * bars = 5 个档位格子里能亮的那块 [左, 上, 宽, 高]（代码按它画蓄力时往上涨的填充）
    */
   arc?: [number, number];
   digit?: [number, number];
-  slots?: [number, number][];
-  neutralY?: number;
+  gears?: [number, number];
+  bars?: [number, number, number, number][];
   lock?: [number, number];
   steam?: [number, number];
   /** 摆在哪（美术像素，左上角），主菜单分层背景用 */

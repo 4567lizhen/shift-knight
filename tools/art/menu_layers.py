@@ -115,6 +115,16 @@ GEARS = {
     'small': {'hi': (680.81, 350.19), 'R': 14.5, 'dir': -1},
 }
 ACID_FRAMES = 12
+FIRE_FRAMES = 8
+# 着火的窗（美术像素：窗洞框 x, y, 宽, 高, 火苗最高, 熏黑最高）。前 7 扇原来就亮着，后 9 扇是新点着的。
+FIRE_WINDOWS = [
+    (302, 57, 11, 11, 6, 9), (304, 127, 9, 10, 5, 8), (266, 161, 14, 11, 6, 9), (368, 163, 14, 10, 5, 7),
+    (230, 115, 8, 7, 5, 7), (300, 41, 13, 6, 4, 5), (279, 92, 15, 13, 5, 6),
+    (316, 131, 6, 8, 4, 6), (252, 116, 3, 7, 4, 6), (328, 138, 3, 4, 3, 5), (333, 139, 3, 4, 3, 5),
+    (319, 67, 3, 6, 3, 5), (351, 72, 3, 6, 3, 5), (353, 109, 3, 5, 3, 5), (234, 171, 4, 8, 4, 6), (294, 63, 6, 4, 3, 5),
+]
+# 火的颜色（亮 → 暗）：近白黄、黄、橙黄、橙、橙红、红、暗红
+FIRE_RAMP = np.array([(255, 242, 196), (255, 214, 110), (255, 178, 56), (255, 128, 40), (232, 74, 28), (160, 42, 22), (92, 28, 20)], np.uint8)
 # 塔上和远处工厂的烟囱口（美术像素，烟从这里冒）
 CHIMNEYS = [(285, 59), (339, 49), (352, 57), (232, 92), (203, 133), (365, 135), (402, 165)]
 # 远处工厂那股烟是深棕色、自成一团（从烟囱口往右上冒），按这个多边形整团算烟柱（不用方框：方框会切到上面的黑烟）
@@ -352,6 +362,92 @@ def plume_frames(d, plume, n):
     return frames
 
 
+def fire_frames(d, scene, light, warm, n):
+    """窗户冒火（逐帧画，n 帧一圈、首尾接得上）：
+    - 窗洞：原来亮的 / 偏暖的像素换成火光（下亮上暗、一明一暗），暗的窗框窗棂留着；
+    - 火舌：每扇窗 1–3 条，下宽上尖，高度按两个正弦叠起来变，整条左右摆、尖上抖；
+    - 火光映墙：窗口一圈的墙按火的明暗往暖色提一点（上面多一点）；
+    - 熏黑：窗口上方几道竖的黑条（静态），压在火光上才看得出；
+    - 火星：每扇窗一颗，往上飘 1 格 / 帧。"""
+    rng = np.random.default_rng(5)
+    frames = [np.zeros((H, W, 4), np.uint8) for _ in range(n)]
+    pal = np.unique(d.reshape(-1, 3), axis=0)
+    L = lum(d)
+    yy, xx = np.mgrid[0:H, 0:W]
+    for (x, y, w, h, hf, hs) in FIRE_WINDOWS:
+        rect = np.zeros((H, W), bool)
+        rect[y:y + h, x:x + w] = True
+        inner = rect & (light | (warm & (L > 40)))
+        if inner.sum() < 3:
+            inner = rect & warm
+        if inner.sum() < 3:
+            inner = rect.copy()
+        # 火光映墙的范围：窗框外 4 格以内的墙（上面伸到火苗顶上）
+        dx_ = np.maximum(np.maximum(x - xx, xx - (x + w - 1)), 0)
+        dy_ = np.where(yy < y, (y - yy) / (1.0 + hf / 4.0), np.maximum(yy - (y + h - 1), 0) * 2.2)   # 往上照得远，窗下只一点
+        dist = np.hypot(dx_, dy_)
+        glow_m = (dist > 0) & (dist <= 4) & scene & ~inner
+        gI = 1 - dist / 4.5
+        # 熏黑条（静态）：窗宽里挑 2–3 列，往上 hs 格左右，越往上越淡、偶尔断
+        soot = np.zeros((H, W), bool)
+        ncol = 2 if w <= 5 else 3
+        for c in rng.choice(np.arange(x, x + w), size=min(ncol, w), replace=False):
+            hc = int(round(hs * (0.7 + 0.5 * rng.random())))
+            for k in range(hc):
+                yk = y - 1 - k
+                if 0 <= yk < H and scene[yk, c] and not (k > 2 and rng.random() < 0.18):
+                    soot[yk, c] = True
+                    if k < hc // 2 and c + 1 < W and rng.random() < 0.5 and scene[yk, c + 1]:
+                        soot[yk, c + 1] = True
+        soot_col = nearest((d[soot].astype(np.float32) * 0.3), pal)
+        ys_i, xs_i = np.where(inner)
+        ph = rng.random(len(ys_i)) * 2 * np.pi
+        lvl = (ys_i - y) / max(h - 1, 1)
+        nt = max(1, int(round(w / 4.0)))
+        centers = np.linspace(x + w / (2 * nt) - 0.5, x + w - w / (2 * nt) - 0.5, nt)
+        half0 = max(1.0, w / (2.0 * nt) - 0.3)
+        phi = rng.random(nt) * 2 * np.pi
+        psi = rng.random(nt) * 2 * np.pi
+        sway = rng.random() * 2 * np.pi
+        flick = rng.random() * 2 * np.pi
+        ember_c = x + int(rng.integers(0, w))
+        ember_o = int(rng.integers(0, n))
+        gy_, gx_ = np.where(glow_m)
+        base_g = d[gy_, gx_].astype(np.float32)
+        for t in range(n):
+            f = frames[t]
+            a = 2 * np.pi * t / n
+            g = 0.75 + 0.25 * np.sin(a + flick)
+            col = base_g + np.array([120, 52, 12], np.float32)[None] * (gI[gy_, gx_] * g)[:, None]
+            f[gy_, gx_, :3] = nearest(np.clip(col, 0, 255), pal)
+            f[gy_, gx_, 3] = 255
+            f[soot, :3] = soot_col
+            f[soot, 3] = 255
+            idx = np.clip(np.round(3.0 - 2.0 * lvl - 0.9 * np.sin(a + ph)), 0, 5).astype(int)
+            f[ys_i, xs_i, :3] = FIRE_RAMP[idx]
+            f[ys_i, xs_i, 3] = 255
+            lean = 0.3 * np.sin(a + sway)
+            for j in range(nt):
+                hj = hf * (0.62 + 0.26 * np.sin(a + phi[j]) + 0.12 * np.sin(2 * a + psi[j]))
+                hk = max(1, int(round(hj)))
+                for k in range(1, hk + 1):
+                    fr = k / hk
+                    half = half0 * (1 - (k - 1) / hk) ** 0.8
+                    xc = centers[j] + lean * k + 0.5 * np.sin(2 * a + phi[j] + 0.9 * k) * fr
+                    ci = 1 if fr <= 0.3 else 2 if fr <= 0.55 else 3 if fr <= 0.8 else 4 if k < hk else 5
+                    for xp in range(int(np.floor(xc - half + 0.5)), int(np.floor(xc + half + 0.5)) + 1):
+                        yp = y - k
+                        if 0 <= yp < H and 0 <= xp < W:
+                            f[yp, xp, :3] = FIRE_RAMP[ci]
+                            f[yp, xp, 3] = 255
+            k = (t + ember_o) % n
+            ey = y - hf - 1 - k
+            if 0 <= ey < H:
+                f[ey, ember_c, :3] = FIRE_RAMP[2] if k < n - 2 else FIRE_RAMP[5]
+                f[ey, ember_c, 3] = 255
+    return frames
+
+
 def acid_frames(d, acid, n):
     """毒液往下流：每一列里连着的一段绿液，颜色整体往下滚（滚完一圈正好 n 帧，所以首尾接得上）；短于 4 格的不动。"""
     base = np.zeros((H, W, 4), np.uint8)
@@ -415,6 +511,7 @@ def cmd_split():
     zone = np.zeros((H, W), bool)
     zone[0:215, 180:420] = True
     light = zone & scene & (r >= 200) & (g >= 80) & (b <= 0.6 * r)
+    warm = zone & scene & (r >= 120) & (r > g * 1.3) & (r > b * 1.8)
     n, lab, st, _ = cv2.connectedComponentsWithStats(dil(light, 1).astype(np.uint8), connectivity=8)
     order = np.random.default_rng(7).permutation(np.arange(1, n))
     batches = [np.zeros((H, W), bool) for _ in range(3)]
@@ -555,6 +652,13 @@ def cmd_split():
     pal_sky = np.unique(np.vstack([d[sky], d[smoke]]), axis=0)
     sk[deep] = nearest(col[deep], pal_sky)
 
+    # ── 窗户冒火（2026-11-25 Jacky：工厂窗户冒出更多火焰的痕迹）
+    fire = fire_frames(d, scene, light, warm, FIRE_FRAMES)
+    fire_any = np.zeros((H, W), bool)
+    for f in fire:
+        fire_any |= f[..., 3] > 0
+    Image.fromarray((fire_any * 255).astype(np.uint8)).save(MASKS / 'changed.png')   # 核对用：只有火的范围和 menu_bg 不同
+
     # ── 写文件
     LAYERS.mkdir(parents=True, exist_ok=True)
     for p in LAYERS.glob('*.png'):
@@ -623,6 +727,15 @@ def cmd_split():
                 'origin': [0, 0], 'pixelArt': True, 'status': 'sample', 'pos': [int(ax0), int(ay0)],
                 'note': f'主菜单第 9 层：从塔上淌下来的绿液，{ax1 - ax0}×{ay1 - ay0}，{ACID_FRAMES} 帧往下流（每道竖着的液流颜色往下滚，'
                         f'{ACID_FRAMES} 帧滚完一圈，首尾接得上；地上横着的几摊不动）。左上 ({ax0}, {ay0})。第 0 帧和原图一样。'})
+    fx0, fy0, fx1, fy1 = bbox(fire_any)
+    sheet = np.concatenate([f[fy0:fy1, fx0:fx1] for f in fire], axis=1)
+    Image.fromarray(sheet).save(LAYERS / 'menu_fire.png')
+    ent.append({'id': 'menu_fire', 'type': 'spritesheet', 'path': 'art/menu/layers/menu_fire.png', 'frameWidth': int(fx1 - fx0),
+                'frameHeight': int(fy1 - fy0), 'frames': FIRE_FRAMES, 'fps': 8, 'loop': True, 'displayHeight': int(2 * (fy1 - fy0)),
+                'origin': [0, 0], 'pixelArt': True, 'status': 'sample', 'pos': [int(fx0), int(fy0)],
+                'note': f'主菜单：塔窗冒火，{fx1 - fx0}×{fy1 - fy0}，{FIRE_FRAMES} 帧一圈（首尾接得上）。{len(FIRE_WINDOWS)} 扇窗'
+                        '（7 扇原来亮着 + 9 扇新点着）：窗洞里火光明暗、火舌从窗上沿往上舔、火光映墙、窗口上方熏黑（静态）、一颗火星往上飘。'
+                        f'左上 ({fx0}, {fy0})。叠在窗灯上面（盖住着火窗的窗灯，窗灯明灭不冲突）、毒液下面。建议 8 fps。'})
     EX.upsert(ent)
     print('层：', ', '.join(e['id'] for e in ent))
     print('云', len(clouds), '朵；灯', [int(m.sum()) for m in batches], '；毒液', int(acid.sum()), '；石檐', int(front.sum()))
@@ -728,7 +841,7 @@ def compose(frame=0):
     m = json.loads(EX.MANIFEST.read_text(encoding='utf-8'))
     A = {a['id']: a for a in m['assets'] if a['id'].startswith('menu_') and a['path'].startswith('art/menu/layers/')}
     order = ['menu_sky'] + sorted(k for k in A if k.startswith('menu_cloud_')) + ['menu_dark', 'menu_plumes', 'menu_scene',
-             'menu_gear_big', 'menu_gear_small', 'menu_front', 'menu_lights_a', 'menu_lights_b', 'menu_lights_c', 'menu_acid']
+             'menu_gear_big', 'menu_gear_small', 'menu_front', 'menu_lights_a', 'menu_lights_b', 'menu_lights_c', 'menu_fire', 'menu_acid']
     canvas = Image.new('RGBA', (W, H), (0, 0, 0, 255))
     for k in order:
         if k not in A:
@@ -747,11 +860,14 @@ def compose(frame=0):
 
 
 def verify():
+    """第 0 帧叠回去：除了火（masks/changed.png），和 menu_bg 逐像素一致。"""
     d = np.asarray(Image.open(OUT / 'menu_bg.png').convert('RGB'))
     c = compose(0)
     diff = (c != d).any(-1)
-    print('叠回去和 menu_bg 不同的像素：', int(diff.sum()))
-    return int(diff.sum())
+    ch = np.asarray(Image.open(MASKS / 'changed.png')) > 127 if (MASKS / 'changed.png').exists() else np.zeros((H, W), bool)
+    out = int((diff & ~ch).sum())
+    print('叠回去和 menu_bg 不同的像素：', int(diff.sum()), '；其中不在火的范围里的：', out)
+    return out
 
 
 if __name__ == '__main__':

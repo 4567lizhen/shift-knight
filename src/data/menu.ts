@@ -108,6 +108,11 @@ export const MENU_BACKDROP = {
     offSec: [0.08, 0.5] as [number, number],
     doubleChance: 0.3,
   },
+  /**
+   * 窗户冒火（2026-11-25 Jacky：「让那个工厂的窗户中冒出更多火焰的痕迹……像这种像素上的改动要做」）：
+   * 美术逐帧画的 8 帧循环，16 扇窗，火舌从窗上沿往上舔。叠在窗灯上面、毒液下面。没有这张图就不画
+   */
+  fire: 'menu_fire',
   acid: 'menu_acid',
   logo: 'menu_logo',
 } as const;

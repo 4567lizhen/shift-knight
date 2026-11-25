@@ -69,6 +69,7 @@ export class MenuBackdrop {
     for (const id of B.gears) play(id, -15, B.gearsTurn);
     place(B.front, -14);
     for (const id of B.lights.ids) this.lights.push({ img: place(id, -13), until: 0, on: true, pending: 0 });
+    if (scene.textures.exists(B.fire)) play(B.fire, -12.5);
     play(B.acid, -12);
     place(B.logo, -11);
 

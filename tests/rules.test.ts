@@ -117,7 +117,8 @@ describe('Drivetrain：热量只看档位', () => {
   it('85% 热量时发出警报，过热后关掉警报', () => {
     const d = make();
     d.shiftUp(); d.shiftUp(); d.shiftUp();
-    const events = run(d, 6);
+    // 挂 4 档跑到过热再多一点（时长按数据算，升温速度改了也不用改测试）
+    const events = run(d, HEAT.max / GEARS[3].heatPerSec + 1);
     const warns = events.filter((e) => e.type === 'warn');
     expect(warns[0]).toEqual({ type: 'warn', on: true });
     expect(warns[warns.length - 1]).toEqual({ type: 'warn', on: false });

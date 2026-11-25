@@ -12,7 +12,7 @@ import { Rng } from '../src/rules/rng';
 import { TurnTracker } from '../src/rules/turning';
 import { slashFrameAt, slashRuns, slashTotalFrames, type SlashLook, type SlashSpec } from '../src/rules/slashRaster';
 import { Breakable, type BreakableSpec } from '../src/rules/breakables';
-import { corpseAlpha, deathDelay, launchAt, launchFor, slideAt } from '../src/rules/deaths';
+import { corpseAlpha, deathDelay, launchAt, launchFor, shoveAt, shoveFor, slideAt } from '../src/rules/deaths';
 import { craterGlowRuns, craterRuns, dustRuns, groundingRuns } from '../src/rules/groundMarks';
 import { DARK_TONE, blastRuns, emberPoints, emberRuns, frameAt, groundFireRuns, ringRuns, scorchRuns, totalHold, type BlastLook, type RingLook } from '../src/rules/burstRaster';
 import { CogTicker, Morph, arcFrame, chargeHeight, digitFrame, gearBars, heatLevel, litSegments } from '../src/rules/gauge';
@@ -1265,5 +1265,31 @@ describe('落地扬尘', () => {
   it('最后一帧被吃掉大半（散开），色阶不超出色板', () => {
     expect(px(dustRuns(14, 0, 5, 2, look))).toBeLessThan(px(dustRuns(14, 0, 5, 1, look)));
     for (let f = 0; f < 3; f++) for (const r of dustRuns(14, 0.7, 5, f, look)) expect(r.tone).toBeLessThan(3);
+  });
+});
+
+describe('冲击波推开没炸死的', () => {
+  const look = { dist: [190, 70] as [number, number], hop: [22, 8] as [number, number], sec: [0.38, 0.26] as [number, number], stunSec: 0.35, eliteMul: 0.45 };
+
+  it('离爆心越近推得越远；精英推得近；导弹冲刺推得远', () => {
+    const near = shoveFor(0.1, 1, false, look);
+    const far = shoveFor(0.9, 1, false, look);
+    expect(near.dist).toBeGreaterThan(far.dist);
+    expect(near.hop).toBeGreaterThan(far.hop);
+    expect(shoveFor(0.5, 1, true, look).dist).toBeLessThan(shoveFor(0.5, 1, false, look).dist);
+    expect(shoveFor(0.5, 1.3, false, look).dist).toBeGreaterThan(shoveFor(0.5, 1, false, look).dist);
+    expect(shoveFor(2, 1, false, look).dist).toBeCloseTo(70);
+  });
+
+  it('先快后慢滑到底、中间跳起来；滑停后愣一会儿，最后结束', () => {
+    const s = shoveFor(0, 1, false, look);
+    const a = shoveAt(s.sec * 0.25, s);
+    const b = shoveAt(s.sec * 0.5, s);
+    expect(a.d).toBeGreaterThan(s.dist * 0.5);
+    expect(b.d).toBeGreaterThan(a.d);
+    expect(b.h).toBeCloseTo(s.hop);
+    expect(shoveAt(0, s)).toMatchObject({ d: 0, h: 0, stunned: false, done: false });
+    expect(shoveAt(s.sec + 0.1, s)).toMatchObject({ d: s.dist, h: 0, stunned: true, done: false });
+    expect(shoveAt(s.sec + s.stun, s)).toMatchObject({ d: s.dist, done: true });
   });
 });

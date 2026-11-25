@@ -87,12 +87,25 @@ export const MISSILE = {
   damageMul: 1.6,
 };
 
+/**
+ * 爆炸冲击波把没炸死的怪推开（过热、导弹冲刺、油桶；2026-11-25 Jacky：「未被爆炸击杀的敌人也应该会被击退」）。
+ * 原来是给一个 420 / 380 的击退速度，按指数衰减，总共推 50 像素左右，还被怪自己往回走抵掉大半，精英只有三成，几乎看不出来。
+ * 现在背离爆心贴地滑一段（离爆心最近 / 在爆炸半径边上，屏幕像素）、小跳一下，滑停后愣 stunSec 秒不走不打；
+ * 跟死了的一样等冲击波推到才动（ENEMY_DEATH.timing）。力度倍数和掀飞共用（导弹冲刺 ENEMY_DEATH.missilePower、油桶 barrelPower）。BOSS 不推。数都是假设
+ */
+export const SHOVE = {
+  dist: [190, 70] as [number, number],
+  hop: [22, 8] as [number, number],
+  sec: [0.38, 0.26] as [number, number],
+  stunSec: 0.35,
+  eliteMul: 0.45,
+};
+
 export const OVERHEAT = {
   radius: 230,
   damagePerGear: 30,
   /** 自伤 = 最大生命 × 这个比例 */
   selfDamageFrac: 0.2,
-  knockback: 420,
   burnSec: 3,
   burnDps: 20,
   burnRadiusFrac: 0.6,
@@ -123,7 +136,7 @@ export const BREAK = {
    * 油桶、铁罐爆炸：只伤怪、不伤骑士（骑士靠近会自动砍它，伤到自己就成了陷阱；假设）。
    * 会把范围内别的物件也炸一下（油桶连着炸）。烧一小片地，烧怪不烧骑士。
    */
-  explosion: { radius: 130, damage: 45, knockback: 380, burnSec: 2.5, burnDps: 12, burnRadiusFrac: 0.55, chainDelaySec: 0.12, lightSec: 0.35 },
+  explosion: { radius: 130, damage: 45, burnSec: 2.5, burnDps: 12, burnRadiusFrac: 0.55, chainDelaySec: 0.12, lightSec: 0.35 },
 };
 
 export const PLAYER = {

@@ -6,6 +6,7 @@
  * - 尸体留多久、怎么一步步消失（不是平滑淡出）；
  * - 被爆炸炸死的不是原地倒，而是被冲击波掀飞（2026-11-25 Jacky：「被过热爆炸或者是火箭冲刺这样爆炸影响的敌人，应该实体受到冲击波的影响，
  *   向爆炸源的反方向飞出去」；刀和枪杀的照旧原地倒）：离爆心越近飞得越远、越高，画面上是一条抛物线，落地停住。
+ * - 没炸死的也被冲击波推开（2026-11-25 Jacky：「未被爆炸击杀的敌人也应该会被击退」）：背离爆心贴地滑出去、小跳一下，停住后愣一会儿才接着走。
  */
 
 export interface DeathTiming {
@@ -75,4 +76,41 @@ export function launchAt(t: number, l: Launch): { d: number; h: number; landed: 
   if (t >= l.sec) return { d: l.dist, h: 0, landed: true };
   const k = Math.max(0, t / l.sec);
   return { d: l.dist * (1 - (1 - k) * (1 - k)), h: l.height * 4 * k * (1 - k), landed: false };
+}
+
+export interface ShoveLook {
+  /** 离爆心最近（0）、最远（爆炸半径处）各被推多远、跳多高（屏幕像素）、滑多久（秒） */
+  dist: [number, number];
+  hop: [number, number];
+  sec: [number, number];
+  /** 滑停以后愣多久（不走、不打）；精英重，距离和高度乘 eliteMul */
+  stunSec: number;
+  eliteMul: number;
+}
+
+export interface Shove {
+  dist: number;
+  hop: number;
+  sec: number;
+  stun: number;
+}
+
+/** 没炸死的被推多远：near = 离爆心的距离 / 爆炸半径（0–1），power = 这次爆炸的力度倍数 */
+export function shoveFor(near: number, power: number, elite: boolean, look: ShoveLook): Shove {
+  const k = Math.max(0, Math.min(1, near));
+  const m = power * (elite ? look.eliteMul : 1);
+  return {
+    dist: (look.dist[0] + (look.dist[1] - look.dist[0]) * k) * m,
+    hop: (look.hop[0] + (look.hop[1] - look.hop[0]) * k) * m,
+    sec: look.sec[0] + (look.sec[1] - look.sec[0]) * k,
+    stun: look.stunSec,
+  };
+}
+
+/** 被推了 t 秒：滑了多远（先快后慢）、离地多高（一个小抛物线）、是不是还愣着、是不是全结束了 */
+export function shoveAt(t: number, s: Shove): { d: number; h: number; stunned: boolean; done: boolean } {
+  if (t >= s.sec + s.stun) return { d: s.dist, h: 0, stunned: false, done: true };
+  if (t >= s.sec) return { d: s.dist, h: 0, stunned: true, done: false };
+  const k = Math.max(0, t / s.sec);
+  return { d: s.dist * (1 - (1 - k) * (1 - k) * (1 - k)), h: s.hop * 4 * k * (1 - k), stunned: false, done: false };
 }

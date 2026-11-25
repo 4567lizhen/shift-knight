@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import {
   BREAK, MISSILE,
-  ACID, ARENA, BOSS, CHARGER, ELITE, ENEMIES, GEARS, HEAT, OVERHEAT, PLAYER, RANGED, SHIFT, WORLD,
+  ACID, ARENA, BOSS, CHARGER, ELITE, ENEMIES, GEARS, HEAT, OVERHEAT, PLAYER, RANGED, SHIFT, SHOVE, WORLD,
   type AttackSpec, type EnemyId, type EnemySpec,
 } from '../../data/balance';
 import { COLORS, ENEMY_TEXTURE } from '../../data/placeholders';
@@ -25,7 +25,7 @@ import { TurnTracker, type TurnSnapshot } from '../../rules/turning';
 import { BreakProps, type Prop } from '../breakProps';
 import { RasterFx } from '../rasterFx';
 import { DeathFx } from '../deathFx';
-import { deathDelay, launchFor } from '../../rules/deaths';
+import { deathDelay, launchFor, shoveAt, shoveFor, type Shove } from '../../rules/deaths';
 import { blastRuns, emberPoints, emberRuns, groundFireRuns, ringRuns } from '../../rules/burstRaster';
 import { craterGlowRuns, craterRuns, dustRuns } from '../../rules/groundMarks';
 import { SkateTrailFx } from '../skateTrailFx';
@@ -82,6 +82,9 @@ interface Enemy {
   actionT: number;
   /** 卡帧期间受击抖动剩余时间（真实秒） */
   jitterT: number;
+  /** 被爆炸冲击波推开（没炸死的）：推多远、往哪推、还要等多久冲击波才到、推了多久；hop = 现在离地多高。null = 没在被推 */
+  shove: (Shove & { dir: number; wait: number; t: number }) | null;
+  hop: number;
 }
 
 interface GateState {
@@ -1103,7 +1106,7 @@ export class GameScene extends Phaser.Scene {
       const d = Math.hypot(e.x - this.kx, e.y - this.ky);
       if (d > radius + e.r) return;
       const dir = Math.atan2(e.y - this.ky, e.x - this.kx);
-      this.hitEnemy(e, dmg, dir, OVERHEAT.knockback);
+      if (!this.hitEnemy(e, dmg, dir, 0)) this.shoveEnemy(e);
     });
     this.deathWave = null;
     if (!DEBUG.god && !this.winning) {
@@ -1175,7 +1178,7 @@ export class GameScene extends Phaser.Scene {
       e = {
         x, y, r: 10, kind: id, spec: null, sprite, hp: 1, maxHp: 1, active: true, elite, speed: 0, contact: 0, energy: 0,
         kvx: 0, kvy: 0, state: 'walk', stateT: 0, dir: 0, phase: 0, fireT: 0, flashT: 0, dashHit: -1, baseScale: 1,
-        entering: false, enterDir: 0, squashT: 0, jitterT: 0, actionT: 0, baseTex: tex, glow: null, dustT: 0,
+        entering: false, enterDir: 0, squashT: 0, jitterT: 0, actionT: 0, shove: null, hop: 0, baseTex: tex, glow: null, dustT: 0,
       };
       this.enemies.push(e);
     }
@@ -1193,6 +1196,8 @@ export class GameScene extends Phaser.Scene {
     e.contact = spec ? spec.contactDamage : BOSS.contactDamage;
     e.energy = (spec ? spec.energy : 0) * (elite ? ELITE.energyMul : 1);
     e.kvx = e.kvy = 0;
+    e.shove = null;
+    e.hop = 0;
     e.state = 'walk';
     e.stateT = 0;
     e.phase = this.rng.range(0, Math.PI * 2);
@@ -1238,6 +1243,14 @@ export class GameScene extends Phaser.Scene {
       if (!e.active || e.kind === 'boss') continue;
       if (e.entering) {
         this.moveEntering(e, dt);
+        continue;
+      }
+      if (this.updateShove(e, dt)) {
+        // 被推着 / 愣着：不走，击退速度照常衰减
+        e.kvx *= Math.exp(-dt * 8);
+        e.kvy *= Math.exp(-dt * 8);
+        e.x += e.kvx * dt;
+        e.y += e.kvy * dt;
         continue;
       }
       const spec = e.spec!;
@@ -1370,7 +1383,7 @@ export class GameScene extends Phaser.Scene {
         const amp = FEEL.target.jitter * Math.max(0, e.jitterT / FEEL.hitstop.kill);
         jx = (Math.floor(this.elapsed * 1000 + e.jitterT * 1000) % 2 === 0 ? 1 : -1) * amp;
       }
-      e.sprite.setPosition(snap(e.x + jx), snap(e.y)).setDepth(ysort(e.y));
+      e.sprite.setPosition(snap(e.x + jx), snap(e.y - e.hop)).setDepth(ysort(e.y));
       // 从北边下水道出口进场的怪：还在高墙后面时藏起来，走出出口才看得见
       e.sprite.setVisible(!(e.entering && this.behindHighWall(e.x, e.y)));
       e.sprite.setFlipX(this.kx < e.x);
@@ -1449,6 +1462,49 @@ export class GameScene extends Phaser.Scene {
       return true;
     }
     return false;
+  }
+
+  /** 没炸死的被这次爆炸（deathWave）的冲击波推开：等冲击波推到才动（和倒下的同一个节奏），BOSS 不推 */
+  private shoveEnemy(e: Enemy): void {
+    const W = this.deathWave;
+    if (!W || !e.active || e.kind === 'boss' || e.entering) return;
+    const s = shoveFor(Math.hypot(e.x - W.x, e.y - W.y) / Math.max(1, W.r), W.power, e.elite, SHOVE);
+    const wait = deathDelay(e.x, e.y, W, 0, ENEMY_DEATH.timing);
+    // 已经在被推的（连着两次爆炸）：重新算，从现在的位置推
+    e.shove = { ...s, dir: Math.atan2(e.y - W.y, e.x - W.x), wait, t: 0 };
+  }
+
+  /** 正在被冲击波推的这一帧：滑一段、跳一下、停住后愣着。返回 true = 这一帧不走不打 */
+  private updateShove(e: Enemy, dt: number): boolean {
+    const S = e.shove;
+    if (!S) return false;
+    let step = dt;
+    if (S.wait > 0) {
+      S.wait -= dt;
+      if (S.wait > 0) return false; // 冲击波还没到，照常走
+      step = -S.wait;
+      S.wait = 0;
+      // 冲击波到了：停下手上的动作，定在当前这一帧
+      if (e.actionT > 0) {
+        e.actionT = 0;
+        this.enemyAction(e, null);
+      }
+      if (e.state === 'charge' || e.state === 'aim') e.state = 'walk';
+      e.sprite.anims.pause();
+    }
+    const before = shoveAt(S.t, S).d;
+    S.t += step;
+    const p = shoveAt(S.t, S);
+    e.x += Math.cos(S.dir) * (p.d - before);
+    e.y += Math.sin(S.dir) * (p.d - before);
+    e.hop = p.h;
+    if (p.done) {
+      e.shove = null;
+      e.hop = 0;
+      e.sprite.anims.resume();
+      return false;
+    }
+    return true;
   }
 
   private killEnemy(e: Enemy, dir = Math.atan2(e.y - this.ky, e.x - this.kx)): void {
@@ -1673,7 +1729,7 @@ export class GameScene extends Phaser.Scene {
     this.grid.forEachNear(x, y, E.radius + MAX_ENEMY_R, (e) => {
       if (!e.active) return;
       if (Math.hypot(e.x - x, e.y - y) > E.radius + e.r) return;
-      this.hitEnemy(e, dmg, Math.atan2(e.y - y, e.x - x), E.knockback);
+      if (!this.hitEnemy(e, dmg, Math.atan2(e.y - y, e.x - x), 0)) this.shoveEnemy(e);
     });
     this.deathWave = null;
     if (E.burnSec > 0) this.addBurn(x, y, E.radius * E.burnRadiusFrac, E.burnSec, E.burnDps);
@@ -2208,6 +2264,12 @@ export class GameScene extends Phaser.Scene {
       const w = Math.max(4, r * AS.widthMul * (1 - Math.min(0.6, h / 160)));
       gg.fillStyle(0x000000, AS.alpha).fillEllipse(snap(x), snap(y), snap(w * 2), snap(w * 0.7));
     });
+    // 被冲击波推得跳起来的活怪：同样一块影子
+    for (const e of this.active) {
+      if (!e.active || e.hop <= 1) continue;
+      const w = Math.max(4, e.r * AS.widthMul * (1 - Math.min(0.6, e.hop / 160)));
+      gg.fillStyle(0x000000, AS.alpha).fillEllipse(snap(e.x), snap(e.y), snap(w * 2), snap(w * 0.7));
+    }
     this.rasterFx.update(dt, this.realDt);
     this.rasterFx.draw({ fx: g, under: this.underG, floor: this.floorG, ground: gg });
 

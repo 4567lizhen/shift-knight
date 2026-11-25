@@ -90,11 +90,16 @@ describe('Drivetrain：热量只看档位', () => {
     expect(d.heat).toBe(0);
   });
 
-  it('按档位每秒升温', () => {
+  it('按档位每秒升温；2 档不升不降', () => {
     const d = make();
     d.shiftUp(); // 2 档
+    d.heat = 40;
     run(d, 2);
-    expect(d.heat).toBeCloseTo(GEARS[1].heatPerSec * 2, 0);
+    expect(GEARS[1].heatPerSec).toBe(0);
+    expect(d.heat).toBeCloseTo(40, 5);
+    d.shiftUp(); // 3 档
+    run(d, 2);
+    expect(d.heat).toBeCloseTo(40 + GEARS[2].heatPerSec * 2, 0);
   });
 
   it('基础最高 4 档，升到顶后再升失败', () => {
@@ -129,8 +134,9 @@ describe('Drivetrain：热量只看档位', () => {
   it('散热器升级让升温变慢、锁档变短', () => {
     const slow = make({ heatMul: 0.8 });
     slow.shiftUp();
+    slow.shiftUp(); // 3 档（2 档不升温，看不出倍率）
     run(slow, 2);
-    expect(slow.heat).toBeCloseTo(GEARS[1].heatPerSec * 0.8 * 2, 0);
+    expect(slow.heat).toBeCloseTo(GEARS[2].heatPerSec * 0.8 * 2, 0);
   });
 
   it('降档保护：手动降档后 1 秒内不会过热，过了 1 秒照常过热', () => {

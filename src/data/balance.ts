@@ -33,11 +33,13 @@ export interface GearSpec {
  * 下标 0 = 1 档。第 5 档要靠升级解锁。
  * 2026-11-25 升温速度全部减半（2–5 档原来 +5 / +11 / +20 / +32）。Jacky：「这个热度条太容易被填满，然后爆炸……甚至说可能刚玩的玩家
  * 都没搞清楚游戏的机制，就直接被爆死了」，要热度条大约是原来的两倍。1 档散热、过热后的冷却没动。
- * 现在一直挂着不降档，从 0 到过热：2 档 40 秒、3 档 18 秒、4 档 10 秒、5 档 6 秒多（原来一半）。
+ * 现在一直挂着不降档，从 0 到过热：3 档 18 秒、4 档 10 秒、5 档 6 秒多（原来一半）。
+ * 2 档不升不降（2026-11-25 Jacky：「二档应该是一个维持当前热度，就是不上涨也不下降的一个档位，而不是说除了一档之外，其他所有的档位都在上涨。
+ * 这样的话玩起来的话难度有点高，而且上手难度有点高」）：1 档散热、2 档保持、3 档起升温。
  */
 export const GEARS: readonly GearSpec[] = [
   { speed: 150, turnDegPerSec: 330, heatPerSec: -18, attack: { kind: 'slash', radius: 95, arcDeg: 90, damage: 10, interval: 0.55, hits: 1, wave: false } },
-  { speed: 210, turnDegPerSec: 280, heatPerSec: 2.5, attack: { kind: 'sweep', radius: 115, arcDeg: 150, damage: 12, interval: 0.5, hits: 1, wave: false } },
+  { speed: 210, turnDegPerSec: 280, heatPerSec: 0, attack: { kind: 'sweep', radius: 115, arcDeg: 150, damage: 12, interval: 0.5, hits: 1, wave: false } },
   { speed: 280, turnDegPerSec: 220, heatPerSec: 5.5, attack: { kind: 'combo', radius: 125, arcDeg: 120, damage: 14, interval: 0.45, hits: 2, wave: false } },
   { speed: 360, turnDegPerSec: 160, heatPerSec: 10, attack: { kind: 'thrust', radius: 220, arcDeg: 35, damage: 22, interval: 0.4, hits: 1, wave: false } },
   { speed: 440, turnDegPerSec: 120, heatPerSec: 16, attack: { kind: 'thrust', radius: 240, arcDeg: 35, damage: 28, interval: 0.35, hits: 1, wave: true } },

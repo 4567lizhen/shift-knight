@@ -1000,6 +1000,64 @@ def paste_head_r(dst, src, r=3):
     return np.asarray(KM.clean_specks(o))
 
 
+# ───────────────────────── 腿上的残影（AI 画的运动模糊）清理：2026-11-25 主线要求，不花次数 ─────────────────────────
+OUTLINE = np.array([0x1e, 0x15, 0x17, 255], np.uint8)
+DARK = {(0x1e, 0x15, 0x17), (0x33, 0x23, 0x1f)}
+
+
+def peel_legs(f, top_frac=0.45, iters=2):
+    """腿上的残影：外缘（挨着透明）不是描边色、也不是浅色高光（轮子、头发，亮度 > 150）的像素——
+    外面已经有描边挨着它 → 是挂在描边外面的残影，删；没有描边挨着 → 描边断了，改成描边色补上。做 iters 层。
+    另外：腿部区域里整团没有描边、挨着透明的灰色小坨（≤ 14 格）整团删。"""
+    import cv2
+    o = f.copy()
+    ys = np.where(o[..., 3].any(1))[0]
+    y0 = int(ys.min() + (ys.max() - ys.min()) * top_frac)
+    H, W = o.shape[:2]
+    for _ in range(iters):
+        al = o[..., 3] > 0
+        P = np.pad(al, 1)
+        nbt = (~P[0:H, 1:W + 1]) | (~P[2:H + 2, 1:W + 1]) | (~P[1:H + 1, 0:W]) | (~P[1:H + 1, 2:W + 2])
+        rgb = o[..., :3].astype(int)
+        L = rgb.mean(-1)
+        dark = np.zeros((H, W), bool)
+        for c in DARK:
+            dark |= (o[..., :3] == c).all(-1) & al
+        cand = al & nbt & ~dark & (L <= 150)
+        cand[:y0] = False
+        if not cand.any():
+            break
+        D = np.pad(dark, 1)
+        has_dark = D[0:H, 1:W + 1] | D[2:H + 2, 1:W + 1] | D[1:H + 1, 0:W] | D[1:H + 1, 2:W + 2]
+        o[cand & has_dark] = 0
+        o[cand & ~has_dark] = OUTLINE
+    # 没描边的灰色小坨
+    al = o[..., 3] > 0
+    rgb = o[..., :3].astype(int)
+    sat = rgb.max(-1) - rgb.min(-1)
+    grey = al & (sat < 28) & (rgb.mean(-1) > 70)
+    grey[:y0] = False
+    n, lab, st, _ = cv2.connectedComponentsWithStats(grey.astype(np.uint8), connectivity=8)
+    P = np.pad(~al, 1)
+    nbt = P[0:H, 1:W + 1] | P[2:H + 2, 1:W + 1] | P[1:H + 1, 0:W] | P[1:H + 1, 2:W + 2]
+    for i in range(1, n):
+        comp = lab == i
+        if st[i, 4] <= 14 and (comp & nbt).sum() >= 0.5 * st[i, 4]:
+            o[comp] = 0
+    o = np.asarray(KM.clean_specks(o)).copy()                 # 剥完剩下、不和身体连着的碎块
+    # 只靠斜角挂在身体上的小块（≤ 14 格，残影外圈被补成描边后会变成这样一个小圈）
+    al = (o[..., 3] > 0).astype(np.uint8)
+    n, lab, st, _ = cv2.connectedComponentsWithStats(al, connectivity=4)
+    if n > 2:
+        main = 1 + int(np.argmax(st[1:, 4]))
+        for i in range(1, n):
+            if i != main and st[i, 4] <= 14 and st[i, 1] >= y0:
+                o[lab == i] = 0
+    return o
+
+CLEAN_LEGS = {(k, d) for k in ('skate', 'sprint') for d in ('south', 'south-east', 'north')}
+
+
 NOTE8 = {
     'skate': '骑士直行滑行（{d}）：4 个关键姿势（右满蹬、右收、左满蹬、左收），停 1/2/1/2 拍。',
     'sprint': '骑士 3 档前探滑（{d}）：4 个关键姿势（右满蹬、右收、左满蹬、左收），停 1/2/1/2 拍，一圈 1 秒蹬 2 下。',
@@ -1026,9 +1084,13 @@ def build8(d, export=True):
 
     sk, v, l1 = place8('skate', d, head=True, pick=SKATE_PICK.get(d))
     gs('skate', 0)
+    if ('skate', d) in CLEAN_LEGS:
+        sk = [peel_legs(f) for f in sk]
     res['skate'] = (sk, {'fps': 8, 'hold': [1, 2, 1, 2], 'loop': True}, v)
     sp, v, l2 = place8('sprint', d, head=True)
     gs('sprint', 0)
+    if ('sprint', d) in CLEAN_LEGS:
+        sp = [peel_legs(f) for f in sp]
     res['sprint'] = (sp, {'fps': 6, 'hold': [1, 2, 1, 2], 'loop': True}, v)
     da, v, l3 = place8('dash', d, head=True)
     gs('dash', 0)

@@ -6,7 +6,7 @@ import { Drivetrain } from '../src/rules/drivetrain';
 import { ShiftInput } from '../src/rules/shiftInput';
 import { baseStats, type PlayerStats } from '../src/rules/stats';
 import { facingSector, inSector, steer, wrapAngle, DEG } from '../src/rules/geometry';
-import { Progression, Combo } from '../src/rules/progression';
+import { Progression, Combo, comboTier } from '../src/rules/progression';
 import { UpgradeBook, UPGRADES } from '../src/rules/upgrades';
 import { Rng } from '../src/rules/rng';
 import { TurnTracker } from '../src/rules/turning';
@@ -1376,5 +1376,21 @@ describe('尸体变灰', () => {
     expect(half[0]).toBeLessThan(200);
     expect(half[0]).toBeGreaterThan(full[0]);
     expect(Math.max(...half) - Math.min(...half)).toBeLessThan(160);
+  });
+});
+
+describe('连击：挨打才清零', () => {
+  it('不会自己断；reset 清零并返回断掉前的数；档位按门槛数', () => {
+    const c = new Combo(null);
+    for (let i = 0; i < 30; i++) c.kill();
+    c.update(100);
+    expect(c.count).toBe(30);
+    expect(c.reset()).toBe(30);
+    expect(c.count).toBe(0);
+    const th = [25, 50, 100, 200, 500];
+    expect(comboTier(24, th)).toBe(0);
+    expect(comboTier(25, th)).toBe(1);
+    expect(comboTier(199, th)).toBe(3);
+    expect(comboTier(900, th)).toBe(5);
   });
 });

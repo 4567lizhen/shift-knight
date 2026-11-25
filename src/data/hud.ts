@@ -24,6 +24,52 @@ export const UI = {
    */
   cardLockSec: 0.4,
   /**
+   * 右上角的连击数（2026-11-25 Jacky：「参考过热挡位条的美术风格。在屏幕右上角添加当前人物的连击数，并且在不同等级的连击数下给出逐级递增的视觉效果。
+   * 玩家受到伤害之后连击数清零」）。画在 src/game/comboMeter.ts。单位：美术像素。
+   * 杀到 showFrom 只才出来；thresholds 是 5 道档：一档比一档大、比一档热（颜色从骨白 → 黄铜 → 橙 → 红 → 白热），
+   * 第 1 档起框上有铆钉，第 2 档起框后面转齿轮，第 3 档起顶上烧火、越往后火越旺、飘火星。
+   * 每 +1 数字往上弹一格；升档那一下整块闪白 + sfxTier（按档升调）；挨打断了：旧数字变红、一格格往下掉、分几步消失。
+   * 美术的框（hud_px_combo + 5 帧的 hud_px_combo_tier）到了自动换上；没到前代码画一块剑格风的小铭牌。数都是假设
+   */
+  combo: {
+    id: 'hud_px_combo',
+    margin: 6,
+    /** 铭牌上面留给火的高度 */
+    fireRoom: 18,
+    showFrom: 2,
+    thresholds: [25, 50, 100, 200, 500] as readonly number[],
+    /** 每一档数字的字号（字的 1 点 = 几个美术像素）和颜色；下标 = 档 */
+    size: [2, 2, 3, 3, 3, 3] as readonly number[],
+    colors: [0xe6e1d8, 0xe8a93a, 0xffb040, 0xff7a2a, 0xff4a1c, 0xfff2c8] as readonly number[],
+    label: 'COMBO',
+    labelColor: 0x9aa3ae,
+    /** 铭牌：深色底 + 黄铜边，左右各多出几格 */
+    plate: { padX: 6, padY: 3, fill: 0x17121a, rim: 0x8a5a30, rimHi: 0xe8a93a, outline: 0x0a0709, rivet: 0xffd27a },
+    /** 框后面的齿轮（借档位表的齿轮图）每秒跳几格，按档 */
+    cogStepsPerSec: [0, 0, 4, 8, 14, 24] as readonly number[],
+    /** 顶上的火：每档火源强度、火源宽、往上凉多快；火星每秒几颗 */
+    fire: {
+      w: 30,
+      h: 26,
+      stepsPerSec: 20,
+      source: [0, 0, 0, 0.55, 0.8, 1] as readonly number[],
+      sourceWidth: [0, 0, 0, 14, 20, 28] as readonly number[],
+      decay: [0.3, 0.3, 0.3, 0.07, 0.04, 0.022] as readonly number[],
+      taper: 0.7,
+      sparksPerSec: [0, 0, 0, 2, 5, 10] as readonly number[],
+    },
+    /** 每 +1 往上弹几格、弹多久；升档白闪多久（秒，真实时间） */
+    bumpPx: 1,
+    bumpSec: 0.05,
+    flashSec: 0.08,
+    /** 断了：旧数字变红往下掉，几步消失（每步多少秒） */
+    breakColor: 0xd0302a,
+    breakSteps: 4,
+    breakStepSec: 0.08,
+    sfxTier: 'sfx_combo_tier',
+    sfxBreak: 'sfx_gauge_lock',
+  },
+  /**
    * 左下角的「档位 + 热量」表（2026-11-25 Jacky 明确要的，所以不受上面「尽可能减少 ui」那句管）。
    * 规则在 src/rules/gauge.ts、src/rules/pixelFire.ts，画在 src/game/shiftGauge.ts。三轮意见：
    * - 第一版右边是汽车的 H 型换挡槽，被否：「档位做的不直接。我想要的是那种，就是一条直线代表你的档位，或者说是一个单纯的数字代表档位」。

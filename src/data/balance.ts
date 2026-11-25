@@ -146,7 +146,8 @@ export const PLAYER = {
   pickupRadius: 70,
   orbMagnetSpeed: 560,
   /** 连击断开时间 s */
-  comboWindowSec: 2.5,
+  /** 连击多久没杀到就断；null = 不会自己断，只有挨打才清零（2026-11-25 Jacky：「玩家受到伤害之后连击数清零」） */
+  comboWindowSec: null as number | null,
 };
 
 /** 圆形竞技场：怪物只能从出入口进来（假设） */

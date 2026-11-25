@@ -3,6 +3,7 @@ import { COLORS } from '../../data/placeholders';
 import { GEARS, HEAT } from '../../data/balance';
 import { UI } from '../../data/hud';
 import { ShiftGauge } from '../shiftGauge';
+import { ComboMeter } from '../comboMeter';
 import { PxText } from '../pixelFont';
 import type { UpgradeChoice } from '../../rules/upgrades';
 import type { GameScene, RunSummary } from './GameScene';
@@ -25,6 +26,7 @@ export class HudScene extends Phaser.Scene {
   private debugText: Phaser.GameObjects.Text | null = null;
   private bossLabel!: PxText;
   private gauge!: ShiftGauge;
+  private comboMeter!: ComboMeter;
   private cards: Phaser.GameObjects.Container[] = [];
   private choices: UpgradeChoice[] = [];
   /** -1 = 没有选中（弹出时不默认选第一张，免得误按） */
@@ -63,6 +65,13 @@ export class HudScene extends Phaser.Scene {
         if (v) play(UI.gauge.tick.id, v);
       },
       ignite: () => play(UI.gauge.sfxIgnite),
+    });
+    // 右上角的连击数：升档那一下响一声（按档升调），断了「咔」一声
+    this.comboMeter = new ComboMeter(this, {
+      tier: (tier) => {
+        if (audio.has(UI.combo.sfxTier)) audio.sfx(UI.combo.sfxTier, { detune: (tier - 1) * 200 });
+      },
+      broke: () => play(UI.combo.sfxBreak, 0.8),
     });
     const { width } = this.scale;
 
@@ -131,6 +140,8 @@ export class HudScene extends Phaser.Scene {
       hold: gm.shiftHold,
       gun: GEARS[gm.drive.gear - 1]?.attack.kind === 'thrust',
     });
+
+    this.comboMeter.update(live ? Math.min(delta / 1000, 1 / 20) : 0, gm.combo.count);
 
     // 计时
     const t = Math.floor(gm.elapsed);

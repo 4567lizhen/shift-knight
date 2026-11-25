@@ -25,27 +25,46 @@ export class Progression {
   }
 }
 
-/** 连击：窗口内持续击杀就累加，断了归零。返回到达的报数里程碑。 */
+/**
+ * 连击：每杀一只 +1。windowSec = null 时不会自己断，只有挨打（reset）才清零
+ * （2026-11-25 Jacky：「玩家受到伤害之后连击数清零」）；给了秒数就是老规矩：这么久没杀到就断。返回到达的报数里程碑。
+ */
 export class Combo {
   count = 0;
   private timer = 0;
   static readonly MILESTONES = [10, 25, 50, 100, 200];
 
-  constructor(private readonly windowSec: number) {}
+  constructor(private readonly windowSec: number | null) {}
 
   kill(): number | null {
     this.count += 1;
-    this.timer = this.windowSec;
+    this.timer = this.windowSec ?? 0;
     return Combo.MILESTONES.includes(this.count) ? this.count : null;
   }
 
+  /** 挨打：清零，返回断掉前是多少 */
+  reset(): number {
+    const was = this.count;
+    this.count = 0;
+    this.timer = 0;
+    return was;
+  }
+
   update(dt: number): void {
-    if (this.count === 0) return;
+    if (this.count === 0 || this.windowSec === null) return;
     this.timer -= dt;
     if (this.timer <= 0) this.count = 0;
   }
 
   get remainingFrac(): number {
-    return this.count === 0 ? 0 : Math.max(0, this.timer / this.windowSec);
+    if (this.count === 0) return 0;
+    return this.windowSec === null ? 1 : Math.max(0, this.timer / this.windowSec);
   }
+}
+
+/** 连击到了第几档：thresholds 从小到大，够到第几道就是第几档（0 = 一道都没够到） */
+export function comboTier(count: number, thresholds: readonly number[]): number {
+  let t = 0;
+  for (const th of thresholds) if (count >= th) t++;
+  return t;
 }

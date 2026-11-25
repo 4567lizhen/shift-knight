@@ -1138,6 +1138,8 @@ export class GameScene extends Phaser.Scene {
   private damageKnight(amount: number): void {
     if (this.iframes > 0 || this.missileT > 0 || this.ended || this.winning || DEBUG.god) return;
     this.hp -= amount;
+    // 挨打：连击清零（2026-11-25 Jacky：「玩家受到伤害之后连击数清零」；过热炸到自己不算）
+    this.combo.reset();
     this.iframes = PLAYER.iframesSec;
     this.feel.bigTrauma(FEEL.trauma.playerHurt);
     this.feel.hitstop('playerHurt', true);
@@ -1907,6 +1909,7 @@ export class GameScene extends Phaser.Scene {
       this.knight.setTint(Math.floor(this.elapsed * L.tintHz * 2) % 2 === 0 ? L.tint : 0xffffff);
       if (!DEBUG.god) {
         this.hp -= r.damage;
+        this.combo.reset();
         if (this.hp <= 0) this.endRun(false);
       }
     } else if (r.damage === 0 && this.knight.isTinted) {

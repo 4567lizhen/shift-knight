@@ -1,0 +1,267 @@
+import Phaser from 'phaser';
+import { UI } from '../data/hud';
+import { FEEL } from '../data/feel';
+import { PIXEL } from '../data/pixel';
+import { ART } from './assets';
+import { PxText } from './pixelFont';
+import { PixelFire, fireTone } from '../rules/pixelFire';
+import { CogTicker } from '../rules/gauge';
+import { comboTier } from '../rules/progression';
+
+/**
+ * 右上角的连击数（UI.combo；2026-11-25 Jacky：「参考过热挡位条的美术风格。在屏幕右上角添加当前人物的连击数，
+ * 并且在不同等级的连击数下给出逐级递增的视觉效果。玩家受到伤害之后连击数清零」）。
+ * 分层，从下往上：框后面的齿轮（第 2 档起转）→ 顶上的火（第 3 档起烧，按像素逐帧算，和档位表顶上的火同一套）→ 铭牌 → 数字 + COMBO。
+ * 美术的框（hud_px_combo，manifest 里给 digits 空位）到了就用图，档位叠加图 hud_px_combo_tier 第 n 帧 = 第 n 档；没到前代码画铭牌。
+ */
+export class ComboMeter {
+  private readonly g: Phaser.GameObjects.Graphics;
+  private readonly gFire: Phaser.GameObjects.Graphics;
+  /** 每种字号一个数字（PxText 的字号在建的时候定），用到哪个显示哪个 */
+  private readonly nums = new Map<number, PxText>();
+  private num: PxText;
+  private readonly label: PxText;
+  private readonly ghosts = new Map<number, PxText>();
+  private ghost: PxText | null = null;
+  private cogImg: Phaser.GameObjects.Image | null = null;
+  private frameImg: Phaser.GameObjects.Image | null = null;
+  private tierImg: Phaser.GameObjects.Image | null = null;
+  private readonly cog = new CogTicker(UI.combo.cogStepsPerSec.slice(1));
+  private cogFrame = 0;
+  private readonly fire: PixelFire;
+  private fireAcc = 0;
+  private sparkAcc = 0;
+  private sparks: { x: number; y: number; vx: number; t: number; life: number }[] = [];
+  private seed = 91;
+  private shown = 0;
+  private tier = 0;
+  private bumpT = 0;
+  private flashT = 0;
+  private breakT = -1;
+  private breakFrom = 0;
+  /** 数字中心（美术像素，屏幕坐标 / PIXEL.scale） */
+  private cx = 0;
+  private cy = 0;
+
+  constructor(private readonly scene: Phaser.Scene, private readonly on: { tier?: (tier: number) => void; broke?: () => void } = {}) {
+    const C = UI.combo;
+    const s = PIXEL.scale;
+    const W = scene.scale.width / s;
+    this.fire = new PixelFire(C.fire.w, C.fire.h, 23);
+    const cogId = `${UI.gauge.id}_cog`;
+    if (scene.textures.exists(cogId)) this.cogImg = scene.add.image(0, 0, cogId).setOrigin(0.5, 0.5).setScale(s).setVisible(false);
+    this.gFire = scene.add.graphics();
+    this.g = scene.add.graphics();
+    const art = ART.get(C.id);
+    if (scene.textures.exists(C.id) && art) {
+      this.frameImg = scene.add.image(0, 0, C.id).setOrigin(1, 0).setScale(s).setVisible(false);
+      if (scene.textures.exists(`${C.id}_tier`)) this.tierImg = scene.add.image(0, 0, `${C.id}_tier`).setOrigin(1, 0).setScale(s).setVisible(false);
+    }
+    this.cx = W - C.margin - 26;
+    this.cy = C.margin + 14;
+    this.num = this.numAt(C.size[0]);
+    this.label = new PxText(scene, 0, 0, C.label, { size: 1, color: C.labelColor, origin: [0.5, 0], font: 'body', shadow: true });
+    this.setVisible(false);
+  }
+
+  private rand(): number {
+    this.seed = (Math.imul(this.seed, 1103515245) + 12345) | 0;
+    return (this.seed >>> 0) / 4294967296;
+  }
+
+  private numAt(size: number): PxText {
+    let t = this.nums.get(size);
+    if (!t) {
+      t = new PxText(this.scene, 0, 0, '', { size, origin: [0.5, 0.5], font: 'title', shadow: true });
+      this.nums.set(size, t);
+    }
+    return t;
+  }
+
+  private ghostAt(size: number): PxText {
+    let t = this.ghosts.get(size);
+    if (!t) {
+      t = new PxText(this.scene, 0, 0, '', { size, color: UI.combo.breakColor, origin: [0.5, 0.5], font: 'title' });
+      this.ghosts.set(size, t);
+    }
+    return t;
+  }
+
+  private setVisible(v: boolean): void {
+    for (const t of this.nums.values()) t.obj.setVisible(v && t === this.num);
+    this.label.obj.setVisible(v);
+  }
+
+  /** dt：真实时间（暂停、升级卡时传 0）。count：现在的连击数 */
+  update(dt: number, count: number): void {
+    const C = UI.combo;
+    const s = PIXEL.scale;
+    // 断了：count 从大掉到 0
+    if (count < this.shown && this.shown >= C.showFrom) {
+      this.breakT = 0;
+      this.breakFrom = this.shown;
+      this.ghost?.obj.setVisible(false);
+      this.ghost = this.ghostAt(C.size[this.tier]);
+      this.on.broke?.();
+    }
+    if (count > this.shown) this.bumpT = C.bumpSec;
+    const tier = count >= C.showFrom ? comboTier(count, C.thresholds) : 0;
+    if (tier > this.tier) {
+      this.flashT = C.flashSec;
+      this.on.tier?.(tier);
+    }
+    this.tier = tier;
+    this.shown = count;
+    this.bumpT = Math.max(0, this.bumpT - dt);
+    this.flashT = Math.max(0, this.flashT - dt);
+
+    const visible = count >= C.showFrom;
+    const size = C.size[tier];
+    this.num = this.numAt(size);
+    this.setVisible(visible);
+    const color = this.flashT > 0 ? 0xffffff : C.colors[tier];
+    const bump = this.bumpT > 0 ? C.bumpPx : 0;
+    const text = `${count}`;
+    // 排版：铭牌顶边固定（上面留出火的位置），右边贴屏幕右边；按字形实际占的格子算大小（字体自带的行高不算）
+    const P = C.plate;
+    const W = this.scene.scale.width / s;
+    let numW = 0;
+    let numH = 0;
+    let offY = 0;
+    if (visible) {
+      this.num.set(text).color(color).at(0, 0);
+      const b = this.num.obj.getTextBounds(true).global;
+      numW = Math.ceil(b.width / s);
+      numH = Math.ceil(b.height / s);
+      offY = Math.round((b.y - this.num.obj.y) / s);
+    }
+    const labelH = Math.ceil(this.label.obj.height / s);
+    const pw = Math.max(40, numW + P.padX * 2);
+    const ph = P.padY + numH + 2 + labelH + P.padY;
+    const px = W - C.margin - pw;
+    const py = C.margin + C.fireRoom;
+    this.cx = px + pw / 2;
+    this.cy = py + P.padY + numH / 2;
+    if (visible) {
+      // PxText 的锚点是 0.5：先算出字形顶边要落在哪，再反推
+      const top = py + P.padY - bump;
+      this.num.at(this.cx * s, (top - offY + Math.ceil(this.num.obj.height / s) / 2) * s);
+      this.label.at(this.cx * s, (py + P.padY + numH + 1) * s);
+    }
+
+    // 铭牌 / 美术框
+    const g = this.g;
+    g.clear();
+    if (visible) {
+      if (this.frameImg) {
+        this.frameImg.setVisible(true).setPosition((px + pw) * s, py * s);
+        if (this.tierImg) this.tierImg.setVisible(tier > 0).setPosition((px + pw) * s, py * s).setFrame(Math.max(0, tier - 1));
+      } else {
+        this.plate(g, px, py, pw, ph, tier);
+      }
+    } else {
+      this.frameImg?.setVisible(false);
+      this.tierImg?.setVisible(false);
+    }
+
+    // 齿轮：第 2 档起在铭牌左上角后面转
+    if (this.cogImg) {
+      const on = visible && tier >= 2;
+      this.cogImg.setVisible(on);
+      if (on) {
+        this.cogFrame = (this.cogFrame + this.cog.update(dt, tier, false)) % Math.max(1, this.cogImg.texture.frameTotal - 1);
+        this.cogImg.setFrame(this.cogFrame).setPosition((px + 2) * s, (py + 4) * s);
+        this.cogImg.setTint(tier >= 4 ? 0xff9a6a : 0xffffff);
+      }
+    }
+
+    // 顶上的火
+    this.stepFire(dt, visible ? tier : 0, px + pw / 2, py);
+
+    // 断了：旧数字变红、往下掉、几步消失
+    if (this.breakT >= 0) {
+      this.breakT += dt;
+      const step = Math.floor(this.breakT / C.breakStepSec);
+      if (step >= C.breakSteps || !this.ghost) {
+        this.breakT = -1;
+        this.ghost?.obj.setVisible(false);
+      } else {
+        this.ghost.obj.setVisible(true).setAlpha(1 - step / C.breakSteps);
+        this.ghost.set(`${this.breakFrom}`).at(this.cx * s, (this.cy + step * 2) * s);
+        // 断了以后铭牌已经收起来了：鬼影贴着屏幕右边往下掉
+        if (count < C.showFrom) this.ghost.at((this.scene.scale.width / s - C.margin - Math.ceil(this.ghost.width / s) / 2 - C.plate.padX) * s, (C.margin + C.fireRoom + 8 + step * 2) * s);
+      }
+    }
+  }
+
+  private box(g: Phaser.GameObjects.Graphics, x: number, y: number, w: number, h: number, color: number): void {
+    const s = PIXEL.scale;
+    g.fillStyle(color, 1).fillRect(Math.round(x) * s, Math.round(y) * s, w * s, h * s);
+  }
+
+  /** 代码画的铭牌：深色底 + 黄铜边，两头削角；第 1 档起四角铆钉，第 4 档起边烧红 */
+  private plate(g: Phaser.GameObjects.Graphics, x: number, y: number, w: number, h: number, tier: number): void {
+    const P = UI.combo.plate;
+    const rim = tier >= 4 ? 0xc0461c : P.rim;
+    this.box(g, x + 2, y - 1, w - 4, h + 2, P.outline);
+    this.box(g, x, y + 1, w, h - 2, P.outline);
+    this.box(g, x + 2, y, w - 4, h, rim);
+    this.box(g, x + 1, y + 1, w - 2, h - 2, rim);
+    this.box(g, x + 2, y, w - 4, 1, P.rimHi);
+    this.box(g, x + 3, y + 2, w - 6, h - 4, P.fill);
+    if (tier >= 1) {
+      for (const [rx, ry] of [[x + 2, y + 2], [x + w - 3, y + 2], [x + 2, y + h - 3], [x + w - 3, y + h - 3]]) this.box(g, rx, ry, 1, 1, P.rivet);
+    }
+  }
+
+  private stepFire(dt: number, tier: number, midX: number, topY: number): void {
+    const FI = UI.combo.fire;
+    const burning = FI.source[tier] > 0;
+    this.fireAcc += dt * FI.stepsPerSec;
+    let stepped = false;
+    while (this.fireAcc >= 1) {
+      this.fireAcc -= 1;
+      this.fire.step(burning ? FI.source[tier] : 0, burning ? FI.sourceWidth[tier] : 0, burning ? FI.decay[tier] : 0.25, FI.taper);
+      stepped = true;
+    }
+    const fx = Math.round(midX - FI.w / 2);
+    const fy = topY - FI.h + 2;
+    if (burning) {
+      this.sparkAcc += dt * FI.sparksPerSec[tier];
+      while (this.sparkAcc >= 1) {
+        this.sparkAcc -= 1;
+        const top = this.fire.height();
+        if (top <= 2) break;
+        this.sparks.push({ x: fx + FI.w / 2 + (this.rand() - 0.5) * FI.sourceWidth[tier], y: fy + FI.h - top * (0.4 + 0.5 * this.rand()), vx: (this.rand() - 0.5) * 10, life: 0.5 + 0.5 * this.rand(), t: 0 });
+      }
+    }
+    for (let i = this.sparks.length - 1; i >= 0; i--) {
+      const p = this.sparks[i];
+      p.t += dt;
+      p.y -= 30 * dt;
+      p.x += p.vx * dt;
+      if (p.t >= p.life) this.sparks.splice(i, 1);
+    }
+    if (!stepped && dt > 0 && this.sparks.length === 0) return;
+    const g = this.gFire;
+    g.clear();
+    const tones = FEEL.slash.tones[Math.min(FEEL.slash.tones.length - 1, Math.max(0, tier))];
+    const levels = UI.gauge.fire.levels;
+    for (let y = 0; y < FI.h; y++) {
+      let run = -1;
+      let start = 0;
+      for (let x = 0; x <= FI.w; x++) {
+        const tone = x < FI.w ? fireTone(this.fire.at(x, y), levels) : -1;
+        if (tone !== run) {
+          if (run >= 0) this.box(g, fx + start, fy + y, x - start, 1, tones[Math.min(tones.length - 1, run)]);
+          run = tone;
+          start = x;
+        }
+      }
+    }
+    for (const p of this.sparks) {
+      const k = p.t / p.life;
+      this.box(g, p.x, p.y, 1, 1, k < 0.3 ? tones[0] : k < 0.65 ? tones[1] : tones[2]);
+    }
+  }
+}

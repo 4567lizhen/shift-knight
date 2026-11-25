@@ -40,6 +40,11 @@ export class VillageFx {
   private readonly leaves: { spr: Phaser.GameObjects.Sprite; gx: number; gy: number; h: number; ph: number; vh: number; t: number; landed: number }[] = [];
   private leafT = 0;
   private readonly bloomAt: [number, number][] = [];
+  /** 北边远景树根那一行（再往北是远景里的天和山，地上的草和花不长到那里） */
+  private get northEdge(): number {
+    const b = VILLAGE.decor.find((d) => d.id === 'village_px_backdrop');
+    return b && this.scene.textures.exists(b.id) ? this.cy + b.y - 8 : -Infinity;
+  }
   private birdT: number;
   private t = 0;
   private seed = 7;
@@ -151,8 +156,8 @@ export class VillageFx {
       const x = this.cx + (this.rand() * 2 - 1) * hw;
       const y = this.cy + (this.rand() * 2 - 1) * hh;
       const d = Math.hypot(x - this.cx, (y - this.cy));
-      // 练武场里只在边上长一点（踩秃了），外面到处都是
-      if (d < this.yardR - G.edge) continue;
+      // 练武场里只在边上长一点（踩秃了），外面到处都是；北边远景树排后面（天和山上）不长
+      if (d < this.yardR - G.edge || y < this.northEdge) continue;
       this.addTuft(x, y);
     }
     // 练武场中间也零星有几丛（照定稿：泥地上一小块一小块的短草）
@@ -182,7 +187,7 @@ export class VillageFx {
     for (let i = 0; i < FL.clusters; i++) {
       const x = this.cx + (this.rand() * 2 - 1) * hw;
       const y = this.cy + (this.rand() * 2 - 1) * hh;
-      if (Math.hypot(x - this.cx, y - this.cy) < this.yardR + 30) continue;
+      if (Math.hypot(x - this.cx, y - this.cy) < this.yardR + 30 || y < this.northEdge) continue;
       const col = FL.colors[Math.floor(this.rand() * FL.colors.length)];
       const n = 3 + Math.floor(this.rand() * 4);
       if (this.scene.textures.exists(BLOOMS[0])) {

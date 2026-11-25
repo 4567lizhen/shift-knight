@@ -114,7 +114,8 @@ export const VILLAGE = {
     { id: 'village_px_flowers_buttercup', x: 560, y: 640 },
     { id: 'village_px_flowers_buttercup', x: -1120, y: 520 },
     { id: 'village_px_flowers_buttercup', x: 1060, y: -180 },
-    { id: 'village_px_backdrop', x: 0, y: -1150, depth: -9.65 },
+    // 北边远景（天、远山、很远的城堡、山丘、一排树）：锚点 = 树根那一行，放在圆心往北 520 美术像素；画在地面上面、物件下面，土路钻进树排后面
+    { id: 'village_px_backdrop', x: 0, y: -1040, depth: -9.52 },
   ] as readonly VillageDecor[],
   /**
    * 彩旗：两根细木杆（village_px_bunting_pole）中间挂一串（gate / mid / long，两头挂点相距 76 / 120 / 168 美术像素）。

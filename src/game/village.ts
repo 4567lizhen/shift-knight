@@ -11,6 +11,8 @@ interface YardArt {
 interface DecorArt {
   hub?: [number, number];
   offset?: [number, number];
+  attach?: [number, number];
+  span?: number;
 }
 interface FenceArt {
   layout?: [number, number, number][];
@@ -109,6 +111,35 @@ export class Village {
       if (sc.anims.exists(`${d.id}:loop`)) img.play(`${d.id}:loop`);
       placed.set(d.id, img);
       this.objs.push(img);
+    }
+    this.buildBunting();
+  }
+
+  /** 彩旗：两根细木杆，中间挂一串（美术的 8 帧循环，挂点在左杆的 attach 上），深度跟靠前那根杆 */
+  private buildBunting(): void {
+    const sc = this.scene;
+    const S = PIXEL.scale;
+    const P = 'village_px_bunting_pole';
+    const pole = ART.get(P) as unknown as (DecorArt & { width?: number; height?: number }) | undefined;
+    if (!sc.textures.exists(P) || !pole?.attach) return;
+    for (const b of VILLAGE.bunting) {
+      if (!sc.textures.exists(b.id)) continue;
+      const span = (ART.get(b.id) as unknown as DecorArt | undefined)?.span ?? 0;
+      const feet: [number, number][] = [b.left, [b.left[0] + span, b.left[1]]];
+      let hang: [number, number] | null = null;
+      for (const [fx, fy] of feet) {
+        const img = sc.add.image(snapS(this.cx + fx * S), snapS(this.cy + fy * S), P).setOrigin(...originOf(P)).setScale(displayScale(sc, P)).setDepth(ysort(this.cy + fy * S));
+        img.setPosition(snapS(img.x - img.displayWidth * img.originX) + img.displayWidth * img.originX, img.y);
+        this.objs.push(img);
+        if (!hang) hang = [img.x - img.displayWidth * img.originX + pole.attach[0] * S, img.y - img.displayHeight * img.originY + pole.attach[1] * S];
+      }
+      if (!hang) continue;
+      const str = sc.add.sprite(0, 0, b.id).setOrigin(...originOf(b.id)).setScale(displayScale(sc, b.id));
+      // 挂点对准左杆的 attach（锚点 = 左挂点，按整格对齐）
+      str.setPosition(hang[0], hang[1]);
+      str.setDepth(ysort(this.cy + Math.max(feet[0][1], feet[1][1]) * S) + 0.0001);
+      if (sc.anims.exists(`${b.id}:loop`)) str.play(`${b.id}:loop`);
+      this.objs.push(str);
     }
   }
 

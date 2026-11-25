@@ -47,8 +47,8 @@ def gen_sfx() -> None:
     out.mkdir(parents=True, exist_ok=True)
     for s in D.SFX:
         dst = out / f"{s['file']}.mp3"
-        if dst.exists() or s.get("from"):
-            continue  # from：从别的原始文件里切出来的，不单独生成
+        if dst.exists() or s.get("from") or s.get("built"):
+            continue  # from：从别的原始文件里切出来的；built：用别的素材拼出来的（如 amb_village）。都不单独生成
         if s.get("round1"):
             shutil.copyfile(el.RAW / "sfx" / f"{s['file']}.mp3", dst)
             print("  沿用第一批", s["file"])
@@ -58,7 +58,7 @@ def gen_sfx() -> None:
         body = {"text": s["text"], "model_id": model, "duration_seconds": s["seconds"], "prompt_influence": 0.5}
         if loop:
             body["loop"] = True
-        el.guard(400)
+        el.guard(int(s["seconds"] * 11) + 5)  # 按这一条的时长估（约 11 积分 / 秒），不再一律按 400 估
         b = s.get("batch", 2)  # 第二批之后零星新增的音效在清单里自带批次号
         el.billed_post(
             f"b{b}_sfx_{s['file']}", "/v1/sound-generation",

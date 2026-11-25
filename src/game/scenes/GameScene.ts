@@ -579,6 +579,7 @@ export class GameScene extends Phaser.Scene {
     // 世界地图：开第一关；之后每关打完这个场景睡着，地图选好下一关再叫醒（带着节点）
     if (this.stage) this.startStage(this.stage, true);
     const onWake = (_sys: unknown, d?: { node?: MapNode }): void => {
+      this.away = false;
       if (d?.node) this.startStage(d.node, false);
     };
     this.events.on('wake', onWake);
@@ -661,6 +662,8 @@ export class GameScene extends Phaser.Scene {
 
   /** 引擎声跟着档位变调变响；过热锁档时引擎压低、叠上冷却的嘶嘶声 */
   private updateLoops(): void {
+    // 刚切去地图的这一帧：loops 已经停了，别在帧尾又把引擎声打开
+    if (this.away) return;
     const g = this.drive.gear - 1;
     const locked = this.drive.locked;
     this.audio.setLoop('sfx_engine_loop', true, {
@@ -1506,7 +1509,7 @@ export class GameScene extends Phaser.Scene {
     if (st.id === 'steer' && at) {
       T.wp++;
       this.feel.sparkle(this.kx, this.ky - 20, 10, [0xffffff, 0xffe6a0]);
-      this.sfxOr('sfx_ui_move', 'sfx_orb', { volume: 0.7 });
+      this.sfxOr('sfx_tut_flag', 'sfx_ui_move', { volume: 0.8 });
       done = T.wp >= TUTORIAL.waypoints.length;
     } else if (st.id === 'attack') done = T.kills >= TUTORIAL.attackNeed;
     else if (st.id === 'upshift') done = this.drive.gear >= TUTORIAL.upGear;
@@ -1867,7 +1870,11 @@ export class GameScene extends Phaser.Scene {
     if (C.t >= MAP.clearSec && this.pendingLevels <= 0) this.leaveToMap();
   }
 
+  /** 已经切去世界地图（这个场景睡着），醒来前不再开循环音 */
+  private away = false;
+
   private leaveToMap(): void {
+    this.away = true;
     this.clearing = null;
     this.iframes = 0;
     this.controls.cancelHold();

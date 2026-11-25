@@ -884,6 +884,180 @@ SFX = [
              "and gentle wind. Even and continuous, calm and mysterious, clearly audible on small speakers, not a "
              "bass rumble. No sudden loud events, no voices, no music. Seamless loop."},
 
+    # ---- 2026-11-25 第九批：村庄新手教学关（白天、晴天、温馨的中世纪小村练武场，和地牢反差大）。
+    # Jacky：「多用多维度的提升一下这个质感，别随便做几个敷衍了事」。所以每个声音都按「撞击那一下 + 材质 + 余韵」分层做，
+    # 带音高的统一到村庄音乐的 G 大调里（G 大调是主战斗曲 E 小调的关系大调）。第一轮全部先 hold，量过再定。
+    # -- 木头人：草袋身子 + 铁桶头。分开出，自己叠（成熟做法：打击 = 身体 + 材质）
+    {"file": "dummy_hit_1", "id": "sfx_dummy_hit", "group": "村庄教学", "what": "打木头人 · 刀砍上去的脆响 + 草袋闷响 + 铁桶头「当」",
+     # 这条原始文件 61% 的能量在 1–4 kHz，是刀碰上去的那一下，不闷。下面垫 dummy_thump_1 的闷响（59% 在 150 Hz 以下），
+     # 上面叠 dummy_bucket_1 的「当」（低 6 dB、晚 4 ms）。
+     "seconds": 0.5, "batch": 9, "gain_db": -2.4, "head_db": -30, "max_ms": 220, "hold_ms": 100, "hp_hz": 60,
+     "layers": [{"raw": "dummy_thump_1", "head_db": -30, "gain_db": 0},
+                {"raw": "dummy_bucket_1", "head_db": -30, "gain_db": -6, "delay_ms": 4}],
+     "text": "A wooden sword striking a tightly packed burlap sack of straw on a training dummy: one dull, soft, dense "
+             "thump with a faint dry rustle of straw, starting instantly at full volume and over at once. Short, tight. "
+             "No metal, no ringing, no lead-in. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "dummy_hit_2", "id": "sfx_dummy_hit", "group": "村庄教学", "what": "打木头人 · 草的沙沙 + 草捆闷响 + 铁皮桶「咚」",
+     # 这条原始文件 53% 在 4 kHz 以上，是草的沙沙。下面垫 dummy_thump_2 的闷响（43% 在 150 Hz–1 kHz），
+     # 上面叠 dummy_bucket_2 的铁皮桶「咚」（音高正好落在 D5，村庄音乐 G 大调里的音）。
+     # 只垫 dummy_thump_2 时 150 Hz 以下只有 6%，比另外两个变体薄太多，再垫一点 dummy_thump_1（低 6 dB）。
+     "seconds": 0.5, "batch": 9, "gain_db": -5.3, "head_db": -30, "max_ms": 220, "hold_ms": 100, "hp_hz": 60,
+     "layers": [{"raw": "dummy_thump_2", "head_db": -12, "gain_db": 0},
+                {"raw": "dummy_thump_1", "head_db": -30, "gain_db": -6},
+                {"raw": "dummy_bucket_2", "head_db": -30, "gain_db": -4, "delay_ms": 3}],
+     "text": "A sword hitting a straw-stuffed sackcloth training dummy: one heavy, muffled, padded whump with a short "
+             "crunch of dry straw inside, starting instantly at full volume and over at once. Short, tight. No metal, "
+             "no ringing, no lead-in. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "dummy_hit_3", "id": "sfx_dummy_hit", "group": "村庄教学", "what": "打木头人 · 主要是草袋（砍在身子上，铁桶只轻轻一响）",
+     # 第三个变体：砍在草袋身子上，没碰到桶。主体是 dummy_thump_1 的闷响，叠一点草的沙沙（只留 1 kHz 以上），铁桶低 15 dB。
+     "from": {"raw": "dummy_thump_1", "at_ms": 0, "len_ms": 400, "pre_ms": 0},
+     "seconds": 0.5, "batch": 9, "head_db": -30, "max_ms": 220, "hold_ms": 100, "hp_hz": 60,
+     "layers": [{"raw": "dummy_hit_2", "head_db": -30, "gain_db": -6, "hp_hz": 1000},
+                {"raw": "dummy_bucket_1", "head_db": -30, "gain_db": -15, "delay_ms": 4}],
+     "text": "（不是单独生成的：dummy_thump_1 + dummy_hit_2 的沙沙 + dummy_bucket_1）"},
+    # 上面两条量下来都不是「闷」：第 1 条 61% 的能量在 1–4 kHz（是刀碰上去那一下），第 2 条 53% 在 4 kHz 以上（是草的沙沙）。
+    # 草袋身子的闷响补两条，写「沙袋 / 草捆」这种本身就闷的东西。
+    {"file": "dummy_thump_1", "id": "sfx_dummy_hit", "group": "村庄教学", "what": "（只当垫层用）一拳打进草填的沙袋",
+     "seconds": 0.5, "batch": 9, "layer_only": True,
+     "text": "A heavy punch into a hanging burlap sandbag stuffed with straw: one deep, soft, muffled whump, padded and "
+             "dull, with a faint dry straw crunch, starting instantly and over within a quarter second. No metal, no "
+             "ringing, no lead-in. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "dummy_thump_2", "id": "sfx_dummy_hit", "group": "村庄教学", "what": "（只当垫层用）木剑砸在草捆上",
+     "seconds": 0.5, "batch": 9, "layer_only": True,
+     "text": "A wooden practice sword thumping into a tightly bound hay bale: one soft, low, padded thud and a short "
+             "rustle of hay, starting instantly and over within a quarter second. No metal, no ringing, no lead-in. "
+             "Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "dummy_bucket_1", "id": "sfx_dummy_hit", "group": "村庄教学", "what": "（只当垫层用）铁桶头「当」的一声 1",
+     "seconds": 0.5, "batch": 9, "layer_only": True,
+     "text": "A sword glancing off an old dented iron bucket worn as a training dummy's helmet: one short, hollow, "
+             "bright metallic clang, quickly damped, starting instantly at full volume. One hit only. No lead-in. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "dummy_bucket_2", "id": "sfx_dummy_hit", "group": "村庄教学", "what": "（只当垫层用）铁桶头「当」的一声 2",
+     "seconds": 0.5, "batch": 9, "layer_only": True,
+     "text": "A stick knocking an empty tin pail hanging on a post: one quick hollow tonk with a short tinny ring, "
+             "damped within a quarter of a second, starting instantly at full volume. One hit only. No lead-in. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "dummy_break_1", "id": "sfx_dummy_break", "group": "村庄教学", "what": "木头人碎了 · 木桩断 + 草散开 + 铁桶落地",
+     # 木桩「咔」地断那一下很好，但后面草散开、铁桶落地比它低 25 dB，等于没有：60 ms 以后整体抬 10 dB，
+     # 再在 180 ms 处叠 dummy_bucket_roll（铁桶落地「哐」+ 滚一下）。这一层先压 13 dB：后面整体抬 10 dB 以后，
+     # 落地那一下比断裂那一下低 3 dB（第一版只压 3 dB，抬完反而比断裂响 7 dB，成了主角）。
+     "seconds": 1.0, "batch": 9, "head_db": -30, "max_ms": 950, "hold_ms": 650, "hp_hz": 70,
+     "tail_lift": {"from_ms": 60, "db": 10, "ramp_ms": 30},
+     "layers": [{"raw": "dummy_bucket_roll", "head_db": -30, "gain_db": -13, "delay_ms": 180}],
+     "text": "A straw-stuffed wooden training dummy smashed apart by a sword: a sharp crack of the wooden post "
+             "snapping, a soft burst of dry straw scattering, then an iron bucket dropping onto packed dirt and rolling "
+             "briefly. Starts instantly, all within one second. Light and satisfying, not heavy. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "dummy_break_2", "id": "sfx_dummy_break", "group": "村庄教学", "what": "木头人碎了 · 第二条",
+     # 一上来就是断裂 + 草 + 铁皮桶，前 400 ms 都很满（43% 在 1–4 kHz、30% 在 4 kHz 以上），约 0.5 秒收完，没动。
+     "seconds": 1.0, "batch": 9, "gain_db": -2.6, "head_db": -30, "max_ms": 950, "hold_ms": 650, "hp_hz": 70,
+     "text": "A practice dummy made of a wooden pole and a straw sack breaking under one hit: a crisp wooden snap and "
+             "splinter, straw puffing out with a rustle, and a tin pail clattering to the ground and wobbling to a "
+             "stop. Starts instantly, under one second. Light and satisfying, not heavy. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "dummy_bucket_roll", "id": "sfx_dummy_break", "group": "村庄教学", "what": "（只当垫层用）铁桶落地滚一下",
+     "seconds": 1.0, "batch": 9, "layer_only": True,
+     "text": "An old iron bucket dropping onto packed dirt and rolling a short way: one hollow clunk, a brief rattling "
+             "roll and a final wobble, within one second. No lead-in. Dry one-shot game sound, no voice, no music, no reverb."},
+    # -- 教学提示音：完成一步（盖章感）、穿过小旗、全部完成。查到的做法：完成用协和、往上走的音程（大三度、纯五度），
+    # 同一套提示音要成一家（小的、中的、大的分得出），日常的不能太隆重。
+    {"file": "tut_bell_1", "id": "sfx_tut_step", "group": "村庄教学", "what": "（没用上）小铜铃，太尖",
+     # 99% 的能量在 4 kHz 以上，音高在 5.5–5.9 kHz，还有两次回响：太尖，没用上。
+     "seconds": 0.5, "batch": 9, "hold": True, "layer_only": True,
+     "text": "One clear, bright strike on a small brass hand bell: a single pure ding with a gentle sparkle, ringing "
+             "briefly. One note only, starting instantly. No second note, no melody. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "tut_bell_2", "id": "sfx_tut_step", "group": "村庄教学", "what": "（只当素材用）钟琴音条叮的一声（G6，很干净）",
+     # 出来是 G6（1578 Hz，比标准高 11 音分），音高清晰度 0.97，约 0.3 秒掉 20 dB：很干净。用它做「完成一步」的两个音。
+     "seconds": 0.5, "batch": 9, "layer_only": True,
+     "text": "One soft, clear note struck on a small glockenspiel bar with a wooden mallet: a single pure ringing ding, "
+             "starting instantly. One note only. No second note, no melody. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "tut_stamp", "id": "sfx_tut_step", "group": "村庄教学", "what": "（只当垫层用）木头印章盖下去",
+     "seconds": 0.5, "batch": 9, "layer_only": True,
+     "text": "A wooden seal stamp pressed firmly onto thick parchment on a wooden table: one short, solid, satisfying "
+             "thunk, starting instantly at full volume. One hit only. Dry one-shot game sound, no voice, no music, no reverb."},
+    # 成品：盖章的「咚」（只取前 150 ms，它 200 ms 处还有第二下）先响，15 ms 后钟琴 D6，再 110 ms 后一声 G6。
+    # 第一版盖章低 3 dB、和铃声同时：300 Hz 以下比铃声低 9–15 dB，听不出「盖章」。现在高 2 dB、先 15 ms。
+    # 两个音都是同一条钟琴变速做的，音准是算出来的（原始 1578.4 Hz：× 0.7442 = D6 1174.7 Hz，× 0.9934 = G6 1568.0 Hz）。
+    # D → G 是属音到主音，和「教学完成」那声号角的 D → G 是同一个动机：小的是「这一步好了」，大的是「全都好了」。
+    {"file": "tut_step", "id": "sfx_tut_step", "group": "村庄教学", "what": "完成一步 · 盖章「咚」+ 钟琴两个音 D6 → G6",
+     "from": {"raw": "tut_bell_2", "at_ms": 0, "len_ms": 480, "pre_ms": 0}, "speed": 0.74421,
+     "seconds": 0.5, "batch": 9, "head_db": -30, "max_ms": 650, "hold_ms": 380, "hp_hz": 60, "fade_out_ms": 40,
+     "layers": [{"raw": "tut_bell_2", "head_db": -30, "speed": 0.99340, "delay_ms": 110, "gain_db": 0},
+                {"raw": "tut_stamp", "head_db": -30, "take_ms": 150, "gain_db": 2, "delay_ms": -15}],
+     "text": "（不是单独生成的：tut_bell_2 变速成 D6 和 G6 + tut_stamp 的前 150 ms）"},
+    {"file": "tut_flap_1", "id": "sfx_tut_flag", "group": "村庄教学", "what": "（只当素材用）小三角旗被风扯一下 1",
+     "seconds": 0.6, "batch": 9, "layer_only": True,
+     "text": "A small cloth pennant flag on a stick snapping once as someone runs past it: one quick, crisp flap and "
+             "flutter of fabric, starting instantly, over in half a second. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "tut_flap_2", "id": "sfx_tut_flag", "group": "村庄教学", "what": "（只当素材用）小三角旗被风扯一下 2",
+     "seconds": 0.6, "batch": 9, "layer_only": True,
+     "text": "A light linen banner whipping in a sudden gust: a short fluttery whoosh and snap of cloth, starting "
+             "instantly, over in half a second. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "tut_pluck", "id": "sfx_tut_flag", "group": "村庄教学", "what": "（只当素材用）鲁特琴轻拨一个音（E4，很干净）",
+     # 出来是 E4（330.6 Hz），音高清晰度 0.98，约 0.36 秒掉 20 dB。加快到 1.4939 倍成 B4（493.9 Hz）用在穿过小旗上。
+     "seconds": 0.5, "batch": 9, "layer_only": True,
+     "text": "One soft, warm, clear plucked note on a medieval lute, gentle and round, ringing briefly. One note only, "
+             "starting instantly. No chord, no melody. Dry one-shot game sound, no voice, no music, no reverb."},
+    # 成品两个变体（三面旗挨着穿，两个变体轮着不像复读）：旗子「哗」一下 + 40–50 ms 后鲁特琴轻拨 B4。
+    # 拨弦低 9 dB：低 5 dB 时第一个变体里拨弦比旗子响 10 dB，主角成了琴。
+    # B 是 G 大三和弦的三音，比「完成一步」的 G 轻、不落地：「过了一面」，不是「这一步完了」。
+    {"file": "tut_flag_1", "id": "sfx_tut_flag", "group": "村庄教学", "what": "穿过小旗 · 三角旗「哗」+ 鲁特琴轻拨 B4",
+     "from": {"raw": "tut_flap_1", "at_ms": 0, "len_ms": 600, "pre_ms": 0},
+     "seconds": 0.6, "batch": 9, "head_db": -12, "max_ms": 550, "hold_ms": 300, "hp_hz": 90, "fade_out_ms": 40,
+     "layers": [{"raw": "tut_pluck", "head_db": -30, "speed": 1.4939, "delay_ms": 50, "gain_db": -9}],
+     "text": "（不是单独生成的：tut_flap_1 + tut_pluck 变速成 B4）"},
+    {"file": "tut_flag_2", "id": "sfx_tut_flag", "group": "村庄教学", "what": "穿过小旗 · 亚麻旗「呼」地一甩 + 鲁特琴轻拨 B4",
+     # tut_flap_2 57% 的能量在 150 Hz 以下（布甩出去的「呼」），高通提到 120 Hz，免得比第一个变体闷太多。
+     "from": {"raw": "tut_flap_2", "at_ms": 0, "len_ms": 600, "pre_ms": 0},
+     "seconds": 0.6, "batch": 9, "gain_db": -1.7, "head_db": -12, "max_ms": 550, "hold_ms": 300, "hp_hz": 120, "fade_out_ms": 40,
+     "layers": [{"raw": "tut_pluck", "head_db": -30, "speed": 1.4939, "delay_ms": 40, "gain_db": -9}],
+     "text": "（不是单独生成的：tut_flap_2 + tut_pluck 变速成 B4）"},
+    {"file": "tut_done_1", "id": "sfx_tut_done", "group": "村庄教学", "what": "教学完成 · 号角从 D 上扬到 G 长音 + 大鼓两下",
+     # 出来是号角从 B 上扬一个纯四度到 E5，长音 1 秒，下面有两下大鼓（26% 的能量在 150 Hz 以下）。
+     # 整体加快 1.2112 倍（升 3 个多半音）：变成 D → G，落在村庄音乐的主音上，和「完成一步」的 D6 → G6 是同一个动机。
+     # 号角的长音是往下飘的（升完以后从 G5 −15 音分飘到 −45 音分），所以不按最强的谱峰对音，按长音（0.6–1.45 秒）的
+     # 中位音高对到 G5：第一版按谱峰对，加快了 1.1733 倍，长音落在 759.5 Hz；再乘 1.0323 = 1.2112。
+     "seconds": 3.0, "batch": 9, "head_db": -40, "hp_hz": 40, "max_ms": 2300, "hold_ms": 1700, "fade_out_ms": 250,
+     "speed": 1.2112,
+     "text": "A short, rousing medieval call to set out on a journey: a bright hunting horn plays a bold rising call "
+             "over two strong hits of a big frame drum, ending on one held bright note, about two and a half seconds "
+             "with a clean ending. Heroic but warm, not epic. No vocals, no choir, no modern instruments."},
+    {"file": "tut_done_2", "id": "sfx_tut_done", "group": "村庄教学", "what": "备选，没进游戏 · 号角和鼓的短句（D 大调，落在属音上，没有收住）",
+     # 是 D 大调的一句，最后停在 A（属音）上，没有「出发」那种落地感；要对到 G 得降 7 个半音（慢一半）。留作备选。
+     "seconds": 3.0, "batch": 9, "hold": True, "head_db": -40, "hp_hz": 40, "fade_out_ms": 250,
+     "text": "A medieval village send-off fanfare: two natural horns play a short upward phrase together with a "
+             "tabor drum roll and one final drum hit, resolving on a bright major chord, two and a half seconds, "
+             "clean ending. Warm and hopeful. No vocals, no choir, no modern instruments."},
+    # -- 村庄环境（amb_village）：查到的做法是三层——一直在的底（风吹草和树叶）+ 时有时无的细节（鸟）+ 很少的点缀（牛铃、
+    # 鸡鸣、风车）。点缀不能按固定间隔出现（一循环就听出来）。鸟要选和场景地区对得上的（欧洲乡村：乌鸫、知更鸟、苍头燕雀、云雀）。
+    # 这几条只当素材，成品是 tools/audio/b9_amb.py 拼的循环。
+    {"file": "amb_village_bed", "id": "amb_village", "group": "村庄教学", "what": "（只当素材用）风吹草地和橡树叶",
+     "seconds": 15.0, "batch": 9, "layer_only": True,
+     "text": "A gentle summer breeze moving through tall meadow grass and the leaves of a big oak tree in open "
+             "countryside at midday: soft, airy, continuous rustling with slow gentle swells, and a faint trickle of a "
+             "small creek nearby. Calm and even. No birds, no voices, no music, no sudden sounds."},
+    {"file": "amb_village_birds_a", "id": "amb_village", "group": "村庄教学", "what": "（只当素材用）草地上的鸟 · 乌鸫、知更鸟、燕雀",
+     "seconds": 15.0, "batch": 9, "layer_only": True,
+     "text": "Songbirds in a European countryside meadow on a sunny morning: a blackbird singing in a nearby tree, a "
+             "robin and a few chaffinches calling from different distances, sparse and natural with short pauses "
+             "between calls, open outdoor space. No wind noise, no voices, no music."},
+    {"file": "amb_village_birds_b", "id": "amb_village", "group": "村庄教学", "what": "（只当素材用）高处的云雀 + 篱笆里的麻雀",
+     "seconds": 15.0, "batch": 9, "layer_only": True,
+     "text": "A skylark singing high above a field and a few house sparrows chirping softly in a hedge, sunny "
+             "countryside, sparse, gentle and distant, with pauses. No wind noise, no voices, no music."},
+    {"file": "amb_village_cowbell", "id": "amb_village", "group": "村庄教学", "what": "（只当素材用）远处的牛铃",
+     "seconds": 3.0, "batch": 9, "layer_only": True,
+     "text": "A single cowbell clanking a few times far away across a pasture as a cow grazes, soft and distant, open "
+             "air. No moo, no voices, no music."},
+    {"file": "amb_village_rooster", "id": "amb_village", "group": "村庄教学", "what": "（只当素材用）远处一声鸡鸣",
+     "seconds": 3.0, "batch": 9, "layer_only": True,
+     "text": "A rooster crowing once far away in a small village, soft and distant, open air. No other animals, no "
+             "voices, no music."},
+    {"file": "amb_village_windmill", "id": "amb_village", "group": "村庄教学", "what": "（只当素材用）风车慢慢转的木头吱呀",
+     "seconds": 5.0, "batch": 9, "layer_only": True,
+     "text": "The wooden sails of an old windmill turning slowly, heard from a short distance: a slow, heavy wooden "
+             "creak and groan of the turning shaft and the soft whoosh of a sail passing by. Calm. No voices, no music."},
+    # 成品：60 秒的立体声循环，b9_amb.py 用上面六条拼的（做法和量测见那个脚本）。不是单独生成的，b2_gen.py 不会去出它。
+    {"file": "amb_village", "id": "amb_village", "group": "村庄教学", "what": "村庄环境（循环）· 风吹草 + 鸟 + 远处的风车、牛铃、鸡鸣",
+     "seconds": 60.0, "loop": True, "built": True, "stereo": True, "batch": 9,
+     "text": "（不是单独生成的：tools/audio/b9_amb.py 拼的 60 秒立体声循环）"},
+
     # ---- BOSS
     {"file": "boss_intro", "id": "sfx_boss_intro", "group": "BOSS", "what": "登场", "seconds": 3.5,
      "text": "A giant war machine powering up and stepping into an arena: a massive boiler igniting, a deep metallic groan, a heavy footstep slam and a menacing blast from a steam horn. Epic, ominous, cinematic game boss entrance sound, no voice."},
@@ -938,6 +1112,14 @@ SFX_VOLUME = {
     "sfx_stage_clear": 0.45,         # −18.9；按响度算是 −19.2 LUFS，和音乐（−16 LUFS × 0.7）一样响
     # 地图氛围：成品 −19.0 LUFS，0.4 时是 −27 LUFS，比音乐低约 8 dB。对照：1 档的引擎循环音是 −27 LUFS，腐蚀液 −24。
     "amb_map": 0.4,
+    # 第九批（村庄教学，2026-11-25）：同样按 b5_levels.py 的声级找起点，括号里是「声级 × 音量」，全是假设。
+    # 对照：受击 −21.7，砍物件 −25.4，碎木箱 −23.6，界面确认 −26.1，升级 −19.7，过关 −18.9。
+    "sfx_dummy_hit": 1.0,      # −23.4：在受击和砍物件之间；三个变体拉平到最轻的那条
+    "sfx_dummy_break": 0.65,   # −23.0：和碎木箱差不多
+    "sfx_tut_step": 0.26,      # −22.1：比界面确认响一点、比升级轻一点（钟琴很亮，声级高，所以音量给得小）
+    "sfx_tut_flag": 0.5,       # −25.2：比「完成一步」轻 3 dB
+    "sfx_tut_done": 0.55,      # −19.6；按响度是 −19.8 LUFS，和过关、音乐一样响
+    "amb_village": 0.28,       # 成品 −14.8 LUFS，0.28 时 −25.9 LUFS，比音乐（−16 LUFS × 0.7）低约 7 dB；地图氛围是 −27
     "sfx_gear_clank": 0.6,  # 贴脸时峰值和横扫挥砍相当、整体响度低约 6 dB，比 1 档引擎声高约 1 dB；代码还会按距离乘 0.2–1
     "sfx_acid_sizzle": 0.5,  # 按响度算：成品 −18.2 LUFS，冷却声 −11.5 LUFS；0.5 时在游戏里比冷却声（0.4）低约 5 dB
     "sfx_ui_move": 0.4, "sfx_ui_confirm": 0.5,

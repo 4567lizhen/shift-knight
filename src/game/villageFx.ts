@@ -121,7 +121,7 @@ export class VillageFx {
 
   /** 栅栏上挂的三角旗：沿着几段栅栏的桩顶拉一根往下垂的绳，绳上一面面小旗（风吹时旗尖一格格摆） */
   private makeBunting(): void {
-    if (this.scene.textures.exists('village_px_bunting')) return;
+    if (this.scene.textures.exists('village_px_bunting_mid')) return;
     const fence = ART.get('village_px_fence') as unknown as { layout?: [number, number, number][] } | undefined;
     const L = fence?.layout;
     if (!L) return;

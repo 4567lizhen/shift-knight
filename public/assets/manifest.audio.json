@@ -50,6 +50,25 @@
       "note": "A 方向（交响摇滚 + 铜管），第一版，Jacky 还没听。结构和 music_main 完全一样：32 小节、同 BPM、三条分轨。"
     },
     {
+      "id": "music_village",
+      "type": "music",
+      "files": [
+        "audio/music/village.ogg",
+        "audio/music/village.m4a"
+      ],
+      "bpm": 112.0,
+      "firstBeatMs": 0,
+      "loopStartMs": 0,
+      "loopEndMs": 68571,
+      "bars": 32,
+      "beatsPerBar": 4,
+      "loopSamples": 3024000,
+      "sampleRate": 44100,
+      "volume": 0.7,
+      "status": "sample",
+      "note": "2026-11-25 新增（第九批，村庄新手教学关）：村庄音乐，G 调（带 F 的混合利底亚调式，中世纪民谣常用；和主战斗曲的 E 小调只差一个音），112 BPM、32 小节 = 68.57 秒无缝循环；鲁特琴、木笛、锡口笛、框鼓、手鼓、摇弦琴。没有分轨。第一拍按生成时的小节网格写 0：节拍检测落在 262 ms（半拍），因为这首的重音在第 2、4 拍的反拍上（民谣的摇摆感）。注意：走 MusicEngine 的话 1 档会被低通到 1.1 kHz、很闷；想要它一直清亮就用 playMusic。Jacky 还没听。音量是假设。"
+    },
+    {
       "id": "music_menu",
       "type": "music",
       "files": [
@@ -693,6 +712,71 @@
       "loop": true,
       "status": "sample",
       "note": "2026-11-25 新增（第八批）：世界地图的循环氛围，12 秒无缝循环，单声道。三层拼的：远处的轰鸣（80–640 Hz）+ 放慢的引擎循环音 + 很轻的蒸汽。登记成循环音效（type sfx、loop true），用 AudioBus.setLoop('amb_map', true) 放，跟的是音效音量；要跟音乐音量的话告诉音频会话改登记。Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_dummy_hit",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/dummy_hit_1",
+        "audio/sfx/dummy_hit_2",
+        "audio/sfx/dummy_hit_3"
+      ],
+      "volume": 1.0,
+      "status": "sample",
+      "note": "2026-11-25 新增（第九批，村庄新手教学关）：打在草袋木头人上，220 ms，三个变体（草袋闷响 + 刀碰上去的那一下 + 铁桶头的「当」，三样比例不同；第三个基本只有草袋），已拉平响度。Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_dummy_break",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/dummy_break_1",
+        "audio/sfx/dummy_break_2"
+      ],
+      "volume": 0.65,
+      "status": "sample",
+      "note": "2026-11-25 新增（第九批，村庄新手教学关）：木头人碎了，0.78–0.91 秒，两个变体：木桩断 + 草散开 + 铁桶落地（变体 1 在第 0.3 秒「哐」一下再滚）。已拉平响度。Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_tut_step",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/tut_step"
+      ],
+      "volume": 0.26,
+      "status": "sample",
+      "note": "2026-11-25 新增（第九批，村庄新手教学关）：完成一步，0.65 秒：盖章的「咚」+ 钟琴两个音 D6 → G6（属音到主音）。已经对过音高，不要加随机音高。Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_tut_flag",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/tut_flag_1",
+        "audio/sfx/tut_flag_2"
+      ],
+      "volume": 0.5,
+      "status": "sample",
+      "note": "2026-11-25 新增（第九批，村庄新手教学关）：穿过小旗，0.37–0.41 秒，两个变体：旗子「哗」+ 鲁特琴轻拨 B4。已拉平响度。对过音高，不要加随机音高；想让三面旗一面比一面高，可以按 +0 / +300 / +500 音分升（B → D → E）。Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_tut_done",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/tut_done_1"
+      ],
+      "volume": 0.55,
+      "status": "sample",
+      "note": "2026-11-25 新增（第九批，村庄新手教学关）：教学完成，2.1 秒：号角从 D 上扬到 G 长音 + 两下大鼓，和「完成一步」的 D → G 是同一个动机。对过音高，不要加随机音高。Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "amb_village",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/amb_village"
+      ],
+      "volume": 0.28,
+      "loop": true,
+      "status": "sample",
+      "note": "2026-11-25 新增（第九批，村庄新手教学关）：村庄环境，60 秒无缝循环，**立体声**（规范里音效是单声道，环境声的底留了立体声，见记录）。风吹草 + 云雀和麻雀一直有；乌鸫 / 知更鸟 5 次、风车吱呀 4 次、牛铃 2 次、远处鸡鸣 1 次，间隔都不一样。用 setLoop('amb_village', true) 放，离开村庄时关掉。Jacky 还没听。音量是假设。"
     },
     {
       "id": "sfx_boss_intro",

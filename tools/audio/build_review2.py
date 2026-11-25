@@ -43,6 +43,7 @@ def main() -> None:
     boss = load("loop_boss.json")
     boss_full = load("boss_full.json")
     menu = load("loop_menu.json")
+    village = load("loop_village.json")
     stingers = load("stingers.json") or []
     main_loop = load("loop.json", REVIEW / "data")
 
@@ -71,13 +72,15 @@ def main() -> None:
                           "firstBeatMs": boss["beat"]["first_beat_ms"]}
     if menu:
         embed["loops"]["menu"] = small_ogg(P.WORK / "b2" / "music" / "menu_loop.wav", "menu", q=4)
+    if village:
+        embed["loops"]["village"] = small_ogg(P.WORK / "b2" / "music" / "village_loop.wav", "village", q=4)
     for s in sfx:
         b = base64.b64encode((REVIEW / "b2" / "sfx" / f"{s['file']}.ogg").read_bytes()).decode("ascii")
         embed["sfx"][s["file"]] = b
     DATA.mkdir(parents=True, exist_ok=True)
     (DATA / "embed.js").write_text("window.SK_EMBED = " + json.dumps(embed) + ";\n", encoding="utf-8")
 
-    page = {"vo": vo, "sfx": sfx, "boss": boss, "boss_full": boss_full, "menu": menu, "stingers": stingers,
+    page = {"vo": vo, "sfx": sfx, "boss": boss, "boss_full": boss_full, "menu": menu, "village": village, "stingers": stingers,
             "tracks": tracks, "cost": cost, "sfx_volume": D.SFX_VOLUME,
             "voice": D.VOICE["name"], "vo_model": D.VO_MODEL}
     html = TEMPLATE.replace("/*__DATA__*/", "window.SK = " + json.dumps(page, ensure_ascii=False) + ";")
@@ -187,6 +190,14 @@ TEMPLATE = r"""<!doctype html>
       <h3>主菜单循环 <span class="tag new">新</span></h3>
       <div class="row"><button class="play" id="menuLoop">▶</button><span class="small">无缝循环播放</span></div>
       <table id="menuFacts"></table>
+    </div>
+    <div class="card">
+      <h3>村庄音乐（新手教学关）<span class="tag new">新</span></h3>
+      <div class="row"><button class="play" id="villageLoop">▶</button><span class="small">无缝循环播放</span></div>
+      <div class="row"><button class="play" id="villageBoth">▶</button><span class="small">音乐 + 村庄环境一起（照清单音量，和游戏里一样的比例）</span></div>
+      <div class="small">接缝试听：最后 4 小节接回开头 4 小节，接缝在 <b id="villageSeamAt"></b> 秒处</div>
+      <audio controls preload="none" id="villageSeam"></audio>
+      <table id="villageFacts"></table>
     </div>
     <div class="card">
       <h3>通关 / 失败尾声 <span class="tag new">新</span></h3>
@@ -425,6 +436,29 @@ TEMPLATE = r"""<!doctype html>
       <tr><th>接缝</th><td class="num">起音强度 ${f1(s.onset_at_seam)}（曲内小节线 ${f1(s.onset_at_inner_barlines.min)}–${f1(s.onset_at_inner_barlines.max)}）· 接缝前电平 ${f1(s.level_30ms_before_seam_db)} dB（其他 ${f1(s.level_30ms_before_inner_barlines_db.min)} 到 ${f1(s.level_30ms_before_inner_barlines_db.max)}）</td></tr>
       <tr><th>响度 / 积分</th><td class="num">${f1(M.files.menu.loudness.lufs)} LUFS · ${M.credits.music} 积分</td></tr>`;
   }
+  const V = SK.village;
+  if (V) {
+    $('#villageLoop').onclick = () => loopToggle($('#villageLoop'), 'loops/village', EMB.loops.village, MUSIC_GAIN * MASTER * 1.6);
+    // 两条循环一起放（loopToggle 一次只放一条）：音乐照 music 音量，环境照清单里 amb_village 的音量 × 音效设置
+    $('#villageBoth').onclick = async () => {
+      const btn = $('#villageBoth');
+      if (loops.has(btn)) { loops.get(btn).src.stop(); loops.delete(btn); btn.classList.remove('on'); btn.textContent = '▶'; live(); return; }
+      stopAll(null);
+      const [bm, ba] = await Promise.all([decode('loops/village', EMB.loops.village), decode('sfx/amb_village', EMB.sfx.amb_village)]);
+      const mk = (buf, gain) => { const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = buf; s.loop = true;
+        g.gain.value = vol() * gain; s.connect(g).connect(ctx.destination); return s; };
+      const a = mk(bm, MUSIC_GAIN * MASTER * 1.6), b = mk(ba, (SK.sfx_volume.amb_village ?? 0.3) * SFX_SETTING * MASTER * 1.6);
+      const t = ctx.currentTime + 0.05; a.start(t); b.start(t);
+      loops.set(btn, {src: {stop: () => { a.stop(); b.stop(); }}}); btn.classList.add('on'); btn.textContent = '■'; live();
+    };
+    setSrc($('#villageSeam'), 'b2/music/village_loop_seam_preview'); $('#villageSeamAt').textContent = f1(V.seam_preview.seam_at_s, 2);
+    const s = V.seam;
+    $('#villageFacts').innerHTML = `
+      <tr><th>调 / 速度</th><td class="num">G 调（带 F，混合利底亚）· ${f1(V.bpm, 0)} BPM · 节拍检测 ${f1(V.beat.bpm, 2)} BPM、相位最大偏 ${f1(V.beat.max_phase_dev_ms)} ms · ${V.beat.stable ? '稳' : '不稳'}</td></tr>
+      <tr><th>循环</th><td class="num">${V.bars} 小节 = ${f1(V.loop_ms, 3)} ms，从生成结果的第 ${V.start_bar} 小节起；最后半小节借第 ${V.tail_from_bar} 小节的（接回开头的弱起，见记录）</td></tr>
+      <tr><th>接缝</th><td class="num">起音强度 ${f1(s.onset_at_seam)}（曲内小节线 ${f1(s.onset_at_inner_barlines.min)}–${f1(s.onset_at_inner_barlines.max)}，中位 ${f1(s.onset_at_inner_barlines.median)}）· 接缝前电平 ${f1(s.level_30ms_before_seam_db)} dB（其他 ${f1(s.level_30ms_before_inner_barlines_db.min)} 到 ${f1(s.level_30ms_before_inner_barlines_db.max)}）</td></tr>
+      <tr><th>响度 / 积分</th><td class="num">${f1(V.files.village.loudness.lufs)} LUFS · ${V.credits.music} 积分</td></tr>`;
+  }
   const sname = {victory: '通关', defeat: '失败'};
   for (const s of SK.stingers) {
     const d = el('div', {}, `<div>${sname[s.name] || s.name} <span class="small">${f1(s.duration_s, 1)} 秒 · ${f1(s.loudness_after.lufs)} LUFS · 结尾电平 ${f1(s.tail_level_db)} dB · ${s.credits} 积分</span></div><audio controls preload="none"></audio>`);
@@ -541,6 +575,13 @@ TEMPLATE = r"""<!doctype html>
       seq('冲刺斩 → 连锁 6 跳（间隔 100 ms）→ 收尾', ['sfx_dash_slash', 'sfx_chain_slash', 'sfx_chain_finisher'], t0 => {
         shot('sfx_dash_slash', t0); for (let i = 0; i < 6; i++) shot('sfx_chain_slash', t0 + 0.45 + i * 0.1);
         shot('sfx_chain_finisher', t0 + 0.45 + 0.6 + 0.05); });
+    if (items.some(s => s.id === 'sfx_dummy_hit')) {
+      seq('打木头人 5 下 → 第 6 下打碎', ['sfx_dummy_hit', 'sfx_dummy_break'], t0 => {
+        for (let i = 0; i < 5; i++) shot('sfx_dummy_hit', t0 + i * 0.45); shot('sfx_dummy_break', t0 + 5 * 0.45); });
+      seq('依次穿过三面小旗 → 完成一步（旗子一面比一面高，是我的提议）', ['sfx_tut_flag', 'sfx_tut_step'], t0 => {
+        [0, 300, 500].forEach((d, i) => shot('sfx_tut_flag', t0 + i * 0.9, d, 1, true)); shot('sfx_tut_step', t0 + 3 * 0.9, 0, 1, true); });
+      seq('最后一步 → 教学完成', ['sfx_tut_step', 'sfx_tut_done'], t0 => {
+        shot('sfx_tut_step', t0, 0, 1, true); shot('sfx_tut_done', t0 + 0.8, 0, 1, true); }); }
     if (items.some(s => s.id === 'sfx_map_hover'))
       seq('悬停 5 下 → 选定 → 过关', ['sfx_map_hover', 'sfx_map_select', 'sfx_stage_clear'], t0 => {
         for (let i = 0; i < 5; i++) shot('sfx_map_hover', t0 + i * 0.22); shot('sfx_map_select', t0 + 1.3);
@@ -572,6 +613,7 @@ TEMPLATE = r"""<!doctype html>
     <li>音效和音乐的音量平衡没在游戏里听过。</li>
     <li>循环音（引擎、冷却）游戏代码还没接；过热警报代码现在是一次性播放，所以我做成了一次性的。</li>
     <li>档位表的嘎哒声要一直当背景响：连着听 15 秒烦不烦、叠在音乐上（先点上面的主战斗曲再点嘎哒的按钮）抢不抢戏，要你听。点火声很低调，和升档声叠在一起还听不听得出来，也要你听。</li>
+    <li>村庄新手教学关（2026-11-25 第九批）：音乐、环境、7 个音效都没人听过。我量了音乐的节拍（112 BPM，相位偏差不到 1 ms）、接缝、响度；音效的起音、频段、音高（「完成一步」D6 → G6、小旗 B4、教学完成的号角落在 G5，都在村庄音乐的调里）；环境里每个点缀在自己的频段里比底高多少。「音乐 + 村庄环境一起」那个按钮是照清单音量放的，两者的比例要你听。</li>
     <li>第八批（2026-11-25：玩家死亡、开场站起、连击升档、三种改造技能、世界地图，21 个编号）：一条都没人听过，游戏代码也还没接。我量了每条的起音、长度、音高走向（蓄力一路升、挂零档和进子弹时间一路降、退出一路升）、响度，和会连放的几个（枪声、连锁斩、回血）叠起来的样子。每组下面「连起来听」的按钮里，先后顺序和间隔是我假设的。地图氛围是三层拼的 12 秒循环，耳机里够不够「远」、小音箱上听不听得见，要你听。</li>
     <li>敌人倒地（2026-11-25 新增）：我只量了起音、频谱、响度，和照最密的放法叠 12 声以后的样子，没人听过。「一炮下去」那个按钮里，倒地声在击杀声之后 0.3 秒开始、每 45 ms 一声，是我假设的节奏，不等于游戏里的；垫在击杀声后面够不够低、成片倒下像不像，要你听。</li>
     <li>2026-11-25 新增的三组（零件拾取、可破坏物件、档位热量表）：我只量了音高、起音、频谱和响度，没人听过。小零件的三个变体量出来是同一个音（G6），连捡升调好不好听、升到顶刺不刺耳要你听。</li>

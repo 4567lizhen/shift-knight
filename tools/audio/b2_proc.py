@@ -185,12 +185,19 @@ def proc_sfx(only: str = "") -> None:
             continue
         src = s.get("from")  # 从别的原始文件里切一段出来用
         mp3 = RAW / "sfx" / f"{src['raw'] if src else s['file']}.mp3"
-        if not mp3.exists():
-            print("缺", mp3.name)
-            continue
         wav = P.WORK / SUB / "sfx" / f"{s['file']}.src.wav"
         wav.parent.mkdir(parents=True, exist_ok=True)
-        ff.to_wav(mp3, wav, channels=1)
+        if s.get("built"):
+            # 拼出来的成品（如 amb_village）：没有自己的原始 MP3，直接用拼好的 <名字>.loop.wav
+            if not (RAW / "sfx" / f"{s['file']}.loop.wav").exists():
+                print("缺", f"{s['file']}.loop.wav")
+                continue
+            ff.write(wav, ff.read(RAW / "sfx" / f"{s['file']}.loop.wav")[0], SR)
+        elif not mp3.exists():
+            print("缺", mp3.name)
+            continue
+        else:
+            ff.to_wav(mp3, wav, channels=1)
         y, _ = ff.read(wav)
         raw_len = len(y) / SR
         extra = {}
@@ -267,7 +274,7 @@ def proc_sfx(only: str = "") -> None:
                        min(int(float(s.get("fade_out_ms", 12)) / 1000 * SR), len(y) // 4))
         g = -1.0 - P.db(np.abs(y).max()) + float(s.get("gain_db", 0.0))  # gain_db：同一编号的变体之间拉平响度用
         y = P.apply_gain(y, g)
-        info = P.export(y, s["file"], f"{SUB}/sfx", mono=True,
+        info = P.export(y, s["file"], f"{SUB}/sfx", mono=not s.get("stereo"),  # stereo：环境声的循环保留立体声
                         to_public=None if s.get("hold") else "sfx/" + s["file"], vorbis_q=5, aac_kbps=128)
         env = np.abs(y[:, 0])
         attack_ms = float(np.argmax(env > 0.5 * env.max())) / SR * 1000

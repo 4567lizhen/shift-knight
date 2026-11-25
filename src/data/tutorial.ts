@@ -75,22 +75,56 @@ export const VILLAGE = {
    * 2026-11-25 照定稿图摆：左上两间茅屋 + 风车，右上长农舍，东北角大橡树（树荫落进练武场东北角），北门那条土路两边留空。
    */
   decor: [
+    // 北边：土路（接练武场北口，锚点 = 练武场圆心 + (0, -395) 美术像素）、茅屋、风车、长农舍
+    { id: 'village_px_road', x: 0, y: -790, depth: -9.58 },
     { id: 'village_px_cottage_a', x: -820, y: -380 },
+    { id: 'village_px_flowers_rose', x: -700, y: -350 },
+    { id: 'village_px_flowers_rose', x: -950, y: -360 },
     { id: 'village_px_cottage_b', x: -520, y: -780 },
     { id: 'village_px_windmill', x: -230, y: -900 },
     { id: 'village_px_windmill_blades', x: 0, y: 0, on: 'village_px_windmill' },
     { id: 'village_px_cottage_c', x: 430, y: -900 },
+    { id: 'village_px_firewood', x: 250, y: -840 },
+    // 东北：大橡树（树荫落进练武场东北角）
     { id: 'village_px_oak_shade', x: 700, y: -400, ground: true },
     { id: 'village_px_oak_trunk', x: 700, y: -400 },
     { id: 'village_px_oak_canopy', x: 700, y: -400, above: true },
-    { id: 'village_px_well', x: -760, y: 260 },
-    { id: 'village_px_haystack', x: 720, y: 380 },
-    { id: 'village_px_bench', x: -620, y: 560 },
-    { id: 'village_px_barrel', x: -700, y: 520 },
-    { id: 'village_px_creek', x: 820, y: 700, ground: true },
-    { id: 'village_px_bridge', x: 820, y: 700 },
+    // 东边：小溪（美术给的 at = 图左上相对圆心 [165, -640] 美术像素）+ 流动层 + 木桥（bridgeAt [405.8, 275.1]）、干草捆
+    { id: 'village_px_stream', x: 330, y: -1280, depth: -9.565 },
+    { id: 'village_px_stream_flow', x: 330, y: -1280, depth: -9.56 },
+    { id: 'village_px_bridge', x: 812, y: 550 },
+    { id: 'village_px_haybale', x: 660, y: 240 },
+    { id: 'village_px_haybale', x: 610, y: 300 },
+    // 西边：练武用的草靶和木剑架挨着栅栏外面，井
+    { id: 'village_px_target', x: -600, y: 120 },
+    { id: 'village_px_swordrack', x: -580, y: -220 },
+    { id: 'village_px_well', x: -900, y: 160 },
+    // 南边：长凳和水桶（照定稿在西南）、石头、野花
+    { id: 'village_px_bench', x: -620, y: 600 },
+    { id: 'village_px_barrel', x: -500, y: 640 },
+    { id: 'village_px_rock_big', x: -1040, y: 300 },
+    { id: 'village_px_rock_flat', x: -560, y: 780 },
+    { id: 'village_px_rock_pebbles', x: -380, y: 720 },
+    { id: 'village_px_rock_jag', x: 320, y: 760 },
+    { id: 'village_px_rock_big', x: 1050, y: -720 },
+    { id: 'village_px_flowers_lupin', x: -660, y: 700 },
+    { id: 'village_px_flowers_lupin', x: -280, y: 690 },
+    { id: 'village_px_flowers_daisy', x: 180, y: 700 },
+    { id: 'village_px_flowers_daisy', x: -1000, y: -120 },
+    { id: 'village_px_flowers_buttercup', x: 560, y: 640 },
+    { id: 'village_px_flowers_buttercup', x: -1120, y: 520 },
+    { id: 'village_px_flowers_buttercup', x: 1060, y: -180 },
     { id: 'village_px_backdrop', x: 0, y: -1150, depth: -9.65 },
   ] as readonly VillageDecor[],
+  /**
+   * 彩旗：两根细木杆（village_px_bunting_pole）中间挂一串（gate / mid / long，两头挂点相距 76 / 120 / 168 美术像素）。
+   * left = 左边那根杆的杆脚（美术像素，相对练武场圆心）；右杆在左杆往右一个跨度。杆都立在栅栏外面
+   */
+  bunting: [
+    { id: 'village_px_bunting_gate', left: [-38, -290] },
+    { id: 'village_px_bunting_long', left: [-84, 296] },
+    { id: 'village_px_bunting_mid', left: [-232, -278] },
+  ] as readonly { id: string; left: [number, number] }[],
   /** 贴地的（树荫、小溪）、在骑士上面的（树冠）放哪一层 */
   layers: { ground: -9.55, above: 18 },
 } as const;
@@ -113,7 +147,7 @@ export const VILLAGE_FX = {
   pebbles: { count: 0, colors: [0x6a4a2c, 0xb89a74, 0xe8d8b8] as readonly number[] },
   /**
    * 栅栏上挂的彩色三角旗（照定稿：东北、东南、西北各一串）：挂在第几段栅栏（manifest layout 的段号）、桩顶离地多高、
-   * 绳子往下垂多少、旗子间距、颜色（美术像素）。美术的 village_px_bunting 到了就不画这个
+   * 绳子往下垂多少、旗子间距、颜色（美术像素）。美术的彩旗（village_px_bunting_*，见 VILLAGE.bunting）到了就不画这个
    */
   bunting: { segments: [[1, 2], [14, 16], [33, 35]] as readonly [number, number][], postH: 22, sag: 7, gap: 8, rope: 0x4a3420, colors: [0xd8402a, 0xf2a23a, 0xf2d04a, 0xf4ecd8, 0x4a8ad8, 0x6ab04a] as readonly number[] },
   flowers: { clusters: 160, colors: [0xf2c84a, 0xe86a6a, 0xf4f0e6, 0xb48ae0] as readonly number[], stem: 0x2f5a24, center: 0xfff4c8 },

@@ -86,6 +86,10 @@ def check(name: str, done: bool = False) -> dict:
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     args = sys.argv[1:]
+    if "--batch" in args:  # 看别的批次：--batch 9
+        i = args.index("--batch")
+        BATCH = int(args[i + 1])
+        del args[i:i + 2]
     done = "--done" in args
     track = "--track" in args  # 多打印一行：分十段的重心和主峰（看是不是一路升 / 一路降）
     pre = [a for a in args if not a.startswith("--")]

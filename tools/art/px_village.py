@@ -5,6 +5,8 @@
     python tools/art/px_village.py ground [--manifest]      # 挑能无缝的块出变体图 village_px_grass / village_px_dirt，拼圆形练武场 village_px_yard
     python tools/art/px_village.py pixel 名字 [强度] [种子]  # Codex 单件参考（raw/art/concept/village/assets/名字.png，白底）→ PixelLab image-to-pixelart，约 1 次
     python tools/art/px_village.py objects [--manifest]    # 茅屋 3 间、风车塔身 + 扇叶帧（代码画）、大橡树（树干 / 树冠 / 树荫）
+    python tools/art/px_village.py props [--manifest]      # 小物件 16 件 + 小溪（静态 + 流动帧）+ 彩旗串（3 种长度 + 旗杆）
+    python tools/art/px_village.py road [--manifest]       # 北边土路（接练武场北口往北约 450）
     python tools/art/px_village.py fence [--manifest]       # 代码画的栅栏：沿圆一段一帧（横杆 + 两头的桩 + 淡影），manifest 里给每段的位置和排序 y
 
 画风：对齐目标画面 A3 的像素画法，白天暖阳（色板从定稿概念图取）。改素材按「长期规矩」重新生成，不在原图上补。
@@ -258,6 +260,107 @@ def grass_tiles(seed=21):
     print('草地贴花', len(small), '小', len(big), '大')
     return out
 
+
+# ───────────────────────── 草地第二版（2026-11-25：游戏里一大片平的橄榄绿；照定稿概念图重新生成，不在旧图上改） ─────────────────────────
+# 概念图草地按美术像素量的颜色（从暗到亮）；旧版底色只有一种 #778427（概念图里的中间档），草芽稀稀拉拉
+GRASS_SHADES = ['#343120', '#43573b', '#5c6b2c', '#778319', '#9ba324', '#a1a42b', '#b5b91d', '#bfbe35']
+GRASS_BASE_SHARE = {2: 0.05, 3: 0.33, 4: 0.38, 5: 0.24}        # 底色只用中间 4 档；最暗两档给叶根和阴影，最亮两档给叶尖
+GRASS_FLOWERS = ['#f1ea93', '#f4f8ee', '#e9d262']
+GRASS_T = 256
+BORDER = 7                                                       # 四边这一圈的草叶 4 块共用（种子相同），所以随便拼都接得上
+
+
+def _pnoise(T, cell, rng):
+    """周期为 T 的值噪声（双三次插值的周期网格）。"""
+    n = T // cell
+    g = rng.random((n, n))
+    big = np.tile(g, (3, 3))
+    im = Image.fromarray((big * 255).astype(np.uint8)).resize((3 * T, 3 * T), Image.BICUBIC)
+    return np.asarray(im, float)[T:2 * T, T:2 * T] / 255
+
+
+def _blade(img, idx, x, y, h, lean, T, wrap):
+    """一根草叶：根在 (x, y)，往上 h 格；根一格比底色深两档，往上逐格变亮，叶尖最亮。"""
+    for t in range(h + 1):
+        X = x + (lean if t >= max(1, h - 1) and h >= 2 else 0)
+        Y = y - t
+        if wrap:
+            X, Y = X % T, Y % T
+        elif not (0 <= X < T and 0 <= Y < T):
+            continue
+        b = idx[Y, X]
+        if t == 0:
+            img[Y, X] = max(0, b - 2)
+        elif t == h:
+            img[Y, X] = min(7, b + 2)
+        else:
+            img[Y, X] = min(7, b + 1) if t >= h - 1 else b
+
+
+def grass_tiles_v2(n=4, seed=31):
+    """草地大块 n 块（GRASS_T 见方）：底色按噪声分 4 档、草叶一簇簇（2–5 根，叶根深、叶尖亮，簇底一格影）、零星小野花。
+    四边 BORDER+18 那一圈的底色噪声和草叶所有块共用，里面每块各自生成——所以随便拼都无缝，又不会每 256 重复同一块斑。
+    （第一版：底色 4 块共用、每 256 重复；草叶太密像噪点。）"""
+    T = GRASS_T
+    rs = np.random.default_rng(seed)
+
+    def field(r):
+        F = 0.40 * _pnoise(T, 64, r) + 0.35 * _pnoise(T, 32, r) + 0.25 * _pnoise(T, 16, r)
+        return F + r.uniform(-0.03, 0.03, (T, T))
+    Fs = field(rs)
+    yy, xx = np.mgrid[:T, :T]
+    dist_edge = np.minimum(np.minimum(xx, T - 1 - xx), np.minimum(yy, T - 1 - yy))
+    w = np.clip((BORDER + 18 - dist_edge) / 18.0, 0, 1)            # 1 = 边上（共用），0 = 里面（各块自己）
+    lv = sorted(GRASS_BASE_SHARE)
+    shares = np.cumsum([GRASS_BASE_SHARE[k] for k in lv])[:-1]
+    cuts = np.quantile(Fs, shares)
+    pal = np.array([PAL.rgb(c) for c in GRASS_SHADES], np.uint8)
+    fl = [np.array(PAL.rgb(c), np.uint8) for c in GRASS_FLOWERS]
+
+    def tufts(idx, base, r, count, region):
+        for _ in range(count):
+            if region == 'border':
+                side = r.integers(0, 4)
+                a = int(r.integers(0, T))
+                d = int(r.integers(-BORDER, BORDER))
+                x, y = (a, d) if side % 2 == 0 else (d, a)
+                wrap = True
+            else:
+                x = int(r.integers(BORDER + 3, T - BORDER - 3))
+                y = int(r.integers(BORDER + 6, T - BORDER - 1))
+                wrap = False
+            k = int(r.integers(2, 6))
+            for b in range(k):
+                bx = x + int(r.integers(-2, 3))
+                _blade(idx, base, bx, y, int(r.choice([2, 3, 3, 4])), int(r.choice([-1, 0, 0, 1])), T, wrap)
+            for dx in (-1, 0, 1):                                     # 簇底一格影
+                X, Y = (x + dx) % T, (y + 1) % T
+                if wrap or (0 <= X < T and 0 <= Y < T):
+                    idx[Y, X] = max(1, base[Y, X] - 1)
+    shared_rng = np.random.default_rng(seed + 100)
+    out = []
+    for v in range(n):
+        rv = np.random.default_rng(seed + 1 + v)
+        Fv = field(rv)
+        F = w * Fs + (1 - w) * Fv
+        jit = np.random.default_rng(seed + 200).uniform(-0.045, 0.045, (T, T))     # 抖动也 4 块共用（边上要一样）
+        jit = w * jit + (1 - w) * rv.uniform(-0.045, 0.045, (T, T))
+        base = np.array(lv)[np.digitize(F + jit, cuts)]                         # 深浅交界参差，不是一圈圈等高线
+        idx = base.copy()
+        tufts(idx, base, np.random.default_rng(seed + 100), int(4 * T * BORDER / 40), 'border')
+        tufts(idx, base, rv, int((T - 2 * BORDER) ** 2 / 55), 'inner')
+        img = np.zeros((T, T, 4), np.uint8)
+        img[..., :3] = pal[idx]
+        img[..., 3] = 255
+        for _ in range(int(rv.integers(3, 7))):                       # 小野花：几簇，每簇 2–5 朵
+            cx_, cy_ = int(rv.integers(BORDER + 8, T - BORDER - 8)), int(rv.integers(BORDER + 8, T - BORDER - 8))
+            col = fl[int(rv.integers(0, len(fl)))]
+            for _ in range(int(rv.integers(2, 6))):
+                x, y = cx_ + int(rv.integers(-4, 5)), cy_ + int(rv.integers(-3, 4))
+                img[y, x, :3] = col
+                img[y + 1, x, :3] = pal[1]
+        out.append((0.0, f'v2_{v}', img, 1))
+    return out
 
 def tile_strip(tiles):
     return np.concatenate([t[2] for t in tiles], axis=1)
@@ -535,7 +638,7 @@ def yard_image_v2(grass, seed=11):
 
 def build_ground(manifest=False):
     import px_export_showroom as EX
-    grass = grass_tiles()
+    grass = grass_tiles_v2()          # 第二版：照概念图 8 种草色、一簇簇草叶（第一版 grass_tiles 留着对比）
     dirt, dirt_patch = dirt_tiles()
     ART.mkdir(parents=True, exist_ok=True)
     Image.fromarray(tile_strip(grass)).save(ART / 'grass.png')
@@ -546,10 +649,11 @@ def build_ground(manifest=False):
     print('草', [(t[1], t[3]) for t in grass], '土', [(t[1], t[3]) for t in dirt], '土斑', dirt_patch[1], '练武场', W, H, '圆心', cx, cy, '半径', R)
     if manifest:
         EX.upsert([
-            {'id': 'village_px_grass', 'type': 'spritesheet', 'path': 'art/village/px/grass.png', 'frameWidth': GRASS_BIG, 'frameHeight': GRASS_BIG,
-             'frames': len(grass), 'displayHeight': GRASS_BIG * 2, 'pixelArt': True, 'status': 'sample',
-             'note': f'村庄草地 {len(grass)} 块（每块 {GRASS_BIG}×{GRASS_BIG} 美术像素 = {GRASS_BIG * 2} 屏幕像素，彼此随便怎么拼都无缝，随机混铺）。'
-                     '底色铺满，草芽和少量花丛从 PixelLab 草砖（tiles-pro，不描边）里按连通块抠出来随机撒；32 格小砖里的草芽排得太规律，铺开看得出格子，所以改大块。'},
+            {'id': 'village_px_grass', 'type': 'spritesheet', 'path': 'art/village/px/grass.png', 'frameWidth': GRASS_T, 'frameHeight': GRASS_T,
+             'frames': len(grass), 'displayHeight': GRASS_T * 2, 'pixelArt': True, 'status': 'sample',
+             'note': f'村庄草地第二版 {len(grass)} 块（每块 {GRASS_T}×{GRASS_T} 美术像素 = {GRASS_T * 2} 屏幕像素，彼此随便怎么拼都无缝，随机混铺）。'
+                     '2026-11-25 照定稿概念图重新生成：草色 8 种（概念图量的），底色按噪声分 4 档、交界逐像素参差；上面一簇簇草叶（2–5 根，叶根深、叶尖亮、簇底一格影）、'
+                     '零星小野花。四边一圈的底色和草叶 4 块共用、里面各块自己生成，所以不会每块重复同一片斑。旧版是一种平的橄榄绿加稀疏草芽。'},
             {'id': 'village_px_dirt', 'type': 'spritesheet', 'path': 'art/village/px/dirt.png', 'frameWidth': 32, 'frameHeight': 32,
              'frames': len(dirt), 'displayHeight': 64, 'pixelArt': True, 'status': 'sample', 'weights': [t[3] for t in dirt],
              'note': '村庄泥土地砖（1 块，自己接自己无缝）。泥土是大片平色，几块变体混铺会出一格格的棋盘，所以只给最素的一块；'
@@ -793,24 +897,83 @@ def white_bg(rgb, lo=222, sat=34):
         m = n
 
 
-def src_crop(name, margin=0.05):
-    """Codex 图：去白底，按物件外框裁出来，四周留一点白边。"""
+# 小物件：一张 Codex 图里一排好几个（Codex 出成了透明底），名字: (图, 从左数第几个)
+OBJ_SHEET = {'bench': ('props_a', 0), 'barrel': ('props_a', 1), 'haybale': ('props_a', 2),
+             'firewood': ('props_b', 0), 'target': ('props_b', 1), 'swordrack': ('props_b', 2),
+             'rock_big': ('rocks', 0), 'rock_flat': ('rocks', 1), 'rock_pebbles': ('rocks', 2), 'rock_jag': ('rocks', 3),
+             'flower_rose': ('flowers', 0), 'flower_lupin': ('flowers', 1), 'flower_daisy': ('flowers', 2), 'flower_buttercup': ('flowers', 3)}
+OBJ_W.update({'well': 64, 'bench': 56, 'barrel': 30, 'haybale': 46, 'firewood': 58, 'target': 36, 'swordrack': 52,
+              'rock_big': 40, 'rock_flat': 30, 'rock_pebbles': 24, 'rock_jag': 20,
+              'flower_rose': 30, 'flower_lupin': 28, 'flower_daisy': 30, 'flower_buttercup': 30, 'bridge': 128})
+
+
+def sheet_parts(sheet):
+    """透明底的一排物件 → 每个物件的外框（从左到右）。缩 4 倍、膨胀两圈再找连通块（斧头和木墩这种挨着的并成一个）。"""
+    a = np.asarray(Image.open(OBJ_SRC / f'{sheet}.png').convert('RGBA'))
+    m = a[..., 3] >= 160
+    sm = m[::4, ::4]
+    for _ in range(2):
+        sm = _dilate8(sm)
+    lab, k = _label8(sm)
+    boxes = []
+    for i in range(1, k + 1):
+        ys, xs = np.where(lab == i)
+        if len(ys) < 40:
+            continue
+        boxes.append((xs.min() * 4, ys.min() * 4, (xs.max() + 1) * 4, (ys.max() + 1) * 4, len(ys)))
+    boxes.sort(key=lambda b: b[0])
+    return a, m, boxes
+
+
+KEY_RGB = {'white': (255, 255, 255), 'magenta': (255, 0, 255)}
+
+
+def src_crop(name, margin=0.05, key='white'):
+    """Codex 图：去白底（拼图是透明底，按透明度切），按物件外框裁出来，四周留一点底色边。
+    key='magenta'：底色换洋红，白底图里被物件围住的大块纯白（透空处）也换成洋红——从外往里灌白底灌不进去，转完像素还是白的。"""
+    bgc = KEY_RGB[key]
+    if name in OBJ_SHEET:
+        sheet, i = OBJ_SHEET[name]
+        a, m, boxes = sheet_parts(sheet)
+        x0, y0, x1, y1, _ = boxes[i]
+        sub = a[y0:y1, x0:x1].copy()
+        sub[~m[y0:y1, x0:x1]] = 0
+        sub[..., 3] = np.where(m[y0:y1, x0:x1], 255, 0)
+        ys, xs = np.where(sub[..., 3] > 0)
+        sub = sub[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+        mg = int(max(sub.shape[:2]) * margin)
+        c = Image.new('RGBA', (sub.shape[1] + 2 * mg, sub.shape[0] + 2 * mg), bgc + (255,))
+        c.alpha_composite(Image.fromarray(sub), (mg, mg))
+        return c.convert('RGB')
     im = Image.open(OBJ_SRC / f'{name}.png').convert('RGB')
     a = np.asarray(im)
-    fg = ~white_bg(a)
+    bgm = white_bg(a)
+    if key == 'magenta':
+        near = (a.astype(int).min(-1) > 232) & (np.ptp(a.astype(int), -1) < 20) & ~bgm
+        sm = near[::2, ::2]
+        lab, k = _label8(sm)
+        for i in range(1, k + 1):
+            mm = lab == i
+            if mm.sum() * 4 > 0.0015 * a.shape[0] * a.shape[1]:
+                big_ = np.repeat(np.repeat(mm, 2, 0), 2, 1)[:a.shape[0], :a.shape[1]]
+                bgm |= big_ & near
+        a = a.copy()
+        a[bgm] = bgc
+        im = Image.fromarray(a)
+    fg = ~bgm
     ys, xs = np.where(fg)
     y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
     m = int(max(y1 - y0, x1 - x0) * margin)
-    c = Image.new('RGB', (x1 - x0 + 2 * m, y1 - y0 + 2 * m), (255, 255, 255))
+    c = Image.new('RGB', (x1 - x0 + 2 * m, y1 - y0 + 2 * m), bgc)
     c.paste(im.crop((x0, y0, x1, y1)), (m, m))
     return c
 
 
-def to_pixel(name, strength=400, seed=31, width=None):
+def to_pixel(name, strength=400, seed=31, width=None, key='white'):
     """PixelLab image-to-pixelart：白底的参考 → 目标宽的原生像素图（还是白底）。约 1 次。"""
     import base64
     import io
-    src = src_crop(name)
+    src = src_crop(name, key=key)
     W = width or OBJ_W[name]
     H = round(src.height * W / src.width)
     if max(W, H) > 320:
@@ -831,16 +994,25 @@ def to_pixel(name, strength=400, seed=31, width=None):
     img = r.get('image') or (r.get('images') or [None])[0]
     data = img.get('base64') if isinstance(img, dict) else img
     OBJ_RAW.mkdir(parents=True, exist_ok=True)
-    out = OBJ_RAW / f'{name}_s{strength}_{seed}.png'
+    out = OBJ_RAW / f'{name}{"_m" if key == "magenta" else ""}_s{strength}_{seed}.png'
     Image.open(io.BytesIO(base64.b64decode(data))).save(out)
     print('  ', name, '→', out.name, W, H, flush=True)
     return {name: out.name}
 
 
-def keyed(path):
+def keyed(path, holes_from=None):
     """抠白底 → RGBA；去掉零星的洋红残点和 ≤3 像素的孤岛；裁到外框。"""
     a = np.asarray(Image.open(path).convert('RGBA')).copy()
-    bg = white_bg(a[..., :3]) | (a[..., 3] == 0)
+    bg = white_bg(a[..., :3]) | magenta_mask(a[..., :3]) | (a[..., 3] == 0)
+    if holes_from is not None:
+        # 透空处：颜色用白底那版（洋红底会把整件颜色带偏），透空的位置从洋红底那版取（两版同尺寸、逐像素对齐），只抠掉那些位置上发白的点
+        m = np.asarray(Image.open(holes_from).convert('RGB'))
+        hole = magenta_mask(m)
+        hole = _dilate8(hole) & ~_dilate8(~hole) | hole
+        rgb = a[..., :3].astype(int)
+        whiteish = (rgb.min(-1) > 190) & (rgb.max(-1) - rgb.min(-1) < 45)
+        bg |= hole & whiteish
+        bg |= hole & _dilate8(bg) & (rgb.min(-1) > 150)
     a[bg] = 0
     fg = a[..., 3] > 0
     lab, k = _label8(fg)
@@ -855,7 +1027,8 @@ def keyed(path):
         edge = m & ~(P_[0:H, 1:W + 1] & P_[2:H + 2, 1:W + 1] & P_[1:H + 1, 0:W] & P_[1:H + 1, 2:W + 2])
         rgb = a[..., :3].astype(int)
         light = (rgb.min(-1) > 165) & (rgb.max(-1) - rgb.min(-1) < 42)
-        a[edge & light] = 0
+        pink = ((rgb[..., 0] + rgb[..., 2]) / 2 - rgb[..., 1] > 55) & (rgb[..., 0] > 110) & (rgb[..., 2] > 90)
+        a[edge & (light | pink)] = 0
     ys, xs = np.where(a[..., 3] > 0)
     return a[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
 
@@ -979,7 +1152,8 @@ INK_V = np.array(PAL.rgb(WOOD['ink']), np.uint8)
 
 def finish(name):
     """抠底 → 缺墨线就补一圈 → 存成游戏图。返回 (数组, 路径)。"""
-    a = keyed(OBJ_RAW / PICK[name])
+    pk = PICK[name]
+    a = keyed(OBJ_RAW / pk[0], holes_from=OBJ_RAW / pk[1]) if isinstance(pk, tuple) else keyed(OBJ_RAW / pk)
     if has_outline(a) < 0.5:
         a = np.pad(a, ((1, 1), (1, 1), (0, 0)))
         m = a[..., 3] > 0
@@ -988,6 +1162,46 @@ def finish(name):
     p = ART / f'{name}.png'
     Image.fromarray(a).save(p)
     return a, p
+
+
+# 橡树叶色锁到定稿概念图的橡树色板（2026-11-25 主线：游戏里树冠是一片柠檬黄，概念图是深绿打底、中绿为主、只有受光的边是黄绿）
+# 概念图橡树叶子按美术像素量的（从暗到亮）和要的占比：深绿 22%、中绿 58%、黄绿 20%
+OAK_LEAF = [('#313c26', 0.08), ('#405127', 0.14), ('#526c36', 0.18), ('#7a8d40', 0.20), ('#93a452', 0.20), ('#b6b927', 0.14), ('#c1ca62', 0.06)]
+
+
+def _is_leaf(rgb):
+    r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
+    return (g >= r - 12) & (g > b + 8) & (rgb.sum(-1) > 150)
+
+
+def oak_leaf_map(canopy):
+    """树冠里每一种叶色按亮度排队，按累计占比的中点落到 OAK_LEAF 哪一档就换成哪一档（同一种颜色换成同一种，明暗结构不变）。"""
+    a = canopy[..., :3].astype(int)
+    m = (canopy[..., 3] > 0) & _is_leaf(a)
+    cols, cnt = np.unique(a[m], axis=0, return_counts=True)
+    lum = cols @ np.array([0.299, 0.587, 0.114])
+    order = np.argsort(lum)
+    cum = np.cumsum(cnt[order]) - cnt[order] / 2
+    cum = cum / cnt.sum()
+    edges = np.cumsum([s for _, s in OAK_LEAF])
+    tgt = [np.array(PAL.rgb(h), np.uint8) for h, _ in OAK_LEAF]
+    mp = {}
+    for j, i in enumerate(order):
+        k = int(np.searchsorted(edges, cum[j]))
+        mp[tuple(cols[i])] = tgt[min(k, len(tgt) - 1)]
+    return mp
+
+
+def apply_leaf_map(img, mp):
+    out = img.copy()
+    a = img[..., :3].astype(int)
+    m = (img[..., 3] > 0) & _is_leaf(a)
+    ys, xs = np.where(m)
+    for y, x in zip(ys, xs):
+        c = mp.get(tuple(a[y, x]))
+        if c is not None:
+            out[y, x, :3] = c
+    return out
 
 
 def split_oak(a):
@@ -1123,7 +1337,11 @@ def build_objects(manifest=False):
     # 大橡树：整棵转像素 → 拆两层 + 树荫
     o, _ = finish('oak')
     (ART / 'oak.png').unlink(missing_ok=True)
+    rgb = o[..., :3].astype(int)                  # 叶缝里透出来的白底（被叶子围住，从外往里灌灌不进去）；橡树没有白色的部分，近白的点一律抠掉
+    o[(rgb.min(-1) > 185) & (np.ptp(rgb, -1) < 50)] = 0
     canopy, trunk = split_oak(o)
+    lm = oak_leaf_map(canopy)                     # 叶色锁到概念图橡树的绿（只换颜色，轮廓、像素位置不变）
+    canopy, trunk = apply_leaf_map(canopy, lm), apply_leaf_map(trunk, lm)
     H, W = o.shape[:2]
     m = trunk[..., 3] > 0
     rows = np.where(m.any(1))[0]
@@ -1144,7 +1362,7 @@ def build_objects(manifest=False):
                  '锚点 = 树干下段的中点、底边。被树冠挡住的那截树干没有画（树冠永远在上面，看不到）。'},
         {'id': 'village_px_oak_canopy', 'type': 'image', 'path': 'art/village/px/oak_canopy.png', 'width': W, 'height': H,
          'displayHeight': H * 2, 'origin': [round(bx / W, 4), 1], 'pixelArt': True, 'status': 'sample', 'layer': 'above',
-         'note': '大橡树的树冠层（整团叶子连同叶缝里的枝），永远画在骑士和所有物件上面。和树干层同一张画布、同一个锚点。'
+         'note': '大橡树的树冠层（整团叶子连同叶缝里的枝），永远画在骑士和所有物件上面。叶色锁在定稿概念图橡树的 7 档绿上（深绿打底、中绿为主、只有最亮的 20% 是黄绿；2026-11-25 第一版是一片柠檬黄）。和树干层同一张画布、同一个锚点。'
                  '要做「骑士走到树冠下面时树冠变半透明」也行，但树冠后面那截树干没画，半透明时那块是空的，透明度别低于 0.75。'},
         {'id': 'village_px_oak_shade', 'type': 'image', 'path': 'art/village/px/oak_shade.png', 'width': int(shade.shape[1]),
          'height': int(shade.shape[0]), 'displayHeight': int(shade.shape[0]) * 2, 'origin': [0.5, 0.5], 'pixelArt': True,
@@ -1156,6 +1374,561 @@ def build_objects(manifest=False):
         EX.upsert(ents)
     print('登记', [e['id'] for e in ents])
     return got, ents
+
+
+# ───────────────────────── 彩旗串：代码按每一帧重新画（绳子的弧、每面三角旗的旗尖位置每帧不同），不是整串平移 ─────────────────────────
+FLAG_COLS = [('#d24a2c', '#a8341c'), ('#f0e4c8', '#cdbd9a'), ('#6aa6d6', '#4a7fae'), ('#e9b64a', '#c08f2e'),
+             ('#8fb04a', '#6a8a34'), ('#a070b8', '#7a5294')]          # 定稿概念图里的红、米白、天蓝、金黄，加草绿、淡紫
+BUNT = dict(frames=8, gap=15, fw=12, fh=15, sag=0.10, pad=16)
+POLE_H = 62
+
+
+def bunting_frames(span, seed=3):
+    """一串彩旗：两头挂在同一高度，中间下垂 sag×span；每 gap 一面三角旗（宽 fw、长 fh），旗尖左右摆、上下微微翘，相邻几面相位错开像风一阵阵吹过。
+    第 k 帧整体相位 2πk/N，首尾接得上。"""
+    rng = np.random.default_rng(seed)
+    c = BUNT
+    N = c['frames']
+    W = span + 2 * c['pad']
+    H = int(span * c['sag']) + c['fh'] + 2 * c['pad']
+    x0, y0 = c['pad'], c['pad']
+    n = max(2, int((span - 6) // c['gap']))
+    cols = [FLAG_COLS[i % len(FLAG_COLS)] for i in range(n)]
+    ph = rng.uniform(0, 2 * np.pi, n) * 0.25 + np.arange(n) * 0.7
+    ink = np.array(PAL.rgb(WOOD['ink']), np.uint8)
+    rope = np.array(PAL.rgb(WOOD['rope']), np.uint8)
+    rope_d = np.array(PAL.rgb(WOOD['rope_d']), np.uint8)
+    frames = []
+    yy, xx = np.mgrid[:H, :W].astype(float)
+    for k in range(N):
+        t = 2 * np.pi * k / N
+        img = np.zeros((H, W, 4), np.uint8)
+        sag = span * c['sag'] * (1 + 0.06 * np.sin(t))              # 绳子跟着风一起一伏（±6%）
+
+        def rope_y(x):
+            u = (x - x0) / span
+            return y0 + 4 * sag * u * (1 - u)
+        # 旗子（先画旗，再画绳压在旗顶上）
+        for i in range(n):
+            ax = x0 + 3 + i * (span - 6) / (n - 1) - c['fw'] / 2 if n > 1 else x0 + span / 2
+            bx = ax + c['fw']
+            ay, by = rope_y(ax), rope_y(bx)
+            sw = 2.4 * np.sin(t + ph[i])                              # 旗尖左右摆
+            lift = 1.6 * (0.5 + 0.5 * np.sin(t + ph[i] + 1.2))         # 风大时往上翘、变短
+            tx = (ax + bx) / 2 + sw
+            ty = (ay + by) / 2 + c['fh'] - lift
+            # 三角形内的像素（像素中心）
+            def side(px, py, qx, qy, rx, ry):
+                return (qx - px) * (ry - py) - (qy - py) * (rx - px)
+            d1 = side(ax, ay, bx, by, xx, yy)
+            d2 = side(bx, by, tx, ty, xx, yy)
+            d3 = side(tx, ty, ax, ay, xx, yy)
+            inside = ((d1 >= 0) & (d2 >= 0) & (d3 >= 0)) | ((d1 <= 0) & (d2 <= 0) & (d3 <= 0))
+            inside &= yy >= np.minimum(ay, by)
+            base, dark = (np.array(PAL.rgb(h), np.uint8) for h in cols[i])
+            # 明暗：朝着摆过去的那一半暗（旗面翻过去），另一半亮
+            mid = (ax + bx) / 2 + sw * 0.5 * (yy - ay) / c['fh']
+            shade = (xx > mid) if sw > 0.4 else ((xx < mid) if sw < -0.4 else np.zeros_like(inside))
+            lay = np.zeros((H, W, 4), np.uint8)
+            lay[inside] = list(base) + [255]
+            lay[inside & shade] = list(dark) + [255]
+            m = lay[..., 3] > 0
+            lay[ring_out_(m) & (yy > np.minimum(ay, by))] = list(ink) + [255]
+            a_ = lay[..., 3] > 0
+            img[a_] = lay[a_]
+        # 绳：每列一格，深浅相间像拧的
+        for x in range(x0, x0 + span + 1):
+            y = int(round(rope_y(x)))
+            img[y, x] = list(rope if x % 3 else rope_d) + [255]
+            img[y + 1, x] = list(ink) + [255] if img[y + 1, x, 3] == 0 else img[y + 1, x]
+        frames.append(img)
+    return frames, (x0, y0)
+
+
+def pole_image():
+    """挂彩旗的细木杆：5 宽、露出地面 POLE_H，顶上一圈草绳；和栅栏同一套木头色。锚点 = 杆脚。"""
+    H, W = POLE_H + 8, 13
+    rng = np.random.default_rng(9)
+    img = np.zeros((H, W, 4), np.uint8)
+    x, y = W // 2, H - 2
+    top = y - POLE_H
+    shade = ['l', 'h', 'm2', 'm', 'd1']
+    for i, k in enumerate(shade):
+        img[top:y + 1, x - 2 + i] = list(_c(k)) + [255]
+    for _ in range(6):
+        i = int(rng.integers(1, 4))
+        yy_ = int(rng.integers(top + 3, y - 3))
+        img[yy_:yy_ + 3, x - 2 + i, :3] = _c('d1')
+    img[top - 1, x - 1:x + 2] = list(_c('cut')) + [255]
+    img[top, x - 2:x + 3] = list(_c('cut2')) + [255]
+    img = _outlined(img)
+    for r in range(3):                                                 # 顶上一圈绳（彩旗挂这儿）
+        for i in range(-1, 4):
+            img[top + 3 + r, x - 2 + i] = list(_c('rope_d' if (i + r) % 3 == 0 else 'rope')) + [255]
+    return img, (x, y), (x, top + 4)
+
+
+def build_bunting(manifest=False):
+    import px_export_showroom as EX
+    ents = []
+    pole, foot, attach = pole_image()
+    Image.fromarray(pole).save(ART / 'bunting_pole.png')
+    ents.append({'id': 'village_px_bunting_pole', 'type': 'image', 'path': 'art/village/px/bunting_pole.png',
+                 'width': pole.shape[1], 'height': pole.shape[0], 'displayHeight': pole.shape[0] * 2,
+                 'origin': [foot[0] / pole.shape[1], (foot[1] + 1) / pole.shape[0]], 'pixelArt': True, 'status': 'sample',
+                 'attach': [attach[0], attach[1]], 'ground': [foot[0] + 0.5, foot[1] - 0.5, 4, 2],
+                 'note': f'挂彩旗的细木杆（代码画的，和栅栏同一套木头色、墨线、草绳），露出地面 {POLE_H}。锚点 = 杆脚；'
+                         'attach = 彩旗挂的那一点（相对本图左上）。北门口可以在两根门柱后面各立一根，挂 village_px_bunting_gate。'})
+    out = {}
+    for key, span in (('gate', 76), ('mid', 120), ('long', 168)):
+        fr, (ax, ay) = bunting_frames(span, seed={'gate': 3, 'mid': 5, 'long': 7}[key])
+        Hh, Ww = fr[0].shape[:2]
+        Image.fromarray(np.concatenate(fr, axis=1)).save(ART / f'bunting_{key}.png')
+        out[key] = fr
+        ents.append({'id': f'village_px_bunting_{key}', 'type': 'spritesheet', 'path': f'art/village/px/bunting_{key}.png',
+                     'frameWidth': Ww, 'frameHeight': Hh, 'frames': len(fr), 'displayHeight': Hh * 2,
+                     'origin': [ax / Ww, ay / Hh], 'pixelArt': True, 'status': 'sample', 'loop': True, 'frameRate': 8, 'span': span,
+                     'note': f'彩旗串（两头挂点相距 {span} 美术像素，同一高度），{len(fr)} 帧循环：每一帧重新画绳子的弧和每面三角旗（旗尖左右摆、'
+                             '风大时往上翘，相邻几面错开像一阵阵风），不是整串平移。红 / 米白 / 天蓝 / 金黄 / 草绿 / 淡紫轮着来，带墨线。'
+                             f'锚点 = 左挂点，右挂点在左挂点往右 {span}。两头挂在 village_px_bunting_pole 的 attach 上；深度跟着两根杆里靠前那根。'})
+    if manifest:
+        EX.upsert(ents)
+    print('彩旗', [e['id'] for e in ents])
+    return out
+
+
+# ───────────────────────── 小溪：静态一层（溪床、深浅水色、湿泥岸、岸边和水里的石头）+ 流动一层（逐帧：水面的亮纹、闪点、石头边的白沫顺着水流往下走） ─────────────────────────
+# 路线（相对练武场圆心，美术像素）：从东北角外面下来，贴着橡树后面往南，在东南角外面拐向西南出画——照定稿概念图「右边一条小溪、右下一座木桥」
+STREAM_PATH = [(560, -600), (505, -430), (468, -250), (452, -80), (446, 90), (418, 240), (360, 370), (280, 490), (205, 600)]
+STREAM = dict(hw=30, bank=3, rim=4, period=64, frames=6, pad=40)
+WATER = dict(deep='#3f82a0', mid='#4f9cbb', base='#62b2cf', light='#86c9de', shallow='#a6d6de', bed='#b9b48a',
+             hi='#c4e8ee', spark='#f4f8ee', ripple='#356b80', mud='#584732', mud_d='#403c37', foam='#e6f2ee')
+BRIDGE_S = 0.70           # 木桥放在溪流全长的 70% 处（东南角外面）
+
+
+def _catmull(pts, step=0.5):
+    P_ = [pts[0]] + list(pts) + [pts[-1]]
+    out = []
+    for i in range(1, len(P_) - 2):
+        p0, p1, p2, p3 = (np.array(P_[j], float) for j in (i - 1, i, i + 1, i + 2))
+        L = np.linalg.norm(p2 - p1)
+        for t in np.linspace(0, 1, max(2, int(L / step)), endpoint=False):
+            t2, t3 = t * t, t * t * t
+            out.append(0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3))
+    out.append(np.array(pts[-1], float))
+    return np.array(out)
+
+
+def _periodic_noise(s, t, P, cell_s, cell_t, rng):
+    """沿流向 s 有周期 P 的值噪声（双线性），t 方向不周期。用来做逐帧往下游走的亮纹：第 k 帧取 s - kP/N，首尾接得上。"""
+    ns = int(P // cell_s)
+    nt = 64
+    g = rng.random((ns, nt))
+    u = (s / cell_s) % ns
+    v = (t / cell_t) % nt
+    i0, j0 = np.floor(u).astype(int), np.floor(v).astype(int)
+    fu, fv = u - i0, v - j0
+    fu, fv = fu * fu * (3 - 2 * fu), fv * fv * (3 - 2 * fv)
+    i1, j1 = (i0 + 1) % ns, (j0 + 1) % nt
+    a, b, c, d = g[i0, j0], g[i1, j0], g[i0, j1], g[i1, j1]
+    return (a * (1 - fu) + b * fu) * (1 - fv) + (c * (1 - fu) + d * fu) * fv
+
+
+def stream_fields():
+    c = STREAM
+    path = _catmull(STREAM_PATH)
+    seg = np.linalg.norm(np.diff(path, axis=0), axis=1)
+    S = np.concatenate([[0], np.cumsum(seg)])
+    x0 = int(np.floor(path[:, 0].min())) - c['pad']
+    y0 = int(np.floor(path[:, 1].min())) - c['pad']
+    W = int(np.ceil(path[:, 0].max())) + c['pad'] - x0
+    H = int(np.ceil(path[:, 1].max())) + c['pad'] - y0
+    D = np.full((H, W), 1e9)
+    SS = np.zeros((H, W))
+    SG = np.zeros((H, W))
+    R = c['hw'] + c['pad']
+    for k in range(0, len(path) - 1, 3):
+        px, py = path[k] - (x0, y0)
+        tx, ty = path[min(k + 3, len(path) - 1)] - path[k]
+        tl = np.hypot(tx, ty) + 1e-9
+        tx, ty = tx / tl, ty / tl
+        xa, xb = max(0, int(px - R)), min(W, int(px + R) + 1)
+        ya, yb = max(0, int(py - R)), min(H, int(py + R) + 1)
+        yy, xx = np.mgrid[ya:yb, xa:xb].astype(float)
+        d = np.hypot(xx - px, yy - py)
+        sub = D[ya:yb, xa:xb]
+        better = d < sub
+        sub[better] = d[better]
+        SS[ya:yb, xa:xb][better] = S[k] + ((xx - px) * tx + (yy - py) * ty)[better]
+        SG[ya:yb, xa:xb][better] = np.sign((xx - px) * (-ty) + (yy - py) * tx)[better]
+    return path, S, (x0, y0, W, H), D, SS, SG
+
+
+def build_stream(rocks, manifest=False, seed=4):
+    """rocks: {名字: RGBA 数组}，岸边和水里的石头（PixelLab 转的那几块）。"""
+    import px_export_showroom as EX
+    rng = np.random.default_rng(seed)
+    c = STREAM
+    path, S, (x0, y0, W, H), D, SS, SG = stream_fields()
+    L = S[-1]
+    col = {k: np.array(PAL.rgb(v), np.uint8) for k, v in WATER.items()}
+    # 宽度沿流向慢慢变（20–26），边上抖 ±1.5
+    yy, xx = np.mgrid[:H, :W].astype(float)
+    hw = c['hw'] + 3 * np.sin(SS / 95) + 1.5 * np.sin(SS / 37 + 1)
+    edge_n = value_noise(H, W, 6, rng) * 3 - 1.5
+    water = D < hw + edge_n
+    bank = (D < hw + c['bank'] + edge_n) & ~water
+    rim = (D < hw + c['bank'] + c['rim'] + edge_n) & ~water & ~bank
+    u = np.clip(D / np.maximum(hw, 1), 0, 1)
+    static = np.zeros((H, W, 4), np.uint8)
+    # 水色：中间深、往两边浅，岸边一窄条看得见的沙石底；再叠一层低频斑让深浅不是死的同心带
+    vn = value_noise(H, W, 18, rng) * 0.18
+    uu = u + vn - 0.09
+    for lo, hi, k in ((-1, 0.38, 'deep'), (0.38, 0.62, 'mid'), (0.62, 0.8, 'base'), (0.8, 0.9, 'light'), (0.9, 9, 'shallow')):
+        m = water & (uu >= lo) & (uu < hi)
+        static[m] = list(col[k]) + [255]
+    bedm = water & (u > 0.86) & (value_noise(H, W, 4, rng) > 0.62)
+    static[bedm] = list(col['bed']) + [255]
+    static[bank] = list(col['mud']) + [255]
+    static[bank & (value_noise(H, W, 3, rng) > 0.6)] = list(col['mud_d']) + [255]
+    static[rim] = [0, 0, 0, 52]                                          # 岸上一圈草被水汽压暗（半透明，叠在草地上）
+    # 岸上的草叶往水里伸（2–5 格），盖住一部分湿泥岸
+    spc = {k: np.array(PAL.rgb(v), np.uint8) for k, v in SPROUT.items()}
+    ey, ex = np.where(bank & ~_dilate8(water))
+    pick = rng.random(len(ey)) < 0.22
+    for y, x in zip(ey[pick], ex[pick]):
+        k = min(len(path) - 1, int(np.searchsorted(S, SS[y, x])))
+        q_ = path[k] - (x0, y0)
+        dy, dx = q_[1] - y, q_[0] - x
+        n_ = np.hypot(dy, dx) + 1e-6
+        Lb = int(rng.integers(2, 6))
+        for t in range(0, Lb + 1):
+            Y, X = int(round(y + dy / n_ * t - (t > 1))), int(round(x + dx / n_ * t))
+            if 0 <= Y < H and 0 <= X < W:
+                static[Y, X] = list(spc['tip'] if t == Lb else (spc['lit'] if t >= Lb - 1 else spc['green'])) + [255]
+    # 石头：岸边一串（压在泥岸上、一半探进水里），水里几块（露出水面）
+    placed = []
+    rk = list(rocks.items())
+    def stamp(img, a, cx, cy):
+        h, w = a.shape[:2]
+        X, Y = int(round(cx - w / 2)), int(round(cy - h + 3))
+        if X < 0 or Y < 0 or X + w > W or Y + h > H:
+            return None
+        m = a[..., 3] > 0
+        img[Y:Y + h, X:X + w][m] = a[m]
+        return (X, Y, w, h, m)
+    s_ = 30.0
+    while s_ < L - 30:
+        k = int(np.searchsorted(S, s_))
+        p = path[min(k, len(path) - 1)] - (x0, y0)
+        tg = path[min(k + 4, len(path) - 1)] - path[max(k - 4, 0)]
+        tg /= np.linalg.norm(tg) + 1e-9
+        nrm = np.array([-tg[1], tg[0]])
+        side = rng.choice([-1, 1])
+        for _ in range(6):                                               # 不连着用同一块石头
+            name, a = rk[int(rng.choice(len(rk), p=[0.2, 0.3, 0.3, 0.2] if len(rk) == 4 else None))]
+            if name != getattr(build_stream, '_last', None):
+                break
+        build_stream._last = name
+        if abs(s_ - BRIDGE_S * L) < 42:                                 # 桥脚两边不放
+            s_ += 20
+            continue
+        hwl = c['hw'] + 3 * np.sin(s_ / 95)
+        off = hwl + rng.uniform(-3, 3)
+        cxy = p + nrm * side * off
+        r = stamp(static, a, cxy[0], cxy[1] + a.shape[0] / 2 - 3)
+        if r:
+            placed.append(('bank', r))
+        s_ += rng.uniform(22, 48)
+    for f in (0.18, 0.43, 0.58, 0.86):                                 # 水里露头的石头（白沫绕着它）
+        k = int(np.searchsorted(S, f * L))
+        p = path[k] - (x0, y0) + rng.uniform(-6, 6, 2)
+        name, a = rk[2 if len(rk) > 2 else 0]
+        r = stamp(static, a, p[0], p[1] + a.shape[0] / 2 - 3)
+        if r:
+            placed.append(('water', r))
+    stone = np.zeros((H, W), bool)
+    for kind, (X, Y, w, h, m) in placed:
+        stone[Y:Y + h, X:X + w] |= m
+    open_water = water & ~stone
+    # 流动层：每帧重新算——沿流向周期噪声取 s - kP/N，亮纹（拉长在流向上）、闪点、亮纹下面一格暗纹；石头边一圈白沫跟着闪
+    N, P = c['frames'], c['period']
+    t_ = SG * D
+    frames = []
+    near_stone = _dilate8(_dilate8(stone)) & ~stone & water
+    for k in range(N):
+        sh = SS - k * P / N
+        n1 = _periodic_noise(sh, t_, P, 8, 3.0, np.random.default_rng(seed + 1))
+        n2 = _periodic_noise(sh, t_, P, 4, 1.6, np.random.default_rng(seed + 2))
+        q = 0.65 * n1 + 0.35 * n2
+        fr = np.zeros((H, W, 4), np.uint8)
+        calm = u < 0.92
+        hi = open_water & calm & (q > 0.725)
+        sp = open_water & calm & (((q > 0.80) & (n2 > 0.66)) | (_periodic_noise(sh, t_, P, 2, 2.0, np.random.default_rng(seed + 5)) > 0.93))
+        # 横着水流的短暗纹（概念图里水面那种一道道的小波纹）
+        cr = _periodic_noise(sh, t_, P, 2, 7.0, np.random.default_rng(seed + 4))
+        dark_line = open_water & calm & (cr > 0.8) & (u < 0.8)
+        fr[dark_line] = list(col['ripple']) + [255]
+        fr[hi] = list(col['hi']) + [255]
+        fr[sp] = list(col['spark']) + [255]
+        dn = np.zeros_like(hi)
+        dn[1:] = hi[:-1]
+        rip = dn & open_water & ~hi & (q > 0.6)
+        fr[rip] = list(col['ripple']) + [255]
+        fo = near_stone & (_periodic_noise(sh, t_, P, 4, 1.0, np.random.default_rng(seed + 3)) > 0.45)
+        fr[fo] = list(col['foam']) + [255]
+        # 岸边水线：一条断断续续的浅色，跟着流动
+        lip = water & (u > 0.9) & (n2 > 0.55) & ~stone
+        fr[lip] = list(col['hi']) + [255]
+        frames.append(fr)
+    ART.mkdir(parents=True, exist_ok=True)
+    Image.fromarray(static).save(ART / 'stream.png')
+    Image.fromarray(np.concatenate(frames, axis=1)).save(ART / 'stream_flow.png')
+    kb = int(np.searchsorted(S, BRIDGE_S * L))
+    bx, by = path[kb]
+    tg = path[min(kb + 6, len(path) - 1)] - path[max(kb - 6, 0)]
+    out = dict(origin=(x0, y0), size=(W, H), bridge=(round(float(bx), 1), round(float(by), 1)),
+               bridge_dir=round(float(np.degrees(np.arctan2(tg[1], tg[0]))), 1))
+    print('小溪', W, H, '左上（相对练武场圆心）', x0, y0, '石头', len(placed), '桥位', out['bridge'], '流向角', out['bridge_dir'])
+    if manifest:
+        ents = [
+            {'id': 'village_px_stream', 'type': 'image', 'path': 'art/village/px/stream.png', 'width': W, 'height': H,
+             'displayHeight': H * 2, 'origin': [0, 0], 'pixelArt': True, 'status': 'sample', 'layer': 'ground',
+             'at': [x0, y0], 'course': [list(p) for p in STREAM_PATH], 'bridgeAt': list(out['bridge']),
+             'note': '小溪静态层（照定稿概念图：右边一条小溪、右下一座木桥）：中间深、两边浅的溪水，岸边一窄条看得见的沙石底，湿泥岸，'
+                     '岸上一圈半透明压暗（叠在草地上），岸边一串石头、水里 4 块露头的石头（PixelLab 转的石头盖上去的）。'
+                     'at = 本图左上角相对练武场圆心的位置（美术像素），锚点 = 左上角；贴地，画在草地上、所有物件下面。'
+                     'course = 溪流中线经过的点（同一坐标）；bridgeAt = 木桥的锚点（village_px_bridge 底边中点放这儿，桥横着跨过去）。'
+                     '路线在练武场东边栅栏外 160 以上，骑士碰不到。'},
+            {'id': 'village_px_stream_flow', 'type': 'spritesheet', 'path': 'art/village/px/stream_flow.png', 'frameWidth': W, 'frameHeight': H,
+             'frames': N, 'displayHeight': H * 2, 'origin': [0, 0], 'pixelArt': True, 'status': 'sample', 'loop': True, 'frameRate': 8,
+             'layer': 'ground', 'at': [x0, y0],
+             'note': f'小溪流动层，{N} 帧循环，和静态层一样大、叠在它正上面（同一个 at）：水面的亮纹（顺着流向拉长）、白闪点、亮纹下一格暗纹、'
+                     '岸边断续的水线、石头边一圈白沫。每一帧按「沿流向的位置 − 帧号 × 周期 / 帧数」重新算一遍，所以纹路是顺着弯弯的溪道往下游走，'
+                     '不是整张图平移；最后一帧接回第一帧。'},
+        ]
+        EX.upsert(ents)
+    return static, frames, out
+
+
+# ───────────────────────── 第三批登记：小物件、花丛、石头、木桥、彩旗、小溪 ─────────────────────────
+PICK.update({n: f'{n}_s400_31.png' for n in ('bench', 'barrel', 'haybale', 'firewood', 'target', 'rock_big', 'rock_flat', 'rock_pebbles',
+                                             'rock_jag', 'flower_rose', 'flower_lupin', 'flower_daisy', 'flower_buttercup')})
+PICK.update({n: (f'{n}_s400_31.png', f'{n}_m_s400_31.png') for n in ('well', 'swordrack', 'bridge')})   # 有透空处的：颜色用白底版、透空位置取洋红底版
+PROPS = {  # 名字: (编号, 着地那块的半高上限, 说明)
+    'well': ('village_px_well', 12, '石井：灰石砌的圆井台（石缝里有青苔）、两根木柱撑一个小草顶、摇把、绳子吊着木桶，井里看得见暗水'),
+    'bench': ('village_px_bench', 6, '长凳：厚木板、两条粗腿'),
+    'barrel': ('village_px_barrel', 5, '水桶：铁箍木桶，敞口、装满清水'),
+    'haybale': ('village_px_haybale', 7, '干草垛：方草捆，两道草绳'),
+    'firewood': ('village_px_firewood', 8, '木柴堆：木架里码着劈好的柴（圆截面朝外），旁边一个木墩、斧头砍在上面'),
+    'target': ('village_px_target', 6, '草靶：圆草靶画红白黄环、插两支箭，架在木三脚架上'),
+    'swordrack': ('village_px_swordrack', 7, '木剑架：三把练习木剑竖插在架上，一面圆木盾靠着'),
+    'rock_big': ('village_px_rock_big', 7, '大圆石，顶上一块青苔'),
+    'rock_flat': ('village_px_rock_flat', 5, '扁平石'),
+    'rock_pebbles': ('village_px_rock_pebbles', 4, '三颗小卵石'),
+    'rock_jag': ('village_px_rock_jag', 4, '小尖石'),
+    'flower_rose': ('village_px_flowers_rose', 5, '花丛：粉色野蔷薇'),
+    'flower_lupin': ('village_px_flowers_lupin', 5, '花丛：紫色羽扇豆（一支支竖的花穗）'),
+    'flower_daisy': ('village_px_flowers_daisy', 5, '花丛：白色雏菊（黄心）'),
+    'flower_buttercup': ('village_px_flowers_buttercup', 5, '花丛：黄色毛茛'),
+    'bridge': ('village_px_bridge', 10, '木桥：微拱的木板桥面、两边粗木桩之间挂草绳栏杆、两头石头桥墩；桥底是空的（下面露出溪水）'),
+}
+
+
+def build_props(manifest=False):
+    import px_export_showroom as EX
+    ents, got = [], {}
+    for n, (iid, rymax, zh) in PROPS.items():
+        a, p = finish(n)
+        fn = iid.replace('village_px_', '') + '.png'
+        if p.name != fn:
+            Image.fromarray(a).save(ART / fn)
+            p.unlink(missing_ok=True)
+        got[n] = a
+        H, W = a.shape[:2]
+        ents.append({'id': iid, 'type': 'image', 'path': f'art/village/px/{fn}', 'width': W, 'height': H, 'displayHeight': H * 2,
+                     'origin': [0.5, 1], 'pixelArt': True, 'status': 'sample', 'ground': ground_of(a, depth=0.3, ry_max=rymax),
+                     'note': zh + '。Codex 照定稿出参考 → PixelLab image-to-pixelart 转原生像素 → 抠底、补墨线。锚点 = 底边中点；ground = 着地那块。'})
+    rocks = {k: got[k] for k in ('rock_big', 'rock_flat', 'rock_pebbles', 'rock_jag')}
+    static, frames, info = build_stream(rocks, manifest=manifest)
+    got['stream'] = (static, frames, info)
+    got['bunting'] = build_bunting(manifest=manifest)
+    if manifest:
+        EX.upsert(ents)
+    print('登记', [e['id'] for e in ents])
+    return got
+
+
+# ───────────────────────── 北边土路：接着练武场北口往北，弯弯绕绕穿过村子（照定稿概念图那条往远处去的土路） ─────────────────────────
+# 中线（相对接口中点，美术像素，y 往上为负）：先直着出来，往右拐过风车和农舍之间，再往左摆、再往右，越走越窄
+ROAD_COURSE = [(0, 8), (0, -40), (6, -110), (34, -190), (52, -260), (36, -330), (8, -390), (-4, -450)]
+ROAD_HW = (30.0, 23.0)      # 半宽：接口处（和练武场北口最上面一行对上）→ 最远处
+ROAD_OVERLAP = 8            # 往下多画 8 行压在练武场的路上，这几行逐像素抖成透明，接缝看不出来
+
+
+def road_image(seed=17):
+    rng = np.random.default_rng(seed)
+    path = _catmull(ROAD_COURSE, step=0.5)
+    seg = np.linalg.norm(np.diff(path, axis=0), axis=1)
+    S = np.concatenate([[0], np.cumsum(seg)])
+    Ltot = S[-1]
+    pad = 12
+    x0 = int(np.floor(path[:, 0].min() - ROAD_HW[0] - pad))
+    x1 = int(np.ceil(path[:, 0].max() + ROAD_HW[0] + pad))
+    y0 = int(np.floor(path[:, 1].min() - pad))
+    y1 = ROAD_OVERLAP
+    W, H = x1 - x0, y1 - y0
+    D = np.full((H, W), 1e9)
+    SS = np.zeros((H, W))
+    SG = np.zeros((H, W))
+    R = ROAD_HW[0] + pad
+    for k in range(0, len(path), 2):
+        px, py = path[k] - (x0, y0)
+        kk = min(k + 2, len(path) - 1)
+        tx, ty = path[kk] - path[max(0, kk - 2)]
+        tl = np.hypot(tx, ty) + 1e-9
+        tx, ty = tx / tl, ty / tl
+        xa, xb = max(0, int(px - R)), min(W, int(px + R) + 1)
+        ya, yb = max(0, int(py - R)), min(H, int(py + R) + 1)
+        yy, xx = np.mgrid[ya:yb, xa:xb].astype(float)
+        d = np.hypot(xx - px, yy - py)
+        sub = D[ya:yb, xa:xb]
+        better = d < sub
+        sub[better] = d[better]
+        SS[ya:yb, xa:xb][better] = S[k]
+        SG[ya:yb, xa:xb][better] = np.sign((xx - px) * (-ty) + (yy - py) * tx)[better]
+    yy, xx = np.mgrid[:H, :W].astype(float)
+    f = np.clip(SS / Ltot, 0, 1)
+    hw = ROAD_HW[0] + (ROAD_HW[1] - ROAD_HW[0]) * f
+    # 接口那一段的边用练武场北路同一个抖动公式（练武场图里 yy = 0 那一行接着往上），宽度对得上
+    yard_y = yy - (H - ROAD_OVERLAP)                                   # 接口那行 = 0，往上为负
+    wob_yard = 2.0 * np.sin(yard_y / 9.0 + 1.3) + 1.2 * np.sin(yard_y / 4.0)
+    wob_far = value_noise(H, W, 9, rng) * 4 - 2
+    blend = np.clip(-yard_y / 40.0, 0, 1)
+    hw = hw + (1 - blend) * (wob_yard - 2.0 * np.sin(1.3)) + blend * wob_far
+    road = D < hw
+    # ① 土色：和练武场同一套 8 种铺底 + 2 种细节色
+    F = 0.38 * value_noise(H, W, 40, rng) + 0.32 * value_noise(H, W, 14, rng) + 0.18 * value_noise(H, W, 6, rng)
+    F += rng.uniform(-0.07, 0.07, (H, W))
+    u = D / np.maximum(hw, 1)
+    F += 0.06 * np.clip(1 - u * 1.6, 0, 1)                             # 路中间被走得亮一点
+    F -= 0.08 * np.clip(u - 0.75, 0, 1) * 4                            # 路边暗一点
+    cuts = np.quantile(F[road], np.cumsum(YARD_SHARE[::-1])[:-1])
+    idx = np.digitize(F, cuts) + 2
+    shades = np.array([PAL.rgb(c) for c in YARD_DETAIL[::-1] + YARD_SHADES[::-1]], np.uint8)
+    out = np.zeros((H, W, 4), np.uint8)
+    out[road, :3] = shades[idx[road]]
+    out[road, 3] = 255
+
+    def darker(y, x, k=1):
+        out[y, x, :3] = shades[max(2, int(idx[y, x]) - k)]
+    # ② 两道车辙：顺着路、离中线 ±8，断断续续压暗一档；车辙中间一溜稀疏草芽
+    for side in (-1, 1):
+        for k in range(0, len(path), 2):
+            p = path[k] - (x0, y0)
+            kk = min(k + 2, len(path) - 1)
+            tg = path[kk] - path[max(0, kk - 2)]
+            tg /= np.linalg.norm(tg) + 1e-9
+            n_ = np.array([-tg[1], tg[0]])
+            q = p + n_ * side * (8 - 2 * S[k] / Ltot)
+            X, Y = int(round(q[0])), int(round(q[1]))
+            if 0 <= X < W - 1 and 0 <= Y < H and road[Y, X] and rng.random() < 0.85:
+                darker(Y, X, 2)
+                if rng.random() < 0.4:
+                    darker(Y, X + 1, 1)
+    # ③ 土块（偏暗处扎堆）、石子
+    for _ in range(int(road.sum() / 7)):
+        y, x = int(rng.integers(2, H - 3)), int(rng.integers(2, W - 8))
+        if not road[y, x]:
+            continue
+        p_ = 0.55 if idx[y, x] <= 3 else (0.2 if idx[y, x] <= 5 else 0.05)
+        if rng.random() > p_:
+            continue
+        Lc = int(rng.integers(1, 6))
+        for j in range(Lc):
+            if road[y, x + j]:
+                out[y, x + j, :3] = shades[0] if (0 < j < Lc - 1 or Lc <= 2) and rng.random() < 0.85 else shades[1]
+                if road[y - 1, x + j] and j < Lc - 1 and rng.random() < 0.6:
+                    out[y - 1, x + j, :3] = shades[min(9, int(idx[y - 1, x + j]) + 2)]
+    pk = {k: np.array(PAL.rgb(v), np.uint8) for k, v in PEBBLE.items()}
+    for _ in range(int(road.sum() / 1300)):
+        y, x = int(rng.integers(3, H - 5)), int(rng.integers(3, W - 5))
+        if not road[y:y + 4, x:x + 5].all():
+            continue
+        w, h = [(1, 1), (2, 1), (2, 1), (2, 2), (3, 2)][int(rng.integers(0, 5))]
+        for j in range(h):
+            for i in range(w):
+                out[y + j, x + i, :3] = pk['lit'] if j == 0 and i < w - (w > 1) else pk['mid']
+        out[y + h, x:x + w, :3] = pk['dark']
+        out[y + h, x + w, :3] = pk['ink']
+        out[y:y + h, x + w, :3] = pk['dark'] if h > 1 else pk['ink']
+    sp = {k: np.array(PAL.rgb(v), np.uint8) for k, v in SPROUT.items()}
+    for k in range(0, len(path), 9):                                   # 车辙中间那溜草
+        if rng.random() < 0.55:
+            continue
+        p = path[k] - (x0, y0) + rng.uniform(-2, 2, 2)
+        X, Y = int(round(p[0])), int(round(p[1]))
+        if not (3 <= X < W - 4 and 6 <= Y < H - 2) or not road[Y - 5:Y + 2, X - 2:X + 4].all():
+            continue
+        for i in range(-1, 3):
+            out[Y, X + i, :3] = sp['dark'] if rng.random() < 0.7 else sp['mid']
+        for _b in range(int(rng.integers(1, 4))):
+            bx = X + int(rng.integers(-1, 3))
+            for t in range(1, int(rng.integers(2, 5))):
+                out[Y - t, bx, :3] = sp['lit'] if t > 1 else sp['green']
+            out[Y - t - 1, bx, :3] = sp['tip']
+    # ④ 边：贴着草的一格压暗；往外 3 格逐像素抖进草地（越往外越稀），草叶从两边伸进路里
+    edge = road & ~(_dilate8(~road) == False)
+    edge = road & _dilate8(~road)
+    out[edge, :3] = shades[np.maximum(0, idx[edge] - 3)]
+    fringe = (~road) & (D < hw + 3)
+    keep = rng.random((H, W)) < np.clip(1 - (D - hw) / 3.2, 0, 1) * 0.55
+    fm = fringe & keep
+    out[fm, :3] = shades[np.clip(idx[fm] - 3, 0, 9)]
+    out[fm, 3] = 255
+    gs = np.array([PAL.rgb(c) for c in GRASS_SHADES], np.uint8)
+    ey, ex = np.where(edge)
+    pick = rng.random(len(ey)) < 0.2
+    for y, x in zip(ey[pick], ex[pick]):
+        k = min(len(path) - 1, int(np.searchsorted(S, SS[y, x])))
+        q = path[k] - (x0, y0)
+        dy, dx = q[1] - y, q[0] - x
+        n_ = np.hypot(dy, dx) + 1e-6
+        Lb = int(rng.integers(2, 5))
+        for t in range(0, Lb + 1):
+            Y, X = int(round(y + dy / n_ * t)), int(round(x + dx / n_ * t))
+            if 0 <= Y < H and 0 <= X < W:
+                out[Y, X, :3] = gs[7 if t == Lb else (6 if t >= Lb - 1 else 4)]
+                out[Y, X, 3] = 255
+    # ⑤ 和练武场接口：最下面 ROAD_OVERLAP 行压在练武场的路上，越往下越稀（逐像素抖成透明）
+    for r in range(ROAD_OVERLAP + 4):
+        y = H - 1 - r
+        p_keep = r / (ROAD_OVERLAP + 4)
+        drop = rng.random(W) > p_keep
+        out[y, drop, 3] = 0
+    ax, ay = -x0, -y0                                                   # 接口中点在本图里的位置
+    return out, (ax, ay), (W, H)
+
+
+def build_road(manifest=False):
+    import px_export_showroom as EX
+    img, (ax, ay), (W, H) = road_image()
+    ART.mkdir(parents=True, exist_ok=True)
+    Image.fromarray(img).save(ART / 'road.png')
+    off = -(YARD_D / 2 + ROAD_LEN)
+    print('土路', W, H, '接口中点', ax, ay, '放在练武场圆心 + (0,', off, ')')
+    if manifest:
+        EX.upsert([{
+            'id': 'village_px_road', 'type': 'image', 'path': 'art/village/px/road.png', 'width': W, 'height': H, 'displayHeight': H * 2,
+            'origin': [round(ax / W, 5), round(ay / H, 5)], 'pixelArt': True, 'status': 'sample', 'layer': 'ground',
+            'offsetFromYardCenter': [0, off], 'course': [list(p) for p in ROAD_COURSE],
+            'note': f'北边土路：接着练武场北口往北约 450，先直着出来、往右拐过风车和农舍之间、再往左摆，越走越窄（半宽 {ROAD_HW[0]:g} → {ROAD_HW[1]:g}）。'
+                    '土色和练武场第二版同一套（8 种铺底 + 深棕土块），两道车辙、车辙中间一溜稀疏草芽、几颗石子；路边一格压暗，往外 3 格逐像素抖进草地，草叶从两边伸进路里。'
+                    f'锚点 = 和练武场北口的接口中点：放在练武场圆心 + (0, {off:g}) 美术像素（练武场图最上面一行的中点）。'
+                    f'接口往下多画了 {ROAD_OVERLAP} 行压在练武场的路上，越往下越稀（逐像素抖成透明），接缝看不出来——所以图的底边比锚点低 {ROAD_OVERLAP}。'
+                    '画在草地上面、练武场下面或上面都行（压的那几行本来就是同色的土）。course = 中线点（相对锚点，y 往上为负）。',
+        }])
+    return img, (ax, ay)
 
 
 if __name__ == '__main__':
@@ -1173,7 +1946,14 @@ if __name__ == '__main__':
         nm = a[1]
         st = int(a[2]) if len(a) > 2 else 400
         sd = int(a[3]) if len(a) > 3 else 31
-        PR.step(f'village_px_{nm}_{st}_{sd}', 3, lambda s_: to_pixel(nm, st, sd))
+        ky = 'magenta' if 'magenta' in a else 'white'
+        PR.step(f'village_px_{nm}_{st}_{sd}_{ky}', 3, lambda s_: to_pixel(nm, st, sd, key=ky))
+    elif a[0] == 'road':
+        build_road(manifest='--manifest' in a)
+    elif a[0] == 'props':
+        build_props(manifest='--manifest' in a)
+    elif a[0] == 'bunting':
+        build_bunting(manifest='--manifest' in a)
     elif a[0] == 'objects':
         build_objects(manifest='--manifest' in a)
     elif a[0] == 'fence':

@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { COLORS } from '../../data/placeholders';
-import { GEARS, HEAT } from '../../data/balance';
+import { HEAT, gearSpec } from '../../data/balance';
 import { UI } from '../../data/hud';
 import { ShiftGauge } from '../shiftGauge';
 import { ComboMeter } from '../comboMeter';
@@ -10,8 +10,8 @@ import type { GameScene, RunSummary } from './GameScene';
 import { SettingsPanel } from '../settingsPanel';
 import { applyAudioSettings } from '../audioSettings';
 
-const ROUTE_COLOR: Record<string, number> = { gearbox: 0xe8a93a, cooler: 0x5fb8ff, blast: 0xff4a1c, base: 0x9aa3ae };
-const ROUTE_LABEL: Record<string, string> = { gearbox: 'GEARBOX', cooler: 'COOLER', blast: 'BLAST', base: 'CORE' };
+const ROUTE_COLOR: Record<string, number> = { gearbox: 0xe8a93a, cooler: 0x5fb8ff, blast: 0xff4a1c, base: 0x9aa3ae, mod: 0x7cff4f };
+const ROUTE_LABEL: Record<string, string> = { gearbox: 'GEARBOX', cooler: 'COOLER', blast: 'BLAST', base: 'CORE', mod: 'MECH MOD' };
 
 
 /**
@@ -138,7 +138,7 @@ export class HudScene extends Phaser.Scene {
       warn: !locked && gm.drive.heat >= HEAT.warnAt,
       locked,
       hold: gm.shiftHold,
-      gun: GEARS[gm.drive.gear - 1]?.attack.kind === 'thrust',
+      gun: gearSpec(gm.drive.gear).attack.kind === 'thrust',
     });
 
     this.comboMeter.update(live ? Math.min(delta / 1000, 1 / 20) : 0, gm.combo.count);
@@ -186,7 +186,7 @@ export class HudScene extends Phaser.Scene {
     this.cardsAt = this.time.now;
     const { width, height } = this.scale;
     const dim = this.add.rectangle(0, 0, width, height, 0x000000, 0.55).setOrigin(0);
-    const title = new PxText(this, width / 2, 150, 'LEVEL UP - PICK ONE', { size: 2, color: COLORS.energy, origin: [0.5, 0.5], shadow: true }).obj;
+    const title = new PxText(this, width / 2, 150, choices[0]?.route === 'mod' ? 'MECH MOD - PICK ONE' : 'LEVEL UP - PICK ONE', { size: 2, color: COLORS.energy, origin: [0.5, 0.5], shadow: true }).obj;
     const holder = this.add.container(0, 0, [dim, title]);
     this.cards.push(holder);
     const cw = 300;
@@ -204,7 +204,11 @@ export class HudScene extends Phaser.Scene {
       const name = new PxText(this, cw / 2, 100, c.title, { size: 2, color: 0xffffff, origin: [0.5, 0.5], maxWidth: cw - 30, align: 1 }).obj;
       const desc = new PxText(this, cw / 2, 190, c.desc, { color: 0xe8e2d6, origin: [0.5, 0.5], maxWidth: cw - 40, align: 1 }).obj;
       const key = new PxText(this, cw / 2, ch - 30, `[${i + 1}]`, { color: 0x9aa3ae, origin: [0.5, 0.5] }).obj;
-      const card = this.add.container(x, y, [border, bg, band, route, name, desc, key]);
+      const parts: Phaser.GameObjects.GameObject[] = [border, bg, band, route, name, desc, key];
+      // 机械改造的卡面图标（美术到了就有）
+      const icon = `ui_mod_${c.id}_${c.nextLevel}`;
+      if (c.route === 'mod' && this.textures.exists(icon)) parts.push(this.add.image(cw / 2, 140, icon).setScale(4));
+      const card = this.add.container(x, y, parts);
       card.setSize(cw, ch);
       bg.setInteractive({ useHandCursor: true })
         .on('pointerover', () => { this.cursor = i; this.highlight(); })

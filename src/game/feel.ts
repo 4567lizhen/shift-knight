@@ -38,6 +38,8 @@ export class FeelDirector {
    * 不被卡帧拖住（2026-11-25「响应慢半拍」），但跟着慢镜头一起慢（同日「一次爆炸击杀大量敌人……给一个慢镜头」）
    */
   slowFactor = 1;
+  /** 子弹时间（零档射击 3 级）：骑士以外的世界乘这个（1 = 没开）。被炸飞的怪也跟着它慢 */
+  bulletScale = 1;
   private budget: number = FEEL.particles.perFrameBudget;
   /** 镜头相对骑士的偏移（前瞻 + 贴北墙时上抬），平滑过去；骑士本身不平滑 */
   private offX = 0;
@@ -207,8 +209,8 @@ export class FeelDirector {
     this.slowCooldown = Math.max(0, this.slowCooldown - realDt);
     this.multiCooldown = Math.max(0, this.multiCooldown - realDt);
     let dt = this.stop.scale(realDt, 0.02);
-    this.slowFactor = this.slow.current();
-    dt = this.slow.scale(dt);
+    this.slowFactor = this.slow.current() * this.bulletScale;
+    dt = this.slow.scale(dt) * this.bulletScale;
     this.timeScale = realDt > 0 ? dt / realDt : 1;
     const ts = Math.max(0.02, this.timeScale);
     this.scene.tweens.timeScale = ts;

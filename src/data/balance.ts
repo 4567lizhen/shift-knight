@@ -47,6 +47,79 @@ export const GEARS: readonly GearSpec[] = [
 
 export const BASE_MAX_GEAR = 4;
 
+/**
+ * 零档（零档射击改造才有，2026-11-25 Jacky：「解锁此技能后玩家可以手动切换至一档之下的零档，在此挡位下人物会逐渐停止移动，停留在原地」）：
+ * 不出刀（要出就蓄力扫射），散热比 1 档快一点。速度由 MODS.zero.decel 慢慢降到 0
+ */
+export const GEAR0: GearSpec = { speed: 0, turnDegPerSec: 360, heatPerSec: -22, attack: { kind: 'slash', radius: 0, arcDeg: 0, damage: 0, interval: 0.5, hits: 1, wave: false } };
+
+/** 第几档的参数：0 档是 GEAR0，其余是 GEARS[gear − 1] */
+export function gearSpec(gear: number): GearSpec {
+  return gear <= 0 ? GEAR0 : GEARS[Math.min(GEARS.length, gear) - 1];
+}
+
+/**
+ * 机械改造的数（规则在 src/rules/mods.ts）。Jacky 只给了玩法，数由我定，基准：每一级大致等于一张普通升级卡的强度，三级满了是一套打法的核心，
+ * 不能比过热爆炸本身还强。全部是假设，要试玩。
+ */
+export const MODS = {
+  /** 每升几级给一次改造选择（Jacky：「人物每升3级」） */
+  everyLevels: 3,
+  rocket: {
+    /** ②磁力炸弹：导弹炸死的怪掉的零件，炸完 delaySec 秒后以 speed 飞回骑士；每 1 点能量回 healPerEnergy 血 */
+    magnet: { delaySec: 0.45, speed: 1500, healPerEnergy: 0.3 },
+    /**
+     * ③冲击波回收：导弹引爆时多一道冲击波，先扩到爆炸半径 × expandMul，停一下，再缩回骑士身上；缩回来的路上扫到的怪吃 damageMul × 过热伤害、
+     * 往骑士这边拽 pullPx。过热锁档期间停在 lockGear 档（不是 1 档）
+     */
+    recall: { expandMul: 1.35, expandSec: 0.16, holdSec: 0.22, returnSec: 0.3, damageMul: 0.5, pullPx: 70, lockGear: 3 },
+  },
+  zero: {
+    /** 降到 0 档后每秒减速多少（像素 / 秒²），速度 < stopSpeed 算停稳 */
+    decel: 520,
+    stopSpeed: 4,
+    /** ①停稳后按住 Shift 多久开火（从按下算）；最多扫多久；每秒几发；每发伤害按 4 档；射程；每发加多少热；每发把怪推多远 */
+    chargeSec: 2.5,
+    fireSec: 3,
+    shotsPerSec: 8,
+    damageGear: 4,
+    range: 260,
+    heatPerShot: 2.2,
+    knockback: 120,
+    /** ②火力倾斜：射程在 fireSec 秒内涨到 × maxRangeMul */
+    maxRangeMul: 2,
+    /** ③子弹时间：骑士以外的东西慢到 1 / 5 */
+    bulletTime: 0.2,
+  },
+  slash: {
+    /** ①升档斩击：升到 4、5 档时往前冲 dashSec 秒（速度 × dashBoost），路上扫到的怪吃 dashDamage；冲完在落点再斩一刀（4 档突刺的形状、伤害 × endMul） */
+    dashSec: 0.18,
+    dashBoost: 2.4,
+    dashDamage: 34,
+    dashRadius: 46,
+    endMul: 1.5,
+    fromGear: 4,
+    /** ②过热斩击：出刀间隔 × (1 − (1 − hotMul) × 热量比例)，锁档时 × lockedMul */
+    hotMul: 0.65,
+    lockedMul: 0.55,
+    /**
+     * ③连锁斩击：身前的指示区（半径 zoneRange、左右各 zoneHalfDeg）里有怪、自己不在无敌帧里时升档 → 冲到最近那只砍一刀，
+     * 再找它身后 hopRange 以内（顺着冲的方向左右 hopConeDeg 以内）最近的一只，一跳 hopSec 秒，最多 maxHops 跳；
+     * 每刀 hopDamage；砍完停 pauseSec，然后 360° 一圈大斩（半径 finisherR、伤害 finisherDamage）并把圈里的怪推开。全程无敌
+     */
+    zoneRange: 210,
+    zoneHalfDeg: 32,
+    hopRange: 170,
+    hopConeDeg: 70,
+    hopSec: 0.07,
+    maxHops: 14,
+    hopDamage: 60,
+    pauseSec: 0.16,
+    finisherR: 180,
+    finisherDamage: 55,
+  },
+};
+
 export const SHIFT = {
   /** 长按多久算升档 s（假设） */
   holdThresholdSec: 0.25,

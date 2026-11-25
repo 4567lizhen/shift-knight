@@ -7,6 +7,7 @@ import { ShiftInput } from '../src/rules/shiftInput';
 import { baseStats, type PlayerStats } from '../src/rules/stats';
 import { facingSector, inSector, steer, wrapAngle, DEG } from '../src/rules/geometry';
 import { Progression, Combo, comboTier } from '../src/rules/progression';
+import { attackIntervalMul, chainNext, inChainZone, recallAt, zeroRange } from '../src/rules/mods';
 import { UpgradeBook, UPGRADES } from '../src/rules/upgrades';
 import { Rng } from '../src/rules/rng';
 import { TurnTracker } from '../src/rules/turning';
@@ -282,7 +283,7 @@ describe('UpgradeBook', () => {
     const rng = new Rng(1);
     for (let i = 0; i < 3; i++) book.take('gearbox', stats);
     expect(stats.maxGear).toBe(5);
-    expect(stats.upshiftDash).toBe(true);
+    expect(stats.graceMul).toBe(2);
     for (let i = 0; i < 50; i++) {
       const picks = book.roll(rng);
       expect(new Set(picks.map((p) => p.id)).size).toBe(picks.length);
@@ -1392,5 +1393,70 @@ describe('连击：挨打才清零', () => {
     expect(comboTier(25, th)).toBe(1);
     expect(comboTier(199, th)).toBe(3);
     expect(comboTier(900, th)).toBe(5);
+  });
+});
+
+describe('机械改造', () => {
+  it('每 3 级只抽机械改造；平时不抽；满级不再出', () => {
+    const book = new UpgradeBook();
+    const rng = new Rng(3);
+    for (let i = 0; i < 30; i++) {
+      expect(book.roll(rng, 3, true).every((c) => c.route === 'mod')).toBe(true);
+      expect(book.roll(rng).some((c) => c.route === 'mod')).toBe(false);
+    }
+    const stats = baseStats();
+    for (let i = 0; i < 3; i++) book.take('zero', stats);
+    expect(stats.zeroLv).toBe(3);
+    for (let i = 0; i < 30; i++) expect(book.roll(rng, 3, true).some((c) => c.id === 'zero')).toBe(false);
+  });
+
+  it('零档：有改造才能从 1 档降到 0 档；0 档散热；导弹引爆后冲击波回收锁在 3 档', () => {
+    const stats = baseStats();
+    const d = new Drivetrain(() => stats);
+    expect(d.shiftDown()).toBe(false);
+    stats.zeroLv = 1;
+    expect(d.shiftDown()).toBe(true);
+    expect(d.gear).toBe(0);
+    d.heat = 50;
+    d.update(1);
+    expect(d.heat).toBeLessThan(50);
+    expect(d.shiftUp()).toBe(true);
+    expect(d.gear).toBe(1);
+    stats.rocketLv = 3;
+    d.heat = 99;
+    d.gear = 4;
+    expect(d.launch()).toBe(true);
+    d.detonate();
+    expect(d.gear).toBe(3);
+    expect(d.locked).toBe(true);
+  });
+
+  it('连锁斩击：下一只在当前目标身后、范围内、没砍过的里面挑最近的', () => {
+    const c = [{ x: 100, y: 0 }, { x: 60, y: 5 }, { x: -50, y: 0 }, { x: 300, y: 0 }, { x: 40, y: 80 }];
+    expect(chainNext({ x: 0, y: 0 }, 0, c, new Set(), 170, (70 * Math.PI) / 180)).toBe(1);
+    expect(chainNext({ x: 0, y: 0 }, 0, c, new Set([1]), 170, (70 * Math.PI) / 180)).toBe(4);
+    expect(chainNext({ x: 0, y: 0 }, 0, c, new Set([1]), 170, (45 * Math.PI) / 180)).toBe(0);
+    expect(chainNext({ x: 0, y: 0 }, 0, c, new Set([0, 1]), 170, (30 * Math.PI) / 180)).toBe(-1);
+    expect(inChainZone({ x: 0, y: 0 }, 0, { x: 150, y: 20 }, 210, (32 * Math.PI) / 180)).toBe(true);
+    expect(inChainZone({ x: 0, y: 0 }, 0, { x: 0, y: 150 }, 210, (32 * Math.PI) / 180)).toBe(false);
+  });
+
+  it('火力倾斜：2 级起射程越扫越远，到两倍封顶；过热斩击越热出刀越快', () => {
+    expect(zeroRange(260, 1.5, 3, 1, 2)).toBe(260);
+    expect(zeroRange(260, 1.5, 3, 2, 2)).toBeCloseTo(390);
+    expect(zeroRange(260, 9, 3, 3, 2)).toBeCloseTo(520);
+    expect(attackIntervalMul(1, 1, false, 0.65, 0.55)).toBe(1);
+    expect(attackIntervalMul(2, 0, false, 0.65, 0.55)).toBe(1);
+    expect(attackIntervalMul(2, 1, false, 0.65, 0.55)).toBeCloseTo(0.65);
+    expect(attackIntervalMul(2, 0.2, true, 0.65, 0.55)).toBe(0.55);
+  });
+
+  it('冲击波回收：先扩、停、再缩回 0，然后结束', () => {
+    const L = { expandMul: 1.35, expandSec: 0.16, holdSec: 0.22, returnSec: 0.3 };
+    expect(recallAt(0, 200, L)?.r).toBeCloseTo(200);
+    expect(recallAt(0.2, 200, L)).toEqual({ r: 270, phase: 'hold' });
+    expect(recallAt(0.6, 200, L)?.phase).toBe('back');
+    expect(recallAt(0.6, 200, L)!.r).toBeLessThan(270);
+    expect(recallAt(0.7, 200, L)).toBeNull();
   });
 });

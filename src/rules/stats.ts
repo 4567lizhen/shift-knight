@@ -9,7 +9,12 @@ export interface PlayerStats {
   regenPerSec: number;
   maxGear: number;
   holdThresholdSec: number;
-  upshiftDash: boolean;
+  /** 机械改造各几级（0 = 没有） */
+  rocketLv: number;
+  zeroLv: number;
+  slashLv: number;
+  /** 降档保护时长倍数（变速箱 2 级） */
+  graceMul: number;
   heatMul: number;
   gear1CoolMul: number;
   lockCoolMul: number;
@@ -27,7 +32,10 @@ export function baseStats(): PlayerStats {
     regenPerSec: 0,
     maxGear: BASE_MAX_GEAR,
     holdThresholdSec: SHIFT.holdThresholdSec,
-    upshiftDash: false,
+    rocketLv: 0,
+    zeroLv: 0,
+    slashLv: 0,
+    graceMul: 1,
     heatMul: 1,
     gear1CoolMul: 1,
     lockCoolMul: 1,

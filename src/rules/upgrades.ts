@@ -1,7 +1,7 @@
 import type { PlayerStats } from './stats';
 import type { Rng } from './rng';
 
-export type UpgradeRoute = 'gearbox' | 'cooler' | 'blast' | 'base';
+export type UpgradeRoute = 'gearbox' | 'cooler' | 'blast' | 'base' | 'mod';
 
 export interface UpgradeDef {
   id: string;
@@ -20,7 +20,7 @@ export const UPGRADES: readonly UpgradeDef[] = [
     route: 'gearbox',
     levels: [
       { title: 'Quick Clutch', desc: 'Upshift hold time -40%', apply: (s) => { s.holdThresholdSec *= 0.6; } },
-      { title: 'Launch Shift', desc: 'Every upshift dashes forward and damages enemies in the path', apply: (s) => { s.upshiftDash = true; } },
+      { title: 'Rev Buffer', desc: 'Downshift overheat protection lasts twice as long', apply: (s) => { s.graceMul = 2; } },
       { title: 'Fifth Gear', desc: 'Unlocks gear 5: fastest, with a forward shockwave', apply: (s) => { s.maxGear = 5; } },
     ],
   },
@@ -40,6 +40,34 @@ export const UPGRADES: readonly UpgradeDef[] = [
       { title: 'Bigger Bang', desc: 'Overheat blast radius +30%', apply: (s) => { s.blastRadiusMul *= 1.3; } },
       { title: 'Blast Shield', desc: 'Overheat self-damage -50%', apply: (s) => { s.selfDamageMul *= 0.5; } },
       { title: 'Scorched Earth', desc: 'Overheat leaves a burning zone for 3s', apply: (s) => { s.burnZone = true; } },
+    ],
+  },
+  // 机械改造（每升 MODS.everyLevels 级出一次，只从这三条里抽）
+  {
+    id: 'rocket',
+    route: 'mod',
+    levels: [
+      { title: 'Rocket Dash', desc: 'Upshift at the heat warning: launch like a missile, then explode bigger and harder', apply: (s) => { s.rocketLv = 1; } },
+      { title: 'Magnet Bomb', desc: 'Parts from missile kills fly back to you after the blast. Each one heals', apply: (s) => { s.rocketLv = 2; } },
+      { title: 'Shockwave Recall', desc: 'The missile blast sends a second wave that snaps back to you. Stay in gear 3 while overheated', apply: (s) => { s.rocketLv = 3; } },
+    ],
+  },
+  {
+    id: 'zero',
+    route: 'mod',
+    levels: [
+      { title: 'Zero Gear', desc: 'Tap Shift in gear 1 to drop to gear 0 and stop. Standing still, hold Shift 2.5s to fire at everything around you', apply: (s) => { s.zeroLv = 1; } },
+      { title: 'Spreading Fire', desc: 'Zero Gear range keeps growing while you fire, up to double', apply: (s) => { s.zeroLv = 2; } },
+      { title: 'Bullet Time', desc: 'Stopped in gear 0, pressing Shift slows everything but you 5x while held', apply: (s) => { s.zeroLv = 3; } },
+    ],
+  },
+  {
+    id: 'slash',
+    route: 'mod',
+    levels: [
+      { title: 'Ascending Slash', desc: 'Shifting into gear 4 or 5 dashes forward and slashes everything in the way', apply: (s) => { s.slashLv = 1; } },
+      { title: 'Overheat Frenzy', desc: 'The hotter you run, the faster you attack. Fastest while overheated', apply: (s) => { s.slashLv = 2; } },
+      { title: 'Chain Slash', desc: 'Upshift with enemies in the zone ahead: leap from foe to foe, untouchable, then a 360 slash', apply: (s) => { s.slashLv = 3; } },
     ],
   },
   { id: 'damage', route: 'base', levels: repeat(5, 'Sharpened Edge', 'Damage +12%', (s) => { s.damageMul += 0.12; }) },
@@ -66,9 +94,9 @@ export class UpgradeBook {
     return this.owned.get(id) ?? 0;
   }
 
-  /** 从还没满级的升级里不重复地抽 count 个 */
-  roll(rng: Rng, count = 3): UpgradeChoice[] {
-    const pool = UPGRADES.filter((u) => this.levelOf(u.id) < u.levels.length);
+  /** 从还没满级的升级里不重复地抽 count 个。mods = true 只抽机械改造，否则不抽机械改造 */
+  roll(rng: Rng, count = 3, mods = false): UpgradeChoice[] {
+    const pool = UPGRADES.filter((u) => this.levelOf(u.id) < u.levels.length && (u.route === 'mod') === mods);
     const picks: UpgradeChoice[] = [];
     const bag = [...pool];
     while (picks.length < count && bag.length > 0) {

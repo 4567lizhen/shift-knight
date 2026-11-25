@@ -1,4 +1,4 @@
-import { GEARS, HEAT } from '../data/balance';
+import { HEAT, MODS, gearSpec } from '../data/balance';
 import type { PlayerStats } from './stats';
 
 /** 降档保护时热量停在离上限多远 */
@@ -54,12 +54,13 @@ export class Drivetrain {
     return true;
   }
 
-  /** 冲完引爆：等于一次过热（报出引爆时的档位，强制 1 档并锁档） */
+  /** 冲完引爆：等于一次过热（报出引爆时的档位，强制 1 档并锁档；冲击波回收改造：锁在 3 档） */
   detonate(): DrivetrainEvent {
     const gear = this.gear;
+    const s = this.stats();
     this.missile = false;
     this.heat = HEAT.max;
-    this.gear = 1;
+    this.gear = s.rocketLv >= 3 ? Math.min(s.maxGear, MODS.rocket.recall.lockGear) : 1;
     this.locked = true;
     this.warned = false;
     return { type: 'overheat', gear };
@@ -76,10 +77,15 @@ export class Drivetrain {
     return true;
   }
 
+  /** 最低几档：零档射击改造才有 0 档 */
+  get minGear(): number {
+    return this.stats().zeroLv >= 1 ? 0 : 1;
+  }
+
   shiftDown(): boolean {
-    if (this.locked || this.missile || this.gear <= 1) return false;
+    if (this.locked || this.missile || this.gear <= this.minGear) return false;
     this.gear -= 1;
-    this.graceT = HEAT.downshiftGraceSec;
+    this.graceT = HEAT.downshiftGraceSec * this.stats().graceMul;
     return true;
   }
 
@@ -97,8 +103,8 @@ export class Drivetrain {
         events.push({ type: 'unlocked' });
       }
     } else {
-      const base = GEARS[this.gear - 1].heatPerSec;
-      const rate = base >= 0 ? base * s.heatMul : base * (this.gear === 1 ? s.gear1CoolMul : 1);
+      const base = gearSpec(this.gear).heatPerSec;
+      const rate = base >= 0 ? base * s.heatMul : base * (this.gear <= 1 ? s.gear1CoolMul : 1);
       this.heat = Math.max(0, this.heat + rate * dt);
       // 降档保护：停在快满的地方，不爆
       if (this.heat >= HEAT.max && (this.missile || this.graceT > 0 || (bracing && this.gear > 1))) this.heat = HEAT.max - GRACE_MARGIN;

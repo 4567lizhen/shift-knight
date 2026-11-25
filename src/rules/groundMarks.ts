@@ -60,7 +60,17 @@ class Grid {
 
 // ———————————————————————— 接地影子 ————————————————————————
 
+/** 着地那一圈相对物件底边中点的位置（美术像素，y 向下为正，底边上方是负的） */
+export interface Footprint {
+  dx: number;
+  dy: number;
+  rx: number;
+  ry: number;
+}
+
 export interface GroundingLook {
+  /** 有着地圈时落影比它放大多少 */
+  footGrow: number;
   /** 落影的半宽、半高（占物件宽的比例），往右、往下偏多少（占物件宽的比例） */
   rx: number;
   ry: number;
@@ -78,11 +88,12 @@ export interface GroundingLook {
  * 物件脚下的接地影子。坐标原点 = 物件底边中点（美术像素）。色阶：0 最深（贴底边），1 落影，2 碎土（暗），3 小石子（亮）。
  * 调用方给每一级配颜色和不透明度（0、1 是半透明的黑，压暗地面；2、3 是不透明的土色）。
  */
-export function groundingRuns(width: number, seed: number, look: GroundingLook): PixelRun[] {
-  const rx = Math.max(3, width * look.rx);
-  const ry = Math.max(2, width * look.ry);
-  const cx = width * look.dx;
-  const cy = width * look.dy;
+export function groundingRuns(width: number, seed: number, look: GroundingLook, foot?: Footprint): PixelRun[] {
+  // 有美术量的着地圈：落影就是这一圈稍放大、往右下偏一格（只从前脚和两侧露出来）；没有就按物件宽度估
+  const rx = foot ? foot.rx * look.footGrow + 1 : Math.max(3, width * look.rx);
+  const ry = foot ? foot.ry * look.footGrow + 1 : Math.max(2, width * look.ry);
+  const cx = foot ? foot.dx + 1 : width * look.dx;
+  const cy = foot ? foot.dy + 1 : width * look.dy;
   const ext = Math.ceil(rx * look.dirtReach + Math.abs(cx) + 3);
   const g = new Grid(ext);
   for (let y = -ext; y < ext; y++) {

@@ -300,7 +300,7 @@ export const PROPS = {
      * 原来落影中心在底边往下 0.12 个物件宽、半高 0.2 宽，整块影子落在物件前面一截。物件是斜俯视画的，图的最下沿是前脚，
      * 贴地的一圈在前脚往上：现在落影中心收到底边往上 0.1 宽（大半藏在物件后面），只在前脚和两侧露出 2–3 格；接触线压到 1 格贴着底边
      */
-    look: { rx: 0.6, ry: 0.22, dx: 0.06, dy: -0.1, coreRx: 0.5, coreH: 1, dirtReach: 1.2, dirt: 0.35 },
+    look: { footGrow: 1.15, rx: 0.6, ry: 0.22, dx: 0.06, dy: -0.1, coreRx: 0.5, coreH: 1, dirtReach: 1.2, dirt: 0.35 },
     colors: [[0x000000, 0.5], [0x000000, 0.26], [0x2a1e16, 1], [0x7a6a58, 1]] as readonly (readonly [number, number])[],
   },
 } as const;

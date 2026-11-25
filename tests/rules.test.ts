@@ -1236,7 +1236,7 @@ describe('爆炸坑和物件的接地影子', () => {
   });
 
   it('接地影子：最深那条贴着底边，落影偏右下，碎土在四周', () => {
-    const g = { rx: 0.62, ry: 0.2, dx: 0.1, dy: 0.12, coreRx: 0.46, coreH: 2, dirtReach: 1.5, dirt: 0.5 };
+    const g = { footGrow: 1.15, rx: 0.62, ry: 0.2, dx: 0.1, dy: 0.12, coreRx: 0.46, coreH: 2, dirtReach: 1.5, dirt: 0.5 };
     const runs = groundingRuns(32, 3, g);
     const core = runs.filter((r) => r.tone === 0);
     expect(core.length).toBeGreaterThan(0);
@@ -1490,5 +1490,16 @@ describe('世界地图', () => {
     expect(Math.max(...steps.map((n) => n.t1!))).toBe(480);
     for (let s = 1; s <= 4; s++) expect(steps.filter((n) => n.step === s && n.kind === 'elite').length).toBeLessThanOrEqual(1);
     expect(nodes[nodes.length - 1].t1).toBeNull();
+  });
+});
+
+describe('接地影子按美术量的着地圈画', () => {
+  it('落影围着着地圈（中心在底边上方），只比它大一点、往右下偏一格', () => {
+    const g = { footGrow: 1.15, rx: 0.6, ry: 0.22, dx: 0.06, dy: -0.1, coreRx: 0.5, coreH: 1, dirtReach: 1.2, dirt: 0 };
+    const runs = groundingRuns(32, 3, g, { dx: 0, dy: -7.5, rx: 16, ry: 7.5 }).filter((r) => r.tone === 1);
+    const ys = runs.map((r) => r.y);
+    // 大半在底边上方（被物件挡住），只在底边下面露出几格
+    expect(Math.min(...ys)).toBeLessThan(-10);
+    expect(Math.max(...ys)).toBeLessThanOrEqual(4);
   });
 });

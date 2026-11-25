@@ -35,3 +35,26 @@ export const MENU = {
   /** 「退出」：网页里浏览器不让页面自己关掉，退出 = 退出全屏 + 黑屏道别，按任意键回菜单 */
   quitText: 'THANKS FOR PLAYING',
 } as const;
+
+/**
+ * HOW TO PLAY 的图解页（2026-11-25 Jacky：「一页图解就够」）：2×2 四格，每格一个会动的小示意 + 键位图标 + 一行字（不超过三个词）。
+ * 示意用游戏里真的骑士素材；脚跟火焰、背包核心、灰烟、爆炸环和局内一个画法。位置是屏幕像素，时间是秒，都是假设。
+ */
+export const HOWTO = {
+  title: { y: 64, size: 3, text: 'How to Play' },
+  /** 四格：左上角、宽高、间隔 */
+  panel: { x: 150, y: 118, w: 476, h: 220, gapX: 28, gapY: 22, fill: 0x15121a, border: 0x3a3340 },
+  /** 每格骑士站的位置（相对格子左上角）、标题字的位置 */
+  knight: { x: 150, y: 150 },
+  caption: { x: 300, y: 64, size: 2 },
+  key: { x: 300, y: 128 },
+  /** 第 1 格：每隔 stepSec 升一档，1 → 5 档后从头来 */
+  gearUp: { stepSec: 0.6, text: 'Gear Up', key: 'HOLD SHIFT' },
+  /** 第 2 格：每隔 stepSec 短按一下降一档，5 → 1 */
+  gearDown: { stepSec: 0.7, text: 'Gear Down', key: 'TAP SHIFT' },
+  /** 第 3 格：骑士每隔 stepSec 转一个方向 */
+  steer: { stepSec: 0.4, text: 'Steer', key: 'MOUSE / WASD' },
+  /** 第 4 格：热量 heatSec 秒涨满、闪 blinkSec 秒、炸 boomSec 秒 */
+  heat: { heatSec: 2.2, blinkSec: 0.5, boomSec: 0.6, text: "Don't Overheat" },
+  back: { y: 650, text: 'Back' },
+} as const;

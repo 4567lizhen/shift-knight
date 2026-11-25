@@ -57,6 +57,10 @@ export class PixelLayer {
     this.rt.setBlendMode(mode);
     return this;
   }
+
+  destroy(): void {
+    this.rt.destroy();
+  }
 }
 
 /**

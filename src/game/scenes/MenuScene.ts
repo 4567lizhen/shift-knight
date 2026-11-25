@@ -11,6 +11,7 @@ import { applyAudioSettings } from '../audioSettings';
 import { settings } from '../settings';
 import { SettingsPanel } from '../settingsPanel';
 import { displayScale } from '../assets';
+import { HowToPage } from '../howToPage';
 
 type Mode = 'menu' | 'settings' | 'howto' | 'quit';
 
@@ -27,6 +28,7 @@ export class MenuScene extends Phaser.Scene {
   private markerLayer!: PixelLayer;
   private panel: SettingsPanel | null = null;
   private overlay: Phaser.GameObjects.Container | null = null;
+  private howTo: HowToPage | null = null;
   private starting = false;
   /** Shift / 手柄 A 按住了多久（秒），null = 没按 */
   private holdT: number | null = null;
@@ -45,6 +47,7 @@ export class MenuScene extends Phaser.Scene {
     this.items = [];
     this.panel = null;
     this.overlay = null;
+    this.howTo = null;
     this.starting = false;
     this.holdT = null;
     this.holdFired = false;
@@ -170,34 +173,10 @@ export class MenuScene extends Phaser.Scene {
     this.refresh(false);
   }
 
-  /**
-   * 操作说明（临时版）：三行，每行一个键位图 + 两三个词。真正的「教学操作」怎么做（能玩的教学关还是一页说明）还没定，Jacky 定了再换。
-   */
+  /** 操作说明：一页四格的图解（2026-11-25 Jacky：「一页图解就够」，见 howToPage.ts） */
   private openHowTo(): void {
     this.mode = 'howto';
-    const { width, height } = this.scale;
-    const dim = this.add.rectangle(0, 0, width, height, 0x07060a, 0.86).setOrigin(0);
-    const g = this.add.graphics();
-    const rows: [string, string][] = [
-      ['HOLD SHIFT', 'GEAR UP'],
-      ['TAP SHIFT', 'GEAR DOWN'],
-      ['MOUSE / WASD', 'STEER'],
-    ];
-    const parts: Phaser.GameObjects.GameObject[] = [dim, g];
-    rows.forEach(([key, what], i) => {
-      const y = 260 + i * 80;
-      const k = new PxText(this, width / 2 - 40, y, key, { size: 2, color: 0x1a1420, origin: [1, 0.5] });
-      const b = k.obj.getBounds();
-      // 键帽：浅色底 + 深色下沿
-      g.fillStyle(0x6a6270, 1).fillRect(Math.round((b.x - 14) / 2) * 2, Math.round((b.y - 8) / 2) * 2, Math.round((b.width + 28) / 2) * 2, Math.round((b.height + 22) / 2) * 2);
-      g.fillStyle(0xe6e1d8, 1).fillRect(Math.round((b.x - 14) / 2) * 2, Math.round((b.y - 10) / 2) * 2, Math.round((b.width + 28) / 2) * 2, Math.round((b.height + 18) / 2) * 2);
-      const w = new PxText(this, width / 2 + 10, y, what, { size: 3, color: UI.accent, origin: [0, 0.5], shadow: true });
-      parts.push(k.obj, w.obj);
-      k.obj.setDepth(1);
-    });
-    g.setDepth(0.5);
-    this.overlay = this.add.container(0, 0, parts).setDepth(50);
-    dim.setInteractive().on('pointerdown', () => this.back());
+    this.howTo = new HowToPage(this, () => this.back());
     this.refresh(false);
   }
 
@@ -218,6 +197,8 @@ export class MenuScene extends Phaser.Scene {
     const wasQuit = this.mode === 'quit';
     this.overlay?.destroy();
     this.overlay = null;
+    this.howTo?.destroy();
+    this.howTo = null;
     this.mode = 'menu';
     if (wasQuit) this.bus.playMusic('music_menu');
     this.refresh(false);
@@ -231,8 +212,8 @@ export class MenuScene extends Phaser.Scene {
     const show = this.mode === 'menu';
     this.items.forEach((t, i) => {
       t.color(i === this.cursor ? UI.accent : MENU.color);
-      // 设置面板和退出黑屏时藏起按钮（面板摆在中间会压住半个按钮）
-      t.obj.setVisible(this.mode !== 'quit' && this.mode !== 'settings');
+      // 只在菜单本身显示按钮：设置面板摆在中间会压住半个按钮，图解页和退出黑屏后面也不该透出来
+      t.obj.setVisible(this.mode === 'menu');
     });
     const g = this.marker;
     g.clear();
@@ -265,6 +246,7 @@ export class MenuScene extends Phaser.Scene {
 
   override update(_t: number, deltaMs: number): void {
     this.markerLayer.render();
+    this.howTo?.update(deltaMs / 1000);
     // Shift / 手柄 A 长按 = 确认
     if (this.holdT !== null && !this.holdFired) {
       this.holdT += deltaMs / 1000;

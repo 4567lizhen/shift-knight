@@ -5,15 +5,19 @@ import { FEEL } from '../data/feel';
  * 骑士脚后跟的喷火：两只脚各一股，朝运动方向的反方向喷。
  * 档位越高喷得越多、越快、拖得越长；颜色跟热量色；锁档时只冒一点灰烟。
  * 画在光照图上面（depth 由调用方给），看起来是自己在发光。
+ * 朝屏幕下方跑时火往屏幕上方喷，本该被身体挡住：这时新喷的火改进 behind（由调用方放到骑士下面那一层），已经喷出去的留在原来那层烧完。
  * 方向、速度、寿命每颗单独算：Phaser 的粒子 setter 只收单个数字，给范围会算出 NaN。
  */
 export class Flames {
+  /** 画在骑士上面的那一股 */
   readonly emitter: Phaser.GameObjects.Particles.ParticleEmitter;
+  /** 画在骑士下面的那一股（朝屏幕下方跑时用） */
+  readonly behind: Phaser.GameObjects.Particles.ParticleEmitter;
   private carry = 0;
 
   constructor(scene: Phaser.Scene, depth: number) {
     const F = FEEL.flame;
-    this.emitter = scene.add.particles(0, 0, 'px', {
+    const make = (): Phaser.GameObjects.Particles.ParticleEmitter => scene.add.particles(0, 0, 'px', {
       emitting: false,
       speed: 0,
       lifespan: 200,
@@ -21,14 +25,19 @@ export class Flames {
       alpha: { start: 1, end: 0 },
       blendMode: Phaser.BlendModes.ADD,
     }).setDepth(depth);
+    this.emitter = make();
+    this.behind = make();
   }
 
   /** 每帧调用。x、y 是骑士脚底（世界坐标）。返回脚下火光的半径（0 = 不发光） */
   update(dt: number, x: number, y: number, heading: number, gear: number, color: number, locked: boolean, hold = 0): number {
     const F = FEEL.flame;
     const g = Math.max(1, Math.min(F.ratePerGear.length, gear));
-    this.emitter.setParticleTint(locked ? F.lockedTint : color);
-    this.emitter.setBlendMode(locked ? Phaser.BlendModes.NORMAL : Phaser.BlendModes.ADD);
+    for (const em of [this.emitter, this.behind]) {
+      em.setParticleTint(locked ? F.lockedTint : color);
+      em.setBlendMode(locked ? Phaser.BlendModes.NORMAL : Phaser.BlendModes.ADD);
+    }
+    const out = Math.sin(heading) > F.behindFromSin ? this.behind : this.emitter;
 
     // 按住 Shift 蓄力：火焰变旺（喷得更多、更快）
     const boost = locked ? 1 : 1 + hold * FEEL.body.holdFlameBoost;
@@ -46,7 +55,7 @@ export class Flames {
       const spread = F.spreadDeg * (Math.PI / 180);
       for (let i = 0; i < n; i++) {
         for (const side of [1, -1]) {
-          const p = this.emitter.emitParticleAt(x + bx + sx * side, y + by + sy * side, 1);
+          const p = out.emitParticleAt(x + bx + sx * side, y + by + sy * side, 1);
           if (!p) continue;
           const a = back + (Math.random() * 2 - 1) * spread;
           const v = speed * (0.6 + 0.4 * Math.random());

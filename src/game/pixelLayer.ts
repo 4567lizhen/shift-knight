@@ -58,6 +58,12 @@ export class PixelLayer {
     return this;
   }
 
+  /** 这一层要跟着某个会按位置换前后的东西走时用（比如骑士脚后的火） */
+  setDepth(depth: number): this {
+    this.rt.setDepth(depth);
+    return this;
+  }
+
   destroy(): void {
     this.rt.destroy();
   }

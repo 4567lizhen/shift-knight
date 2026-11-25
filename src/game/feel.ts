@@ -182,6 +182,12 @@ export class FeelDirector {
     );
   }
 
+  /** 再加一层粒子图层，每帧跟着别的层一起画 */
+  addLayer(layer: PixelLayer): PixelLayer {
+    this.particleLayers.push(layer);
+    return layer;
+  }
+
   // ———————————————————————— 时间 ————————————————————————
 
   /** 每帧最先调用：传真实 dt，返回世界 dt（已含卡帧和慢动作），并同步 Phaser 各系统的时间缩放 */

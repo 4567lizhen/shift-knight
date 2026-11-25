@@ -287,6 +287,7 @@ export class GameScene extends Phaser.Scene {
   /** 代码画的图形落到像素格上（见 PixelLayer） */
   private groundLayer!: PixelLayer;
   private fxLayer!: PixelLayer;
+  private flamesBehind!: PixelLayer;
   private groundG!: Phaser.GameObjects.Graphics;
   private fxG!: Phaser.GameObjects.Graphics;
   private feel!: FeelDirector;
@@ -439,6 +440,8 @@ export class GameScene extends Phaser.Scene {
     this.overheatFlashT = 0;
     this.feel = new FeelDirector(this, this.kx, this.ky);
     this.feel.glowLayer.add(this.flames.emitter);
+    // 朝屏幕下方跑时的火：画在骑士下面一点（被身体挡住），同样叠加发光。骑士的前后每帧按位置排，这一层每帧跟着（见 faceKnight 前面那行）
+    this.flamesBehind = this.feel.addLayer(new PixelLayer(this, this.flames.behind, this.knight.depth).setBlendMode(Phaser.BlendModes.ADD));
     this.cameras.main.centerOn(this.kx, this.ky).setZoom(1).setRotation(0);
 
     this.controls = new Controls(this, () => this.stats.holdThresholdSec);
@@ -599,6 +602,7 @@ export class GameScene extends Phaser.Scene {
     const B = KNIGHT_DIRS.glideBob;
     const bob = this.knightTex.startsWith(B.prefix) && !this.knight.anims.isPlaying ? Math.round(Math.sin(this.elapsed * Math.PI * 2 * B.hz)) * B.artPx * PIXEL.scale : 0;
     this.knight.setPosition(snap(this.kx), snap(this.ky) + bob).setDepth(ysort(this.ky));
+    this.flamesBehind.setDepth(this.knight.depth - 2e-4);
     this.faceKnight();
     // 滑行循环按档位放慢 / 加快（别的姿势照原速）
     const SR = KNIGHT_DIRS.poses.skateRate;

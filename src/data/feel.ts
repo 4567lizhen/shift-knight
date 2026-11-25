@@ -192,19 +192,37 @@ export const FEEL = {
    * - 掉头（uturnDeg 起）：同样用漂移姿势，超前更多，进入时一大片火花 + 往原来前进的方向扬一团尘 + 镜头往前顿一下。
    * 没有对应姿势的图时自动退回普通滑行图，火花、擦痕、超前照样有。
    */
+  /**
+   * 2026-11-25 按调研改（docs/调研/research_notes/骑士动作/01）：
+   * - 大动作按速度设门槛（Celeste、Sonic 的刹车动作都只在够快时才播）：1–2 档转得快（90° 只要 0.27 秒）、跑得慢，
+   *   急转也只倾身；3 档起才甩尾（漂移姿势 + 超前 + 火花 + 擦痕）；掉头的重头戏（一大片火花、扬尘、镜头一顿）4 档起才有。
+   * - 迟滞：缓转 15° 进、8° 出；急转 50° 进、15° 出。急转 / 掉头结束后有 0.15 秒恢复，姿势先退回倾身再回正。
+   * - 超前量：查得到的是 15°–30°，急转用 28°；掉头只在开头 0.25 秒用 45°，之后降到 28°（5 档掉头是一段 1.5 秒的大弧线）。
+   * - 擦痕：每 50 毫秒记一个点，头几段很淡，5 秒后分三档淡掉（Pixel Wheels 是 10 秒线性淡出）。扬尘只在进弯和出弯各一下。
+   */
   turn: {
-    gentleDeg: 12,
+    gentleDeg: 15,
+    gentleOutDeg: 8,
     sharpDeg: 50,
     uturnDeg: 120,
-    doneDeg: 8,
-    minHold: { gentle: 0.12, sharp: 0.2, uturn: 0.3 },
-    leadDeg: { gentle: 0, sharp: 30, uturn: 60 },
-    leadRate: 14,
+    doneDeg: 15,
+    minHold: { gentle: 0.12, sharp: 0.25, uturn: 0.25 },
+    leadDeg: { gentle: 0, sharp: 28, uturn: 45 },
+    leadRate: 12,
+    uturnLeadSec: 0.25,
+    recoverSec: 0.15,
+    driftFromGear: 3,
+    uturnAccentFromGear: 4,
     /** 外侧滑轮蹭地的火花：每隔 everySec 崩一次；进入急转 / 掉头那一下额外崩几次 */
-    sparks: { everySec: 0.05, enterSharp: 2, enterUturn: 6 },
-    /** 地上的擦痕：两只滑轮各一道，宽 width 屏幕像素，颜色和不透明度 */
-    skid: { width: 4, color: 0x120f0d, alpha: 0.55, side: 7, back: 6 },
-    /** 掉头：扬尘团数、镜头往原方向顿几格 × 几帧 */
+    sparks: { everySec: 0.04, enterSharp: 2, enterUturn: 6 },
+    /**
+     * 地上的擦痕：两只滑轮各一道，宽 width 屏幕像素。每 everySec 记一个点；一次甩尾的头 rampPoints 段从 alphaFrom 慢慢加深到 alpha；
+     * lifeSec 秒后消失，最后 40% 的寿命分两档变淡
+     */
+    skid: { width: 4, color: 0x120f0d, alpha: 0.5, alphaFrom: 0.15, rampPoints: 6, everySec: 0.05, lifeSec: 5, max: 500, side: 7, back: 6 },
+    /** 进弯、出弯各扬几团尘；掉头（够快时）扬更多，镜头往原方向顿几格 × 几帧 */
+    enterDust: 3,
+    exitDust: 3,
     uturnDust: 10,
     uturnPunch: { cells: 1, frames: 4 },
     /** 急转 / 掉头时的滑轮摩擦声（循环音；音频会话还没做，没有就静音） */

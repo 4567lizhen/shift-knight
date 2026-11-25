@@ -21,8 +21,14 @@ export interface TurnConfig {
   gentleFrom: number;
   sharpFrom: number;
   uturnFrom: number;
-  /** 剩余转角小于这个算转完 */
+  /** 缓转：剩余转角小于这个才算结束（比进入门槛小，留出迟滞，不在门槛上来回闪） */
+  gentleOut: number;
+  /** 急转 / 掉头：剩余转角小于这个算转完 */
   done: number;
+  /** 掉头只在开头这么多秒用掉头的超前量，之后降到急转的（高档掉头是一段 1 秒多的大弧线，不能一直拧着） */
+  uturnLeadSec: number;
+  /** 急转 / 掉头结束后的恢复时间（秒）：这段时间姿势退回缓转的倾身，再回正 */
+  recoverSec: number;
   /** 每一级至少保持多久（秒） */
   minHold: Record<Exclude<TurnKind, 'none'>, number>;
   /** 每一级画面超前多少（弧度） */
@@ -43,6 +49,11 @@ export interface TurnSnapshot {
   t: number;
   /** 进入这一级时的行进方向（给刹车火花、扬尘定方向用） */
   fromHeading: number;
+  /** 这一帧急转 / 掉头刚结束 */
+  exited: boolean;
+  /** 恢复还剩几秒（> 0 时 kind 已经是 none）、恢复时往哪边倾 */
+  recover: number;
+  recoverSide: -1 | 0 | 1;
 }
 
 const RANK: Record<TurnKind, number> = { none: 0, gentle: 1, sharp: 2, uturn: 3 };
@@ -53,6 +64,8 @@ export class TurnTracker {
   private t = 0;
   private lead = 0;
   private fromHeading = 0;
+  private recover = 0;
+  private recoverSide: -1 | 0 | 1 = 0;
 
   constructor(private readonly cfg: TurnConfig) {}
 
@@ -64,7 +77,9 @@ export class TurnTracker {
     const want: TurnKind = mag >= c.uturnFrom ? 'uturn' : mag >= c.sharpFrom ? 'sharp' : mag >= c.gentleFrom ? 'gentle' : 'none';
     const dir: -1 | 0 | 1 = delta > 0 ? 1 : delta < 0 ? -1 : 0;
     let entered = false;
+    let exited = false;
     this.t += dt;
+    this.recover = Math.max(0, this.recover - dt);
 
     const reversed = this.kind !== 'none' && dir !== 0 && dir !== this.side && want !== 'none';
     if (RANK[want] > RANK[this.kind] || reversed) {
@@ -73,11 +88,17 @@ export class TurnTracker {
       this.side = dir;
       this.t = 0;
       this.fromHeading = heading;
+      this.recover = 0;
       entered = true;
     } else if (this.kind !== 'none') {
       const held = this.t >= c.minHold[this.kind];
-      const finished = this.kind === 'gentle' ? want === 'none' : mag < c.done;
+      const finished = this.kind === 'gentle' ? mag < c.gentleOut : mag < c.done;
       if (held && finished) {
+        if (this.kind !== 'gentle') {
+          exited = true;
+          this.recover = c.recoverSec;
+          this.recoverSide = this.side;
+        }
         this.kind = 'none';
         this.side = 0;
         this.t = 0;
@@ -85,12 +106,13 @@ export class TurnTracker {
     }
 
     // 画面超前：朝这一级的超前量趋近，但不超过剩余转角
-    const goal = this.kind === 'none' ? 0 : this.side * Math.min(c.lead[this.kind], mag);
+    const want_lead = this.kind === 'none' ? 0 : this.kind === 'uturn' && this.t >= c.uturnLeadSec ? c.lead.sharp : c.lead[this.kind];
+    const goal = this.side * Math.min(want_lead, mag);
     this.lead += (goal - this.lead) * (1 - Math.exp(-dt * c.leadRate));
     if (Math.abs(this.lead) > mag) this.lead = Math.sign(this.lead) * mag;
     if (Math.abs(this.lead) < 1e-4) this.lead = 0;
 
-    return { kind: this.kind, side: this.side, lead: this.lead, entered, t: this.t, fromHeading: this.fromHeading };
+    return { kind: this.kind, side: this.side, lead: this.lead, entered, t: this.t, fromHeading: this.fromHeading, exited, recover: this.recover, recoverSide: this.recoverSide };
   }
 
   reset(): void {
@@ -98,5 +120,7 @@ export class TurnTracker {
     this.side = 0;
     this.t = 0;
     this.lead = 0;
+    this.recover = 0;
+    this.recoverSide = 0;
   }
 }

@@ -451,10 +451,10 @@ describe('腐蚀液', () => {
 
 describe('TurnTracker：转弯分级', () => {
   const cfg = {
-    gentleFrom: 12 * DEG, sharpFrom: 50 * DEG, uturnFrom: 120 * DEG, done: 8 * DEG,
-    minHold: { gentle: 0.12, sharp: 0.2, uturn: 0.3 },
-    lead: { gentle: 0, sharp: 30 * DEG, uturn: 60 * DEG },
-    leadRate: 14,
+    gentleFrom: 15 * DEG, gentleOut: 8 * DEG, sharpFrom: 50 * DEG, uturnFrom: 120 * DEG, done: 15 * DEG,
+    minHold: { gentle: 0.12, sharp: 0.25, uturn: 0.25 },
+    lead: { gentle: 0, sharp: 28 * DEG, uturn: 45 * DEG },
+    leadRate: 12, uturnLeadSec: 0.25, recoverSec: 0.15,
   };
   /** 模拟骑士按 turnRate 朝 target 转，返回每帧的分级 */
   const run = (target: number, turnRate: number, seconds: number, t = new TurnTracker(cfg), heading = 0) => {
@@ -470,7 +470,7 @@ describe('TurnTracker：转弯分级', () => {
 
   it('小修正不算转弯，没有输入也不算', () => {
     const t = new TurnTracker(cfg);
-    expect(t.update(1 / 60, 0, 5 * DEG).kind).toBe('none');
+    expect(t.update(1 / 60, 0, 10 * DEG).kind).toBe('none');
     expect(t.update(1 / 60, 0, null).kind).toBe('none');
   });
 
@@ -493,7 +493,50 @@ describe('TurnTracker：转弯分级', () => {
     // 只进入一次，不来回闪
     expect(r.filter((x) => x.entered).length).toBe(1);
     // 至少保持 minHold
-    expect(kinds.filter((k) => k === 'sharp').length).toBeGreaterThanOrEqual(Math.floor(0.2 * 60));
+    expect(kinds.filter((k) => k === 'sharp').length).toBeGreaterThanOrEqual(Math.floor(0.25 * 60));
+  });
+
+  it('急转结束后有一小段恢复（往同一边倾），缓转结束没有', () => {
+    const t = new TurnTracker(cfg);
+    let heading = 0;
+    let exits = 0;
+    let recoverFrames = 0;
+    for (let i = 0; i < 60; i++) {
+      const s = t.update(1 / 60, heading, 90 * DEG);
+      if (s.exited) {
+        exits++;
+        expect(s.recoverSide).toBe(1);
+      }
+      if (s.kind === 'none' && s.recover > 0) recoverFrames++;
+      heading = steer(heading, 90 * DEG, 330 * DEG, 1 / 60);
+    }
+    expect(exits).toBe(1);
+    expect(recoverFrames).toBeGreaterThanOrEqual(8);
+    const g = new TurnTracker(cfg);
+    g.update(1 / 60, 0, 30 * DEG);
+    let s = g.update(1, 0, 2 * DEG);
+    expect(s.kind).toBe('none');
+    expect(s.exited).toBe(false);
+    expect(s.recover).toBe(0);
+    s = g.update(1 / 60, 0, null);
+    expect(s.recover).toBe(0);
+  });
+
+  it('掉头只在开头用大的超前量', () => {
+    const t = new TurnTracker(cfg);
+    let heading = 0;
+    let early = 0;
+    let late = 0;
+    // 5 档：每秒 120°，掉头要 1.5 秒
+    for (let i = 0; i < 80; i++) {
+      const s = t.update(1 / 60, heading, 179 * DEG);
+      if (i === 12) early = s.lead;
+      if (i === 50) late = s.lead;
+      heading = steer(heading, 179 * DEG, 120 * DEG, 1 / 60);
+    }
+    expect(early).toBeGreaterThan(35 * DEG);
+    expect(late).toBeLessThan(30 * DEG);
+    expect(late).toBeGreaterThan(20 * DEG);
   });
 
   it('画面超前量不超过剩余转角，转完归零', () => {
@@ -516,7 +559,7 @@ describe('TurnTracker：转弯分级', () => {
     const t = new TurnTracker(cfg);
     let enters = 0;
     for (let i = 0; i < 30; i++) {
-      const s = t.update(1 / 60, 0, (i % 2 === 0 ? 13 : 11) * DEG);
+      const s = t.update(1 / 60, 0, (i % 2 === 0 ? 16 : 14) * DEG);
       if (s.entered) enters++;
     }
     expect(enters).toBeLessThanOrEqual(3);

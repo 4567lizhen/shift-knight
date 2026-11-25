@@ -116,6 +116,9 @@ const SLASH_FRAMES: readonly SlashFrame[] = [
   { u0: 0.78, u1: 1, w: 0.4, edge: false },
 ];
 
+const PARTIAL_POSES = new URLSearchParams(window.location.search).has('partialposes');
+const TURN_IDLE: TurnSnapshot = { kind: 'none', side: 0, lead: 0, entered: false, t: 0, fromHeading: 0, exited: false, recover: 0, recoverSide: 0 };
+
 interface Hazard {
   kind: 'shell' | 'burn';
   x: number;
@@ -195,17 +198,26 @@ export class GameScene extends Phaser.Scene {
   /** 转弯分级（缓转 / 急转 / 掉头），只影响画面 */
   private readonly turnTracker = new TurnTracker({
     gentleFrom: FEEL.turn.gentleDeg * DEG,
+    gentleOut: FEEL.turn.gentleOutDeg * DEG,
     sharpFrom: FEEL.turn.sharpDeg * DEG,
     uturnFrom: FEEL.turn.uturnDeg * DEG,
     done: FEEL.turn.doneDeg * DEG,
     minHold: FEEL.turn.minHold,
     lead: { gentle: FEEL.turn.leadDeg.gentle * DEG, sharp: FEEL.turn.leadDeg.sharp * DEG, uturn: FEEL.turn.leadDeg.uturn * DEG },
     leadRate: FEEL.turn.leadRate,
+    uturnLeadSec: FEEL.turn.uturnLeadSec,
+    recoverSec: FEEL.turn.recoverSec,
   });
-  private turn: TurnSnapshot = { kind: 'none', side: 0, lead: 0, entered: false, t: 0, fromHeading: 0 };
+  private turn: TurnSnapshot = TURN_IDLE;
   private skidSparkT = 0;
-  /** 上一帧两只滑轮的位置（画擦痕用），null = 上一帧没在漂 */
+  private skidPointT = 0;
+  /** 这一次甩尾已经记了几个擦痕点（头几段画淡一点） */
+  private skidCount = 0;
+  /** 上一个擦痕点时两只滑轮的位置，null = 没在漂 */
   private skidPrev: { lx: number; ly: number; rx: number; ry: number } | null = null;
+  /** 地上的擦痕（会淡掉）：每段一条短线 */
+  private skids: { x0: number; y0: number; x1: number; y1: number; born: number; a: number }[] = [];
+  private readonly poseOk = new Map<string, boolean>();
   /** 骑士现在用的图（含朝向）；换图时才 setTexture / play */
   private knightTex = '';
   private knightDirLen = 0;
@@ -409,8 +421,9 @@ export class GameScene extends Phaser.Scene {
     this.knightTex = kTex;
     this.knightDirLen = this.knightFacing !== null ? KNIGHT_DIRS.names[this.knightFacing].length : 0;
     this.turnTracker.reset();
-    this.turn = { kind: 'none', side: 0, lead: 0, entered: false, t: 0, fromHeading: this.heading };
+    this.turn = TURN_IDLE;
     this.skidPrev = null;
+    this.skids = [];
 
     this.fxG = this.add.graphics().setDepth(20);
     this.fxLayer = new PixelLayer(this, this.fxG, 20);
@@ -592,20 +605,44 @@ export class GameScene extends Phaser.Scene {
     return KNIGHT_DIRS.glideStill.enabled && this.knightPrefix === KNIGHT_DIRS.glideBob.prefix;
   }
 
+  /** 够快才甩尾：急转 / 掉头并且档位 ≥ driftFromGear（低档转得快、跑得慢，只倾身） */
+  private sliding(): boolean {
+    return (this.turn.kind === 'sharp' || this.turn.kind === 'uturn') && this.drive.gear >= FEEL.turn.driftFromGear;
+  }
+
   /**
    * 骑士这一帧用哪套姿势：按转弯分级和档位，从最合适的往下找第一个有图的前缀（见 KNIGHT_DIRS.poses）。
    * 都没有就返回 null，用原来的滑行图。
    */
   private knightPosePrefix(dirName: string): string | null {
     const P = KNIGHT_DIRS.poses;
-    const side = this.turn.side > 0 ? 'r' : 'l';
     const list: string[] = [];
-    if (this.turn.kind === 'sharp' || this.turn.kind === 'uturn') list.push(P.drift[side], P.bank[side]);
-    else if (this.turn.kind === 'gentle') list.push(P.bank[side]);
+    if (this.turn.kind !== 'none') {
+      const side = this.turn.side > 0 ? 'r' : 'l';
+      if (this.sliding()) list.push(P.drift[side]);
+      list.push(P.bank[side]);
+    } else if (this.turn.recover > 0 && this.turn.recoverSide !== 0) {
+      // 甩尾刚结束：先退回倾身，再回正
+      list.push(P.bank[this.turn.recoverSide > 0 ? 'r' : 'l']);
+    }
     if (this.drive.gear >= P.dashFromGear) list.push(P.dash, P.sprint);
     else if (this.drive.gear >= P.sprintFromGear) list.push(P.sprint);
     list.push(P.skate);
-    return list.find((pre) => this.textures.exists(pre + dirName)) ?? null;
+    return list.find((pre) => this.poseReady(pre) && this.textures.exists(pre + dirName)) ?? null;
+  }
+
+  /**
+   * 一套姿势要 8 个朝向都有图才启用：只有几个朝向有图时，转个身就在新旧两种画法之间跳。
+   * 网址带 ?partialposes 时有一张用一张（美术先出一个朝向的小样，主线接进来看的时候用）。
+   */
+  private poseReady(prefix: string): boolean {
+    if (PARTIAL_POSES) return true;
+    let ok = this.poseOk.get(prefix);
+    if (ok === undefined) {
+      ok = KNIGHT_DIRS.names.every((n) => this.textures.exists(prefix + n));
+      this.poseOk.set(prefix, ok);
+    }
+    return ok;
   }
 
   private faceKnight(): void {
@@ -615,7 +652,7 @@ export class GameScene extends Phaser.Scene {
     }
     const n = KNIGHT_DIRS.names.length;
     // 画面朝向 = 行进方向 + 转弯时的超前量（急转时身体先转过去）
-    this.knightFacing = facingSector(this.heading + this.turn.lead, n, this.knightFacing, KNIGHT_DIRS.hysteresisDeg * DEG);
+    this.knightFacing = facingSector(this.heading + (this.sliding() ? this.turn.lead : 0), n, this.knightFacing, KNIGHT_DIRS.hysteresisDeg * DEG);
     const dirName = KNIGHT_DIRS.names[this.knightFacing];
     const pose = this.knightPosePrefix(dirName);
     const tex = `${pose ?? this.knightPrefix}${dirName}`;
@@ -652,11 +689,15 @@ export class GameScene extends Phaser.Scene {
     return { lx: bx - rx * K.side, ly: by - ry * K.side * 0.6, rx: bx + rx * K.side, ry: by + ry * K.side * 0.6 };
   }
 
-  /** 急转 / 掉头的火花、擦痕、扬尘、摩擦声（都是画面和声音，不改怎么走） */
+  /** 甩尾的火花、擦痕、扬尘、摩擦声（都是画面和声音，不改怎么走）。只有够快（sliding）才有 */
   private turnEffects(dt: number): void {
     const T = FEEL.turn;
-    const sliding = this.turn.kind === 'sharp' || this.turn.kind === 'uturn';
+    const sliding = this.sliding();
     this.audio.setLoop(T.sfx, sliding && !this.ended);
+    if (this.turn.exited && this.drive.gear >= T.driftFromGear) {
+      // 出弯：往身后扬一小团尘
+      this.feel.chargeDust(this.kx, this.ky, this.heading, T.exitDust);
+    }
     if (!sliding) {
       this.skidPrev = null;
       return;
@@ -665,15 +706,21 @@ export class GameScene extends Phaser.Scene {
     // 外侧那只滑轮蹭地：往右转（side > 0）时外侧是左脚
     const outer = this.turn.side > 0 ? { x: p.lx, y: p.ly } : { x: p.rx, y: p.ry };
     // 火花往外侧后方崩
-    const out = this.heading - this.turn.side * (Math.PI / 2) * 0.8 + Math.PI * 0.15 * -this.turn.side;
-    if (this.turn.entered) {
-      const n = this.turn.kind === 'uturn' ? T.sparks.enterUturn : T.sparks.enterSharp;
+    const out = this.heading - this.turn.side * Math.PI * 0.55;
+    if (this.turn.entered || this.skidPrev === null) {
+      const accent = this.turn.kind === 'uturn' && this.drive.gear >= T.uturnAccentFromGear;
+      const n = accent ? T.sparks.enterUturn : T.sparks.enterSharp;
       for (let i = 0; i < n; i++) this.feel.hitSparks(outer.x, outer.y, out + this.rng.range(-0.5, 0.5), i === 0);
       this.skidSparkT = T.sparks.everySec;
-      if (this.turn.kind === 'uturn') {
-        // 掉头：往原来前进的方向扬一团尘，镜头往那边顿一下
+      this.skidPointT = 0;
+      this.skidCount = 0;
+      this.skidPrev = p;
+      if (accent) {
+        // 掉头：往原来前进的方向扬一大团尘，镜头往那边顿一下
         this.feel.chargeDust(this.kx, this.ky, this.turn.fromHeading + Math.PI, T.uturnDust);
         this.feel.punch(this.turn.fromHeading, T.uturnPunch);
+      } else {
+        this.feel.chargeDust(this.kx, this.ky, this.turn.fromHeading + Math.PI, T.enterDust);
       }
     }
     this.skidSparkT -= dt;
@@ -681,17 +728,34 @@ export class GameScene extends Phaser.Scene {
       this.skidSparkT = T.sparks.everySec;
       this.feel.hitSparks(outer.x, outer.y, out + this.rng.range(-0.4, 0.4));
     }
-    if (this.skidPrev) {
+    // 擦痕：每隔一小段时间记一个点，和上一个点连成线；头几段淡一点（一闪而过的侧滑只留下很淡的一小截）
+    this.skidPointT -= dt;
+    if (this.skidPointT <= 0 && this.skidPrev) {
+      this.skidPointT = T.skid.everySec;
       const q = this.skidPrev;
-      this.feel.skidMarks(
-        [
-          { x0: q.lx, y0: q.ly, x1: p.lx, y1: p.ly },
-          { x0: q.rx, y0: q.ry, x1: p.rx, y1: p.ry },
-        ],
-        T.skid.width, T.skid.color, T.skid.alpha,
-      );
+      const a = T.skid.alphaFrom + (T.skid.alpha - T.skid.alphaFrom) * Math.min(1, this.skidCount / T.skid.rampPoints);
+      this.skids.push({ x0: q.lx, y0: q.ly, x1: p.lx, y1: p.ly, born: this.elapsed, a }, { x0: q.rx, y0: q.ry, x1: p.rx, y1: p.ry, born: this.elapsed, a });
+      if (this.skids.length > T.skid.max) this.skids.splice(0, this.skids.length - T.skid.max);
+      this.skidCount++;
+      this.skidPrev = p;
     }
-    this.skidPrev = p;
+  }
+
+  /** 画地上的擦痕：到寿命的 60% 之后分两档变淡，到时删掉（画在地面图层，落在美术像素格上） */
+  private drawSkids(g: Phaser.GameObjects.Graphics): void {
+    const K = FEEL.turn.skid;
+    let dead = 0;
+    for (const q of this.skids) {
+      const u = (this.elapsed - q.born) / K.lifeSec;
+      if (u >= 1) {
+        dead++;
+        continue;
+      }
+      const fade = u < 0.6 ? 1 : u < 0.8 ? 0.6 : 0.3;
+      g.lineStyle(K.width, K.color, q.a * fade).lineBetween(snap(q.x0), snap(q.y0), snap(q.x1), snap(q.y1));
+    }
+    // 擦痕按出生先后排着，过期的都在最前面
+    if (dead > 0) this.skids.splice(0, dead);
   }
 
   /** 要倒映的角色：看得见、在镜头里、脚底在某摊液面附近（倒影从脚底往下伸），按前后排好 */
@@ -1780,6 +1844,7 @@ export class GameScene extends Phaser.Scene {
     gg.clear();
 
     this.drawAcidSurface(gg);
+    this.drawSkids(gg);
 
     // 腐蚀液冒泡：一圈慢慢胀大、变淡
     for (const b of this.bubbles) {

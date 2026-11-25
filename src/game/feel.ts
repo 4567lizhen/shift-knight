@@ -454,22 +454,6 @@ export class FeelDirector {
     g.destroy();
   }
 
-  /**
-   * 滑轮擦痕：在地面残骸层上画几段短线（世界坐标，每段从上一帧的滑轮位置到这一帧的），一次画完。
-   * 残骸层是半分辨率，线落在美术像素格上。
-   */
-  skidMarks(segs: { x0: number; y0: number; x1: number; y1: number }[], width: number, color: number, alpha: number): void {
-    if (segs.length === 0) return;
-    const s = FEEL.decals.scale;
-    const g = this.scene.make.graphics({ x: 0, y: 0 }, false);
-    g.lineStyle(Math.max(1, width * s), color, alpha);
-    for (const q of segs) {
-      g.lineBetween((q.x0 - this.decalOrigin.x) * s, (q.y0 - this.decalOrigin.y) * s, (q.x1 - this.decalOrigin.x) * s, (q.y1 - this.decalOrigin.y) * s);
-    }
-    this.decals.draw(g);
-    g.destroy();
-  }
-
   /** 命中星：命中点画一个四角星，持续几帧 */
   hitmark(x: number, y: number, size = 18): void {
     if (!FEEL.hitmark.enabled) return;

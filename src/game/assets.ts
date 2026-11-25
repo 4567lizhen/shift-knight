@@ -17,6 +17,11 @@ export interface ArtEntry {
   loop?: boolean;
   /** 会发光的场景道具：x、y 是离锚点的美术像素，radius 是屏幕像素，color 如 "#FFB46A" */
   light?: { x: number; y: number; radius: number; color: string };
+  /**
+   * 每帧停几拍（长度 = 帧数，1 拍 = 1 / fps 秒）。不写就是每帧 1 拍。
+   * 给节奏不均匀的循环用：比如滑轮「蹬一下、滑一段」，蹬的那帧 1 拍、滑的那帧 3 拍（调研：匀速播放显得机械）
+   */
+  hold?: number[];
   /** 骑士背包核心的中心（美术像素，相对帧左上角）；null = 这个朝向被身体挡住，不画 */
   core?: [number, number] | null;
   /** 摆在哪（美术像素，左上角），主菜单分层背景用 */
@@ -125,9 +130,12 @@ export function finalizeAssets(scene: Phaser.Scene): void {
       }
     }
     if (a.type === 'spritesheet' && scene.textures.exists(a.id) && (a.frames ?? 0) > 1) {
+      // 有 hold 就把每帧按拍数重复排进去（节奏不均匀的循环）
+      const order: number[] = [];
+      for (let i = 0; i < (a.frames ?? 1); i++) for (let k = 0; k < Math.max(1, Math.round(a.hold?.[i] ?? 1)); k++) order.push(i);
       scene.anims.create({
         key: `${a.id}:loop`,
-        frames: scene.anims.generateFrameNumbers(a.id, { start: 0, end: (a.frames ?? 1) - 1 }),
+        frames: scene.anims.generateFrameNumbers(a.id, { frames: order }),
         frameRate: a.fps ?? 10,
         repeat: a.loop === false ? 0 : -1,
       });

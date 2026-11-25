@@ -20,7 +20,7 @@ import px_palette as PAL  # noqa: E402
 
 OUT = P.ROOT / 'raw' / 'art' / 'pixellab' / 'production'
 STATE = OUT / 'state.json'
-BUDGET = 250
+BUDGET = 100000           # 2026-11-25 Jacky：「次数上限可以进行提升，如果需要充值的话，我会额外充值」→ 上限取消，照常记账、每批报次数
 FLAT = 'simple readable shapes, flat bright colors, minimal shading, no cast shadow'
 
 

@@ -2,11 +2,13 @@ import Phaser from 'phaser';
 import { ATMOSPHERE, LIGHTING, PIXEL } from '../data/pixel';
 import { Rng } from '../rules/rng';
 import { even } from './pixelLayer';
+import { OLD_LIGHT, type Lighting } from './lighting';
 
 /**
- * 地牢的空气：两层慢慢飘的雾（画在光照图下面，所以会被压暗、被绿液和骑士的光染色），
- * 加一圈暗角（画在光照图上面，边缘更暗，中间不动）。2026-11-24 按地牢目标画面 A 加的。
+ * 地牢的空气：两层慢慢飘的雾，加一圈暗角（画在光照图上面，只压最外一圈）。2026-11-24 按地牢目标画面 A 加的。
  * 雾每帧画进一张半分辨率的图，再在骑士跑过、挥刀、爆炸的地方擦出慢慢合上的洞（雾被吹开）。
+ * 2026-11-24「光」：雾被光照亮才看得见——雾的形状 × 光晕图（Lighting.glow）的颜色，以加法叠在光照上面（ATMOSPHERE.fog.lit）。
+ * 网址带 ?oldlight 时退回改版前：雾画在光照图下面、被乘暗。
  */
 export class Atmosphere {
   private readonly fog: { sprite: Phaser.GameObjects.TileSprite; parallax: number; driftX: number; driftY: number }[] = [];
@@ -18,19 +20,26 @@ export class Atmosphere {
   private static readonly HOLE = 'fog_hole';
   private static readonly HOLE_SIZE = 64;
 
-  constructor(private readonly scene: Phaser.Scene) {
+  /** 雾按光染色（新做法）：有光晕图才行 */
+  private readonly glow: Phaser.GameObjects.RenderTexture | null;
+  /** 新做法里真正显示的雾：光晕图的颜色，只留有雾的地方，加法叠上去（this.rt 这时存的是「没有雾的地方」） */
+  private litFog: Phaser.GameObjects.RenderTexture | null = null;
+
+  constructor(private readonly scene: Phaser.Scene, lighting: Lighting | null = null) {
     const { width, height } = scene.scale;
     const F = ATMOSPHERE.fog;
     const pad = F.pad;
+    this.glow = OLD_LIGHT ? null : lighting?.glow ?? null;
+    const lit = this.glow !== null;
     if (F.enabled) {
       F.layers.forEach((L, i) => {
         const key = `fog_noise_${i}`;
-        makeFogTexture(scene, key, F.textureSize, L.seed, F.threshold);
+        makeFogTexture(scene, key, F.textureSize, L.seed, F.threshold, lit ? F.lit.levels : null);
         const sprite = scene.add.tileSprite(0, 0, width, height, key)
           .setOrigin(0)
           .setScrollFactor(0)
           .setTileScale(PIXEL.scale * F.texelArtPx)
-          .setTint(F.color)
+          .setTint(lit ? 0xffffff : F.color)
           .setAlpha(L.alpha)
           .setVisible(false);
         this.fog.push({ sprite, parallax: L.parallax, driftX: L.driftX, driftY: L.driftY });
@@ -42,9 +51,22 @@ export class Atmosphere {
         .setScrollFactor(0)
         .setScale(s)
         .setDepth(LIGHTING.depth - 0.4);
+      if (lit && this.glow) {
+        // 雾 × 光的颜色：把光晕图（黑底 + 浓灯色）拷一份，再把「没有雾的地方」擦掉。没灯的地方光晕图是黑的，雾就没了。
+        // 2026-11-24 实测 Phaser 3.90 的两条直路都不通：渲染贴图里用乘法混合相乘，成批绘制时结果全零；用渲染贴图当 BitmapMask，什么都不显示。
+        // 擦除（endDraw(true)）和普通叠画是验证过能用的，所以全用这两种。
+        this.rt.setVisible(false);
+        this.litFog = scene.add.renderTexture(0, 0, even(width / s), even(height / s))
+          .setOrigin(0)
+          .setScrollFactor(0)
+          .setScale(s)
+          .setDepth(F.lit.depth)
+          .setBlendMode(Phaser.BlendModes.ADD)
+          .setAlpha(F.lit.alpha);
+      }
     }
-    const V = ATMOSPHERE.vignette;
-    if (V.enabled) {
+    const V = OLD_LIGHT ? LIGHTING.old.vignette : ATMOSPHERE.vignette;
+    if (ATMOSPHERE.vignette.enabled) {
       makeVignetteTexture(scene, 'vignette', (width + pad * 2) / PIXEL.scale, (height + pad * 2) / PIXEL.scale, V.strength, V.inner);
       scene.add.image(-pad, -pad, 'vignette')
         .setOrigin(0)
@@ -60,6 +82,11 @@ export class Atmosphere {
     this.holes.push({ x, y, r: radius, a: Phaser.Math.Clamp(strength, 0, 1), t: 0, life });
   }
 
+  /** 骑士身上那个常驻的清雾大洞要不要擦（改版后不擦：雾已经按光染色，尾迹要看得见） */
+  get clearsAroundKnight(): boolean {
+    return this.litFog === null;
+  }
+
   /** 每帧在镜头定下来之后调用（世界 dt：卡帧和慢动作时雾也慢下来） */
   update(dt: number): void {
     this.t += dt;
@@ -69,36 +96,77 @@ export class Atmosphere {
       // 按整格走：雾的格子始终落在美术像素格上
       f.sprite.setTilePosition(Math.round((cam.scrollX * f.parallax + this.t * f.driftX) / s), Math.round((cam.scrollY * f.parallax + this.t * f.driftY) / s));
     }
-    const rt = this.rt;
-    if (!rt) return;
-    const s = PIXEL.scale;
-    rt.clear();
-    for (const f of this.fog) {
-      f.sprite.setScale(1 / s);
-      rt.draw(f.sprite, 0, 0);
-    }
-    // 吹开的洞：越新越深，慢慢合上
-    const size = Atmosphere.HOLE_SIZE;
     for (let i = this.holes.length - 1; i >= 0; i--) {
       const h = this.holes[i];
       h.t += dt;
+      if (h.t >= h.life) this.holes.splice(i, 1);
+    }
+    this.compose();
+  }
+
+  /**
+   * 把雾的形状画进半分辨率图，分两批：两层噪声一批；所有吹开的洞一批（整批一起擦或一起画）。
+   * 原来每个洞单独 stamp 一次（每次切帧缓冲、拷整张图）；批里直接 erase 在 WebGL 下不生效、反而画成白的（2026-11-24 实测）。
+   * 重叠的洞在批里正常叠成并集，再整体处理，和一个一个擦的结果一样。
+   * 改版前：this.rt = 雾（白 + 透明度），洞从里面擦掉。
+   * 改版后：this.rt = 「没有雾的地方」= 先铺满白、擦掉雾，洞再画回白；colorize() 拿它去擦光晕图的拷贝。
+   */
+  private compose(): void {
+    const rt = this.rt;
+    if (!rt) return;
+    const s = PIXEL.scale;
+    const lit = this.litFog !== null;
+    if (lit) rt.fill(0xffffff, 1);
+    else rt.clear();
+    rt.beginDraw();
+    for (const f of this.fog) {
+      f.sprite.setScale(1 / s);
+      rt.batchDraw(f.sprite, 0, 0);
+    }
+    rt.endDraw(lit);
+    // 吹开的洞：越新越深，慢慢合上
+    const cam = this.scene.cameras.main;
+    const size = Atmosphere.HOLE_SIZE;
+    let any = false;
+    for (const h of this.holes) {
       const u = h.t / h.life;
-      if (u >= 1) {
-        this.holes.splice(i, 1);
-        continue;
-      }
       const x = (h.x - cam.scrollX) / s;
       const y = (h.y - cam.scrollY) / s;
       const r = h.r / s;
       if (x < -r || y < -r || x > rt.width + r || y > rt.height + r) continue;
-      // 不能用 skipBatch：那只在 beginDraw / endDraw 之间有效，在外面会直接画到屏幕上
-      rt.stamp(Atmosphere.HOLE, undefined, x, y, { erase: true, alpha: h.a * Math.pow(1 - u, 1.5), scale: (r * 2) / size });
+      if (!any) {
+        rt.beginDraw();
+        any = true;
+      }
+      rt.stamp(Atmosphere.HOLE, undefined, x, y, { alpha: h.a * Math.pow(1 - u, 1.5), scale: (r * 2) / size, skipBatch: true });
     }
+    if (any) rt.endDraw(!lit);
+  }
+
+  /** 改版后：光画完之后调用。拷一份光晕图，擦掉没有雾的地方 = 被光染色的雾 */
+  colorize(): void {
+    const out = this.litFog;
+    const glow = this.glow;
+    const inv = this.rt;
+    if (!out || !glow || !inv) return;
+    const g = { sx: glow.scaleX, a: glow.alpha, b: glow.blendMode };
+    out.clear();
+    out.beginDraw();
+    glow.setScale(1).setAlpha(1).setBlendMode(Phaser.BlendModes.NORMAL);
+    out.batchDraw(glow, 0, 0);
+    glow.setScale(g.sx).setAlpha(g.a).setBlendMode(g.b);
+    out.endDraw(false);
+    const isx = inv.scaleX;
+    out.beginDraw();
+    inv.setScale(1);
+    out.batchDraw(inv, 0, 0);
+    inv.setScale(isx);
+    out.endDraw(true);
   }
 }
 
-/** 可平铺的雾：三层环绕的值噪声叠起来，白色 + 透明度 */
-function makeFogTexture(scene: Phaser.Scene, key: string, size: number, seed: number, threshold: number): void {
+/** 可平铺的雾：三层环绕的值噪声叠起来，白色 + 透明度。levels 有值就分成硬边三档（0 / 半透明 / 不透明） */
+function makeFogTexture(scene: Phaser.Scene, key: string, size: number, seed: number, threshold: number, levels: readonly [number, number] | null): void {
   if (scene.textures.exists(key)) return;
   const tex = scene.textures.createCanvas(key, size, size);
   if (!tex) return;
@@ -126,7 +194,8 @@ function makeFogTexture(scene: Phaser.Scene, key: string, size: number, seed: nu
         const b = at(x0, y0 + 1) + (at(x0 + 1, y0 + 1) - at(x0, y0 + 1)) * tx;
         v += (a + (b - a) * ty) * o.w;
       }
-      const alpha = Math.pow(Phaser.Math.Clamp((v - threshold) / (0.8 - threshold), 0, 1), 1.6);
+      const raw = Math.pow(Phaser.Math.Clamp((v - threshold) / (0.8 - threshold), 0, 1), 1.6);
+      const alpha = levels ? (raw < levels[0] ? 0 : raw < levels[1] ? 0.5 : 1) : raw;
       const k = (y * size + x) * 4;
       img.data[k] = 255;
       img.data[k + 1] = 255;

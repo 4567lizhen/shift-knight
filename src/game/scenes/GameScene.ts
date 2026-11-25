@@ -18,7 +18,7 @@ import { FEEL } from '../../data/feel';
 import { UI } from '../../data/hud';
 import { ENEMY_ACTIONS, KNIGHT_DIRS, ORB_SPRITE } from '../../data/sprites';
 import { ACID_LOOK, ATMOSPHERE, BACK_WALL, LIQUID, REFLECT, WALL_FOOT, CEILING, DECALS, DEPTH, ENEMY_GLOW, GROUND, HIGH_WALL, LIGHTING, MACHINERY, PIXEL, PROPS, WALL, WALL_GEARS } from '../../data/pixel';
-import { Lighting, snap, ysort } from '../lighting';
+import { Lighting, OLD_LIGHT, snap, ysort } from '../lighting';
 import { Flames } from '../flames';
 import { Atmosphere } from '../atmosphere';
 import { Reflections } from '../reflections';
@@ -366,7 +366,7 @@ export class GameScene extends Phaser.Scene {
     this.fxLayer = new PixelLayer(this, this.fxG, 20);
     this.lighting = LIGHTING.enabled ? new Lighting(this) : null;
     this.flames = new Flames(this, LIGHTING.depth + 1);
-    this.atmosphere = new Atmosphere(this);
+    this.atmosphere = new Atmosphere(this, this.lighting);
     this.flameLight = 0;
     this.overheatFlashT = 0;
     this.feel = new FeelDirector(this, this.kx, this.ky);
@@ -585,9 +585,9 @@ export class GameScene extends Phaser.Scene {
     if (this.boostT > 0) speed *= 1 + SHIFT.upshiftBoost;
     if (this.dashT > 0) speed *= 1 + SHIFT.dashBoost;
     this.atmosphere.blow(this.kx, this.ky - 20, W.radiusBase + speed * W.radiusPerSpeed, W.strengthBase + speed * W.strengthPerSpeed, W.life);
-    // 骑士被灯照亮的那一圈不盖雾（寿命和留洞的间隔差不多，一直刷新）
+    // 骑士被灯照亮的那一圈不盖雾（寿命和留洞的间隔差不多，一直刷新）。改版后的雾按光染色，不再擦这个洞
     const KC = ATMOSPHERE.fog.knightClear;
-    this.atmosphere.blow(this.kx, this.ky - 30, LIGHTING.knight.radius * KC.radiusMul, KC.strength, W.everySec * 1.5);
+    if (this.atmosphere.clearsAroundKnight) this.atmosphere.blow(this.kx, this.ky - 30, LIGHTING.knight.radius * KC.radiusMul, KC.strength, W.everySec * 1.5);
   }
 
   /** 按住 Shift 的蓄力进度（0–1）；锁档或已经最高档时不算 */
@@ -1344,7 +1344,10 @@ export class GameScene extends Phaser.Scene {
   private dropOrb(x: number, y: number, value: number): void {
     let o = this.orbs.find((o) => !o.active);
     if (!o) {
-      o = { sprite: this.add.sprite(x, y, 'orb').setDepth(this.lighting ? LIGHTING.depth + 1 : 3), x, y, value, active: true, magnet: false, speed: 0 };
+      // 2026-11-24「光」：能量球不再画在光照上面（怪堆里最亮的 0.5% 像素有八九成是能量球，调研 10），改到站立物体下面、只吃主光照：
+      // 暗处约半亮，灯下全亮，比骑士和怪暗一档
+      const orbDepth = !this.lighting ? 3 : OLD_LIGHT ? LIGHTING.depth + 1 : DEPTH.actors - 0.005;
+      o = { sprite: this.add.sprite(x, y, 'orb').setDepth(orbDepth), x, y, value, active: true, magnet: false, speed: 0 };
       this.orbs.push(o);
     }
     o.x = x;
@@ -1358,7 +1361,7 @@ export class GameScene extends Phaser.Scene {
     const tex = big && this.textures.exists(ORB_SPRITE.bigId) ? ORB_SPRITE.bigId : 'orb';
     const scale = displayScale(this, tex) * (big && tex === 'orb' ? ORB_SPRITE.bigScale : 1);
     // 锚点按整格取（小球是 11×11，锚点 0.5 会落在半个美术像素上，整颗错开 1 个屏幕像素；2026-11-24 实测 842 颗全偏）
-    o.sprite.setPosition(snap(x), snap(y)).setVisible(true).setScale(scale).setOrigin(...originOf(tex));
+    o.sprite.setPosition(snap(x), snap(y)).setVisible(true).setScale(scale).setOrigin(...originOf(tex)).setTint(OLD_LIGHT ? 0xffffff : ORB_SPRITE.tint);
     const key = `${tex}:loop`;
     if (o.sprite.texture.key !== tex || !o.sprite.anims.isPlaying) {
       o.sprite.setTexture(tex);
@@ -1940,6 +1943,8 @@ export class GameScene extends Phaser.Scene {
       L.add(this.kx, this.ky, O.radius, COLORS.heat2, O.intensity * Math.max(0, this.overheatFlashT / O.sec));
     }
     L.render();
+    // 雾按这一帧的光染色（改版后）
+    this.atmosphere.colorize();
   }
 
   /**

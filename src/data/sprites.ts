@@ -25,7 +25,11 @@ export const KNIGHT_DIRS = {
  * 能量球：价值 ≥ bigValue 的大球换成原生大图 bigId（16×16，美术会话 2026-11-24 出的；完美像素，不放大）。
  * bigScale 只在没有 orb_big 时用来放大小球。
  */
-export const ORB_SPRITE = { bigValue: 5, bigId: 'orb_big', bigScale: 1.5 } as const;
+/**
+ * tint：整颗压暗一档（2026-11-24「光」：怪堆里最亮的那一小撮像素有两三成是能量球的青色，美术规范要骑士最醒目；
+ * 调研建议改成暗一档的两色小晶体，换图之前先用这个压）。假设
+ */
+export const ORB_SPRITE = { bigValue: 5, bigId: 'orb_big', bigScale: 1.5, tint: 0xa8b8b8 } as const;
 
 /** 击杀碎片：vfx_px_debris 每帧一种零件，随机挑；另外带几颗毒绿火星（改造件）。数是假设 */
 export const DEBRIS = {

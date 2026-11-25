@@ -3,26 +3,60 @@ import { DEPTH, LIGHTING, PIXEL } from '../data/pixel';
 import { WORLD } from '../data/balance';
 import { even } from './pixelLayer';
 
+/** 网址带 ?oldlight：用 2026-11-24 改版前的单层光照，只给前后对比用 */
+export const OLD_LIGHT = typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('oldlight');
+
+interface Light { x: number; y: number; r: number; color: number; a: number }
+
+/** 把颜色往白色拉 k（0 = 原色，1 = 纯白）：乘法用淡的灯色，不把别的颜色乘掉 */
+function pale(color: number, k: number): number {
+  if (k <= 0) return color;
+  const r = (color >> 16) & 0xff;
+  const g = (color >> 8) & 0xff;
+  const b = color & 0xff;
+  const m = (c: number) => Math.round(c + (255 - c) * k);
+  return (m(r) << 16) | (m(g) << 8) | m(b);
+}
+
 /**
- * 光照图：每帧铺一层环境色，在光源处用径向渐变叠亮，再用「乘法」盖在世界上面。
- * 半分辨率画，放大 PIXEL.scale 倍显示，所以明暗边界也落在美术像素格上。
+ * 光照（2026-11-24「光」这一包，依据 docs/调研 03、10 号笔记：Dwerve、Graveyard Keeper 的分层做法）：
+ * - 地面图：只盖地面（画在站立物体下面），环境光很暗。
+ * - 主图：盖全部（画在站立物体上面），环境光亮一些。两张相乘，地面暗、怪和骑士不暗（定稿 A3 的「地面暗、东西不暗」）。
+ *   两张乘法图用淡的灯色（LIGHTING.pale），不会把绿哥布林照成土黄。
+ * - 光晕图：同一批灯的浓颜色，黑底，以加法叠在上面（灯周围的空气有颜色、高光上得去）；也给雾当染色图。
+ * 都在美术分辨率上画（半分辨率，放大 PIXEL.scale 倍），明暗边界落在美术像素格上。
+ * 所有灯在一次 beginDraw / endDraw 里成批画完（一盏一盏 stamp 会每盏切一次帧缓冲、拷一遍整张图）。
+ * 场地圆以外的光晕擦黑，光和雾不漏到墙外。
  */
 export class Lighting {
-  private readonly rt: Phaser.GameObjects.RenderTexture;
-  private readonly queue: { x: number; y: number; r: number; color: number; a: number }[] = [];
+  private readonly main: Phaser.GameObjects.RenderTexture;
+  private readonly ground: Phaser.GameObjects.RenderTexture | null = null;
+  /** 加法光晕（黑底 + 浓灯色）；雾按它染色（Atmosphere 读） */
+  readonly glow: Phaser.GameObjects.RenderTexture | null = null;
+  private readonly queue: Light[] = [];
+  private readonly fill: Phaser.GameObjects.Image;
+  private readonly lamp: Phaser.GameObjects.Image;
+  private readonly clip: Phaser.GameObjects.Graphics;
   private static readonly TEX = 'light_radial';
+  private static readonly FILL = 'light_fill';
   private static readonly TEX_SIZE = 128;
 
   constructor(private readonly scene: Phaser.Scene) {
-    Lighting.ensureTexture(scene);
+    Lighting.ensureTextures(scene);
     const s = PIXEL.scale;
     const { width, height } = scene.scale;
-    this.rt = scene.add.renderTexture(0, 0, even(width / s), even(height / s))
-      .setOrigin(0)
-      .setScrollFactor(0)
-      .setScale(s)
-      .setDepth(LIGHTING.depth)
-      .setBlendMode(Phaser.BlendModes.MULTIPLY);
+    const w = even(width / s);
+    const h = even(height / s);
+    const make = (depth: number, blend: Phaser.BlendModes) =>
+      scene.add.renderTexture(0, 0, w, h).setOrigin(0).setScrollFactor(0).setScale(s).setDepth(depth).setBlendMode(blend);
+    this.main = make(LIGHTING.depth, Phaser.BlendModes.MULTIPLY);
+    if (!OLD_LIGHT) {
+      this.ground = make(LIGHTING.ground.depth, Phaser.BlendModes.MULTIPLY);
+      this.glow = make(LIGHTING.glow.depth, Phaser.BlendModes.ADD).setAlpha(LIGHTING.glow.alpha);
+    }
+    this.fill = scene.make.image({ key: Lighting.FILL }, false).setOrigin(0).setScale(w / 4, h / 4);
+    this.lamp = scene.make.image({ key: Lighting.TEX }, false).setOrigin(0.5).setBlendMode(Phaser.BlendModes.ADD);
+    this.clip = scene.make.graphics({}, false);
   }
 
   /** 这一帧加一个光源（世界坐标，半径是屏幕像素） */
@@ -34,31 +68,83 @@ export class Lighting {
   /** 每帧镜头定下来之后调用一次 */
   render(): void {
     const cam = this.scene.cameras.main;
-    const s = PIXEL.scale;
     const cx = cam.scrollX + cam.width / 2;
     const cy = cam.scrollY + cam.height / 2;
     const cull2 = LIGHTING.cullDistance * LIGHTING.cullDistance;
-    this.rt.fill(LIGHTING.ambient);
-    for (const l of this.queue) {
-      const dx = l.x - cx;
-      const dy = l.y - cy;
-      if (dx * dx + dy * dy > cull2 + l.r * l.r) continue;
-      this.rt.stamp(Lighting.TEX, undefined, (l.x - cam.scrollX) / s, (l.y - cam.scrollY) / s, {
+    const lights = this.queue.filter((l) => (l.x - cx) ** 2 + (l.y - cy) ** 2 <= cull2 + l.r * l.r);
+    this.queue.length = 0;
+    if (OLD_LIGHT) {
+      this.renderOld(lights);
+      return;
+    }
+    const k = LIGHTING.pale;
+    this.paint(this.main, LIGHTING.ambient, lights, (c) => pale(c, k));
+    // 地面那张少吃一点灯（灯下的地面也别比东西亮，A3：灯旁地面约 66/255）
+    if (this.ground) this.paint(this.ground, LIGHTING.ground.ambient, lights, (c) => pale(c, LIGHTING.ground.pale), false, LIGHTING.ground.lightMul);
+    if (this.glow) this.paint(this.glow, 0x000000, lights, (c) => c, true);
+  }
+
+  /** 环境色铺底 + 所有灯加上去，一次成批画完 */
+  private paint(rt: Phaser.GameObjects.RenderTexture, base: number, lights: Light[], colorOf: (c: number) => number, clip = false, gain = 1): void {
+    const cam = this.scene.cameras.main;
+    const s = PIXEL.scale;
+    rt.clear();
+    rt.beginDraw();
+    this.fill.setTint(base);
+    rt.batchDraw(this.fill, 0, 0);
+    for (const l of lights) {
+      this.lamp.setScale((l.r * 2) / s / Lighting.TEX_SIZE).setTint(colorOf(l.color)).setAlpha(l.a * gain);
+      rt.batchDraw(this.lamp, (l.x - cam.scrollX) / s, (l.y - cam.scrollY) / s);
+    }
+    if (clip && this.drawClip()) rt.batchDraw(this.clip, 0, 0);
+    rt.endDraw(false);
+  }
+
+  /** 场地圆以外涂黑（只在镜头靠近边缘时画）。返回这一帧要不要画 */
+  private drawClip(): boolean {
+    const cam = this.scene.cameras.main;
+    const s = PIXEL.scale;
+    const R = LIGHTING.clip.radiusArt * s;
+    const halfDiag = Math.hypot(cam.width, cam.height) / 2;
+    const d = Math.hypot(cam.scrollX + cam.width / 2 - WORLD.cx, cam.scrollY + cam.height / 2 - WORLD.cy);
+    if (d + halfDiag < R) return false;
+    const W = halfDiag * 2 + 64;
+    this.clip.clear().lineStyle(W / s, 0x000000, 1).strokeCircle((WORLD.cx - cam.scrollX) / s, (WORLD.cy - cam.scrollY) / s, (R + W / 2) / s);
+    return true;
+  }
+
+  /** 改版前的做法：一张图，环境色 + 每盏灯单独盖章（浓灯色，乘法） */
+  private renderOld(lights: Light[]): void {
+    const cam = this.scene.cameras.main;
+    const s = PIXEL.scale;
+    this.main.fill(LIGHTING.old.ambient);
+    for (const l of lights) {
+      this.main.stamp(Lighting.TEX, undefined, (l.x - cam.scrollX) / s, (l.y - cam.scrollY) / s, {
         scale: (l.r * 2) / s / Lighting.TEX_SIZE,
         tint: l.color,
         alpha: l.a,
         blendMode: Phaser.BlendModes.ADD,
       });
     }
-    this.queue.length = 0;
   }
 
   setVisible(on: boolean): void {
-    this.rt.setVisible(on);
+    this.main.setVisible(on);
+    this.ground?.setVisible(on);
+    this.glow?.setVisible(on);
   }
 
-  /** 白色径向渐变，中心实、边缘透明；平滑采样，免得放大后一圈圈的台阶太粗 */
-  private static ensureTexture(scene: Phaser.Scene): void {
+  /** 白色径向渐变（中心实、边缘透明，平滑采样）和一小块纯白（铺环境色用） */
+  private static ensureTextures(scene: Phaser.Scene): void {
+    if (!scene.textures.exists(Lighting.FILL)) {
+      const f = scene.textures.createCanvas(Lighting.FILL, 4, 4);
+      if (f) {
+        const c = f.getContext();
+        c.fillStyle = '#ffffff';
+        c.fillRect(0, 0, 4, 4);
+        f.refresh();
+      }
+    }
     if (scene.textures.exists(Lighting.TEX)) return;
     const n = Lighting.TEX_SIZE;
     const tex = scene.textures.createCanvas(Lighting.TEX, n, n);

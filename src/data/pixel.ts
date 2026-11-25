@@ -133,8 +133,11 @@ export const CEILING = {
   parallax: 1.15,
   /** 挂多高：骑士贴着北墙（镜头上抬）时，水管落在屏幕最上面一条，不挡打斗（A3 里水管只在画面上沿） */
   heightPx: 560,
-  /** 压成暗剪影（素材本身偏亮，乘上去约 9%） */
-  tint: 0x18161c,
+  /**
+   * 压成暗剪影（素材本身偏亮）。原来乘到约 9%，地面亮回来以后成了压在战场中间的黑方块（调研 01、03、10 都点到）；
+   * 2026-11-24「光」提到约 25%，剪影里还看得出管子的明暗（试过 33%，像几根棕色横梁压在战场上）。假设，对着截图调
+   */
+  tint: 0x403c48,
   depth: 30,
   pipes: [
     { deg: -116, inset: 150, flip: false },
@@ -151,7 +154,8 @@ export const CEILING = {
     count: 12,
     seed: 17,
     minGap: 1300,
-    ring: [0.05, 0.88] as [number, number],
+    /** 2026-11-24「光」：0.05–0.88 → 0.78–0.95，挪到靠墙的外圈，不再横在战斗上空（A3 里管子只在画面上沿、贴着墙） */
+    ring: [0.78, 0.95] as [number, number],
     lengths: [3, 5] as [number, number],
     straight: ['ceil_px_pipe_a', 'ceil_px_pipe_b', 'ceil_px_beam', 'ceil_px_long'] as readonly string[],
     accents: ['ceil_px_elbow', 'ceil_px_tee'] as readonly string[],
@@ -357,9 +361,16 @@ export const ATMOSPHERE = {
     /** 噪声变成雾的门槛（越高雾越碎、空隙越多），原来 0.3 */
     threshold: 0.42,
     overheat: { radiusMul: 1.3, strength: 1, life: 2.6 },
+    /**
+     * 2026-11-24「光」：雾被光照亮才看得见（Animal Well、Graveyard Keeper；调研 03）。雾的形状 × 光晕图的颜色，以加法叠在光照上面：
+     * 毒液旁边的雾是绿的、骑士身边是橙的、没灯的地方几乎没有。骑士身上那个常驻的大洞（knightClear）不再擦，
+     * 尾迹、刀光、爆炸吹开的洞才看得见。alpha = 整层的浓度；levels = 噪声分档的门槛（硬边两三档，不是连续的灰团）。数是假设。
+     */
+    lit: { alpha: 0.5, depth: 15.15, levels: [0.25, 0.6] as [number, number] },
   },
   /** 暗角：边缘最暗处的不透明度，inner = 从中心多大范围开始变暗（相对半屏高） */
-  vignette: { enabled: true, strength: 0.95, inner: 0.45 },
+  /** 2026-11-24「光」：0.95 / 0.45 → 0.5 / 0.7，只压最外一圈（调研 03：四周 ÷ 中间要 ≥ 0.5，原来 0.2–0.37）。原值在 LIGHTING.old */
+  vignette: { enabled: true, strength: 0.5, inner: 0.7 },
 } as const;
 
 /**
@@ -391,8 +402,27 @@ export const LIGHTING = {
    * 同天第二次：「继续压暗场景的整体亮度，让整个场景的照明由实时光源提供」，再压到约 17%。
    * 风格定稿 A3（2026-11-24）：对比度更高，暗处接近黑、光源更亮更饱和，压到约 15%；骑士的光改成暖橙、范围收小（四周很快压黑，美术会话对照 A3 的意见），绿液和出入口的光更大更亮，暗角更深（对着 A3 量过亮度分布，假设）
    */
-  ambient: 0x26262f,
+  ambient: 0x8c8ea0,
   depth: 15,
+  /**
+   * 2026-11-24「光」这一包（Jacky：「先做光」；依据 docs/调研 03、10 号笔记）。三份笔记各自量图：画面中间已经和 A3 一样亮，
+   * 但约六成画面是近黑（A3 约四成），因为地面、怪、骑士吃同一个 15% 的环境光。改成两张乘法图相乘：
+   * 上面的 ambient（约 56%）管全部，地面再多乘一张 ground.ambient（约 45%），地面最后约 25%、怪和骑士约 56%。
+   * 冷色：暗处偏蓝而不是乘黑（Graveyard Keeper）。数是假设，对着 A3 量图调。
+   */
+  /**
+   * lightMul：地面那张图只吃这么多灯（灯下的地面也别比东西亮、别把石缝照成一片灰白；A3 里灯下的地面是暗的、带暖色）。
+   * pale：地面用的灯色淡多少——地面吃浓的暖光（A3 里骑士脚下是橙的），角色吃淡的（LIGHTING.pale，保住怪的颜色）
+   */
+  ground: { ambient: 0x70737a, depth: DEPTH.actors - 0.01, lightMul: 0.4, pale: 0.1 },
+  /** 乘法用的灯色往白色拉多少（骑士的 0xff9440 → 约 0xffcaa0，绿 ≥ 79%、蓝 ≥ 62%；Dwerve 的火把是 #FFAF64）。浓颜色交给 glow */
+  pale: 0.5,
+  /** 加法光晕：同一批灯的浓颜色、黑底，叠在主图上面（Dwerve 的加法光晕；抖点光照着色器按 0.15 加回光色）。假设 */
+  glow: { alpha: 0.13, depth: 15.1 },
+  /** 场地圆以外的光晕（和按它染色的雾）擦黑：整张地面裁到 GROUND.cutRadiusArt，再多留一点给压顶石 */
+  clip: { radiusArt: 1440 },
+  /** 改版前的数（网址带 ?oldlight 时用，只给前后对比） */
+  old: { ambient: 0x26262f, vignette: { strength: 0.95, inner: 0.45 } },
   /** offsetY：光心离骑士脚底多高（屏幕像素，负数朝上） */
   /** 2026-11-24 按目标画面 A：骑士的光更暖、更弱（原来 300 / 0xffe2b0 / 0.9，看着像打了一盏白灯）。环境光再压暗后半径放回 300、亮度 0.7，骑士身边还看得清 */
   /** 2026-11-24 第二次（Jacky：「光源稍微有点弱……可见度有点不太够」）：250/0.9 → 330/1 */

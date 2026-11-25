@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { finalizeAssets, preloadManifests, queueAssets } from '../assets';
 import { PxText, loadTtfFonts } from '../pixelFont';
-import { newRun } from '../runState';
+import { RUN, newRun } from '../runState';
 
 /** 先读 manifest，再按 manifest 加载素材，缺的画占位，然后开局。 */
 export class BootScene extends Phaser.Scene {
@@ -40,6 +40,12 @@ export class BootScene extends Phaser.Scene {
     if (p.has('map')) {
       newRun(Number(p.get('map')) || Date.now());
       this.scene.start('map');
+      return;
+    }
+    // ?tutorial：直接进村庄教学关
+    if (p.has('tutorial')) {
+      newRun(Date.now());
+      this.scene.start('game', { node: RUN.nodes.find((n) => n.kind === 'start') });
       return;
     }
     this.scene.start(debug ? 'game' : 'menu');

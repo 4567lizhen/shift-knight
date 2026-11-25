@@ -28,6 +28,8 @@ export const ENEMY_TEXTURE: Record<string, string | readonly string[]> = {
   steel_bat: 'enemy_steel_bat',
   iron_boar: 'enemy_iron_boar',
   mortar_beetle: 'enemy_mortar_beetle',
+  /** 木头人：美术的图到了用 enemy_px_dummy；没到前代码画一个（GameScene.ensureDummyTexture） */
+  dummy: 'enemy_px_dummy',
 };
 
 export const COLORS = {

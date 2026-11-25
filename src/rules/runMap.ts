@@ -33,7 +33,7 @@ export interface MapPlan {
 
 /** 按种子生成一张地图。rand 给 0–1 */
 export function buildRunMap(plan: MapPlan, rand: () => number): MapNode[] {
-  const nodes: MapNode[] = [{ id: 'start', kind: 'start', floor: 0, step: 0, lane: 0, t0: 0, t1: 0, next: [], last: false }];
+  const nodes: MapNode[] = [{ id: 'start', kind: 'start', floor: 0, step: 0, lane: 0, t0: 0, t1: null, next: [], last: false }];
   let prev: MapNode[] = [nodes[0]];
   let step = 1;
   const lastFloor = plan.floors.length;

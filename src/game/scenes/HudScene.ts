@@ -91,6 +91,10 @@ export class HudScene extends Phaser.Scene {
     const onEnd = (s: RunSummary) => this.showEnd(s);
     // 骑士每出一刀，表上的剑亮一下 / 枪开一枪
     const onStrike = () => this.gauge.strike();
+    // 新手教学关：屏幕上方画这一步的键帽和一两个词（null = 收起来）
+    const onTutorial = (st: { key: string | null; label: string } | null) => this.setTutorialHint(st);
+    ev.on('tutorial', onTutorial);
+    this.events.once('shutdown', () => ev.off('tutorial', onTutorial));
     ev.on('strike', onStrike);
     this.events.once('shutdown', () => ev.off('strike', onStrike));
     ev.on('levelup', onLevel);
@@ -145,6 +149,7 @@ export class HudScene extends Phaser.Scene {
     });
 
     this.comboMeter.update(live ? Math.min(delta / 1000, 1 / 20) : 0, gm.combo.count);
+    this.drawTutorialKey();
 
     // 计时
     const t = Math.floor(gm.elapsed);
@@ -181,6 +186,48 @@ export class HudScene extends Phaser.Scene {
   }
 
   // ———————————————————————————— 升级三选一 ————————————————————————————
+
+  private tutHint: Phaser.GameObjects.Container | null = null;
+  private tutKey: { box: Phaser.GameObjects.Graphics; w: number; h: number; hold: boolean } | null = null;
+
+  /** 教学关的提示：一个键帽（按住类的下面有一条跟着涨的进度条）+ 一两个词，不写说明句子 */
+  private setTutorialHint(st: { key: string | null; label: string } | null): void {
+    this.tutHint?.destroy();
+    this.tutHint = null;
+    this.tutKey = null;
+    if (!st) return;
+    const { width } = this.scale;
+    const parts: Phaser.GameObjects.GameObject[] = [];
+    let y = 70;
+    if (st.key) {
+      const t = new PxText(this, 0, 0, st.key, { color: 0x1a1420, origin: [0.5, 0.5] });
+      const w = Math.max(120, t.width + 40);
+      const h = 44;
+      const box = this.add.graphics();
+      parts.push(box, t.obj);
+      t.at(width / 2, y + h / 2 - 2);
+      this.tutKey = { box, w, h, hold: st.key.startsWith('HOLD') };
+      y += h + 22;
+    }
+    const label = new PxText(this, width / 2, y, st.label, { size: 2, color: UI.accent, origin: [0.5, 0], shadow: true, font: 'title' });
+    parts.push(label.obj);
+    this.tutHint = this.add.container(0, 0, parts).setDepth(30);
+  }
+
+  /** 每帧画键帽：按住 Shift 时整块往下沉、下面的进度条跟着涨 */
+  private drawTutorialKey(): void {
+    const k = this.tutKey;
+    if (!k) return;
+    const { width } = this.scale;
+    const x = Math.round((width / 2 - k.w / 2) / 2) * 2;
+    const y = 70;
+    const held = this.game_.controls?.shift.holding ?? false;
+    const sink = held ? 4 : 0;
+    k.box.clear();
+    k.box.fillStyle(0x4a4450, 1).fillRect(x, y + 4, k.w, k.h);
+    k.box.fillStyle(held ? 0xf3d9a4 : 0xe6e1d8, 1).fillRect(x, y + sink, k.w, k.h - 2);
+    if (k.hold && held) k.box.fillStyle(UI.accent, 1).fillRect(x, y + k.h + 8, Math.round((k.w * this.game_.shiftHold) / 2) * 2, 4);
+  }
 
   private showCards(choices: UpgradeChoice[]): void {
     this.clearCards();

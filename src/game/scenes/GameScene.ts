@@ -9,6 +9,7 @@ import { Corrosion, acidAt, acidSpans, layoutAcid, maskAt, maskInset, maskSpans,
 import { clampToCircle, gateSpawnPoint, makeGates, pickGate, type Gate } from '../../rules/arena';
 import { Drivetrain } from '../../rules/drivetrain';
 import { MAP } from '../../data/map';
+import { TUTORIAL } from '../../data/tutorial';
 import type { MapNode } from '../../rules/runMap';
 import { attackIntervalMul, chainNext, inChainZone, recallAt, zeroRange } from '../../rules/mods';
 import { DEG, TAU, facingSector, inSector, steer, wrapAngle } from '../../rules/geometry';
@@ -326,6 +327,13 @@ export class GameScene extends Phaser.Scene {
   private floorDiff: { timeOffset: number; hpMul: number; bossHpMul: number } | null = null;
   private clearing: { t: number; rewarded: boolean } | null = null;
   private intro: { t: number; dashed: boolean; art: boolean } | null = null;
+  /**
+   * 新手教学关（村庄，TUTORIAL）：现在第几步、这一步过了多久、完成后还要停多久；转向穿过了几个圈；打倒了几个木头人；
+   * 要重新立起来的木头人；降档那一步要先升过档才算；过热那一步临时加的发热倍数（结束时还原）
+   */
+  private tut: { step: number; pause: number; wp: number; kills: number; respawn: { x: number; y: number; t: number }[]; savedHeatMul: number | null } | null = null;
+  /** 腐蚀液关掉（教学关里没有） */
+  private acidOff = false;
   /** 零档（零档射击改造）：现在的速度（降到 0 档后慢慢停）；按住 Shift 多久了、扫射了多久（-1 = 没在扫，真实秒）；子弹时间开着没 */
   private zeroV = 0;
   private zeroHoldT = 0;
@@ -599,6 +607,7 @@ export class GameScene extends Phaser.Scene {
     const dt = this.feel.frame(realDt);
     this.elapsed += dt;
     if (this.intro) this.updateIntro(dt);
+    if (this.tut && !this.intro) this.updateTutorial(dt);
     if (this.stage && !this.clearing && !this.dying && this.stage.t1 !== null && this.elapsed >= this.stage.t1) this.stageClear();
     if (this.clearing) this.updateClearing(dt);
 
@@ -1247,6 +1256,7 @@ export class GameScene extends Phaser.Scene {
   /** 过热爆炸。导弹冲刺引爆时 radiusMul / damageMul 更大（MISSILE） */
   private overheat(gear: number, radiusMul = 1, damageMul = 1): void {
     this.overheats++;
+    if (this.tut) this.tutorialOverheat();
     this.overheatFlashT = LIGHTING.overheat.sec;
     const radius = OVERHEAT.radius * this.stats.blastRadiusMul * radiusMul;
     const dmg = OVERHEAT.damagePerGear * gear * this.stats.damageMul * damageMul;
@@ -1290,6 +1300,219 @@ export class GameScene extends Phaser.Scene {
       if (this.drive.locked && !this.ended) this.audio.voice(VO.cooling, VO_PRIORITY.low);
     });
     this.announce('OVERHEAT!', COLORS.heat1, 48);
+  }
+
+  // ———————————————————————————— 新手教学关（村庄，TUTORIAL） ————————————————————————————
+
+  private setAcidOff(off: boolean): void {
+    this.acidOff = off;
+    for (const l of this.liquidLayers) l.setVisible(!off);
+  }
+
+  /** 木头人的图：美术的到了用美术的；没到前画一个（木桩 + 横木 + 草袋头），2 倍像素 */
+  private ensureDummyTexture(): void {
+    const id = 'enemy_px_dummy';
+    if (this.textures.exists(id)) return;
+    const S = PIXEL.scale;
+    const g = this.make.graphics({ x: 0, y: 0 }, false);
+    const r = (x: number, y: number, w: number, h: number, c: number): void => {
+      g.fillStyle(c, 1).fillRect(x * S, y * S, w * S, h * S);
+    };
+    // 木桩
+    r(6, 10, 3, 14, 0x3a2414);
+    r(7, 10, 1, 14, 0x6a4424);
+    // 横木（两只胳膊）
+    r(1, 13, 13, 2, 0x3a2414);
+    r(1, 13, 13, 1, 0x8a5a30);
+    // 草袋身子
+    r(4, 9, 7, 8, 0x5a4428);
+    r(4, 9, 7, 1, 0x9a7a48);
+    r(5, 12, 5, 1, 0x3a2a18);
+    // 头：草袋 + 一道红布
+    r(5, 2, 5, 6, 0x9a7a48);
+    r(5, 2, 5, 1, 0xc8a868);
+    r(5, 5, 5, 1, 0xa82814);
+    // 底座
+    r(3, 23, 9, 1, 0x2a1a10);
+    g.generateTexture(id, 15 * S, 24 * S);
+    g.destroy();
+  }
+
+  private startTutorial(): void {
+    this.ensureDummyTexture();
+    this.tut = { step: 0, pause: 0, wp: 0, kills: 0, respawn: [], savedHeatMul: null };
+    this.enterTutorialStep();
+  }
+
+  private get tutStep(): (typeof TUTORIAL.steps)[number] | null {
+    return this.tut ? TUTORIAL.steps[this.tut.step] ?? null : null;
+  }
+
+  /** 进入一步：摆这一步要用的木头人、告诉 HUD 画哪个键帽 */
+  private enterTutorialStep(): void {
+    const T = this.tut!;
+    const st = this.tutStep;
+    if (!st) return;
+    const cx = WORLD.cx;
+    const cy = WORLD.cy;
+    if (st.id === 'attack') {
+      for (const [dx, dy] of TUTORIAL.dummies) this.spawnEnemy('dummy', false, cx + dx, cy + dy);
+    } else if (st.id === 'overheat') {
+      const C = TUTORIAL.cluster;
+      for (let i = 0; i < C.ring; i++) {
+        const a = (i / C.ring) * Math.PI * 2;
+        this.spawnEnemy('dummy', false, cx + C.center[0] + Math.cos(a) * C.ringR, cy + C.center[1] + Math.sin(a) * C.ringR);
+      }
+      T.savedHeatMul = this.stats.heatMul;
+      this.stats.heatMul *= C.heatMul;
+    }
+    // 晚一点发：第一步时 HUD 刚建，发早了收不到
+    this.time.delayedCall(300, () => {
+      if (this.tutStep === st) this.events.emit('tutorial', st);
+    });
+  }
+
+  /** 这一步的目标点（地上画圈、屏幕边上画箭头）；没有返回 null */
+  private tutorialTarget(): { x: number; y: number; r: number } | null {
+    const st = this.tutStep;
+    if (!st || !this.tut) return null;
+    const cx = WORLD.cx;
+    const cy = WORLD.cy;
+    if (st.id === 'steer') {
+      const w = TUTORIAL.waypoints[Math.min(this.tut.wp, TUTORIAL.waypoints.length - 1)];
+      return { x: cx + w[0], y: cy + w[1], r: TUTORIAL.waypointR };
+    }
+    if (st.id === 'attack') {
+      const d = TUTORIAL.dummies;
+      return { x: cx + d.reduce((n, p) => n + p[0], 0) / d.length, y: cy + d.reduce((n, p) => n + p[1], 0) / d.length, r: 200 };
+    }
+    if (st.id === 'overheat') return { x: cx + TUTORIAL.cluster.center[0], y: cy + TUTORIAL.cluster.center[1], r: TUTORIAL.cluster.ringR + 40 };
+    if (st.id === 'exit') return { x: this.gates[0].gate.x, y: this.gates[0].gate.y + 40, r: TUTORIAL.exitR };
+    return null;
+  }
+
+  private updateTutorial(dt: number): void {
+    const T = this.tut!;
+    // 打倒的木头人过一会儿在原地重新立起来（只在「自动攻击」那一步）
+    for (let i = T.respawn.length - 1; i >= 0; i--) {
+      const r = T.respawn[i];
+      r.t -= dt;
+      if (r.t <= 0) {
+        T.respawn.splice(i, 1);
+        if (this.tutStep?.id === 'attack') this.spawnEnemy('dummy', false, r.x, r.y);
+      }
+    }
+    if (T.pause > 0) {
+      T.pause -= dt;
+      if (T.pause <= 0) {
+        T.step++;
+        if (!this.tutStep) {
+          this.finishTutorial();
+          return;
+        }
+        this.enterTutorialStep();
+      }
+      return;
+    }
+    const st = this.tutStep;
+    if (!st) return;
+    let done = false;
+    const tgt = this.tutorialTarget();
+    const at = tgt ? Math.hypot(this.kx - tgt.x, this.ky - tgt.y) <= tgt.r : false;
+    if (st.id === 'steer' && at) {
+      T.wp++;
+      this.feel.sparkle(this.kx, this.ky - 20, 10, [0xffffff, 0xffe6a0]);
+      this.sfxOr('sfx_ui_move', 'sfx_orb', { volume: 0.7 });
+      done = T.wp >= TUTORIAL.waypoints.length;
+    } else if (st.id === 'attack') done = T.kills >= TUTORIAL.attackNeed;
+    else if (st.id === 'upshift') done = this.drive.gear >= TUTORIAL.upGear;
+    else if (st.id === 'downshift') done = this.drive.gear <= TUTORIAL.downGear;
+    else if (st.id === 'exit') done = at;
+    if (done) this.completeTutorialStep();
+  }
+
+  private completeTutorialStep(): void {
+    const T = this.tut!;
+    if (T.pause > 0) return;
+    T.pause = TUTORIAL.stepPause;
+    if (T.savedHeatMul !== null) {
+      this.stats.heatMul = T.savedHeatMul;
+      T.savedHeatMul = null;
+    }
+    // 这一步摆的木头人收掉
+    for (const e of this.active) {
+      if (e.active && e.kind === 'dummy') {
+        e.active = false;
+        e.sprite.setVisible(false).setActive(false);
+      }
+    }
+    T.respawn.length = 0;
+    const c = this.corePos();
+    this.feel.sparkle(c.x, c.y, 16, [0xffffff, COLORS.heat0, 0xffe6a0]);
+    this.sfxOr('sfx_ui_confirm', 'sfx_levelup');
+    this.events.emit('tutorial', null);
+  }
+
+  private tutorialDummyDown(e: Enemy): void {
+    const T = this.tut;
+    if (!T) return;
+    if (this.tutStep?.id === 'attack') {
+      T.kills++;
+      T.respawn.push({ x: e.x, y: e.y, t: TUTORIAL.respawnSec });
+    }
+  }
+
+  /** 过热那一步：在木头人那一圈附近炸了就算会了 */
+  private tutorialOverheat(): void {
+    if (this.tutStep?.id !== 'overheat') return;
+    const C = TUTORIAL.cluster;
+    if (Math.hypot(this.kx - (WORLD.cx + C.center[0]), this.ky - (WORLD.cy + C.center[1])) <= C.near) {
+      this.time.delayedCall(600, () => this.completeTutorialStep());
+    }
+  }
+
+  /** 练完：记下来（下次 START 直接进地图），回地图选第一层 */
+  private finishTutorial(): void {
+    this.tut = null;
+    try {
+      localStorage.setItem(TUTORIAL.storageKey, '1');
+    } catch {
+      // 浏览器不让存就算了，下次再练一遍
+    }
+    this.announce('READY!', COLORS.heat0, 48);
+    this.sfxOr('sfx_stage_clear', 'sfx_levelup');
+    this.time.delayedCall(1200, () => this.leaveToMap());
+  }
+
+  /** 教学关的地上标记：目标点一圈闪的点；目标在屏幕外时，骑士身边一个指过去的小箭头 */
+  private drawTutorial(g: Phaser.GameObjects.Graphics): void {
+    if (!this.tut || this.tut.pause > 0 || this.intro) return;
+    const tgt = this.tutorialTarget();
+    if (!tgt) return;
+    const S = PIXEL.scale;
+    const M = TUTORIAL.marker;
+    const on = Math.floor(this.elapsed * M.blinkHz * 2) % 2 === 0;
+    g.fillStyle(M.color, on ? 1 : 0.5);
+    for (let i = 0; i < M.dots; i++) {
+      const a = (i / M.dots) * Math.PI * 2 + this.elapsed * 0.8;
+      g.fillRect(snap(tgt.x + Math.cos(a) * tgt.r), snap(tgt.y + Math.sin(a) * tgt.r * 0.8), S * 2, S * 2);
+    }
+    const v = this.cameras.main.worldView;
+    if (!v.contains(tgt.x, tgt.y)) {
+      // 指路箭头：骑士身边一个实心三角，尖朝目标
+      const a = Math.atan2(tgt.y - this.ky, tgt.x - this.kx);
+      const d = 80;
+      g.fillStyle(M.color, on ? 1 : 0.6);
+      for (let i = 0; i < 10; i++) {
+        const k = d + i * S;
+        const w = 9 - i;
+        for (let j = -w; j <= w; j++) {
+          const px = this.kx + Math.cos(a) * k - Math.sin(a) * j * S;
+          const py = this.ky - 30 + Math.sin(a) * k + Math.cos(a) * j * S;
+          g.fillRect(snap(px), snap(py), S, S);
+        }
+      }
+    }
   }
 
   // ———————————————————————————— 静态地图观察器（?view） ————————————————————————————
@@ -1419,6 +1642,10 @@ export class GameScene extends Phaser.Scene {
     this.boss = null;
     this.winning = false;
     this.director = new SpawnDirector(this.floorDiff.timeOffset);
+    // 村庄（起点节点）= 新手教学关：没有腐蚀液、不刷怪，摆木头人
+    this.setAcidOff(node.kind === 'start');
+    this.tut = null;
+    if (node.kind === 'start') this.startTutorial();
     // 开场：骑士躺着 → 站起来 → 起跑。这段时间不刷怪、不能操作
     this.controls.cancelHold();
     this.controls.enabled = false;
@@ -1434,7 +1661,7 @@ export class GameScene extends Phaser.Scene {
     }
     const floor = MAP.floors[Math.min(MAP.floors.length - 1, node.floor)];
     // 晚一点报：第一关时 HUD 刚建，事件发早了收不到
-    const title = `${floor.name}${node.kind === 'elite' ? '  ·  ELITE' : ''}`;
+    const title = node.kind === 'start' ? 'THE VILLAGE' : `${floor.name}${node.kind === 'elite' ? '  ·  ELITE' : ''}`;
     this.time.delayedCall(300, () => this.announce(title, floor.color, 40));
     this.sfxOr('sfx_knight_standup', 'sfx_gauge_unlock', { volume: 0.8 });
   }
@@ -2146,6 +2373,8 @@ export class GameScene extends Phaser.Scene {
             e.state = 'walk';
           }
           break;
+        case 'still':
+          break;
         case 'ranged': {
           const want = d > RANGED.keepDistance + 40 ? 1 : d < RANGED.keepDistance - 40 ? -1 : 0;
           const side = toK + Math.PI / 2;
@@ -2203,7 +2432,7 @@ export class GameScene extends Phaser.Scene {
           e.dashHit = this.dashId;
           this.hitEnemy(e, SHIFT.dashDamage * this.stats.damageMul, this.heading, 260);
         } else {
-          this.damageKnight(e.contact);
+          if (e.contact > 0) this.damageKnight(e.contact);
         }
       }
       if (!e.active) continue;
@@ -2399,6 +2628,7 @@ export class GameScene extends Phaser.Scene {
       this.feel.slowmo('eliteKill');
     }
     if (this.feel.noteKill()) this.announce('MULTI KILL!', COLORS.comicYellow, 38);
+    if (e.kind === 'dummy') this.tutorialDummyDown(e);
     // 关卡结束清场杀的不掉零件（2026-11-25 Jacky：清场「所有的这个钱都吸到我身上……就会疯狂的升级」）
     if (this.clearing) return;
     // 掉能量：小于 5 拆成多颗小球，大于等于 5 掉一颗大球
@@ -2719,7 +2949,7 @@ export class GameScene extends Phaser.Scene {
   /** 骑士站在腐蚀液里持续掉血（不吃无敌时间，也不给无敌时间）；怪不受影响。顺带冒泡 */
   private updateAcid(dt: number): void {
     const L = ACID_LOOK;
-    const inside = !this.winning && this.inAcidAt(this.kx, this.ky, ACID.edgeInset);
+    const inside = !this.winning && !this.acidOff && this.inAcidAt(this.kx, this.ky, ACID.edgeInset);
     const r = this.corrosion.update(dt, inside);
     if (r.entered) {
       this.feel.fizz(this.kx, this.ky, L.splash, 30);
@@ -2796,6 +3026,7 @@ export class GameScene extends Phaser.Scene {
    * 都裁在液面里（acidSpans），按行画，落在美术像素格上。
    */
   private drawAcidSurface(g: Phaser.GameObjects.Graphics): void {
+    if (this.acidOff) return;
     const L = ACID_LOOK;
     const near2 = LIGHTING.cullDistance * LIGHTING.cullDistance;
     // 一条横线裁在液面里画
@@ -2967,7 +3198,7 @@ export class GameScene extends Phaser.Scene {
   // ———————————————————————————— 刷怪与 BOSS ————————————————————————————
 
   private updateSpawning(dt: number): void {
-    if (this.intro || this.clearing) return;
+    if (this.intro || this.clearing || this.tut) return;
     if (!this.bossSpawned && this.elapsed >= (this.stage ? MAP.floorSec : BOSS.appearAt)) {
       this.bossSpawned = true;
       const g = this.gates[0];
@@ -3145,6 +3376,7 @@ export class GameScene extends Phaser.Scene {
       gg.fillStyle(0x000000, AS.alpha).fillEllipse(snap(e.x), snap(e.y), snap(w * 2), snap(w * 0.7));
     }
     this.drawMods(dt, this.realDt, g);
+    this.drawTutorial(g);
     this.rasterFx.update(dt, this.realDt);
     this.rasterFx.draw({ fx: g, under: this.underG, floor: this.floorG, ground: gg });
 

@@ -273,8 +273,8 @@ export const WORLD = {
   gridCell: 128,
 };
 
-export type EnemyId = 'cog_rat' | 'goblin_wild' | 'rivet_goblin' | 'steel_bat' | 'iron_boar' | 'mortar_beetle';
-export type EnemyMove = 'chase' | 'wobble' | 'orbit' | 'charger' | 'ranged';
+export type EnemyId = 'cog_rat' | 'goblin_wild' | 'rivet_goblin' | 'steel_bat' | 'iron_boar' | 'mortar_beetle' | 'dummy';
+export type EnemyMove = 'chase' | 'wobble' | 'orbit' | 'charger' | 'ranged' | 'still';
 
 export interface EnemySpec {
   hp: number;
@@ -294,6 +294,8 @@ export interface EnemySpec {
 }
 
 export const ENEMIES: Record<EnemyId, EnemySpec> = {
+  /** 教学关的木头人（src/data/tutorial.ts）：不动、不伤人，刷怪表里永远不出（appearAt 很大、权重 0） */
+  dummy: { hp: 20, speed: 0, radius: 18, contactDamage: 0, move: 'still', energy: 2, appearAt: 1e9, weight: 0 },
   cog_rat: { hp: 8, speed: 105, radius: 14, contactDamage: 5, move: 'chase', energy: 1, appearAt: 0, weight: 10 },
   // 自然哥布林（Jacky 2026-11-23 加的：没改造过的普通哥布林）。定位 Jacky 2026-11-23 定了：
   // 开局的弱哥布林，0:30 起；4:00 起逐渐被改造哥布林取代，6:00 后不再出现。具体数值和权重是假设，没试玩过。

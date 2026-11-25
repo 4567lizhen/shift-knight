@@ -136,7 +136,7 @@ export const BREAK = {
    * 油桶、铁罐爆炸：只伤怪、不伤骑士（骑士靠近会自动砍它，伤到自己就成了陷阱；假设）。
    * 会把范围内别的物件也炸一下（油桶连着炸）。烧一小片地，烧怪不烧骑士。
    */
-  explosion: { radius: 130, damage: 45, burnSec: 2.5, burnDps: 12, burnRadiusFrac: 0.55, chainDelaySec: 0.12, lightSec: 0.35 },
+  explosion: { radius: 130, damage: 45, ringDelay: 1, burnSec: 2.5, burnDps: 12, burnRadiusFrac: 0.55, chainDelaySec: 0.12, lightSec: 0.35 },
 };
 
 export const PLAYER = {

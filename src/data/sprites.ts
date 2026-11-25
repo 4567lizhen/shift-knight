@@ -76,7 +76,7 @@ export const PICKUPS = {
  * - flash：倒之前要不要白闪 flashSec 秒（真实时间）。默认关：命中那一下已经闪过白了，实测一炮炸死近百只时一起白闪，
  *   再碰上过热的卡帧和慢动作，整片白了好几帧；
  * - 顺着被打的方向滑 slidePx 屏幕像素（精英乘 slideEliteMul），slideSec 秒停住；
- * - timing：被爆炸炸死的按离爆心远近依次倒，冲击波每秒推 waveSpeed 屏幕像素（和过热冲击环差不多快），最多晚 maxWaveDelay 秒；
+ * - 被爆炸炸死的在冲击环扫到它的那一刻被掀飞（按环的帧表算，真实时间，不被卡帧和慢动作拖住）；
  *   被砍死的随机晚 0–staggerFrames 帧；
  * - corpse：尸体留 stay 秒，再按 steps 的不透明度一步步消失（每步 stepSec 秒）；
  * - sfx：倒地那一下的声音，同一帧倒下的攒成一声。数都是假设
@@ -91,7 +91,7 @@ export const ENEMY_DEATH = {
   slidePx: 22,
   slideEliteMul: 0.4,
   slideSec: 0.22,
-  timing: { waveSpeed: 800, maxWaveDelay: 0.45, staggerFrames: 3 },
+  staggerFrames: 3,
   /**
    * 被爆炸炸死的掀飞出去（2026-11-25 Jacky）：离爆心最近 / 在爆炸半径边上各飞多远、多高（屏幕像素）、在空中多久（秒）；
    * 精英乘 eliteMul；油桶爆炸力度 barrelPower、导弹冲刺力度 missilePower（普通过热 = 1）。落地扬的土见 FEEL.landDust。数都是假设

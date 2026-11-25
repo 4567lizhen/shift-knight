@@ -1,7 +1,9 @@
 /**
  * 敌人倒下的规则（2026-11-25 Jacky：「给每个敌人都加入他们自己的死亡动画……玩家需要看到自己一炮下去，黑压压的敌人成片的倒下」）。
  * 只管时间和位置，不依赖 Phaser：
- * - 什么时候开始倒：被爆炸炸死的按离爆心的远近依次倒（像冲击波一圈圈推过去）；被刀砍死的随机晚 0–几帧，同一刀砍倒的一排不会整齐划一；
+ * - 什么时候开始倒：被爆炸炸死的在画面上那道冲击环扫到它的那一刻动（ringArrival，按真实时间；2026-11-25 Jacky：「受冲击响应可以再快一点，
+ *   现在感觉响应慢半拍」——原来按游戏时间算，过热先卡 12 帧、再慢放 0.4 秒，环早扫过去了怪还要半秒才动）；
+ *   被刀砍死的随机晚 0–几帧，同一刀砍倒的一排不会整齐划一；
  * - 倒的时候顺着被打的方向滑多远（先快后慢，停住）；
  * - 尸体留多久、怎么一步步消失（不是平滑淡出）；
  * - 被爆炸炸死的不是原地倒，而是被冲击波掀飞（2026-11-25 Jacky：「被过热爆炸或者是火箭冲刺这样爆炸影响的敌人，应该实体受到冲击波的影响，
@@ -9,18 +11,27 @@
  * - 没炸死的也被冲击波推开（2026-11-25 Jacky：「未被爆炸击杀的敌人也应该会被击退」）：背离爆心贴地滑出去、小跳一下，停住后愣一会儿才接着走。
  */
 
-export interface DeathTiming {
-  /** 冲击波每秒推多远（屏幕像素）、最多晚多少秒 */
-  waveSpeed: number;
-  maxWaveDelay: number;
-  /** 被砍死的随机晚几个游戏帧（0 到这个数） */
-  staggerFrames: number;
+/** 被砍死的随机晚几个游戏帧才倒（0 到 frames，整帧整帧地晚；秒）。rand 给 0–1 */
+export function staggerDelay(rand: number, frames: number): number {
+  return Math.floor(rand * (frames + 1)) / 60;
 }
 
-/** 这只什么时候开始倒（秒）。wave：爆炸中心；没有就是被砍死的，rand 给 0–1 */
-export function deathDelay(x: number, y: number, wave: { x: number; y: number } | null, rand: number, t: DeathTiming): number {
-  if (wave) return Math.min(t.maxWaveDelay, Math.hypot(x - wave.x, y - wave.y) / t.waveSpeed);
-  return (Math.floor(rand * (t.staggerFrames + 1)) / 60);
+/**
+ * 冲击环的前沿什么时候扫到 near（离爆心的距离 / 爆炸半径）：按冲击环的帧表算（秒，真实时间），和画面上那道环同步。
+ * 环先晚 delayFrames 帧出来，之后第 i 帧的半径是 frames[i].r（占爆炸半径），中间按直线插；超过最后一帧的半径就算最后一帧
+ */
+export function ringArrival(near: number, frames: readonly { hold: number; r: number }[], delayFrames: number): number {
+  const k = Math.max(0, near);
+  let t = delayFrames;
+  let pt = 0;
+  let pr = 0;
+  for (const f of frames) {
+    if (k <= f.r) return (pt + ((t - pt) * (k - pr)) / Math.max(1e-6, f.r - pr)) / 60;
+    pt = t;
+    pr = f.r;
+    t += f.hold;
+  }
+  return pt / 60;
 }
 
 /** 倒下时滑了多远（0 到 dist）：先快后慢，sec 秒时停住 */

@@ -27,6 +27,8 @@ interface Body {
   flashT: number;
   /** 被炸飞：抛物线；null = 原地倒（只滑一小段） */
   launch: Launch | null;
+  /** 等冲击环、在空中飞、播倒下动画都按真实时间（被炸飞的；不被卡帧和慢动作拖住）。落地成了尸体以后照常按世界时间 */
+  realtime: boolean;
   /** 这只多宽（屏幕像素，给空中的影子用） */
   r: number;
 }
@@ -46,7 +48,7 @@ export interface DeathSpawn {
   big: boolean;
   /** 倒下前白闪一下（设置里关了闪烁就不闪） */
   flash: boolean;
-  /** 被炸飞（爆炸杀死的）；不给就是原地倒 */
+  /** 被炸飞（爆炸杀死的）；不给就是原地倒。被炸飞的按真实时间播（见 Body.realtime） */
   launch?: Launch | null;
   /** 这只怪的判定半径（屏幕像素），给空中的影子用 */
   r?: number;
@@ -121,8 +123,11 @@ export class DeathFx {
     b.corpseT = 0;
     b.flashT = ENEMY_DEATH.flashSec;
     b.launch = o.launch ?? null;
+    b.realtime = b.launch !== null;
     b.r = o.r ?? 16;
     b.spr.anims.stop();
+    b.spr.anims.timeScale = 1;
+    b.glow?.anims.stop();
     b.spr.setTexture(tex, 0).setOrigin(ox, oy).setScale(o.scale).setFlipX(o.flipX).setAlpha(1).setVisible(true).setActive(true);
     b.spr.setPosition(snapTo(o.x), snapTo(o.y)).setDepth(ysort(o.y));
     if (o.flash && ENEMY_DEATH.flash) b.spr.setTintFill(0xffffff);
@@ -140,7 +145,7 @@ export class DeathFx {
 
   private make(tex: string): Body {
     const spr = this.scene.add.sprite(0, 0, tex);
-    return { spr, glow: null, tex, x: 0, y: 0, dir: 0, slide: 0, wait: 0, t: 0, land: 0, landed: false, big: false, done: false, corpseT: 0, flashT: 0, launch: null, r: 16 };
+    return { spr, glow: null, tex, x: 0, y: 0, dir: 0, slide: 0, wait: 0, t: 0, land: 0, landed: false, big: false, done: false, corpseT: 0, flashT: 0, launch: null, realtime: false, r: 16 };
   }
 
   private release(i: number): void {
@@ -160,15 +165,20 @@ export class DeathFx {
   update(dt: number, realDt: number = dt): { small: number; big: number; dust: { x: number; y: number; r: number; dir: number }[] } {
     const landed = { small: 0, big: 0, dust: [] as { x: number; y: number; r: number; dir: number }[] };
     const S = PIXEL.scale;
+    // 动画全局跟着卡帧 / 慢动作变慢（anims.globalTimeScale）；按真实时间播的那些乘回来
+    const undo = 1 / Math.max(0.02, this.scene.anims.globalTimeScale);
     for (let i = this.bodies.length - 1; i >= 0; i--) {
       const b = this.bodies[i];
-      let step = dt;
+      const live = b.realtime && !b.done;
+      let step = live ? realDt : dt;
+      b.spr.anims.timeScale = live ? undo : 1;
+      if (b.glow) b.glow.anims.timeScale = live ? undo : 1;
       if (b.flashT > 0) {
         b.flashT -= realDt;
         if (b.flashT <= 0) b.spr.clearTint();
       }
       if (b.wait > 0) {
-        b.wait -= dt;
+        b.wait -= step;
         if (b.wait > 0) continue;
         step = -b.wait; // 多出来的那一点时间算进这一帧
         b.wait = 0;

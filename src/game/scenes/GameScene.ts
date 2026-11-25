@@ -25,7 +25,7 @@ import { TurnTracker, type TurnSnapshot } from '../../rules/turning';
 import { BreakProps, type Prop } from '../breakProps';
 import { RasterFx } from '../rasterFx';
 import { DeathFx } from '../deathFx';
-import { deathDelay, launchFor, shoveAt, shoveFor, type Shove } from '../../rules/deaths';
+import { launchFor, ringArrival, shoveAt, shoveFor, staggerDelay, type Shove } from '../../rules/deaths';
 import { blastRuns, emberPoints, emberRuns, groundFireRuns, ringRuns } from '../../rules/burstRaster';
 import { craterGlowRuns, craterRuns, dustRuns } from '../../rules/groundMarks';
 import { SkateTrailFx } from '../skateTrailFx';
@@ -297,7 +297,7 @@ export class GameScene extends Phaser.Scene {
   private rasterFx = new RasterFx();
   /** 敌人倒下的动画；deathWave = 正在结算的爆炸中心（这一刻炸死的按离它的远近依次倒） */
   private deaths!: DeathFx;
-  private deathWave: { x: number; y: number; r: number; power: number } | null = null;
+  private deathWave: { x: number; y: number; r: number; power: number; ringDelay: number } | null = null;
   /** 倒地声：攒着的只数、上一声的时刻（毫秒） */
   private fallAcc = { small: 0, big: 0 };
   private fallAt = -1e9;
@@ -1100,7 +1100,7 @@ export class GameScene extends Phaser.Scene {
     this.overheatFlashT = LIGHTING.overheat.sec;
     const radius = OVERHEAT.radius * this.stats.blastRadiusMul * radiusMul;
     const dmg = OVERHEAT.damagePerGear * gear * this.stats.damageMul * damageMul;
-    this.deathWave = { x: this.kx, y: this.ky, r: radius, power: radiusMul > 1 ? ENEMY_DEATH.missilePower : 1 };
+    this.deathWave = { x: this.kx, y: this.ky, r: radius, power: radiusMul > 1 ? ENEMY_DEATH.missilePower : 1, ringDelay: FEEL.overheatFx.ring.delay };
     this.grid.forEachNear(this.kx, this.ky, radius + MAX_ENEMY_R, (e) => {
       if (!e.active) return;
       const d = Math.hypot(e.x - this.kx, e.y - this.ky);
@@ -1245,7 +1245,7 @@ export class GameScene extends Phaser.Scene {
         this.moveEntering(e, dt);
         continue;
       }
-      if (this.updateShove(e, dt)) {
+      if (this.updateShove(e, this.realDt)) {
         // 被推着 / 愣着：不走，击退速度照常衰减
         e.kvx *= Math.exp(-dt * 8);
         e.kvy *= Math.exp(-dt * 8);
@@ -1391,9 +1391,9 @@ export class GameScene extends Phaser.Scene {
         e.actionT -= dt;
         if (e.actionT <= 0) this.enemyAction(e, null);
       }
-      // 闪白用世界时间：卡帧期间一直白着，恢复后再白 2 帧
+      // 闪白用世界时间：卡帧期间一直白着，恢复后再白 2 帧。被冲击波推着的按真实时间（不然整个卡帧期间白着滑出去）
       if (e.flashT > 0) {
-        e.flashT -= dt;
+        e.flashT -= e.shove && e.shove.wait <= 0 ? this.realDt : dt;
         if (e.flashT <= 0) e.sprite.clearTint();
       }
       // 受击挤压，弹回原样；没挨打时是走动弹跳（素材到位前的「动感」占位）。
@@ -1468,13 +1468,17 @@ export class GameScene extends Phaser.Scene {
   private shoveEnemy(e: Enemy): void {
     const W = this.deathWave;
     if (!W || !e.active || e.kind === 'boss' || e.entering) return;
-    const s = shoveFor(Math.hypot(e.x - W.x, e.y - W.y) / Math.max(1, W.r), W.power, e.elite, SHOVE);
-    const wait = deathDelay(e.x, e.y, W, 0, ENEMY_DEATH.timing);
+    const near = Math.hypot(e.x - W.x, e.y - W.y) / Math.max(1, W.r);
+    const s = shoveFor(near, W.power, e.elite, SHOVE);
+    const wait = ringArrival(near, FEEL.overheatFx.ring.look.frames, W.ringDelay);
     // 已经在被推的（连着两次爆炸）：重新算，从现在的位置推
     e.shove = { ...s, dir: Math.atan2(e.y - W.y, e.x - W.x), wait, t: 0 };
   }
 
-  /** 正在被冲击波推的这一帧：滑一段、跳一下、停住后愣着。返回 true = 这一帧不走不打 */
+  /**
+   * 正在被冲击波推的这一帧：滑一段、跳一下、停住后愣着。返回 true = 这一帧不走不打。
+   * 调用方给真实时间：和冲击环同步，不被过热的卡帧和慢动作拖住
+   */
   private updateShove(e: Enemy, dt: number): boolean {
     const S = e.shove;
     if (!S) return false;
@@ -1548,7 +1552,7 @@ export class GameScene extends Phaser.Scene {
     this.deaths.spawn({
       base: e.baseTex, x: e.x, y: e.y, flipX: e.sprite.flipX, scale: e.baseScale, dir: fly,
       slide: ENEMY_DEATH.slidePx * (e.elite ? ENEMY_DEATH.slideEliteMul : 1),
-      delay: deathDelay(e.x, e.y, W, Math.random(), ENEMY_DEATH.timing),
+      delay: W ? ringArrival(Math.hypot(e.x - W.x, e.y - W.y) / Math.max(1, W.r), FEEL.overheatFx.ring.look.frames, W.ringDelay) : staggerDelay(Math.random(), ENEMY_DEATH.staggerFrames),
       big: e.elite || e.r > 28, flash: settings().flashes, launch, r: e.r,
     });
     this.feel.death(e.x, e.y, e.r, dir, e.elite);
@@ -1725,7 +1729,7 @@ export class GameScene extends Phaser.Scene {
   private explodeProp(x: number, y: number, source: Prop): void {
     const E = BREAK.explosion;
     const dmg = E.damage * this.stats.damageMul;
-    this.deathWave = { x, y, r: E.radius, power: ENEMY_DEATH.barrelPower };
+    this.deathWave = { x, y, r: E.radius, power: ENEMY_DEATH.barrelPower, ringDelay: E.ringDelay };
     this.grid.forEachNear(x, y, E.radius + MAX_ENEMY_R, (e) => {
       if (!e.active) return;
       if (Math.hypot(e.x - x, e.y - y) > E.radius + e.r) return;
@@ -1747,7 +1751,7 @@ export class GameScene extends Phaser.Scene {
     // 冲击环：和过热爆炸同一种按像素算的环，扩到爆炸半径
     const ringSeed = ++this.fxSeed;
     const RL = FEEL.overheatFx.ring;
-    this.rasterFx.add({ x, y, layer: 'fx', holds: RL.look.frames, tones: RL.tones, delay: 1, build: (f) => ringRuns({ r: E.radius / PIXEL.scale, seed: ringSeed }, f, RL.look) });
+    this.rasterFx.add({ x, y, layer: 'fx', holds: RL.look.frames, tones: RL.tones, delay: E.ringDelay, realtime: true, build: (f) => ringRuns({ r: E.radius / PIXEL.scale, seed: ringSeed }, f, RL.look) });
     this.feel.burst(x, y, FEEL.particles.propBlastSparks, [0xffffff, COLORS.heat0, COLORS.heat1]);
     this.feel.punch(Math.atan2(y - this.ky, x - this.kx), FEEL.punch.kill2);
     this.blastLights.push({ x, y, t: E.lightSec });

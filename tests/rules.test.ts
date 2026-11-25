@@ -12,7 +12,7 @@ import { Rng } from '../src/rules/rng';
 import { TurnTracker } from '../src/rules/turning';
 import { slashFrameAt, slashRuns, slashTotalFrames, type SlashLook, type SlashSpec } from '../src/rules/slashRaster';
 import { Breakable, type BreakableSpec } from '../src/rules/breakables';
-import { corpseAlpha, deathDelay, launchAt, launchFor, pickVariant, shoveAt, shoveFor, slideAt, variantId } from '../src/rules/deaths';
+import { corpseAlpha, launchAt, launchFor, pickVariant, ringArrival, shoveAt, shoveFor, slideAt, staggerDelay, variantId } from '../src/rules/deaths';
 import { craterGlowRuns, craterRuns, dustRuns, groundingRuns } from '../src/rules/groundMarks';
 import { DARK_TONE, blastRuns, emberPoints, emberRuns, frameAt, groundFireRuns, ringRuns, scorchRuns, totalHold, type BlastLook, type RingLook } from '../src/rules/burstRaster';
 import { CogTicker, Morph, arcFrame, chargeHeight, digitFrame, gearBars, heatLevel, litSegments } from '../src/rules/gauge';
@@ -1129,21 +1129,27 @@ describe('升档、过热爆炸的像素画法', () => {
 });
 
 describe('敌人倒下', () => {
-  const timing = { waveSpeed: 800, maxWaveDelay: 0.45, staggerFrames: 3 };
+  // 过热冲击环的帧表：晚 2 帧出，半径 0.3 → 0.5 → 0.66 → 0.8 → 0.91 → 1
+  const ring = [
+    { hold: 2, r: 0.3 }, { hold: 2, r: 0.5 }, { hold: 2, r: 0.66 }, { hold: 3, r: 0.8 }, { hold: 3, r: 0.91 }, { hold: 4, r: 1 },
+  ];
 
-  it('爆炸炸死的按离爆心的远近依次倒，最远也只晚 maxWaveDelay 秒', () => {
-    const wave = { x: 0, y: 0 };
-    expect(deathDelay(0, 0, wave, 0.5, timing)).toBe(0);
-    expect(deathDelay(200, 0, wave, 0.5, timing)).toBeCloseTo(0.25);
-    expect(deathDelay(0, 400, wave, 0.5, timing)).toBeCloseTo(0.45);
-    expect(deathDelay(2000, 0, wave, 0.5, timing)).toBeCloseTo(0.45);
-    // 越远越晚
-    expect(deathDelay(100, 0, wave, 0, timing)).toBeLessThan(deathDelay(150, 0, wave, 0, timing));
+  it('爆炸炸死的在冲击环扫到它的那一刻倒：和环的每一帧对得上，越远越晚，最远就是环到头那一帧', () => {
+    expect(ringArrival(0, ring, 2)).toBe(0);
+    expect(ringArrival(0.3, ring, 2)).toBeCloseTo(2 / 60);
+    expect(ringArrival(0.5, ring, 2)).toBeCloseTo(4 / 60);
+    expect(ringArrival(0.4, ring, 2)).toBeCloseTo(3 / 60);
+    expect(ringArrival(1, ring, 2)).toBeCloseTo(14 / 60);
+    expect(ringArrival(1.3, ring, 2)).toBeCloseTo(14 / 60);
+    expect(ringArrival(0.5, ring, 1)).toBeLessThan(ringArrival(0.5, ring, 2));
+    for (let k = 0; k < 1; k += 0.05) expect(ringArrival(k, ring, 2)).toBeLessThanOrEqual(ringArrival(k + 0.05, ring, 2));
+    // 原来按每秒 800 像素算、还被卡帧和慢动作拖住；现在整个爆炸半径都在 1/4 秒内扫完
+    expect(ringArrival(1, ring, 2)).toBeLessThan(0.25);
   });
 
   it('砍死的随机晚 0–3 帧，整帧整帧地晚', () => {
     const seen = new Set<number>();
-    for (let i = 0; i < 40; i++) seen.add(Math.round(deathDelay(10, 10, null, i / 40, timing) * 60));
+    for (let i = 0; i < 40; i++) seen.add(Math.round(staggerDelay(i / 40, 3) * 60));
     expect([...seen].sort()).toEqual([0, 1, 2, 3]);
   });
 

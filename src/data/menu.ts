@@ -73,7 +73,11 @@ export const MENU_BACKDROP = {
     { id: 'menu_cloud_2', speed: 1.1 },
   ],
   /** 黑暗笼罩（塔顶那团黑烟）：慢慢往右下推出去再退回来，一个来回 periodSec 秒，最多 dx / dy 格（美术会话：16 格以内不露底） */
-  dark: { id: 'menu_dark', periodSec: 18, dx: 14, dy: 5, enabled: true },
+  /**
+   * 2026-11-25 Jacky 看了实际运行：「整个黑烟的那个体积晃动……搞得好像是整个天空都在晃一样……那个工厂上方的这个黑色的厚重的云层，那个绝对要删掉」。
+   * show = false：这一层不画（美术在补底下的天空）；enabled 是原来的「整块往外推」，也关掉
+   */
+  dark: { id: 'menu_dark', periodSec: 18, dx: 14, dy: 5, enabled: false, show: false },
   /**
    * 烟囱的烟。plumesId 有逐帧动画（美术在做：烟柱里的颜色往上滚，像毒液那样）就播它；只有静态图就摆静态图。
    * codePuffs：代码画像素烟团（2026-11-25 试过：圆泡泡、颜色比原画亮，看着不像烟，关掉）。
@@ -93,6 +97,8 @@ export const MENU_BACKDROP = {
     colors: { dark: 0x221c20, lit: 0x6f5247, fade: 0x423839 },
   },
   gears: ['menu_gear_big', 'menu_gear_small'] as readonly string[],
+  /** 齿轮转不转。2026-11-25 Jacky：「像齿轮那种就一定要就是避免，这做的实在是太差了」，停在第 0 帧 */
+  gearsTurn: false,
   front: 'menu_front',
   /** 窗灯三批：各自亮 onSec 秒、灭 offSec 秒（随机），偶尔连闪两下 */
   lights: {

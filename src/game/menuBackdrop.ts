@@ -42,10 +42,10 @@ export class MenuBackdrop {
       const [x, y] = ART.get(id)?.pos ?? [0, 0];
       return scene.add.image(x * s, y * s, id).setOrigin(0).setScale(displayScale(scene, id)).setDepth(depth);
     };
-    const play = (id: string, depth: number): Phaser.GameObjects.Sprite => {
+    const play = (id: string, depth: number, animate = true): Phaser.GameObjects.Sprite => {
       const [x, y] = ART.get(id)?.pos ?? [0, 0];
-      const sp = scene.add.sprite(x * s, y * s, id).setOrigin(0).setScale(displayScale(scene, id)).setDepth(depth);
-      if (scene.anims.exists(`${id}:loop`)) sp.play(`${id}:loop`);
+      const sp = scene.add.sprite(x * s, y * s, id, 0).setOrigin(0).setScale(displayScale(scene, id)).setDepth(depth);
+      if (animate && scene.anims.exists(`${id}:loop`)) sp.play(`${id}:loop`);
       return sp;
     };
 
@@ -55,7 +55,7 @@ export class MenuBackdrop {
       const [x, y] = ART.get(c.id)?.pos ?? [0, 0];
       this.clouds.push({ img, x0: x, y, w: img.width, speed: c.speed });
     }
-    this.dark = place(B.dark.id, -18);
+    this.dark = place(B.dark.id, -18).setVisible(B.dark.show);
     this.darkPos = ART.get(B.dark.id)?.pos ?? [0, 0];
     // 烟囱的烟：有逐帧动画就播，没有就摆原画的静态烟层；代码画的烟团默认关
     if (!B.codePuffs && scene.textures.exists(B.plumesId)) {
@@ -66,7 +66,7 @@ export class MenuBackdrop {
     this.smokeG = scene.add.graphics();
     this.smokeLayer = new PixelLayer(scene, this.smokeG, -17);
     place(B.sceneId, -16);
-    for (const id of B.gears) play(id, -15);
+    for (const id of B.gears) play(id, -15, B.gearsTurn);
     place(B.front, -14);
     for (const id of B.lights.ids) this.lights.push({ img: place(id, -13), until: 0, on: true, pending: 0 });
     play(B.acid, -12);

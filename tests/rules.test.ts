@@ -25,6 +25,23 @@ function run(dt: Drivetrain, seconds: number, step = 1 / 60) {
   return events;
 }
 
+describe('ShiftInput：还没到升档时长的按下算「待定的降档」', () => {
+  it('按下 → 待定；到了升档时长 → 不再待定；松手 → 不再待定', () => {
+    const s = new ShiftInput(() => 0.25);
+    expect(s.pendingTap).toBe(false);
+    s.press(0);
+    expect(s.pendingTap).toBe(true);
+    s.update(0.1);
+    expect(s.pendingTap).toBe(true);
+    s.update(0.3); // 到时长，升档
+    expect(s.pendingTap).toBe(false);
+    s.release(0.4);
+    s.press(1);
+    expect(s.release(1.1)).toBe('down');
+    expect(s.pendingTap).toBe(false);
+  });
+});
+
 describe('ShiftInput：长按升档、短按降档', () => {
   const si = () => new ShiftInput(() => 0.25);
 
@@ -112,6 +129,59 @@ describe('Drivetrain：热量只看档位', () => {
     slow.shiftUp();
     run(slow, 2);
     expect(slow.heat).toBeCloseTo(GEARS[1].heatPerSec * 0.8 * 2, 0);
+  });
+
+  it('降档保护：手动降档后 1 秒内不会过热，过了 1 秒照常过热', () => {
+    const d = make({ maxGear: 5 });
+    for (let i = 0; i < 4; i++) d.shiftUp();
+    d.heat = 99;
+    expect(d.shiftDown()).toBe(true); // 4 档，还在升温
+    expect(d.protected).toBe(true);
+    const during = run(d, HEAT.downshiftGraceSec - 0.1);
+    expect(during.some((e) => e.type === 'overheat')).toBe(false);
+    expect(d.locked).toBe(false);
+    expect(d.heat).toBeLessThan(HEAT.max);
+    const after = run(d, 0.3);
+    expect(after.find((e) => e.type === 'overheat')).toEqual({ type: 'overheat', gear: 4 });
+  });
+
+  it('降档保护：从 5 档一路点到 1 档，路上不炸，到了 1 档开始散热', () => {
+    const d = make({ maxGear: 5 });
+    for (let i = 0; i < 4; i++) d.shiftUp();
+    d.heat = 99.5;
+    const events: { type: string }[] = [];
+    for (let i = 0; i < 4; i++) {
+      expect(d.shiftDown()).toBe(true);
+      events.push(...run(d, 0.3)); // 两次点击之间 0.3 秒
+    }
+    expect(d.gear).toBe(1);
+    expect(events.some((e) => e.type === 'overheat')).toBe(false);
+    const before = d.heat;
+    run(d, 1);
+    expect(d.heat).toBeLessThan(before);
+  });
+
+  it('降档保护：Shift 按下、还没松手的那一下也不会炸；按住到升档时长就不算了', () => {
+    const d = make({ maxGear: 5 });
+    for (let i = 0; i < 4; i++) d.shiftUp();
+    d.heat = 99.9;
+    // 正在按（还没松手）：不炸
+    expect(d.update(0.1, true).some((e) => e.type === 'overheat')).toBe(false);
+    expect(d.locked).toBe(false);
+    // 没在按：照常炸
+    expect(d.update(0.1, false).some((e) => e.type === 'overheat')).toBe(true);
+  });
+
+  it('降档保护：降了又升，保护立刻取消', () => {
+    const d = make({ maxGear: 5 });
+    for (let i = 0; i < 4; i++) d.shiftUp();
+    d.heat = 99;
+    d.shiftDown();
+    run(d, 0.2);
+    expect(d.shiftUp()).toBe(true);
+    expect(d.protected).toBe(false);
+    const events = run(d, 0.2);
+    expect(events.find((e) => e.type === 'overheat')).toEqual({ type: 'overheat', gear: 5 });
   });
 
   it('85% 热量时发出警报，过热后关掉警报', () => {

@@ -16,6 +16,11 @@ export class ShiftInput {
     return this.downAt !== null;
   }
 
+  /** 按下了、还没到升档的时长：松手就是一次降档 */
+  get pendingTap(): boolean {
+    return this.downAt !== null && !this.fired;
+  }
+
   /** 当前按住进度 0..1（给 UI 画蓄力环用） */
   progress(now: number): number {
     if (this.downAt === null || this.fired) return 0;

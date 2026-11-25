@@ -84,6 +84,11 @@ export class Controls {
     return this.shift.progress(this.now());
   }
 
+  /** Shift 按下了、还没到升档的时长（松手就会降档）：降档保护从这一刻就开始算 */
+  pendingTap(): boolean {
+    return this.enabled && this.shift.pendingTap;
+  }
+
   /** 返回想要的朝向（弧度），没有输入返回 null（保持当前朝向） */
   targetAngle(knightX: number, knightY: number): number | null {
     const k = this.keys;

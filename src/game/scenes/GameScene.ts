@@ -572,7 +572,7 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
-    for (const ev of this.drive.update(dt)) {
+    for (const ev of this.drive.update(dt, this.controls.pendingTap())) {
       if (ev.type === 'overheat') this.overheat(ev.gear);
       else if (ev.type === 'unlocked') {
         // 又能换挡了：背包崩一圈火花（原来是屏幕大字 SHIFT READY）

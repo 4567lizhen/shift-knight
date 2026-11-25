@@ -680,10 +680,19 @@ export class GameScene extends Phaser.Scene {
       this.knight.anims.stop();
       this.knight.setTexture(tex, 0);
     } else if (this.anims.exists(key)) {
-      // 同一套姿势只是换朝向：接着原来的帧播，不从头来
-      const cur = this.knight.anims.currentFrame;
-      const total = this.anims.get(key).frames.length;
-      this.knight.play({ key, startFrame: sameFamily && cur ? (cur.index - 1) % total : 0 });
+      this.knight.anims.nextAnimsQueue.length = 0;
+      const intro = `${tex}:intro`;
+      if (!sameFamily && this.anims.exists(intro)) {
+        // 刚进入这套动作：先播一遍过渡帧（比如甩尾的「起甩」），再接循环
+        this.knight.play(intro);
+        this.knight.chain(key);
+      } else {
+        // 同一套姿势只是换朝向：接着原来的帧播，不从头来
+        const cur = this.knight.anims.currentFrame;
+        const total = this.anims.get(key).frames.length;
+        const inLoop = this.knight.anims.currentAnim?.key.endsWith(':loop');
+        this.knight.play({ key, startFrame: sameFamily && cur && inLoop ? (cur.index - 1) % total : 0 });
+      }
     } else {
       this.knight.anims.stop();
       this.knight.setTexture(tex, 0);

@@ -22,6 +22,11 @@ export interface ArtEntry {
    * 给节奏不均匀的循环用：比如滑轮「蹬一下、滑一段」，蹬的那帧 1 拍、滑的那帧 3 拍（调研：匀速播放显得机械）
    */
   hold?: number[];
+  /**
+   * 前 loopFrom 帧是进入这个动作的过渡（只播一遍，动画编号 <id>:intro），之后从第 loopFrom 帧循环到最后（<id>:loop）。
+   * 比如甩尾：第 0 帧是「起甩」，第 1 帧起才是循环
+   */
+  loopFrom?: number;
   /** 骑士背包核心的中心（美术像素，相对帧左上角）；null = 这个朝向被身体挡住，不画 */
   core?: [number, number] | null;
   /** 摆在哪（美术像素，左上角），主菜单分层背景用 */
@@ -131,8 +136,16 @@ export function finalizeAssets(scene: Phaser.Scene): void {
     }
     if (a.type === 'spritesheet' && scene.textures.exists(a.id) && (a.frames ?? 0) > 1) {
       // 有 hold 就把每帧按拍数重复排进去（节奏不均匀的循环）
-      const order: number[] = [];
-      for (let i = 0; i < (a.frames ?? 1); i++) for (let k = 0; k < Math.max(1, Math.round(a.hold?.[i] ?? 1)); k++) order.push(i);
+      const from = Math.min(Math.max(0, a.loopFrom ?? 0), (a.frames ?? 1) - 1);
+      const expand = (lo: number, hi: number): number[] => {
+        const out: number[] = [];
+        for (let i = lo; i < hi; i++) for (let k = 0; k < Math.max(1, Math.round(a.hold?.[i] ?? 1)); k++) out.push(i);
+        return out;
+      };
+      if (from > 0) {
+        scene.anims.create({ key: `${a.id}:intro`, frames: scene.anims.generateFrameNumbers(a.id, { frames: expand(0, from) }), frameRate: a.fps ?? 10, repeat: 0 });
+      }
+      const order = expand(from, a.frames ?? 1);
       scene.anims.create({
         key: `${a.id}:loop`,
         frames: scene.anims.generateFrameNumbers(a.id, { frames: order }),

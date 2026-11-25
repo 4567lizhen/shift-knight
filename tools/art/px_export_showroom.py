@@ -69,10 +69,11 @@ def upsert(entries):
     ids = {e['id'] for e in entries}
     keep = [a for a in m['assets'] if a['id'] not in ids]
     m['assets'] = keep + entries
+    # 先在内存里拼好整份、确认能读回来再写：序列化出错（比如混进 numpy 整数）时不会把 manifest 写坏一半（2026-11-25 踩过）
+    text = '{\n  "version": 1,\n  "assets": [\n' + ',\n'.join('    ' + json.dumps(a, ensure_ascii=False) for a in m['assets']) + '\n  ]\n}\n'
+    json.loads(text)
     with open(MANIFEST, 'w', encoding='utf-8') as f:
-        f.write('{\n  "version": 1,\n  "assets": [\n')
-        f.write(',\n'.join('    ' + json.dumps(a, ensure_ascii=False) for a in m['assets']))
-        f.write('\n  ]\n}\n')
+        f.write(text)
 
 
 def strip_from(frames_by_dir, dirs, kind):

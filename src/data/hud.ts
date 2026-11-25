@@ -69,7 +69,7 @@ export const UI = {
       h: 46,
       stepsPerSec: 20,
       source: [0, 0, 0.6, 0.82, 1] as readonly number[],
-      sourceWidth: [0, 0, 8, 13, 18] as readonly number[],
+      sourceWidth: [0, 0, 6, 9, 12] as readonly number[],
       decay: [0.3, 0.3, 0.05, 0.026, 0.014] as readonly number[],
       taper: 0.9,
       dieDecay: 0.2,

@@ -10,6 +10,7 @@ import { clampToCircle, gateSpawnPoint, makeGates, pickGate, type Gate } from '.
 import { Drivetrain } from '../../rules/drivetrain';
 import { MAP } from '../../data/map';
 import { TUTORIAL } from '../../data/tutorial';
+import { Village } from '../village';
 import type { MapNode } from '../../rules/runMap';
 import { attackIntervalMul, chainNext, inChainZone, recallAt, zeroRange } from '../../rules/mods';
 import { DEG, TAU, facingSector, inSector, steer, wrapAngle } from '../../rules/geometry';
@@ -334,6 +335,9 @@ export class GameScene extends Phaser.Scene {
   private tut: { step: number; pause: number; wp: number; kills: number; respawn: { x: number; y: number; t: number }[]; savedHeatMul: number | null } | null = null;
   /** 腐蚀液关掉（教学关里没有） */
   private acidOff = false;
+  /** 村庄场景（教学关）；进村时藏起来的地牢的东西（出村时再显示） */
+  private village: Village | null = null;
+  private hiddenForVillage: Phaser.GameObjects.GameObject[] = [];
   /** 零档（零档射击改造）：现在的速度（降到 0 档后慢慢停）；按住 Shift 多久了、扫射了多久（-1 = 没在扫，真实秒）；子弹时间开着没 */
   private zeroV = 0;
   private zeroHoldT = 0;
@@ -765,6 +769,11 @@ export class GameScene extends Phaser.Scene {
     const c = clampToCircle(nx, ny, PLAYER.radius, WORLD.cx, WORLD.cy, ARENA.radius);
     this.kx = c.x;
     this.ky = c.y;
+    if (this.village) {
+      const v = this.village.confine(this.kx, this.ky, PLAYER.radius);
+      this.kx = v.x;
+      this.ky = v.y;
+    }
     if (this.missileT > 0) this.flyMissile(dt, c.hit);
   }
 
@@ -1304,6 +1313,43 @@ export class GameScene extends Phaser.Scene {
 
   // ———————————————————————————— 新手教学关（村庄，TUTORIAL） ————————————————————————————
 
+  /**
+   * 进村 / 出村：进村时把地牢的地面、墙、机械、物件、暗光、雾、暗角藏起来，铺村庄；出村时收掉村庄、地牢的东西照原样显示。
+   * 村庄是白天，不打地牢那套光
+   */
+  private setVillage(on: boolean): void {
+    if (!on) {
+      this.village?.destroy();
+      this.village = null;
+      for (const o of this.hiddenForVillage) (o as unknown as { setVisible: (v: boolean) => void }).setVisible(true);
+      this.hiddenForVillage = [];
+      return;
+    }
+    if (this.village) return;
+    const keep = new Set<Phaser.GameObjects.GameObject>([this.knight]);
+    for (const o of this.children.list) {
+      const v = o as unknown as { visible?: boolean; depth: number; scrollFactorX?: number; type: string; blendMode?: number; setVisible?: (b: boolean) => void };
+      if (!v.visible || !v.setVisible || keep.has(o)) continue;
+      const world = (v.scrollFactorX ?? 1) !== 0;
+      const staticKind = v.type === 'Image' || v.type === 'Sprite' || v.type === 'RenderTexture' || v.type === 'Rectangle' || v.type === 'TileSprite';
+      // 地牢的地面、贴花、墙和机械（世界坐标、在角色下面或墙那一层）；光照、雾、暗角（跟着屏幕、在光照那几层）
+      const dungeon = world ? staticKind && v.depth < 4.9 : (v.depth >= 13.9 && v.depth <= 16.1) || v.blendMode === Phaser.BlendModes.MULTIPLY;
+      if (dungeon) {
+        v.setVisible(false);
+        this.hiddenForVillage.push(o);
+      }
+    }
+    for (const p of this.breakProps.all) {
+      for (const o of [p.sprite, p.rubble]) {
+        if (o && o.visible) {
+          o.setVisible(false);
+          this.hiddenForVillage.push(o);
+        }
+      }
+    }
+    this.village = new Village(this, WORLD.cx, WORLD.cy);
+  }
+
   private setAcidOff(off: boolean): void {
     this.acidOff = off;
     for (const l of this.liquidLayers) l.setVisible(!off);
@@ -1387,7 +1433,7 @@ export class GameScene extends Phaser.Scene {
       return { x: cx + d.reduce((n, p) => n + p[0], 0) / d.length, y: cy + d.reduce((n, p) => n + p[1], 0) / d.length, r: 200 };
     }
     if (st.id === 'overheat') return { x: cx + TUTORIAL.cluster.center[0], y: cy + TUTORIAL.cluster.center[1], r: TUTORIAL.cluster.ringR + 40 };
-    if (st.id === 'exit') return { x: this.gates[0].gate.x, y: this.gates[0].gate.y + 40, r: TUTORIAL.exitR };
+    if (st.id === 'exit') return { x: cx, y: cy + TUTORIAL.exitY, r: TUTORIAL.exitR };
     return null;
   }
 
@@ -1645,6 +1691,7 @@ export class GameScene extends Phaser.Scene {
     // 村庄（起点节点）= 新手教学关：没有腐蚀液、不刷怪，摆木头人
     this.setAcidOff(node.kind === 'start');
     this.tut = null;
+    this.setVillage(node.kind === 'start');
     if (node.kind === 'start') this.startTutorial();
     // 开场：骑士躺着 → 站起来 → 起跑。这段时间不刷怪、不能操作
     this.controls.cancelHold();

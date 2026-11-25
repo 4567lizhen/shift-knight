@@ -1577,6 +1577,52 @@ export class GameScene extends Phaser.Scene {
 
   private tutGround: Phaser.GameObjects.Graphics | null = null;
   private tutFlags: Phaser.GameObjects.Graphics | null = null;
+  /** 美术的地上标记（白粉圈 + 小旗杆）：每个目标一套，穿过的旗杆倒在地上、圈变淡 */
+  private tutMarks = new Map<string, { ring: Phaser.GameObjects.Image; flag: Phaser.GameObjects.Sprite | null; fallen: boolean }>();
+
+  private clearTutMarks(): void {
+    for (const m of this.tutMarks.values()) {
+      m.ring.destroy();
+      m.flag?.destroy();
+    }
+    this.tutMarks.clear();
+  }
+
+  /**
+   * 用美术的标记画一个目标：白粉圈（ringAlpha）+ 圈正中的小旗杆（lit 红 / dim 暗红 / null 不插旗）。
+   * fall = 骑士刚穿过：旗杆播倒下的 4 帧（骑士从右往左穿过就翻过来），停在平躺那一帧
+   */
+  private tutMark(key: string, x: number, y: number, exit: boolean, ringAlpha: number, flag: 'lit' | 'dim' | null, fall = false): void {
+    let m = this.tutMarks.get(key);
+    const ringId = exit ? 'village_px_tut_chalk_ring_exit' : 'village_px_tut_chalk_ring';
+    if (!m) {
+      const ring = this.add.image(snap(x), snap(y), ringId).setOrigin(...originOf(ringId)).setScale(displayScale(this, ringId)).setDepth(-9.35);
+      m = { ring, flag: null, fallen: false };
+      this.tutMarks.set(key, m);
+    }
+    m.ring.setVisible(true).setAlpha(ringAlpha);
+    if (!flag) {
+      m.flag?.setVisible(false);
+      return;
+    }
+    const id = flag === 'lit' ? 'village_px_tut_flag' : 'village_px_tut_flag_dim';
+    if (!m.flag) {
+      m.flag = this.add.sprite(snap(x), snap(y), id).setOrigin(...originOf(id)).setScale(displayScale(this, id)).setDepth(ysort(y));
+      if (this.anims.exists(`${id}:loop`)) m.flag.play({ key: `${id}:loop`, startFrame: Math.floor(hash(x, y, 3) * 6) });
+    }
+    m.flag.setVisible(true);
+    if (fall) {
+      if (!m.fallen) {
+        m.fallen = true;
+        const fid = `${m.flag.texture.key}_fall`;
+        if (this.anims.exists(`${fid}:loop`)) m.flag.setFlipX(Math.cos(this.heading) < 0).play({ key: `${fid}:loop`, repeat: 0 });
+      }
+      return;
+    }
+    // 后面的旗变成现在要去的：换红旗（接着飘，不从头）
+    if (m.flag.texture.key !== id && this.anims.exists(`${id}:loop`)) m.flag.play({ key: `${id}:loop`, startFrame: m.flag.anims.currentFrame?.index ?? 0 });
+  }
+
 
   /**
    * 教学关的地上标记：目标用白灰画在泥地上的一圈（抖点断续，像手画的）；转向那几个圈各插一根小旗杆（三角旗按列一格格飘），
@@ -1589,7 +1635,15 @@ export class GameScene extends Phaser.Scene {
     const fl = this.tutFlags;
     gr.clear();
     fl.clear();
-    if (!this.tut || this.intro) return;
+    if (!this.tut || this.intro) {
+      if (this.tutMarks.size) this.clearTutMarks();
+      return;
+    }
+    const markArt = this.textures.exists('village_px_tut_chalk_ring') && this.textures.exists('village_px_tut_flag');
+    for (const m of this.tutMarks.values()) {
+      m.ring.setVisible(false);
+      m.flag?.setVisible(false);
+    }
     const S = PIXEL.scale;
     const M = TUTORIAL.marker;
     const st = this.tutStep;
@@ -1619,7 +1673,18 @@ export class GameScene extends Phaser.Scene {
         if (c === 0) fl.fillStyle(0xffffff, 0.6).fillRect(px + S, py - S * 21 + wave * S, S, S);
       }
     };
-    if (st?.id === 'steer') {
+    if (markArt && st?.id === 'steer') {
+      // 美术的标记：现在要去的红旗 + 实的白粉圈，后面的暗红旗 + 淡圈，穿过的倒在地上、圈更淡
+      TUTORIAL.waypoints.forEach((w, i) => {
+        const x = WORLD.cx + w[0];
+        const y = WORLD.cy + w[1];
+        const wp = this.tut!.wp;
+        if (i < wp) this.tutMark(`wp${i}`, x, y, false, 0.4, 'lit', true);
+        else this.tutMark(`wp${i}`, x, y, false, i === wp ? 0.95 : 0.45, i === wp ? 'lit' : 'dim');
+      });
+    } else if (markArt && st?.id === 'exit' && tgt && this.tut.pause <= 0) {
+      this.tutMark('exit', tgt.x, tgt.y, true, Math.floor(this.elapsed * M.blinkHz * 2) % 2 === 0 ? 0.95 : 0.6, 'lit');
+    } else if (st?.id === 'steer') {
       TUTORIAL.waypoints.forEach((w, i) => {
         if (i < this.tut!.wp) return;
         const x = WORLD.cx + w[0];

@@ -9,3 +9,5 @@ review/
 .DS_Store
 Thumbs.db
 builds/
+# 拆解别的游戏时自己写的笔记：只留本机，不进仓库
+_reference/

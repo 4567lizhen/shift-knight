@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ACID, ARENA, ENEMIES, GEARS, HEAT, SPAWN } from '../src/data/balance';
 import { clampToCircle, gateSpawnPoint, makeGates, pickGate } from '../src/rules/arena';
-import { Hitstop, PunchCam, SlowMo, TraumaShake, smoothNoise } from '../src/rules/feel';
+import { Hitstop, PunchCam, SlowMo, TraumaShake, massKillTier, smoothNoise } from '../src/rules/feel';
 import { Drivetrain } from '../src/rules/drivetrain';
 import { ShiftInput } from '../src/rules/shiftInput';
 import { baseStats, type PlayerStats } from '../src/rules/stats';
@@ -406,6 +406,28 @@ describe('feel：震屏 / 顿帧 / 慢动作', () => {
     expect(m.scale(0.1)).toBeCloseTo(0.02);
     for (let i = 0; i < 20; i++) m.scale(0.1);
     expect(m.scale(0.1)).toBeCloseTo(0.1);
+  });
+
+  it('慢镜头：前面一直最慢，后面 returnFrac 那段平滑加速回来', () => {
+    const m = new SlowMo(0.5);
+    m.trigger(0.3, 1);
+    const at: number[] = [];
+    for (let i = 0; i < 10; i++) at.push(m.scale(0.1) / 0.1);
+    expect(at[0]).toBeCloseTo(0.3);
+    expect(at[4]).toBeCloseTo(0.3);
+    // 后半段越来越快，不跳
+    for (let i = 6; i < 10; i++) expect(at[i]).toBeGreaterThan(at[i - 1]);
+    for (let i = 1; i < 10; i++) expect(at[i] - at[i - 1]).toBeLessThan(0.3);
+    expect(m.scale(0.1)).toBeCloseTo(0.1);
+  });
+
+  it('一刀 / 一炸杀了几只：取够得着的最高一档，不够数不慢', () => {
+    const tiers = [{ kills: 8, factor: 0.5, duration: 0.35 }, { kills: 18, factor: 0.38, duration: 0.5 }, { kills: 32, factor: 0.28, duration: 0.7 }];
+    expect(massKillTier(7, tiers)).toBeNull();
+    expect(massKillTier(8, tiers)?.factor).toBe(0.5);
+    expect(massKillTier(25, tiers)?.factor).toBe(0.38);
+    expect(massKillTier(80, tiers)?.factor).toBe(0.28);
+    expect(massKillTier(5, [])).toBeNull();
   });
 });
 

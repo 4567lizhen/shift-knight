@@ -135,11 +135,16 @@ export class Hitstop {
   }
 }
 
-/** 慢动作（例如击杀 BOSS、一刀多杀）：在 duration 内把时间缩放到 factor，结束时平滑恢复 */
+/**
+ * 慢动作（例如击杀 BOSS、一刀多杀）：一下子慢到 factor，duration 内回到正常。
+ * 后面 returnFrac 那一段（占总时长）平滑加速回来（smoothstep），前面一直是最慢 —— 慢镜头「慢下来、再一点点追上」
+ */
 export class SlowMo {
   private t = 0;
   private dur = 0;
   private factor = 1;
+
+  constructor(private readonly returnFrac = 0.3) {}
 
   trigger(factor: number, duration: number): void {
     if (factor < this.current() || this.t <= 0) {
@@ -152,8 +157,8 @@ export class SlowMo {
   current(): number {
     if (this.t <= 0) return 1;
     const p = this.t / this.dur; // 1 → 0
-    // 最后 30% 时间平滑回到 1
-    const ease = p > 0.3 ? 1 : p / 0.3;
+    const q = Math.min(1, p / Math.max(1e-6, this.returnFrac));
+    const ease = q * q * (3 - 2 * q);
     return 1 + (this.factor - 1) * ease;
   }
 
@@ -163,4 +168,18 @@ export class SlowMo {
     this.t = Math.max(0, this.t - dt);
     return dt * s;
   }
+}
+
+export interface MassKillTier {
+  /** 这一下杀够几只、慢到多少、多久回到正常（秒，真实时间） */
+  kills: number;
+  factor: number;
+  duration: number;
+}
+
+/** 一刀 / 一炸杀了 kills 只，该给哪一档慢镜头（取够得着的最高一档；一档都不够返回 null） */
+export function massKillTier(kills: number, tiers: readonly MassKillTier[]): MassKillTier | null {
+  let best: MassKillTier | null = null;
+  for (const t of tiers) if (kills >= t.kills && (!best || t.kills > best.kills)) best = t;
+  return best;
 }

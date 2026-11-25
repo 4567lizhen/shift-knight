@@ -30,7 +30,10 @@ interface Body {
   flashT: number;
   /** 被炸飞：抛物线；null = 原地倒（只滑一小段） */
   launch: Launch | null;
-  /** 等冲击环、在空中飞、播倒下动画都按真实时间（被炸飞的；不被卡帧和慢动作拖住）。落地成了尸体以后照常按世界时间 */
+  /**
+   * 被炸飞的：等冲击环按真实时间（和环同步），在空中飞、播倒下动画按「真实时间 × 慢动作倍数」（不被卡帧拖住，跟着慢镜头慢）。
+   * 落地成了尸体以后照常按世界时间
+   */
   realtime: boolean;
   /** 这只多宽（屏幕像素，给空中的影子用） */
   r: number;
@@ -164,18 +167,19 @@ export class DeathFx {
   }
 
   /**
-   * dt：世界时间（卡帧、慢动作跟着停 / 慢）；realDt：真实时间（白闪用）。
+   * dt：世界时间（卡帧、慢动作跟着停 / 慢）；realDt：真实时间（白闪、等冲击环用）；blastDt：真实时间 × 慢动作倍数（被炸飞的在空中用）。
    * 返回这一帧砸到地上的小怪、大怪各几只（给声音用），以及被炸飞的落地点（给扬尘用）
    */
-  update(dt: number, realDt: number = dt): { small: number; big: number; dust: { x: number; y: number; r: number; dir: number }[] } {
+  update(dt: number, realDt: number = dt, blastDt: number = realDt): { small: number; big: number; dust: { x: number; y: number; r: number; dir: number }[] } {
     const landed = { small: 0, big: 0, dust: [] as { x: number; y: number; r: number; dir: number }[] };
     const S = PIXEL.scale;
-    // 动画全局跟着卡帧 / 慢动作变慢（anims.globalTimeScale）；按真实时间播的那些乘回来
-    const undo = 1 / Math.max(0.02, this.scene.anims.globalTimeScale);
+    // 动画全局跟着卡帧 / 慢动作变慢（anims.globalTimeScale）；被炸飞的换成只跟慢动作
+    const blastScale = realDt > 0 ? blastDt / realDt : 1;
+    const undo = blastScale / Math.max(0.02, this.scene.anims.globalTimeScale);
     for (let i = this.bodies.length - 1; i >= 0; i--) {
       const b = this.bodies[i];
       const live = b.realtime && !b.done;
-      let step = live ? realDt : dt;
+      let step = live ? blastDt : dt;
       b.spr.anims.timeScale = live ? undo : 1;
       if (b.glow) b.glow.anims.timeScale = live ? undo : 1;
       if (b.flashT > 0) {
@@ -183,9 +187,10 @@ export class DeathFx {
         if (b.flashT <= 0) b.spr.clearTint();
       }
       if (b.wait > 0) {
-        b.wait -= step;
+        const w = live ? realDt : dt;
+        b.wait -= w;
         if (b.wait > 0) continue;
-        step = -b.wait; // 多出来的那一点时间算进这一帧
+        step *= w > 0 ? -b.wait / w : 0; // 多出来的那一点时间算进这一帧
         b.wait = 0;
         const key = `${b.tex}:loop`;
         if (this.scene.anims.exists(key)) {

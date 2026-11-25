@@ -62,15 +62,36 @@ export const FEEL = {
     cooldown: 0.4,
   },
   slowmo: {
-    /** 0.3 秒内杀够这么多只触发慢动作 */
+    /**
+     * 0.3 秒内杀够这么多只喊一声 MULTI KILL!，两次之间至少隔 multiKillCooldown 秒。
+     * 原来同时给慢动作；2026-11-25 慢动作改成按「这一刀 / 这一炸杀了几只」分档（massKill）
+     */
     multiKillCount: 10,
     multiKillWindow: 0.3,
-    multiKill: { factor: 0.3, duration: 0.3 },
+    multiKillCooldown: 2.5,
+    /**
+     * 一刀 / 一炸杀很多只就慢一下（2026-11-25 Jacky：「当玩家一次斩击斩杀大量敌人，或者说一次爆炸击杀大量敌人的时候，
+     * 这时候可以稍微给一个慢镜头的动作，这和打击感是一个道理」）。按这一下杀了几只取够得着的最高一档。
+     * 门槛按实测定（t=380、开局刷 150、2–5 档各跑 12 秒）：一刀多半杀 1–4 只，九成在 8 只以下、最多 10 只；
+     * 一次过热 6–40 只、油桶 2 只左右。所以刀要 8 只起，爆炸 8 / 18 / 32 只三档。过热、导弹冲刺、油桶都算爆炸。数都是假设
+     */
+    massKill: {
+      slash: [
+        { kills: 8, factor: 0.5, duration: 0.3 },
+        { kills: 11, factor: 0.38, duration: 0.45 },
+      ],
+      blast: [
+        { kills: 8, factor: 0.5, duration: 0.35 },
+        { kills: 18, factor: 0.38, duration: 0.5 },
+        { kills: 32, factor: 0.28, duration: 0.7 },
+      ],
+    },
     eliteKill: { factor: 0.4, duration: 0.2 },
-    overheat: { factor: 0.3, duration: 0.4 },
     bossDeath: { factor: 0.15, duration: 1.2 },
-    /** 两次慢动作之间至少隔这么久，免得玩家麻木 */
-    cooldown: 2.5,
+    /** 后面这一段（占总时长）平滑加速回到正常，前面一直最慢 */
+    returnFrac: 0.55,
+    /** 两次慢动作之间至少隔这么久，免得玩家麻木；隔不够时只有更慢的一档能顶掉（BOSS 不受限） */
+    cooldown: 1.5,
   },
   target: {
     /**

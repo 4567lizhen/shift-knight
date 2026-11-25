@@ -539,7 +539,7 @@ export class GameScene extends Phaser.Scene {
     this.maxCombo = Math.max(this.maxCombo, this.combo.count);
     this.draw(dt);
     this.flushKillSfx();
-    const fell = this.deaths.update(dt, this.realDt);
+    const fell = this.deaths.update(dt, this.realDt, this.realDt * this.feel.slowFactor);
     this.playFallSfx(fell);
     for (const p of fell.dust) this.landDust(p.x, p.y, p.r, p.dir);
     this.flameLight = this.flames.update(dt, this.knight.x, this.knight.y, this.heading, this.drive.gear, this.drive.locked, this.holdForFlames());
@@ -1101,12 +1101,14 @@ export class GameScene extends Phaser.Scene {
     const radius = OVERHEAT.radius * this.stats.blastRadiusMul * radiusMul;
     const dmg = OVERHEAT.damagePerGear * gear * this.stats.damageMul * damageMul;
     this.deathWave = { x: this.kx, y: this.ky, r: radius, power: radiusMul > 1 ? ENEMY_DEATH.missilePower : 1, ringDelay: FEEL.overheatFx.ring.delay };
+    let kills = 0;
     this.grid.forEachNear(this.kx, this.ky, radius + MAX_ENEMY_R, (e) => {
       if (!e.active) return;
       const d = Math.hypot(e.x - this.kx, e.y - this.ky);
       if (d > radius + e.r) return;
       const dir = Math.atan2(e.y - this.ky, e.x - this.kx);
-      if (!this.hitEnemy(e, dmg, dir, 0)) this.shoveEnemy(e);
+      if (this.hitEnemy(e, dmg, dir, 0)) kills++;
+      else this.shoveEnemy(e);
     });
     this.deathWave = null;
     if (!DEBUG.god && !this.winning) {
@@ -1122,7 +1124,8 @@ export class GameScene extends Phaser.Scene {
     for (let i = 0; i < FEEL.overheatFx.sparks; i++) this.feel.embers(this.kx, this.ky - 20, (i / FEEL.overheatFx.sparks) * TAU + this.rng.next() * 0.5, 1);
     this.feel.bigTrauma(FEEL.trauma.overheat);
     this.feel.hitstop('overheat');
-    this.feel.slowmo('overheat');
+    // 这一炸杀得多就慢一下（FEEL.slowmo.massKill；原来每次过热都慢 0.4 秒，不管炸死几只）
+    this.feel.massKill('blast', kills);
     // 原来这里整屏闪白 90 毫秒；2026-11-25 换成火球第一帧的白色实心圆，整屏闪白去掉（实测两个叠在一起，前 10 帧整屏发白）
     this.audio.sfx('sfx_overheat_boom');
     this.audio.voice(VO.overheat, VO_PRIORITY.high);
@@ -1245,7 +1248,7 @@ export class GameScene extends Phaser.Scene {
         this.moveEntering(e, dt);
         continue;
       }
-      if (this.updateShove(e, this.realDt)) {
+      if (this.updateShove(e, this.realDt, this.realDt * this.feel.slowFactor)) {
         // 被推着 / 愣着：不走，击退速度照常衰减
         e.kvx *= Math.exp(-dt * 8);
         e.kvy *= Math.exp(-dt * 8);
@@ -1477,16 +1480,16 @@ export class GameScene extends Phaser.Scene {
 
   /**
    * 正在被冲击波推的这一帧：滑一段、跳一下、停住后愣着。返回 true = 这一帧不走不打。
-   * 调用方给真实时间：和冲击环同步，不被过热的卡帧和慢动作拖住
+   * realDt：等冲击环用（和环同步）；blastDt = 真实时间 × 慢动作倍数：被推的那一段用（不被卡帧拖住，跟着慢镜头慢）
    */
-  private updateShove(e: Enemy, dt: number): boolean {
+  private updateShove(e: Enemy, realDt: number, blastDt: number): boolean {
     const S = e.shove;
     if (!S) return false;
-    let step = dt;
+    let step = blastDt;
     if (S.wait > 0) {
-      S.wait -= dt;
+      S.wait -= realDt;
       if (S.wait > 0) return false; // 冲击波还没到，照常走
-      step = -S.wait;
+      step *= realDt > 0 ? -S.wait / realDt : 0;
       S.wait = 0;
       // 冲击波到了：停下手上的动作，定在当前这一帧
       if (e.actionT > 0) {
@@ -1666,6 +1669,8 @@ export class GameScene extends Phaser.Scene {
       const P = FEEL.punch;
       this.feel.punch(dir, killed >= 5 ? P.kill5 : killed >= 2 ? P.kill2 : killed === 1 ? P.kill1 : P.hit);
       this.feel.hitstop(killed > 0 ? 'kill' : bossHit ? 'bossHit' : 'hit');
+      // 这一刀杀得多就慢一下（FEEL.slowmo.massKill）
+      this.feel.massKill('slash', killed);
     }
     // 刀光：按像素算的月牙 / 矛头（规则在 rules/slashRaster.ts），左右交替挥，颜色按档位变热。不画判定范围
     const SL = FEEL.slash;
@@ -1730,12 +1735,15 @@ export class GameScene extends Phaser.Scene {
     const E = BREAK.explosion;
     const dmg = E.damage * this.stats.damageMul;
     this.deathWave = { x, y, r: E.radius, power: ENEMY_DEATH.barrelPower, ringDelay: E.ringDelay };
+    let kills = 0;
     this.grid.forEachNear(x, y, E.radius + MAX_ENEMY_R, (e) => {
       if (!e.active) return;
       if (Math.hypot(e.x - x, e.y - y) > E.radius + e.r) return;
-      if (!this.hitEnemy(e, dmg, Math.atan2(e.y - y, e.x - x), 0)) this.shoveEnemy(e);
+      if (this.hitEnemy(e, dmg, Math.atan2(e.y - y, e.x - x), 0)) kills++;
+      else this.shoveEnemy(e);
     });
     this.deathWave = null;
+    this.feel.massKill('blast', kills);
     if (E.burnSec > 0) this.addBurn(x, y, E.radius * E.burnRadiusFrac, E.burnSec, E.burnDps);
     // 画面：有爆炸图就播图（画在光照图上面，自己发光），没有就用冲击环顶着
     const tex = 'vfx_px_explosion';

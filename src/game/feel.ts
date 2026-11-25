@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { FEEL } from '../data/feel';
 import { ARENA, WORLD } from '../data/balance';
 import { COLORS } from '../data/placeholders';
-import { Hitstop, PunchCam, SlowMo, TraumaShake, type Punch } from '../rules/feel';
+import { Hitstop, PunchCam, SlowMo, TraumaShake, massKillTier, type Punch } from '../rules/feel';
 import { settings } from './settings';
 import { LIGHTING, PIXEL } from '../data/pixel';
 import { PixelLayer, even } from './pixelLayer';
@@ -26,10 +26,18 @@ export class FeelDirector {
   private readonly shake = new TraumaShake(FEEL.shake);
   private readonly punchCam = new PunchCam();
   private readonly stop = new Hitstop();
-  private readonly slow = new SlowMo();
+  private readonly slow = new SlowMo(FEEL.slowmo.returnFrac);
   private frameTrauma = 0;
   private hitstopCooldown = 0;
   private slowCooldown = 0;
+  /** 冷却期间正在算的那次慢动作有多慢（更慢的一档才能顶掉） */
+  private lastSlow = 1;
+  private multiCooldown = 0;
+  /**
+   * 这一帧的慢动作倍数（只算慢动作，不算卡帧）。被爆炸掀飞 / 推开的怪按「真实时间 × 这个」走：
+   * 不被卡帧拖住（2026-11-25「响应慢半拍」），但跟着慢镜头一起慢（同日「一次爆炸击杀大量敌人……给一个慢镜头」）
+   */
+  slowFactor = 1;
   private budget: number = FEEL.particles.perFrameBudget;
   /** 镜头相对骑士的偏移（前瞻 + 贴北墙时上抬），平滑过去；骑士本身不平滑 */
   private offX = 0;
@@ -197,7 +205,9 @@ export class FeelDirector {
     this.budget = FEEL.particles.perFrameBudget;
     this.hitstopCooldown = Math.max(0, this.hitstopCooldown - realDt);
     this.slowCooldown = Math.max(0, this.slowCooldown - realDt);
+    this.multiCooldown = Math.max(0, this.multiCooldown - realDt);
     let dt = this.stop.scale(realDt, 0.02);
+    this.slowFactor = this.slow.current();
     dt = this.slow.scale(dt);
     this.timeScale = realDt > 0 ? dt / realDt : 1;
     const ts = Math.max(0.02, this.timeScale);
@@ -230,20 +240,33 @@ export class FeelDirector {
     this.stop.request(sec);
   }
 
-  slowmo(kind: 'multiKill' | 'eliteKill' | 'overheat' | 'bossDeath'): void {
-    if (kind !== 'bossDeath' && this.slowCooldown > 0) return;
+  slowmo(kind: 'eliteKill' | 'bossDeath'): void {
     const s = FEEL.slowmo[kind];
-    this.slow.trigger(s.factor, s.duration);
-    this.slowCooldown = FEEL.slowmo.cooldown;
+    this.slowBy(s.factor, s.duration, kind === 'bossDeath');
   }
 
-  /** 记一次击杀，短时间杀够多只就触发多杀慢动作。返回是否触发。 */
+  /** 这一刀 / 这一炸杀了几只：够数就给一档慢镜头（FEEL.slowmo.massKill）。返回给没给 */
+  massKill(source: 'slash' | 'blast', kills: number): boolean {
+    const tier = massKillTier(kills, FEEL.slowmo.massKill[source]);
+    return tier ? this.slowBy(tier.factor, tier.duration) : false;
+  }
+
+  /** 慢下来：冷却期间只有更慢的一档能顶掉；force（BOSS 死）不看冷却 */
+  private slowBy(factor: number, duration: number, force = false): boolean {
+    if (!force && this.slowCooldown > 0 && factor >= this.lastSlow) return false;
+    this.slow.trigger(factor, duration);
+    this.lastSlow = factor;
+    this.slowCooldown = FEEL.slowmo.cooldown;
+    return true;
+  }
+
+  /** 记一次击杀，短时间杀够多只返回 true（喊 MULTI KILL!）。慢动作不在这里给了，见 massKill */
   noteKill(): boolean {
     const now = this.realClock;
     this.recentKills.push(now);
     while (this.recentKills.length && now - this.recentKills[0] > FEEL.slowmo.multiKillWindow) this.recentKills.shift();
-    if (this.recentKills.length >= FEEL.slowmo.multiKillCount && this.slowCooldown <= 0) {
-      this.slowmo('multiKill');
+    if (this.recentKills.length >= FEEL.slowmo.multiKillCount && this.multiCooldown <= 0) {
+      this.multiCooldown = FEEL.slowmo.multiKillCooldown;
       this.recentKills.length = 0;
       return true;
     }

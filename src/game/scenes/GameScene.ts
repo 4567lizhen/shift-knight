@@ -386,7 +386,8 @@ export class GameScene extends Phaser.Scene {
     this.knight = this.add.sprite(this.kx, this.ky, kTex).setDepth(10);
     this.knightBaseScale = displayScale(this, kTex);
     this.knight.setScale(this.knightBaseScale).setOrigin(...originOf(kTex));
-    if (this.anims.exists(`${kTex}:loop`)) this.knight.play(`${kTex}:loop`);
+    if (this.knightStill()) this.knight.setFrame(KNIGHT_DIRS.glideStill.frame);
+    else if (this.anims.exists(`${kTex}:loop`)) this.knight.play(`${kTex}:loop`);
 
     this.fxG = this.add.graphics().setDepth(20);
     this.fxLayer = new PixelLayer(this, this.fxG, 20);
@@ -430,7 +431,7 @@ export class GameScene extends Phaser.Scene {
     if (this.ended) {
       // 结算后镜头和残留特效继续动（BOSS 死亡的慢动作要播完）
       this.feel.frame(realDt);
-      this.feel.camera(realDt, this.kx, this.ky - this.cameraLift(), this.heading, 1);
+      this.feel.camera(realDt, this.kx, this.ky, this.heading, 1, this.cameraLift());
       this.feel.drawMarks(realDt);
       this.feel.renderParticles();
       this.groundLayer.render();
@@ -456,10 +457,10 @@ export class GameScene extends Phaser.Scene {
     this.maxCombo = Math.max(this.maxCombo, this.combo.count);
     this.draw(dt);
     this.flushKillSfx();
-    this.flameLight = this.flames.update(dt, this.kx, this.ky, this.heading, this.drive.gear, this.heatColor(), this.drive.locked, this.holdForFlames());
+    this.flameLight = this.flames.update(dt, this.knight.x, this.knight.y, this.heading, this.drive.gear, this.heatColor(), this.drive.locked, this.holdForFlames());
     this.updateBody(dt);
     this.feel.motion(dt, this.knight, this.drive.gear, this.heading, this.heatColor());
-    this.feel.camera(realDt, this.kx, this.ky - this.cameraLift(), this.heading, this.drive.gear);
+    this.feel.camera(realDt, this.kx, this.ky, this.heading, this.drive.gear, this.cameraLift());
     this.blowFog(dt);
     this.atmosphere.update(dt);
     this.updateCeiling(dt);
@@ -560,6 +561,11 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** 8 朝向素材：按朝向换图，接着当前帧号播，步子不断；没有就左右翻转 */
+  /** 滑行素材用固定姿势（见 KNIGHT_DIRS.glideStill） */
+  private knightStill(): boolean {
+    return KNIGHT_DIRS.glideStill.enabled && this.knightPrefix === KNIGHT_DIRS.glideBob.prefix;
+  }
+
   private faceKnight(): void {
     if (this.knightFacing === null) {
       this.knight.setFlipX(Math.cos(this.heading) < 0);
@@ -571,6 +577,11 @@ export class GameScene extends Phaser.Scene {
     this.knightFacing = next;
     const tex = `${this.knightPrefix}${KNIGHT_DIRS.names[next]}`;
     const key = `${tex}:loop`;
+    if (this.knightStill() && this.textures.exists(tex)) {
+      this.knight.anims.stop();
+      this.knight.setTexture(tex, KNIGHT_DIRS.glideStill.frame);
+      return;
+    }
     if (!this.anims.exists(key)) {
       // 单帧素材：直接换图
       if (this.textures.exists(tex)) {
@@ -627,10 +638,11 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** 背包核心的位置（世界坐标）。往下跑时背包在身后，visible = false */
+  /** 背包核心的位置：以画出来的骑士为准（已对齐格子、含起伏），偏移也按整格，不会和身体错开一格来回闪 */
   private corePos(): { x: number; y: number; visible: boolean } {
     const C = FEEL.body.core;
     const s = Math.sin(this.heading);
-    return { x: this.kx - Math.cos(this.heading) * C.back, y: this.ky + C.lift - s * C.back * 0.5, visible: s < C.hideFacingDown };
+    return { x: this.knight.x + snap(-Math.cos(this.heading) * C.back), y: this.knight.y + snap(C.lift - s * C.back * 0.5), visible: s < C.hideFacingDown };
   }
 
   /** 热量画在骑士身上：热了背包冒蒸汽，快过热时崩火花，锁档时大团蒸汽（核心颜色在 draw 里画） */

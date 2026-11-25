@@ -31,8 +31,9 @@ export class FeelDirector {
   private hitstopCooldown = 0;
   private slowCooldown = 0;
   private budget: number = FEEL.particles.perFrameBudget;
-  private camX = 0;
-  private camY = 0;
+  /** 镜头相对骑士的偏移（前瞻 + 贴北墙时上抬），平滑过去；骑士本身不平滑 */
+  private offX = 0;
+  private offY = 0;
   private recentKills: number[] = [];
   private realClock = 0;
 
@@ -71,8 +72,8 @@ export class FeelDirector {
   timeScale = 1;
 
   constructor(private readonly scene: Phaser.Scene, startX: number, startY: number) {
-    this.camX = startX;
-    this.camY = startY;
+    void startX;
+    void startY;
 
     // 地面残骸层：只覆盖竞技场，半分辨率
     const size = (ARENA.radius + 40) * 2;
@@ -262,23 +263,28 @@ export class FeelDirector {
     this.punchCam.punch(dir, p);
   }
 
-  /** 每帧在世界更新之后调用：跟随 + 前置 + 缩放 + 震屏（震屏用真实时间，卡帧时镜头仍在晃） */
-  camera(realDt: number, kx: number, ky: number, heading: number, gear: number): void {
+  /**
+   * 每帧在世界更新之后调用：跟随 + 前置 + 震屏（震屏用真实时间，卡帧时镜头仍在晃）。
+   * kx、ky 是骑士的世界坐标，lift 是贴北墙时镜头往上抬多少（屏幕像素）。
+   * 2026-11-25 修抖：原来镜头对「骑士 + 前瞻」整体做缓动再单独对齐格子，骑士自己也单独对齐格子，
+   * 两边按各自的节奏进位，骑士在屏幕上来回跳 1 格（实测 10 秒 85 次来回）。现在镜头中心 = 对齐后的骑士 + 对齐后的偏移，
+   * 只有偏移（前瞻、上抬）做缓动，骑士在屏幕上只在偏移变的时候朝一个方向挪，不再来回跳。
+   */
+  camera(realDt: number, kx: number, ky: number, heading: number, gear: number, lift = 0): void {
     const cam = this.scene.cameras.main;
+    const s = PIXEL.scale;
     const ahead = FEEL.speed.lookAheadPerGear * gear;
-    const tx = kx + Math.cos(heading) * ahead;
-    const ty = ky + Math.sin(heading) * ahead;
     const k = 1 - Math.exp(-realDt * 7);
-    this.camX += (tx - this.camX) * k;
-    this.camY += (ty - this.camY) * k;
+    this.offX += (Math.cos(heading) * ahead - this.offX) * k;
+    this.offY += (Math.sin(heading) * ahead - lift - this.offY) * k;
     const o = this.shake.update(realDt);
     const pc = this.punchCam.step();
     const m = settings().shake;
-    const s = PIXEL.scale;
-    // 镜头对齐到美术像素格：跟随和 trauma 震屏先取整，推镜再按整格加上去（不能先加再取整，那样 1 格的推镜会被跟随的小数吃掉）
+    const g = (v: number) => Math.round(v / s) * s;
+    // 骑士按 snap 对齐（和 GameScene 里画骑士用的同一个），偏移、震屏、推镜各自整格
     cam.setScroll(
-      Math.round((this.camX + o.x * m - cam.width / 2) / s) * s + Math.round(pc.x * m) * s,
-      Math.round((this.camY + o.y * m - cam.height / 2) / s) * s + Math.round(pc.y * m) * s,
+      g(kx) + g(this.offX) + g(o.x * m) + Math.round(pc.x * m) * s - cam.width / 2,
+      g(ky) + g(this.offY) + g(o.y * m) + Math.round(pc.y * m) * s - cam.height / 2,
     );
     cam.setRotation(o.angle * m);
     const wantZoom = 1 - FEEL.speed.zoomPerGear * (gear - 1);

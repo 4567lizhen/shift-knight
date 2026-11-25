@@ -18,7 +18,13 @@ export const KNIGHT_DIRS = {
    * 滑行素材只有 1 帧时，由代码做起伏：上下各 artPx 个美术像素，每秒 hz 次（假设）。
    * 有多帧循环时（2026-11-23 起是 9 帧，身体自带起伏）自动不做，免得两层起伏叠在一起。
    */
-  glideBob: { prefix: 'knight_px_glide_', artPx: 1, hz: 1.6 },
+  glideBob: { prefix: 'knight_px_glide_', artPx: 1, hz: 1.2 },
+  /**
+   * 滑行时不播 9 帧动画，每个朝向固定用第 frame 帧（2026-11-25 Jacky：「角色是疯狂的抽搐的，我没有看到角色一帧是稳定的……绝对不能接受」）。
+   * 量过：那 9 帧是 PixelLab 每帧重画的「迈步跑」，相邻两帧有 19%–66% 的像素在变、重心前后晃 3 个像素，一秒 12 帧看着就是在抽。
+   * 骑士本来就是踩着滑轮滑行，身体稳住，速度靠脚跟火焰和地面滚动表现，再加上面那个很慢的 1 像素起伏。
+   */
+  glideStill: { enabled: true, frame: 0 },
 } as const;
 
 /**

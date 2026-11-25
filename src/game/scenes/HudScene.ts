@@ -1,3 +1,5 @@
+import { PIXEL } from '../../data/pixel';
+const PIXEL_SCALE = PIXEL.scale;
 import { RUN, newRun } from '../runState';
 import Phaser from 'phaser';
 import { COLORS } from '../../data/placeholders';
@@ -187,28 +189,31 @@ export class HudScene extends Phaser.Scene {
     this.cardsAt = this.time.now;
     const { width, height } = this.scale;
     const dim = this.add.rectangle(0, 0, width, height, 0x000000, 0.55).setOrigin(0);
-    const title = new PxText(this, width / 2, 150, choices[0]?.route === 'mod' ? 'MECH MOD - PICK ONE' : 'LEVEL UP - PICK ONE', { size: 2, color: COLORS.energy, origin: [0.5, 0.5], shadow: true }).obj;
+    // 机械改造卡更高：上面一个大图标，名字和说明往下排，说明比普通卡长
+    const mod = choices[0]?.route === 'mod';
+    const title = new PxText(this, width / 2, mod ? 90 : 150, choices[0]?.route === 'mod' ? 'MECH MOD - PICK ONE' : 'LEVEL UP - PICK ONE', { size: 2, color: COLORS.energy, origin: [0.5, 0.5], shadow: true }).obj;
     const holder = this.add.container(0, 0, [dim, title]);
     this.cards.push(holder);
-    const cw = 300;
-    const ch = 300;
+    const cw = mod ? 330 : 300;
+    const ch = mod ? 440 : 300;
     const gap = 36;
     const x0 = width / 2 - (choices.length * cw + (choices.length - 1) * gap) / 2;
     choices.forEach((c, i) => {
       const x = x0 + i * (cw + gap);
-      const y = 210;
+      const y = mod ? 140 : 210;
       // 边框用一块大一圈的实心底板（描边的转角会落在半个美术像素上）
       const border = this.add.rectangle(-2, -2, cw + 4, ch + 4, COLORS.outline).setOrigin(0);
       const bg = this.add.rectangle(0, 0, cw, ch, 0x241f2a).setOrigin(0);
       const band = this.add.rectangle(0, 0, cw, 40, ROUTE_COLOR[c.route]).setOrigin(0);
       const route = new PxText(this, 14, 20, `${ROUTE_LABEL[c.route]}${c.route === 'base' ? '' : `  LV ${c.nextLevel}`}`, { color: 0x1a1420, origin: [0, 0.5] }).obj;
-      const name = new PxText(this, cw / 2, 100, c.title, { size: 2, color: 0xffffff, origin: [0.5, 0.5], maxWidth: cw - 30, align: 1 }).obj;
-      const desc = new PxText(this, cw / 2, 190, c.desc, { color: 0xe8e2d6, origin: [0.5, 0.5], maxWidth: cw - 40, align: 1 }).obj;
+      const icon = `ui_mod_${c.id}_${c.nextLevel}`;
+      const hasIcon = mod && this.textures.exists(icon);
+      const name = new PxText(this, cw / 2, hasIcon ? 200 : 100, c.title, { size: 2, color: 0xffffff, origin: [0.5, 0.5], maxWidth: cw - 30, align: 1 }).obj;
+      const desc = new PxText(this, cw / 2, hasIcon ? 250 : 190, c.desc, { color: 0xe8e2d6, origin: [0.5, hasIcon ? 0 : 0.5], maxWidth: hasIcon ? (cw - 40) * 2.2 : cw - 40, align: 1 }).obj;
       const key = new PxText(this, cw / 2, ch - 30, `[${i + 1}]`, { color: 0x9aa3ae, origin: [0.5, 0.5] }).obj;
       const parts: Phaser.GameObjects.GameObject[] = [border, bg, band, route, name, desc, key];
       // 机械改造的卡面图标（美术到了就有）
-      const icon = `ui_mod_${c.id}_${c.nextLevel}`;
-      if (c.route === 'mod' && this.textures.exists(icon)) parts.push(this.add.image(cw / 2, 140, icon).setScale(4));
+      if (hasIcon) parts.push(this.add.image(cw / 2, 112, icon).setScale(PIXEL_SCALE * 2));
       const card = this.add.container(x, y, parts);
       card.setSize(cw, ch);
       bg.setInteractive({ useHandCursor: true })

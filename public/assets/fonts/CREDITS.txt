@@ -1,0 +1,11 @@
+Fonts used in Shift Knight
+
+Alagard — by Hewett Tsoi
+  Source: https://www.dafont.com/alagard.font
+  Terms (author's note on the page, checked 2026-11-25): free; "Give credit if used. That's it."
+  Used for: titles, menu items, card names.
+
+m5x7 — by Daniel Linssen
+  Source: https://managore.itch.io/m5x7
+  Terms (itch page, checked 2026-11-25): "free to use but attribution appreciated".
+  Used for: small text (timer, numbers, settings).

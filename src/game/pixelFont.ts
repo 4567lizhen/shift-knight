@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { PIXEL } from '../data/pixel';
+import { FONTS, FONT_AUTO, type TtfKind } from '../data/fonts';
 
 /**
  * 像素字体（完美像素，2026-11-24）：自己画的 5×7 点阵大写字体，开局时生成贴图，注册成 Phaser 的位图字体。
@@ -123,6 +124,126 @@ export function ensurePixelFont(scene: Phaser.Scene): void {
   scene.cache.bitmapFont.add(PX_FONT, data);
 }
 
+// ———————————————————————————— 第三方像素字体（data/fonts.ts）————————————————————————————
+
+/** 第三方字体用的字符：可打印 ASCII（字体里有的就这些，别的字先换成 ASCII，见 ttfText） */
+const TTF_CHARS = Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i)).join('');
+/** 每种字体量出来的大写字母高度（点数），给老字号换算用 */
+const TTF_CAP: Partial<Record<TtfKind, number>> = {};
+let ttfLoad: Promise<void> | null = null;
+
+/** 读进两个 TTF（开局时调一次，等它读完再进菜单）。读不到就算了，PxText 会退回 5×7 字 */
+export function loadTtfFonts(): Promise<void> {
+  if (ttfLoad) return ttfLoad;
+  ttfLoad = Promise.all(
+    (Object.keys(FONTS) as TtfKind[]).map(async (k) => {
+      const f = FONTS[k];
+      try {
+        const face = new FontFace(f.family, `url(${f.url})`);
+        await face.load();
+        document.fonts.add(face);
+      } catch (e) {
+        console.warn(`[font] 读不到 ${f.family}：`, e);
+      }
+    }),
+  ).then(() => undefined);
+  return ttfLoad;
+}
+
+/**
+ * 把一种第三方字体按原生字号画成位图字并注册（只做一次）：每个字画在自己的格子里，透明度二值化（≥ 50% 才算一个点），
+ * 所有字共用一条顶线，裁掉上下的空白。返回 false = 字体没读到。
+ */
+export function ensureTtfFont(scene: Phaser.Scene, kind: TtfKind): boolean {
+  const f = FONTS[kind];
+  if (scene.cache.bitmapFont.exists(f.key)) return true;
+  // 必须是我们自己读进来、已经读完的那个字体（document.fonts.check 对没注册过的字体名也回 true，会拿系统字体顶替，2026-11-25 踩过）
+  if (![...document.fonts].some((ff) => ff.family.replace(/"/g, '') === f.family && ff.status === 'loaded')) return false;
+  const probe = document.createElement('canvas').getContext('2d')!;
+  probe.font = `${f.px}px "${f.family}"`;
+  const adv = [...TTF_CHARS].map((ch) => Math.max(1, Math.round(probe.measureText(ch).width)));
+  const cellW = Math.max(...adv) + 4;
+  const cellH = Math.ceil(f.px * 1.6);
+  const per = 16;
+  const rows = Math.ceil(TTF_CHARS.length / per);
+  const W = per * cellW;
+  const H = rows * cellH;
+  const base = Math.round(f.px * 1.1);
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext('2d', { willReadFrequently: true })!;
+  ctx.font = `${f.px}px "${f.family}"`;
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = '#ffffff';
+  [...TTF_CHARS].forEach((ch, i) => ctx.fillText(ch, (i % per) * cellW + 1, Math.floor(i / per) * cellH + base));
+  const img = ctx.getImageData(0, 0, W, H);
+  // 二值化，同时量出所有字的最高点和最低点（相对格子）
+  let top = cellH;
+  let bottom = -1;
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = (y * W + x) * 4;
+      const on = img.data[i + 3] >= 128;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
+      img.data[i + 3] = on ? 255 : 0;
+      if (on) {
+        const ly = y % cellH;
+        if (ly < top) top = ly;
+        if (ly > bottom) bottom = ly;
+      }
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  if (bottom < top) return false;
+  // 大写字母高度：量 H 这个字
+  const hi = TTF_CHARS.indexOf('H');
+  let capTop = cellH;
+  let capBottom = -1;
+  for (let y = 0; y < cellH; y++) {
+    for (let x = 0; x < cellW; x++) {
+      const gx = (hi % per) * cellW + x;
+      const gy = Math.floor(hi / per) * cellH + y;
+      if (img.data[(gy * W + gx) * 4 + 3]) {
+        capTop = Math.min(capTop, y);
+        capBottom = Math.max(capBottom, y);
+      }
+    }
+  }
+  TTF_CAP[kind] = Math.max(1, capBottom - capTop + 1);
+  const tex = scene.textures.exists(f.key) ? null : scene.textures.addCanvas(f.key, c);
+  tex?.setFilter(Phaser.Textures.FilterMode.NEAREST);
+  const glyphH = bottom - top + 1;
+  const chars: Record<number, unknown> = {};
+  [...TTF_CHARS].forEach((ch, i) => {
+    const x = (i % per) * cellW + 1;
+    const y = Math.floor(i / per) * cellH + top;
+    const w = adv[i];
+    chars[ch.charCodeAt(0)] = {
+      x, y, width: w, height: glyphH, centerX: Math.floor(w / 2), centerY: Math.floor(glyphH / 2),
+      xOffset: 0, yOffset: 0, xAdvance: w, data: {}, kerning: {},
+      u0: x / W, v0: y / H, u1: (x + w) / W, v1: (y + glyphH) / H,
+    };
+  });
+  scene.cache.bitmapFont.add(f.key, {
+    data: { retroFont: true, font: f.key, size: f.px, lineHeight: glyphH + f.lineGap, chars },
+    texture: f.key,
+    frame: null,
+  });
+  return true;
+}
+
+/** 第三方字体里没有的字换成 ASCII */
+function ttfText(text: string): string {
+  return text
+    .replace(/[‘’]/g, "'")
+    .replace(/[“”]/g, '"')
+    .replace(/[—–·]/g, '-')
+    .replace(/×/g, 'x')
+    .replace(/…/g, '...')
+    .replace(/[^\n\x20-\x7e]/g, ' ');
+}
+
 export interface PxOpts {
   /** 字的 1 个点 = 几个美术像素（1 = 正文，2 = 小标题，4 以上 = 大标题） */
   size?: number;
@@ -135,6 +256,11 @@ export interface PxOpts {
   align?: 0 | 1 | 2;
   /** 右下 1 个点的黑影，压在亮处也看得清 */
   shadow?: boolean;
+  /**
+   * 字体：title（Alagard）/ body（m5x7）/ px（自己画的 5×7）。不给就按字号自动选：size ≥ 2 用 title，其余用 body。
+   * 第三方字体没读到时一律退回 px。
+   */
+  font?: TtfKind | 'px';
 }
 
 /**
@@ -148,13 +274,26 @@ export class PxText {
   private readonly ox: number;
   private readonly oy: number;
 
+  /** 用的是自己画的 5×7（要转大写）还是第三方字体 */
+  private readonly px: boolean;
+
   constructor(scene: Phaser.Scene, x: number, y: number, text: string, o: PxOpts = {}) {
     ensurePixelFont(scene);
-    const k = PIXEL.scale * (o.size ?? 1);
+    const size = o.size ?? 1;
+    const kind: TtfKind | 'px' = o.font ?? (size >= FONT_AUTO.autoTitleFrom ? 'title' : 'body');
+    let key = PX_FONT;
+    let k = PIXEL.scale * size;
+    if (kind !== 'px' && ensureTtfFont(scene, kind)) {
+      key = FONTS[kind].key;
+      // 按大写字母高度换算，和原来 5×7 字的 size 看起来一样大（至少 1 倍）
+      const cap = TTF_CAP[kind] ?? FONT_AUTO.oldCap;
+      k = PIXEL.scale * Math.max(1, Math.round((FONT_AUTO.oldCap * size) / cap));
+    }
+    this.px = key === PX_FONT;
     this.ax = x;
     this.ay = y;
     [this.ox, this.oy] = o.origin ?? [0, 0];
-    this.obj = scene.add.bitmapText(0, 0, PX_FONT, '').setOrigin(0, 0).setScale(k);
+    this.obj = scene.add.bitmapText(0, 0, key, '').setOrigin(0, 0).setScale(k);
     if (o.color !== undefined) this.obj.setTint(o.color);
     if (o.maxWidth) this.obj.setMaxWidth(o.maxWidth / k);
     if (o.align !== undefined) this.obj.align = o.align;
@@ -163,7 +302,7 @@ export class PxText {
   }
 
   set(text: string): this {
-    const t = pxs(text);
+    const t = this.px ? pxs(text) : ttfText(text);
     if (this.obj.text !== t) {
       this.obj.setText(t);
       this.place();

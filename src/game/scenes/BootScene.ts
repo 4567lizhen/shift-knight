@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { finalizeAssets, preloadManifests, queueAssets } from '../assets';
-import { PxText } from '../pixelFont';
+import { PxText, loadTtfFonts } from '../pixelFont';
 
 /** 先读 manifest，再按 manifest 加载素材，缺的画占位，然后开局。 */
 export class BootScene extends Phaser.Scene {
@@ -19,13 +19,8 @@ export class BootScene extends Phaser.Scene {
 
   create(): void {
     const n = queueAssets(this);
-    const go = () => {
-      finalizeAssets(this);
-      // 带调试参数时跳过主菜单直接开局
-      const p = new URLSearchParams(window.location.search);
-      const debug = ['t', 'stress', 'god', 'gear5', 'seed', 'play'].some((k) => p.has(k));
-      this.scene.start(debug ? 'game' : 'menu');
-    };
+    const fonts = loadTtfFonts();
+    const go = () => fonts.then(() => this.goNext());
     if (n === 0) {
       go();
       return;
@@ -33,5 +28,13 @@ export class BootScene extends Phaser.Scene {
     this.load.once('complete', go);
     this.load.on('loaderror', (file: Phaser.Loader.File) => console.warn(`[assets] 加载失败：${file.key} ${file.url}`));
     this.load.start();
+  }
+
+  /** 素材和字体都读完：带调试参数时跳过主菜单直接开局 */
+  private goNext(): void {
+    finalizeAssets(this);
+    const p = new URLSearchParams(window.location.search);
+    const debug = ['t', 'stress', 'god', 'gear5', 'seed', 'play'].some((k) => p.has(k));
+    this.scene.start(debug ? 'game' : 'menu');
   }
 }

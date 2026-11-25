@@ -19,7 +19,7 @@ GitHub Game Off 2026 参赛作品（主题 SHIFT，**截止 2026-12-01 13:37 PST
 ## 三个会话，各管各的目录
 | 会话 | 只写这些地方 |
 |---|---|
-| 主线（设计 + 代码 + 整合） | `src/`、`tests/`、`index.html`、`package.json`、`tools/` 根目录的脚本、`docs/`、`CLAUDE.md`、git 提交 |
+| 主线（设计 + 代码 + 整合） | `src/`、`tests/`、`index.html`、`package.json`、`tools/` 根目录的脚本、`docs/`、`public/assets/fonts/`、`CLAUDE.md`、git 提交 |
 | 美术 | `tools/art/`、`public/assets/art/`、`public/assets/manifest.art.json`、`raw/art/`、`review/美术样张/`、`docs/记录/美术.md` |
 | 音频 | `tools/audio/`、`public/assets/audio/`、`public/assets/manifest.audio.json`、`raw/audio/`、`review/音频样张/`、`docs/记录/音频.md` |
 

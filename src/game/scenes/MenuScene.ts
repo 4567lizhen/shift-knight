@@ -10,6 +10,7 @@ import { AudioBus } from '../audioBus';
 import { applyAudioSettings } from '../audioSettings';
 import { settings } from '../settings';
 import { SettingsPanel } from '../settingsPanel';
+import { displayScale } from '../assets';
 
 type Mode = 'menu' | 'settings' | 'howto' | 'quit';
 
@@ -59,8 +60,10 @@ export class MenuScene extends Phaser.Scene {
       this.bus.destroy();
     });
 
-    this.drawBackground();
-    new PxText(this, width / 2, MENU.title.y, 'SHIFT KNIGHT', { size: MENU.title.size, color: UI.accent, origin: [0.5, 0.5], shadow: true });
+    const art = this.textures.exists(MENU.bg.id);
+    if (art) this.add.image(0, 0, MENU.bg.id).setOrigin(0).setScale(displayScale(this, MENU.bg.id));
+    else this.drawBackground();
+    if (!art || !MENU.bg.hasTitle) new PxText(this, width / 2, MENU.title.y, 'SHIFT KNIGHT', { size: MENU.title.size, color: UI.accent, origin: [0.5, 0.5], shadow: true });
 
     MENU.items.forEach((it, i) => {
       const t = new PxText(this, MENU.x, MENU.y + i * MENU.gap, it.label, { size: MENU.size, color: MENU.color, origin: [0, 0.5], shadow: true });
@@ -228,7 +231,8 @@ export class MenuScene extends Phaser.Scene {
     const show = this.mode === 'menu';
     this.items.forEach((t, i) => {
       t.color(i === this.cursor ? UI.accent : MENU.color);
-      t.obj.setVisible(this.mode !== 'quit');
+      // 设置面板和退出黑屏时藏起按钮（面板摆在中间会压住半个按钮）
+      t.obj.setVisible(this.mode !== 'quit' && this.mode !== 'settings');
     });
     const g = this.marker;
     g.clear();

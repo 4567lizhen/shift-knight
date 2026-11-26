@@ -4,7 +4,7 @@ import { FEEL } from '../data/feel';
 import { PIXEL } from '../data/pixel';
 import { ART } from './assets';
 import { PxText } from './pixelFont';
-import { PixelFire, fireTone } from '../rules/pixelFire';
+import { fireTone } from '../rules/pixelFire';
 import { NoiseFire } from '../rules/noiseFire';
 import { FireSmoke } from './fireSmoke';
 import { CogTicker } from '../rules/gauge';
@@ -45,7 +45,7 @@ export class ComboMeter {
   private readonly gFire: Phaser.GameObjects.Graphics;
   /** 舷窗里的炉火、炉顶口的烟（画在框和档位叠加图上面、数字下面） */
   private readonly gInner: Phaser.GameObjects.Graphics;
-  private readonly inner: PixelFire;
+  private readonly inner: NoiseFire;
   private innerAcc = 0;
   private flare = 0;
   private smoke: { x: number; y: number; vx: number; t: number; life: number; r: number }[] = [];
@@ -92,7 +92,7 @@ export class ComboMeter {
     }
     // 叠放顺序：炉顶的火 → 框 → 档位叠加 → 舷窗里的炉火 → 数字
     this.gInner = scene.add.graphics();
-    this.inner = new PixelFire(C.furnace.r * 2, C.furnace.r * 2, 57);
+    this.inner = new NoiseFire(C.furnace.r * 2, C.furnace.r * 2, 57);
     this.gFire.setDepth(0);
     this.frameImg?.setDepth(1);
     this.tierImg?.setDepth(2);
@@ -323,7 +323,7 @@ export class ComboMeter {
   private snuff(): void {
     const F = UI.combo.furnace;
     this.flare = 0;
-    this.inner.step(0, 0, 0.5, 0);
+    this.inner.clear();
     for (let i = 0; i < F.smoke.puffs; i++) {
       this.smoke.push({ x: this.ventX + (this.rand() - 0.5) * 6, y: this.ventY - this.rand() * 4, vx: (this.rand() - 0.3) * 10, t: -i * 0.06, life: F.smoke.life[0] + this.rand() * (F.smoke.life[1] - F.smoke.life[0]), r: 3 + Math.floor(this.rand() * 2) });
     }

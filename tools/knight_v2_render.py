@@ -178,6 +178,17 @@ def mesh_points(meshes):
     return pts
 
 
+def head_flags(meshes):
+    """每个顶点是不是头上的（权重最大的骨头是 Head / HeadTop_End）；顺序和 mesh_points 一致"""
+    flags = []
+    for o in meshes:
+        gname = {g.index: g.name for g in o.vertex_groups}
+        for v in o.data.vertices:
+            best = max(v.groups, key=lambda g: g.weight, default=None)
+            flags.append(best is not None and gname[best.group].startswith('mixamorig:Head'))
+    return flags
+
+
 def place_camera(cam, fwd, ortho, res, feet_row):
     """脚底（世界原点）落在 feet_row 行的下沿、画面水平正中"""
     cam.data.ortho_scale = ortho
@@ -203,6 +214,8 @@ def main():
     ap.add_argument('--poses', action='store_true')
     ap.add_argument('--ss', type=int, default=4, help='超采样倍数：每个美术像素渲染成 ss×ss 个小格')
     ap.add_argument('--head', type=float, default=1.0, help='头（连头发、面具）放大倍数；整个人的高度仍按 TARGET_H 缩')
+    ap.add_argument('--flat', action='store_true', help='不打光，直接输出贴图颜色（配 UV 块编号贴图用：看画面上每格是哪一块）')
+    ap.add_argument('--tex', help='换一张底色贴图（同一套 UV，比如分区重配色后的）；不给就用模型自带的')
     a = ap.parse_args(argv)
     out = Path(a.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -225,9 +238,11 @@ def main():
     for o in meshes:
         for slot in o.material_slots:
             img = find_base_image(slot.material)
+            if a.tex:
+                img = bpy.data.images.load(str(Path(a.tex).resolve()), check_existing=True)
             key = img.name if img else '_none'
             if key not in toon:
-                toon[key] = toon_mat(img)
+                toon[key] = toon_mat(img, shade=1.0) if a.flat else toon_mat(img)
             slot.material = toon[key]
     toon_slots = {o.name: [s.material for s in o.material_slots] for o in meshes}
 
@@ -246,7 +261,11 @@ def main():
     span = max(p.y for p in cs) - min(p.y for p in cs)
     ortho = span * FRAME / TARGET_H
     meta = {'frame': FRAME, 'target_h': TARGET_H, 'feet_row': FEET_ROW, 'ortho': ortho, 'elev': ELEV}
-    print('ORTHO', ortho)
+    hp = [p for p, f in zip(cs, head_flags(meshes)) if f]
+    to_px = FRAME / ortho
+    meta['head_px'] = [round((max(p.y for p in hp) - min(p.y for p in hp)) * to_px, 1),
+                       round((max(p.x for p in hp) - min(p.x for p in hp)) * to_px, 1)]   # 朝南站姿：头（连头发）高、宽，单位美术像素
+    print('ORTHO', ortho, 'HEAD_PX', meta['head_px'], 'OF', TARGET_H)
 
     place_camera(cam, fwd, ortho, FRAME * a.ss, FEET_ROW * a.ss)
     sc.render.resolution_x = sc.render.resolution_y = FRAME * a.ss

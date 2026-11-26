@@ -31,13 +31,18 @@ interface Item extends RasterFxSpec {
   t: number;
   frame: number;
   byTone: PixelRun[][];
+  /** 这一帧亮着的那些格子的中心、离中心最远多远（美术像素，相对 x、y）、亮格子有多少（给灯用） */
+  cx: number;
+  cy: number;
+  ext: number;
+  lit: number;
 }
 
 export class RasterFx {
   private items: Item[] = [];
 
   add(spec: RasterFxSpec): void {
-    this.items.push({ ...spec, t: 0, frame: -1, byTone: [] });
+    this.items.push({ ...spec, t: 0, frame: -1, byTone: [], cx: 0, cy: 0, ext: 0, lit: 0 });
   }
 
   get count(): number {
@@ -60,7 +65,25 @@ export class RasterFx {
       if (f !== it.frame) {
         it.frame = f;
         it.byTone = it.tones.map(() => []);
-        for (const r of it.build(f)) it.byTone[Math.min(it.tones.length - 1, r.tone)]?.push(r);
+        let sx = 0;
+        let sy = 0;
+        let n = 0;
+        const runs = it.build(f);
+        for (const r of runs) {
+          it.byTone[Math.min(it.tones.length - 1, r.tone)]?.push(r);
+          // 只算亮的几档（暗红、焦黑那几档不发光）
+          if (r.tone <= 2) {
+            sx += (r.x + r.len / 2) * r.len;
+            sy += r.y * r.len;
+            n += r.len;
+          }
+        }
+        it.lit = n;
+        it.cx = n > 0 ? sx / n : 0;
+        it.cy = n > 0 ? sy / n : 0;
+        let ext = 0;
+        for (const r of runs) if (r.tone <= 2) ext = Math.max(ext, Math.hypot(r.x - it.cx, r.y - it.cy), Math.hypot(r.x + r.len - it.cx, r.y - it.cy));
+        it.ext = ext;
       }
     }
   }
@@ -79,6 +102,22 @@ export class RasterFx {
         g.fillStyle(it.tones[t], 1);
         for (const r of list) g.fillRect(ox + r.x * S, oy + r.y * S, r.len * S, S);
       }
+    }
+  }
+
+  /**
+   * 发光特效的灯（光照上面那层的：刀光、升档火、爆炸、余烬……）：光心在这一帧亮格子的中心，半径跟着特效大小，
+   * 亮度跟着亮格子多少、播到第几帧往下落。add 和 Lighting.add 一样（世界坐标、半径屏幕像素）
+   */
+  lights(add: (x: number, y: number, r: number, color: number, a: number) => void, spec: { radiusMul: number; minRadius: number; intensity: number; fullAt: number }): void {
+    const S = PIXEL.scale;
+    for (const it of this.items) {
+      if (it.layer !== 'fx' || it.frame < 0 || it.lit === 0) continue;
+      const fade = 1 - it.frame / Math.max(1, it.holds.length);
+      const a = spec.intensity * fade * Math.min(1, it.lit / spec.fullAt);
+      if (a <= 0.02) continue;
+      const color = it.tones[Math.min(it.tones.length - 1, 2)];
+      add(it.x + it.cx * S, it.y + it.cy * S, Math.max(spec.minRadius, it.ext * S * spec.radiusMul), color, a);
     }
   }
 

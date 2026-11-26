@@ -2,9 +2,13 @@ import Phaser from 'phaser';
 import { DEPTH, LIGHTING, PIXEL } from '../data/pixel';
 import { WORLD } from '../data/balance';
 import { even } from './pixelLayer';
+import { lightFalloff, quantizeLight } from '../rules/lightBands';
 
 /** 网址带 ?oldlight：用 2026-11-24 改版前的单层光照，只给前后对比用 */
 export const OLD_LIGHT = typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('oldlight');
+/** 网址带 ?smoothlight：用 2026-11-26 改像素台阶光之前的平滑光圈，只给前后对比用 */
+export const SMOOTH_LIGHT = typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('smoothlight');
+
 
 interface Light { x: number; y: number; r: number; color: number; a: number }
 
@@ -92,12 +96,48 @@ export class Lighting {
     rt.beginDraw();
     this.fill.setTint(base);
     rt.batchDraw(this.fill, 0, 0);
-    for (const l of lights) {
-      this.lamp.setScale((l.r * 2) / s / Lighting.TEX_SIZE).setTint(colorOf(l.color)).setAlpha(l.a * gain);
-      rt.batchDraw(this.lamp, (l.x - cam.scrollX) / s, (l.y - cam.scrollY) / s);
+    if (SMOOTH_LIGHT) {
+      this.lamp.setTexture(Lighting.TEX);
+      for (const l of lights) {
+        this.lamp.setScale((l.r * 2) / s / Lighting.TEX_SIZE).setTint(colorOf(l.color)).setAlpha(l.a * gain);
+        rt.batchDraw(this.lamp, (l.x - cam.scrollX) / s, (l.y - cam.scrollY) / s);
+      }
+    } else {
+      // 像素台阶光：一盏灯一张按美术像素画好的图（1:1 不缩放），中心落在格子上。同样大的灯排在一起画，少换几次图
+      this.lamp.setScale(1);
+      const P = LIGHTING.pixel;
+      const order = lights.map((l) => ({ l, R: Math.max(2, Math.round(l.r / s / P.stepArt) * P.stepArt) })).sort((a, b) => a.R - b.R);
+      for (const { l, R } of order) {
+        this.lamp.setTexture(this.pixelLamp(R)).setTint(colorOf(l.color)).setAlpha(l.a * gain);
+        rt.batchDraw(this.lamp, Math.round((l.x - cam.scrollX) / s), Math.round((l.y - cam.scrollY) / s));
+      }
     }
     if (clip && this.drawClip()) rt.batchDraw(this.clip, 0, 0);
     rt.endDraw(false);
+  }
+
+  /** 半径 R 个美术像素的台阶光图（白色，透明度 = 亮度），第一次用到时画 */
+  private pixelLamp(R: number): string {
+    const key = `light_px_${R}`;
+    if (this.scene.textures.exists(key)) return key;
+    const n = R * 2;
+    const tex = this.scene.textures.createCanvas(key, n, n);
+    if (!tex) return Lighting.TEX;
+    const ctx = tex.getContext();
+    const img = ctx.createImageData(n, n);
+    const P = LIGHTING.pixel;
+    for (let y = 0; y < n; y++) {
+      for (let x = 0; x < n; x++) {
+        const a = quantizeLight(lightFalloff(Math.hypot(x + 0.5 - R, y + 0.5 - R) / R), P.bands, P.dither, x, y);
+        const i = (y * n + x) * 4;
+        img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
+        img.data[i + 3] = Math.round(a * 255);
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    tex.refresh();
+    tex.setFilter(Phaser.Textures.FilterMode.NEAREST);
+    return key;
   }
 
   /** 场地圆以外涂黑（只在镜头靠近边缘时画）。返回这一帧要不要画 */

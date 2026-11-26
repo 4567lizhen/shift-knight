@@ -470,6 +470,30 @@ export const LIGHTING = {
   rim: { everyDeg: 9, inset: 40, radius: 280, intensity: 0.32, color: 0x8a9ab4 },
   /** 离镜头中心超过这么远的光源不画 */
   cullDistance: 1100,
+  /**
+   * 像素台阶光（2026-11-26 Jacky：全局实时光影「类似 Core Keeper……用像素的亮度来表示」；分三步做的第一步）。
+   * 每盏灯不再是平滑渐变的圆，而是 bands 档亮度一圈圈往外落，档与档之间按 4×4 有序抖点过渡（dither：0 = 硬台阶，1 = 整段抖点），
+   * 按美术像素画（一盏灯一张图、1 格 = 1 个美术像素）。灯的半径按 stepArt 个美术像素取整，同样大的灯共用一张图。
+   * 几盏灯叠起来还是台阶。网址带 ?smoothlight 换回平滑光圈对比。数都是假设
+   */
+  pixel: { bands: 5, dither: 0.7, stepArt: 4 },
+  /**
+   * 粒子发光（第一步的另一半）：火星、齿轮火花、腐蚀液绿烟每颗是一盏小灯，越到寿命末尾越暗；刀光、零档曳光也照亮周围。
+   * 每帧最多 max 盏粒子灯（最亮的优先）。radius 屏幕像素；intensity 刚冒出来时的亮度。数都是假设
+   */
+  particles: {
+    max: 90,
+    spark: { radius: 40, intensity: 0.55 },
+    gear: { radius: 34, intensity: 0.45 },
+    fizz: { radius: 46, intensity: 0.3 },
+    /** 刀光：光心在刀光弧的 along 处，半径 = 刀光半径 × radiusMul */
+    slash: { along: 0.6, radiusMul: 1.1, intensity: 0.7 },
+    /**
+     * 按像素算的发光特效（rasterFx 光照上面那层：刀光、升档火、爆炸、余烬、零档光束）：光心在亮格子的中心，
+     * 半径 = 特效伸多远 × radiusMul（至少 minRadius），亮格子到 fullAt 个才算满亮，播到最后一帧落到 0
+     */
+    raster: { radiusMul: 1.3, minRadius: 36, intensity: 0.65, fullAt: 60 },
+  },
 } as const;
 
 /** 怪的发光件（毒绿眼睛、管线）：<怪的图编号>_glow，和本体同帧同锚点，画在光照图上面，黑暗里也看得见 */

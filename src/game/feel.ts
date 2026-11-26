@@ -433,6 +433,26 @@ export class FeelDirector {
     this.sparks.explode(k, x, y);
   }
 
+  /**
+   * 发光粒子的灯（LIGHTING.particles）：火星、齿轮火花、腐蚀液绿烟每颗一盏小灯，越到寿命末尾越暗，最亮的 max 颗优先。
+   * add 和 Lighting.add 一样（世界坐标、半径屏幕像素）
+   */
+  particleLights(add: (x: number, y: number, r: number, color: number, a: number) => void): void {
+    const P = LIGHTING.particles;
+    const list: { x: number; y: number; r: number; c: number; a: number }[] = [];
+    const take = (em: Phaser.GameObjects.Particles.ParticleEmitter, spec: { radius: number; intensity: number }, color?: number): void => {
+      em.forEachAlive((p) => {
+        const a = spec.intensity * (1 - p.lifeT);
+        if (a > 0.02) list.push({ x: p.x, y: p.y, r: spec.radius, c: color ?? p.tint, a });
+      }, this);
+    };
+    take(this.sparks, P.spark);
+    take(this.gearSparker, P.gear);
+    take(this.fizzer, P.fizz, COLORS.toxic);
+    if (list.length > P.max) list.sort((a, b) => b.a - a.a).length = P.max;
+    for (const l of list) add(l.x, l.y, l.r, l.c, l.a);
+  }
+
   /** 粒子图层：每帧在镜头定下来之后调用 */
   renderParticles(): void {
     for (const l of this.particleLayers) l.render();

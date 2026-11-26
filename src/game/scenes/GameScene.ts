@@ -4039,6 +4039,17 @@ export class GameScene extends Phaser.Scene {
       const O = LIGHTING.overheat;
       L.add(this.kx, this.ky, O.radius, COLORS.heat2, O.intensity * Math.max(0, this.overheatFlashT / O.sec));
     }
+    // 粒子和发光特效自己照亮周围（LIGHTING.particles，2026-11-26 像素光第一步）：火星、齿轮火花、绿烟、刀光、升档火、爆炸、余烬
+    const PL = LIGHTING.particles;
+    const addLight = (x: number, y: number, r: number, c: number, a: number): void => L.add(x, y, r, c, a);
+    this.feel.particleLights(addLight);
+    this.rasterFx.lights(addLight, PL.raster);
+    for (const f of this.fx) {
+      if (f.kind !== 'smear' || f.tone < 0) continue;
+      const tones = FEEL.slash.tones[Math.min(FEEL.slash.tones.length - 1, Math.max(0, f.tone))];
+      const k = Math.max(0, f.t / f.life);
+      L.add(f.x + Math.cos(f.dir) * f.r * PL.slash.along, f.y + Math.sin(f.dir) * f.r * PL.slash.along, f.r * PL.slash.radiusMul, tones[Math.min(tones.length - 1, 2)], PL.slash.intensity * k);
+    }
     L.render();
     // 雾按这一帧的光染色（改版后）
     this.atmosphere.colorize();

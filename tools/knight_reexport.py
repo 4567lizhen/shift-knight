@@ -1,6 +1,9 @@
 """骑士：从 PixelLab 原图重新导出，只挪位置、不改像素（2026-11-26 Jacky：3D 转像素不走了，回去修原来的图；先「重新导出」这一步）。
 
-    python tools/knight_reexport.py <输出文件夹> [--keep-legs]
+    python tools/knight_reexport.py <输出文件夹> [--keep-legs] [--cell 80]
+
+    --cell 80：画框用 80×80（默认 68）。PixelLab 原图是 80×80，放进 68 格时伸出去的剑尖、脚尖会被裁掉（倒地朝东一帧最多 40 格、挥刀 7 帧）。
+               80 格 = 68 格四边各多 6 格空白，人物像素一格不缩放、位置不变（脚底行 51 → 57，origin y 57/80）。
 
     --keep-legs：留着「擦腿上的残影」（peel_legs）。实测滑行这步是有用的：不擦的话脚边留一圈 AI 画的残影，坏帧 19% → 41%。
 
@@ -35,6 +38,10 @@ GEN5 = ['east', 'south-east', 'south', 'north-east', 'north']
 def main():
     out = Path(sys.argv[1]).resolve()
     out.mkdir(parents=True, exist_ok=True)
+    if '--cell' in sys.argv:
+        cell = int(sys.argv[sys.argv.index('--cell') + 1])
+        KM.FOOT += (cell - KM.CELL) // 2
+        KM.CELL = cell
     KM.ART = out                                    # 导出和「读已导出的第 0 帧」都走这个文件夹
     EX.upsert = lambda ents: None                   # 不写 manifest
     KS.paste_head_r = lambda dst, src, r=3: dst.copy()

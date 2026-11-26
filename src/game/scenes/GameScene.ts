@@ -129,6 +129,12 @@ interface Fx {
 const PARTIAL_POSES = new URLSearchParams(window.location.search).has('partialposes');
 /** 调试对比用（?dirs4）：骑士只用东、南、西、北四张朝向图，看四向和八向差多少。2026-11-25 Jacky 在考虑要不要改四向 */
 const DIRS4 = new URLSearchParams(window.location.search).has('dirs4');
+/** 两个颜色按 k（0–1）混合 */
+function mixColor(a: number, b: number, k: number): number {
+  const t = Math.max(0, Math.min(1, k));
+  const ch = (sh: number): number => Math.round(((a >> sh) & 0xff) + ((((b >> sh) & 0xff) - ((a >> sh) & 0xff)) * t));
+  return (ch(16) << 16) | (ch(8) << 8) | ch(0);
+}
 const TURN_IDLE: TurnSnapshot = { kind: 'none', side: 0, lead: 0, entered: false, t: 0, fromHeading: 0, exited: false, recover: 0, recoverSide: 0 };
 
 interface Hazard {
@@ -381,6 +387,10 @@ export class GameScene extends Phaser.Scene {
   private lighting: Lighting | null = null;
   /** 会动的影子（光影第二步）：跟着这一帧的灯投 */
   private castShadows: CastShadows | null = null;
+  /** 方向圈现在多大（屏幕像素，慢慢靠向普攻距离 / 射程）；爆炸那一下从多大收回来；表针在哪（给地上那盏小灯） */
+  private ringR = 0;
+  private ringBurst: { r: number; t: number } | null = null;
+  private needleAt: { x: number; y: number; k: number } | null = null;
   /** 现在用的是哪种鼠标（game = 藏起来，menu = 像素指针） */
   private cursorMode: 'game' | 'menu' | null = null;
   /** 会发光的场景道具（世界坐标） */
@@ -1312,6 +1322,7 @@ export class GameScene extends Phaser.Scene {
     this.overheatFlashT = LIGHTING.overheat.sec;
     const radius = OVERHEAT.radius * this.stats.blastRadiusMul * radiusMul;
     const dmg = OVERHEAT.damagePerGear * gear * this.stats.damageMul * damageMul;
+    this.ringBurstAt(radius);
     this.deathWave = { x: this.kx, y: this.ky, r: radius, power: radiusMul > 1 ? ENEMY_DEATH.missilePower : 1, ringDelay: FEEL.overheatFx.ring.delay };
     let kills = 0;
     const missile = radiusMul > 1;
@@ -2333,18 +2344,7 @@ export class GameScene extends Phaser.Scene {
       const v = this.cameras.main.worldView;
       g.fillStyle(0x07050a, MODS.slash.dim).fillRect(v.x, v.y, v.width, v.height);
     }
-    // 零档：蓄力、扫射时以骑士为圆心画出射程（一圈点，画在光照上面，暗处也看得见）
-    if (this.zeroCharging || (this.zeroFireT >= 0 && this.zeroFireT < MODS.zero.fireSec)) {
-      const Z = MODS.zero;
-      const R = zeroRange(Z.range * this.stats.rangeMul, Math.max(0, this.zeroFireT), Z.fireSec, this.stats.zeroLv, Z.maxRangeMul);
-      const firing = this.zeroFireT >= 0;
-      const n = Math.max(24, Math.round((R * Math.PI * 2) / (S * 6)));
-      g.fillStyle(firing ? 0xffb040 : 0x8a5a30, firing ? 0.95 : 0.7);
-      for (let i = 0; i < n; i++) {
-        const a = (i / n) * Math.PI * 2 + (firing ? this.elapsed * 0.6 : 0);
-        g.fillRect(snap(this.kx + Math.cos(a) * R), snap(this.ky + Math.sin(a) * R * 0.8), S, S);
-      }
-    }
+    // 零档蓄力、扫射时的射程：方向圈撑到射程来显示（drawSteerRing；原来这里画一圈点，2026-11-26 去掉，免得两圈叠着）
     // 子弹时间：画面压一层冷色
     if (this.bulletTime) {
       const v = this.cameras.main.worldView;
@@ -3997,51 +3997,104 @@ export class GameScene extends Phaser.Scene {
     setCursorMode(this, mode);
   }
 
+  /** 方向圈该有多大：零档蓄力 / 扫射时 = 射程，其余 = 这一档的普攻距离（0 档按 1 档算） */
+  private ringTarget(): number {
+    const Z = MODS.zero;
+    if (this.drive.gear === 0 && (this.zeroCharging || (this.zeroFireT >= 0 && this.zeroFireT < Z.fireSec))) {
+      return zeroRange(Z.range * this.stats.rangeMul, Math.max(0, this.zeroFireT), Z.fireSec, this.stats.zeroLv, Z.maxRangeMul);
+    }
+    return gearSpec(Math.max(1, this.drive.gear)).attack.radius * this.stats.rangeMul;
+  }
+
+  /** 爆炸那一下：圈撑到爆炸范围，再快速收回普攻距离（UI.steerRing.burstSec） */
+  private ringBurstAt(radius: number): void {
+    this.ringBurst = { r: radius, t: 0 };
+  }
+
   /**
-   * 方向圈（UI.steerRing，2026-11-26 Jacky 挑的样图 A）：骑士身边一圈细的黄铜表盘，圈上一根发光表针指着鼠标 / 按键的方向，
-   * 表针两边的刻度跟着亮。画在光照上面那层（落在美术像素格上）
+   * 方向圈（UI.steerRing，2026-11-26 Jacky 挑的样图 A）：骑士脚下一圈细的黄铜表盘，圈上一根发光表针指着鼠标 / 按键的方向。
+   * 圈的大小跟着普攻距离走（零档射击撑到射程、爆炸时一下撑开再收回）；表针附近那段圈发光，表针一呼一吸、往地上打一盏小灯。
+   * 画在光照上面那层（一格一格落在美术像素格上）
    */
   private drawSteerRing(g: Phaser.GameObjects.Graphics): void {
     const R = UI.steerRing;
+    this.needleAt = null;
     if (this.intro || this.dying || this.away || !this.controls.enabled) return;
     const s = PIXEL.scale;
+    const dt = this.realDt;
+    const target = this.ringTarget();
+    this.ringR = this.ringR <= 0 ? target : this.ringR + (target - this.ringR) * (1 - Math.exp(-R.ease * dt));
+    let rad = this.ringR;
+    if (this.ringBurst) {
+      this.ringBurst.t += dt;
+      const k = this.ringBurst.t / R.burstSec;
+      if (k >= 1) this.ringBurst = null;
+      else rad = this.ringBurst.r + (this.ringR - this.ringBurst.r) * (1 - (1 - k) ** 3);
+    }
     const cx = snap(this.kx);
     const cy = snap(this.ky + R.offsetY);
     const want = this.controls.targetAngle(this.kx, this.ky);
     const ang = want ?? this.heading;
-    g.lineStyle(s, R.ringColor, R.ringAlpha).strokeCircle(cx, cy, R.radius);
+    const Z = MODS.zero;
+    const zeroOn = this.drive.gear === 0 && (this.zeroCharging || (this.zeroFireT >= 0 && this.zeroFireT < Z.fireSec));
+    const baseA = zeroOn ? R.zeroAlpha : R.ringAlpha;
+    // 圈：一格一格画；离表针 glowDeg 度以内渐变成发光色、越近越亮，haloDeg 以内里外各多一圈淡光
+    const n = Math.max(48, Math.ceil((Math.PI * 2 * rad) / s));
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      const off = Math.abs(wrapAngle(a - ang)) / DEG;
+      const u = Math.cos(a);
+      const v = Math.sin(a);
+      const x = snap(cx + u * rad);
+      const y = snap(cy + v * rad);
+      if (off < R.glowDeg) {
+        const k = (1 - off / R.glowDeg) ** 1.5;
+        g.fillStyle(mixColor(R.ringColor, R.glowColor, k), baseA + (R.glowAlpha - baseA) * k).fillRect(x, y, s, s);
+        if (off < R.haloDeg) {
+          const h = R.haloAlpha * (1 - off / R.haloDeg);
+          g.fillStyle(R.glowColor, h);
+          g.fillRect(snap(cx + u * (rad - s)), snap(cy + v * (rad - s)), s, s);
+          g.fillRect(snap(cx + u * (rad + s)), snap(cy + v * (rad + s)), s, s);
+        }
+      } else {
+        g.fillStyle(R.ringColor, baseA).fillRect(x, y, s, s);
+      }
+    }
     for (let a = 0; a < 360; a += R.tickDeg) {
       const t = a * DEG;
       const off = Math.abs(wrapAngle(t - ang)) / DEG;
       const lit = off <= R.litDeg;
       const u = Math.cos(t);
       const v = Math.sin(t);
-      const r0 = R.radius - R.tickLen * s;
-      const r1 = R.radius + R.tickLen * s;
+      const r0 = rad - R.tickLen * s;
+      const r1 = rad + R.tickLen * s;
       g.lineStyle(s, lit ? R.litColor : R.ringColor, lit ? R.litAlpha * (1 - off / (R.litDeg * 1.5)) : R.tickAlpha);
       g.lineBetween(snap(cx + u * r0), snap(cy + v * r0), snap(cx + u * r1), snap(cy + v * r1));
     }
-    // 表针：根部在圈上，往外伸；外层黄铜、里面橙热芯、尖上最亮；根部一颗铆钉
+    // 表针：根部在圈上，往外伸；外层黄铜、里面橙热芯一呼一吸、尖上最亮；外面一圈光晕；根部一颗铆钉
+    const pulse = 0.5 + 0.5 * Math.sin(this.elapsed * Math.PI * 2 * R.pulseHz);
     const u = Math.cos(ang);
     const v = Math.sin(ang);
     const px = -v;
     const py = u;
     const L = R.needleLen * s;
     const W = (R.needleWidth * s) / 2;
-    const bx = cx + u * (R.radius - s);
-    const by = cy + v * (R.radius - s);
-    const tri = (len: number, w: number, back: number, color: number): void => {
-      g.fillStyle(color, 1).fillTriangle(
+    const bx = cx + u * (rad - s);
+    const by = cy + v * (rad - s);
+    const tri = (len: number, w: number, back: number, color: number, alpha = 1): void => {
+      g.fillStyle(color, alpha).fillTriangle(
         bx - u * back + px * w, by - v * back + py * w,
         bx - u * back - px * w, by - v * back - py * w,
         bx + u * len, by + v * len,
       );
     };
+    tri(L + 2 * s, W + 2 * s, 2 * s, R.glowColor, R.needleHaloAlpha * (0.6 + 0.4 * pulse));
     tri(L, W, s, R.needleEdge);
-    tri(L - 2 * s, W - s, 0, R.needleCore);
+    tri(L - 2 * s, W - s, 0, mixColor(R.needleCore, R.needleTip, pulse * 0.6));
     tri(L - 2 * s, W - 2 * s, -L * 0.45, R.needleTip);
     g.fillStyle(R.needleEdge, 1).fillCircle(snap(bx), snap(by), s * 1.6);
     g.fillStyle(R.rivet, 1).fillRect(snap(bx) - s / 2, snap(by) - s / 2, s, s);
+    this.needleAt = { x: bx + u * L * 0.6, y: by + v * L * 0.6, k: 0.8 + 0.2 * pulse };
   }
 
   /** 会动的影子：骑士、站在地上的怪（飞的、被炸到空中的不算）、立着的物件，按这一帧的灯投 */
@@ -4130,6 +4183,11 @@ export class GameScene extends Phaser.Scene {
       this.overheatFlashT -= realDt;
       const O = LIGHTING.overheat;
       L.add(this.kx, this.ky, O.radius, COLORS.heat2, O.intensity * Math.max(0, this.overheatFlashT / O.sec));
+    }
+    // 方向圈的表针往地上打一盏小灯（UI.steerRing.light）
+    if (this.needleAt) {
+      const NL = UI.steerRing.light;
+      L.add(this.needleAt.x, this.needleAt.y, NL.radius, NL.color, NL.intensity * this.needleAt.k);
     }
     // 粒子和发光特效自己照亮周围（LIGHTING.particles，2026-11-26 像素光第一步）：火星、齿轮火花、绿烟、刀光、升档火、爆炸、余烬
     const PL = LIGHTING.particles;

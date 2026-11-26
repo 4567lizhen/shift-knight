@@ -40,24 +40,44 @@ export const UI = {
    * 画在光照上面（暗处也看得见），落在美术像素格上。radius、offsetY 屏幕像素（圈心在骑士身体中间）。数都是假设
    */
   steerRing: {
-    radius: 120,
-    offsetY: -30,
+    /**
+     * 圈的大小 = 现在的普攻距离（这一档的攻击半径 × 射程加成），圈心在骑士脚底（攻击就是从脚底量的）；
+     * 零档蓄力、扫射时撑到射程；过热 / 导弹爆炸时一下撑到爆炸范围再快速收回来（2026-11-26 Jacky）。
+     * ease：每秒往目标半径靠多快（指数趋近）；burstSec：爆炸那一下从爆炸范围收回普攻距离用多久
+     */
+    offsetY: 0,
+    ease: 9,
+    burstSec: 0.35,
     ringColor: 0xc8913a,
-    /** 样图 A 的圈约 50% 不透明，Jacky 要「再淡一些」→ 0.3（试过 0.16，暗处整圈看不见） */
+    /** 样图 A 的圈约 50% 不透明，Jacky 要「再淡一些」→ 0.3（试过 0.16，暗处整圈看不见）；零档显示射程时亮一些 */
     ringAlpha: 0.3,
+    zeroAlpha: 0.5,
     tickDeg: 30,
     tickLen: 2,
     tickAlpha: 0.45,
     litDeg: 40,
     litColor: 0xffb040,
     litAlpha: 0.9,
-    /** 表针：从圈往外伸多长、根部多宽（美术像素）；外层黄铜边、里面橙热芯；根部一颗铆钉 */
+    /**
+     * 表针附近那段圈发光（Jacky：「靠近指针的这些边缘有一种发光的效果，让玩家更清楚自己去往的方向」）：
+     * 离表针 glowDeg 度以内，颜色从黄铜渐变到 glowColor、越近越亮；haloDeg 以内圈的里外各多一圈淡光（光晕的厚度）
+     */
+    glowDeg: 70,
+    glowColor: 0xffb040,
+    glowAlpha: 1,
+    haloDeg: 40,
+    haloAlpha: 0.4,
+    /** 表针：从圈往外伸多长、根部多宽（美术像素）；外层黄铜边、里面橙热芯、尖上最亮；根部一颗铆钉 */
     needleLen: 12,
     needleWidth: 7,
     needleEdge: 0xc8913a,
     needleCore: 0xffb040,
     needleTip: 0xffe08a,
     rivet: 0x8a5a30,
+    /** 表针一呼一吸地亮（每秒几次）、外面一圈光晕；还往地上打一盏小灯（光照里，暗处也照亮表针前面一块地） */
+    pulseHz: 2.2,
+    needleHaloAlpha: 0.45,
+    light: { radius: 70, intensity: 0.7, color: 0xffa040 },
   },
   /**
    * 菜单里的鼠标指针（样图 C 的指针，docs/调研/鼠标样图/样图C.png）。2026-11-26：我手画了两版，Jacky：「用 pixel lab 吧，你以后再也不许自己画了」

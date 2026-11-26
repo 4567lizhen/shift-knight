@@ -24,7 +24,8 @@ R = math.radians
 ELEV = 30.0            # 俯视角，和以前的 3D 渲染脚本一致
 FRAME = 68             # 游戏里骑士每帧画布（美术像素）
 TARGET_H = 46          # 站姿人高（美术像素）
-FEET_ROW = 56          # 脚底所在的像素行（从上往下数），现在的骑士帧脚底在 53–57 行
+FEET_ROW = 51          # 脚底在这一行的下沿：最低的实心格在第 50 行、描边在 51 行。游戏里骑士帧的落地点 origin y = 0.75 → 第 51 行，
+                       # 旧滑行 / 前探帧最低一行在 47–54（2026-11-26 量）
 DEPTH_NEAR, DEPTH_FAR = 9.0, 11.0   # 深度图映射范围（相机离脚底 10 个单位）
 SUN_DIR = (0.55, 0.45, -0.72)       # 光从画面左上来
 
@@ -206,21 +207,10 @@ def render(sc, path, raw=False, depth16=False):
     bpy.ops.render.render(write_still=True)
 
 
-def main():
-    argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
-    ap = argparse.ArgumentParser()
-    ap.add_argument('--model', required=True)
-    ap.add_argument('--out', required=True)
-    ap.add_argument('--poses', action='store_true')
-    ap.add_argument('--ss', type=int, default=4, help='超采样倍数：每个美术像素渲染成 ss×ss 个小格')
-    ap.add_argument('--head', type=float, default=1.0, help='头（连头发、面具）放大倍数；整个人的高度仍按 TARGET_H 缩')
-    ap.add_argument('--flat', action='store_true', help='不打光，直接输出贴图颜色（配 UV 块编号贴图用：看画面上每格是哪一块）')
-    ap.add_argument('--tex', help='换一张底色贴图（同一套 UV，比如分区重配色后的）；不给就用模型自带的')
-    a = ap.parse_args(argv)
-    out = Path(a.out).resolve()
-    out.mkdir(parents=True, exist_ok=True)
+def prepare(model, tex=None, head_scale=1.0, flat=False):
+    """建场景、导入模型、换卡通材质、放大头；返回渲染要用的东西（动作脚本 knight_v2_anim.py 也用这个）"""
     sc, cam, fwd = setup_scene()
-    bpy.ops.import_scene.gltf(filepath=str(Path(a.model).resolve()))
+    bpy.ops.import_scene.gltf(filepath=str(Path(model).resolve()))
     for o in [o for o in bpy.data.objects if o.type == 'MESH' and len(o.data.polygons) < 200]:
         bpy.data.objects.remove(o, do_unlink=True)   # glTF 导入器给骨骼建的显示小球
     meshes = [o for o in bpy.data.objects if o.type == 'MESH']
@@ -238,11 +228,11 @@ def main():
     for o in meshes:
         for slot in o.material_slots:
             img = find_base_image(slot.material)
-            if a.tex:
-                img = bpy.data.images.load(str(Path(a.tex).resolve()), check_existing=True)
+            if tex:
+                img = bpy.data.images.load(str(Path(tex).resolve()), check_existing=True)
             key = img.name if img else '_none'
             if key not in toon:
-                toon[key] = toon_mat(img, shade=1.0) if a.flat else toon_mat(img)
+                toon[key] = toon_mat(img, shade=1.0) if flat else toon_mat(img)
             slot.material = toon[key]
     toon_slots = {o.name: [s.material for s in o.material_slots] for o in meshes}
 
@@ -252,7 +242,25 @@ def main():
                 s.material = dep if kind == 'depth' else toon_slots[o.name][i]
 
     head = arm.pose.bones['mixamorig:Head']
-    head.scale = (a.head, a.head, a.head)
+    head.scale = (head_scale, head_scale, head_scale)
+    return {'sc': sc, 'cam': cam, 'fwd': fwd, 'meshes': meshes, 'arm': arm, 'root': root, 'use': use, 'head': head}
+
+
+def main():
+    argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--model', required=True)
+    ap.add_argument('--out', required=True)
+    ap.add_argument('--poses', action='store_true')
+    ap.add_argument('--ss', type=int, default=4, help='超采样倍数：每个美术像素渲染成 ss×ss 个小格')
+    ap.add_argument('--head', type=float, default=1.0, help='头（连头发、面具）放大倍数；整个人的高度仍按 TARGET_H 缩')
+    ap.add_argument('--flat', action='store_true', help='不打光，直接输出贴图颜色（配 UV 块编号贴图用：看画面上每格是哪一块）')
+    ap.add_argument('--tex', help='换一张底色贴图（同一套 UV，比如分区重配色后的）；不给就用模型自带的')
+    a = ap.parse_args(argv)
+    out = Path(a.out).resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    c = prepare(a.model, a.tex, a.head, a.flat)
+    sc, cam, fwd, meshes, arm, root, use, head = (c[k] for k in ('sc', 'cam', 'fwd', 'meshes', 'arm', 'root', 'use', 'head'))
 
     # 比例按站姿朝南量：人在画面里的竖向跨度 = TARGET_H 格
     root.rotation_euler = (0, 0, 0)
@@ -318,4 +326,5 @@ def main():
     print('DONE', flush=True)
 
 
-main()
+if __name__ == '__main__':
+    main()

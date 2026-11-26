@@ -254,8 +254,43 @@ def outline_all(frames):
         sh[:, 1:] |= small[:, :-1]
         sh &= ~(f[..., 3] > 0)
         f[sh] = list(np.array(PAL.rgb('#8b6144'), np.uint8)) + [255]
-        out.append(f)
+        out.append(unseal(f, (f[..., 3] > 0) & ~m))
     return out
+
+
+def unseal(f, added, small=4):
+    """2026-11-26 质检：外扩的墨线 / 碎块垫的阴影会把 1 格宽的缝围成「小洞」（转出来的原图本身没有洞）。
+    哪格加上去的像素把一块 ≤ small 格的透明区封死了，那格就不加——只是少描几格，原图的像素一格不动、不补洞。"""
+    from collections import deque
+    f = f.copy()
+    added = added.copy()
+    H, W = added.shape
+    for _ in range(8):
+        t = f[..., 3] < 128
+        seen = np.zeros_like(t)
+        drop = np.zeros_like(t)
+        for y0, x0 in zip(*np.where(t)):
+            if seen[y0, x0]:
+                continue
+            q, comp, edge = deque([(y0, x0)]), [], False
+            seen[y0, x0] = True
+            while q:
+                y, x = q.popleft()
+                comp.append((y, x))
+                edge |= y in (0, H - 1) or x in (0, W - 1)
+                for yy, xx in ((y - 1, x), (y + 1, x), (y, x - 1), (y, x + 1)):
+                    if 0 <= yy < H and 0 <= xx < W and t[yy, xx] and not seen[yy, xx]:
+                        seen[yy, xx] = True
+                        q.append((yy, xx))
+            if edge or len(comp) > small:
+                continue
+            for y, x in comp:
+                drop[max(0, y - 1):y + 2, max(0, x - 1):x + 2] |= added[max(0, y - 1):y + 2, max(0, x - 1):x + 2]
+        if not drop.any():
+            break
+        f[drop] = 0
+        added &= ~drop
+    return f
 
 
 def to_frame(cell, C):

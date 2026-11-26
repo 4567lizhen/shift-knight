@@ -15,6 +15,7 @@ import { SettingsPanel } from '../settingsPanel';
 import { displayScale } from '../assets';
 import { HowToPage } from '../howToPage';
 import { MenuBackdrop } from '../menuBackdrop';
+import { hoverCursor, setCursorMode } from '../cursor';
 
 type Mode = 'menu' | 'settings' | 'howto' | 'quit';
 
@@ -45,6 +46,7 @@ export class MenuScene extends Phaser.Scene {
   }
 
   create(): void {
+    setCursorMode(this, 'menu');
     const { width } = this.scale;
     this.cursor = 0;
     this.mode = 'menu';
@@ -78,7 +80,7 @@ export class MenuScene extends Phaser.Scene {
       const t = new PxText(this, MENU.x, MENU.y + i * MENU.gap, it.label, { size: MENU.size, color: MENU.color, origin: [0, 0.5], shadow: true });
       const b = t.obj.getBounds();
       // 点击区比字大一圈，往左包住选中三角
-      const hit = this.add.rectangle(b.x - 30, b.y - 8, b.width + 60, b.height + 16, 0xffffff, 0.001).setOrigin(0).setInteractive({ useHandCursor: true });
+      const hit = this.add.rectangle(b.x - 30, b.y - 8, b.width + 60, b.height + 16, 0xffffff, 0.001).setOrigin(0).setInteractive({ cursor: hoverCursor() });
       hit.on('pointerover', () => { if (this.mode === 'menu' && this.cursor !== i) { this.cursor = i; this.refresh(true); } });
       hit.on('pointerdown', () => { if (this.mode === 'menu') { this.cursor = i; this.confirm(); } });
       this.items.push(t);

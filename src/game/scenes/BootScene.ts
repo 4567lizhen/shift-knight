@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { finalizeAssets, preloadManifests, queueAssets } from '../assets';
 import { PxText, loadTtfFonts } from '../pixelFont';
 import { RUN, newRun } from '../runState';
+import { initCursors, setCursorMode } from '../cursor';
 
 /** 先读 manifest，再按 manifest 加载素材，缺的画占位，然后开局。 */
 export class BootScene extends Phaser.Scene {
@@ -19,6 +20,9 @@ export class BootScene extends Phaser.Scene {
   }
 
   create(): void {
+    // 鼠标指针：菜单里用机械朋克像素指针，游戏进行中藏起来（GameScene 管）
+    initCursors();
+    setCursorMode(this, 'menu');
     const n = queueAssets(this);
     const fonts = loadTtfFonts();
     const go = () => fonts.then(() => this.goNext());

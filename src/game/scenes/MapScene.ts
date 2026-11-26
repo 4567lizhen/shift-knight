@@ -8,6 +8,7 @@ import { AudioBus } from '../audioBus';
 import { RUN, reachable } from '../runState';
 import type { MapNode } from '../../rules/runMap';
 import type { GameScene } from './GameScene';
+import { setCursorMode } from '../cursor';
 
 const S = PIXEL.scale;
 const snap = (v: number): number => Math.round(v / S) * S;
@@ -34,6 +35,7 @@ export class MapScene extends Phaser.Scene {
   }
 
   create(): void {
+    setCursorMode(this, 'menu');
     this.going = false;
     this.t = 0;
     this.holdT = null;

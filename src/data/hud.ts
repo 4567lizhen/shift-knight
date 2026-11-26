@@ -33,6 +33,59 @@ export const UI = {
    */
   /** 火顶上冒的烟（src/game/fireSmoke.ts）：每团活多久、每秒往上飘多远、颜色（从浓到淡，几步跳）。数都是假设 */
   fireSmoke: { life: [0.9, 1.6] as [number, number], rise: 16, colors: [0x8a7e76, 0x6e6560, 0x55504c, 0x3e3a38] as readonly number[] },
+  /**
+   * 游戏里的方向圈（2026-11-26 Jacky 挑了样图 A 的圈：「圈儿的话可以稍微再淡一些」，docs/调研/鼠标样图/样图A.png）。
+   * 游戏进行中不显示系统鼠标，骑士身边画一圈细的黄铜表盘（每 tickDeg 度一道刻度），圈上一根发光的表针指着鼠标的方向，
+   * 骑士往表针指的方向跑；键盘 / 手柄时表针指着按键的方向，没输入时指着现在的行进方向。表针两边 litDeg 度以内的刻度跟着亮。
+   * 画在光照上面（暗处也看得见），落在美术像素格上。radius、offsetY 屏幕像素（圈心在骑士身体中间）。数都是假设
+   */
+  steerRing: {
+    radius: 120,
+    offsetY: -30,
+    ringColor: 0xc8913a,
+    /** 样图 A 的圈约 50% 不透明，Jacky 要「再淡一些」→ 0.3（试过 0.16，暗处整圈看不见） */
+    ringAlpha: 0.3,
+    tickDeg: 30,
+    tickLen: 2,
+    tickAlpha: 0.45,
+    litDeg: 40,
+    litColor: 0xffb040,
+    litAlpha: 0.9,
+    /** 表针：从圈往外伸多长、根部多宽（美术像素）；外层黄铜边、里面橙热芯；根部一颗铆钉 */
+    needleLen: 12,
+    needleWidth: 7,
+    needleEdge: 0xc8913a,
+    needleCore: 0xffb040,
+    needleTip: 0xffe08a,
+    rivet: 0x8a5a30,
+  },
+  /**
+   * 菜单里的鼠标指针（样图 C 的指针，Jacky：「稍微再做小一号」）：针尖一半橙热、尾巴一半铁黑、黄铜描边、中间一颗铆钉。
+   * 按 rows 一格格画（每格 = 1 个美术像素，显示放大 scale 倍），针尖在左上角 (0, 0) = 鼠标的点。hover：停在按钮上时热的那半更亮。
+   * 字符：b 黄铜边、H 热亮、h 橙热、R 铆钉、i 铁黑、I 铁的亮边、空格透明
+   */
+  cursor: {
+    scale: 2,
+    rows: [
+      'b',
+      'bb',
+      'bHb',
+      'bHhb',
+      'bHhhb',
+      'bHhhhb',
+      'bhhhhhb',
+      'bhhRhhhb',
+      'biiiiiiib',
+      'bIiiibbbbb',
+      'bIiib',
+      'bIibIb',
+      'bib bIb',
+      'bb   bIb',
+      'b     bb',
+    ] as readonly string[],
+    colors: { b: 0xd9a24a, H: 0xffe08a, h: 0xff8a2a, R: 0xffd27a, i: 0x2e2a34, I: 0x5a5560 } as Readonly<Record<string, number>>,
+    hoverColors: { H: 0xffffff, h: 0xffb040 } as Readonly<Record<string, number>>,
+  },
   combo: {
     id: 'hud_px_combo',
     margin: 6,

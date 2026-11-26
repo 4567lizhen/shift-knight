@@ -29,6 +29,7 @@ import { ENEMY_ACTIONS, ENEMY_DEATH, ENEMY_SHADOW, KNIGHT_DIRS, ORB_SPRITE, PICK
 import { ACID_LOOK, ATMOSPHERE, BACK_WALL, LIQUID, REFLECT, WALL_FOOT, CEILING, DECALS, DEPTH, ENEMY_GLOW, GROUND, HIGH_WALL, LIGHTING, MACHINERY, PIXEL, PROPS, WALL, WALL_GEARS } from '../../data/pixel';
 import { Lighting, OLD_LIGHT, snap, ysort } from '../lighting';
 import { CastShadows, type Caster } from '../castShadows';
+import { setCursorMode } from '../cursor';
 import { TurnTracker, type TurnSnapshot } from '../../rules/turning';
 import { BreakProps, type Prop } from '../breakProps';
 import { RasterFx } from '../rasterFx';
@@ -380,6 +381,8 @@ export class GameScene extends Phaser.Scene {
   private lighting: Lighting | null = null;
   /** 会动的影子（光影第二步）：跟着这一帧的灯投 */
   private castShadows: CastShadows | null = null;
+  /** 现在用的是哪种鼠标（game = 藏起来，menu = 像素指针） */
+  private cursorMode: 'game' | 'menu' | null = null;
   /** 会发光的场景道具（世界坐标） */
   private propLights: { x: number; y: number; r: number; color: number }[] = [];
   /** 过热闪光剩余秒数（真实时间） */
@@ -587,6 +590,21 @@ export class GameScene extends Phaser.Scene {
     };
     this.events.on('wake', onWake);
     this.events.once('shutdown', () => this.events.off('wake', onWake));
+    // 鼠标：游戏进行中藏起来（方向圈代替），暂停 / 选升级 / 去地图 / 退出时换回菜单指针（2026-11-26 Jacky）
+    const toMenu = (): void => this.setCursor('menu');
+    const toGame = (): void => this.setCursor('game');
+    this.events.on('pause', toMenu);
+    this.events.on('sleep', toMenu);
+    this.events.on('resume', toGame);
+    this.events.on('wake', toGame);
+    this.events.once('shutdown', () => {
+      this.events.off('pause', toMenu);
+      this.events.off('sleep', toMenu);
+      this.events.off('resume', toGame);
+      this.events.off('wake', toGame);
+      setCursorMode(this, 'menu');
+    });
+    this.cursorMode = null;
     this.lastShiftVoiceAt = -999;
     this.events.once('shutdown', () => {
       this.audio.destroy();
@@ -3636,6 +3654,9 @@ export class GameScene extends Phaser.Scene {
       gg.fillStyle(0x000000, AS.alpha).fillEllipse(snap(e.x), snap(e.y), snap(w * 2), snap(w * 0.7));
     }
     this.drawMods(dt, this.realDt, g);
+    this.drawSteerRing(g);
+    // 游戏进行中藏起鼠标；倒地后（结算界面要点按钮）换回指针
+    this.setCursor(this.dying || this.away ? 'menu' : 'game');
     this.drawTutorial(g);
     this.rasterFx.update(dt, this.realDt);
     this.rasterFx.draw({ fx: g, under: this.underG, floor: this.floorG, ground: gg });
@@ -3968,6 +3989,59 @@ export class GameScene extends Phaser.Scene {
         color: parseInt(l.color.replace('#', ''), 16),
       } : null);
     }
+  }
+
+  private setCursor(mode: 'game' | 'menu'): void {
+    if (this.cursorMode === mode) return;
+    this.cursorMode = mode;
+    setCursorMode(this, mode);
+  }
+
+  /**
+   * 方向圈（UI.steerRing，2026-11-26 Jacky 挑的样图 A）：骑士身边一圈细的黄铜表盘，圈上一根发光表针指着鼠标 / 按键的方向，
+   * 表针两边的刻度跟着亮。画在光照上面那层（落在美术像素格上）
+   */
+  private drawSteerRing(g: Phaser.GameObjects.Graphics): void {
+    const R = UI.steerRing;
+    if (this.intro || this.dying || this.away || !this.controls.enabled) return;
+    const s = PIXEL.scale;
+    const cx = snap(this.kx);
+    const cy = snap(this.ky + R.offsetY);
+    const want = this.controls.targetAngle(this.kx, this.ky);
+    const ang = want ?? this.heading;
+    g.lineStyle(s, R.ringColor, R.ringAlpha).strokeCircle(cx, cy, R.radius);
+    for (let a = 0; a < 360; a += R.tickDeg) {
+      const t = a * DEG;
+      const off = Math.abs(wrapAngle(t - ang)) / DEG;
+      const lit = off <= R.litDeg;
+      const u = Math.cos(t);
+      const v = Math.sin(t);
+      const r0 = R.radius - R.tickLen * s;
+      const r1 = R.radius + R.tickLen * s;
+      g.lineStyle(s, lit ? R.litColor : R.ringColor, lit ? R.litAlpha * (1 - off / (R.litDeg * 1.5)) : R.tickAlpha);
+      g.lineBetween(snap(cx + u * r0), snap(cy + v * r0), snap(cx + u * r1), snap(cy + v * r1));
+    }
+    // 表针：根部在圈上，往外伸；外层黄铜、里面橙热芯、尖上最亮；根部一颗铆钉
+    const u = Math.cos(ang);
+    const v = Math.sin(ang);
+    const px = -v;
+    const py = u;
+    const L = R.needleLen * s;
+    const W = (R.needleWidth * s) / 2;
+    const bx = cx + u * (R.radius - s);
+    const by = cy + v * (R.radius - s);
+    const tri = (len: number, w: number, back: number, color: number): void => {
+      g.fillStyle(color, 1).fillTriangle(
+        bx - u * back + px * w, by - v * back + py * w,
+        bx - u * back - px * w, by - v * back - py * w,
+        bx + u * len, by + v * len,
+      );
+    };
+    tri(L, W, s, R.needleEdge);
+    tri(L - 2 * s, W - s, 0, R.needleCore);
+    tri(L - 2 * s, W - 2 * s, -L * 0.45, R.needleTip);
+    g.fillStyle(R.needleEdge, 1).fillCircle(snap(bx), snap(by), s * 1.6);
+    g.fillStyle(R.rivet, 1).fillRect(snap(bx) - s / 2, snap(by) - s / 2, s, s);
   }
 
   /** 会动的影子：骑士、站在地上的怪（飞的、被炸到空中的不算）、立着的物件，按这一帧的灯投 */

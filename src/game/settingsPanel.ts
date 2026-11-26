@@ -3,6 +3,7 @@ import { COLORS } from '../data/placeholders';
 import { UI } from '../data/hud';
 import { PxText } from './pixelFont';
 import { SETTING_ROWS, settings, updateSettings, type Settings } from './settings';
+import { hoverCursor } from './cursor';
 
 
 /**
@@ -29,7 +30,7 @@ export class SettingsPanel {
       const label = new PxText(scene, -w / 2 + 24, ry + 14, row.label, { color: 0xffffff, origin: [0, 0.5] });
       const bar = scene.add.graphics();
       const value = new PxText(scene, w / 2 - 24, ry + 14, '', { color: UI.accent, origin: [1, 0.5] });
-      const hit = scene.add.rectangle(0, ry + 14, w - 20, rowH - 6, 0xffffff, 0.001).setInteractive({ useHandCursor: true });
+      const hit = scene.add.rectangle(0, ry + 14, w - 20, rowH - 6, 0xffffff, 0.001).setInteractive({ cursor: hoverCursor() });
       hit.on('pointerover', () => { this.cursor = i; this.render(); });
       hit.on('pointerdown', (p: Phaser.Input.Pointer) => {
         this.cursor = i;

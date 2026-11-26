@@ -8,6 +8,7 @@ import { PxText } from './pixelFont';
 import { PixelLayer } from './pixelLayer';
 import { displayScale, originOf } from './assets';
 import { settings } from './settings';
+import { hoverCursor } from './cursor';
 
 /** 屏幕像素对齐到美术像素格 */
 const g2 = (v: number): number => Math.round(v / 2) * 2;
@@ -73,7 +74,7 @@ export class HowToPage {
 
     const back = new PxText(scene, width / 2, HOWTO.back.y, HOWTO.back.text, { size: 3, color: UI.accent, origin: [0.5, 0.5], shadow: true });
     const bb = back.obj.getBounds();
-    const hit = scene.add.rectangle(bb.x - 20, bb.y - 8, bb.width + 40, bb.height + 16, 0xffffff, 0.001).setOrigin(0).setInteractive({ useHandCursor: true });
+    const hit = scene.add.rectangle(bb.x - 20, bb.y - 8, bb.width + 40, bb.height + 16, 0xffffff, 0.001).setOrigin(0).setInteractive({ cursor: hoverCursor() });
     hit.on('pointerdown', onBack);
     parts.push(back.obj, hit);
 

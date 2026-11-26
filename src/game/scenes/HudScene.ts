@@ -13,6 +13,7 @@ import type { UpgradeChoice } from '../../rules/upgrades';
 import type { GameScene, RunSummary } from './GameScene';
 import { SettingsPanel } from '../settingsPanel';
 import { applyAudioSettings } from '../audioSettings';
+import { hoverCursor } from '../cursor';
 
 const ROUTE_COLOR: Record<string, number> = { gearbox: 0xe8a93a, cooler: 0x5fb8ff, blast: 0xff4a1c, base: 0x9aa3ae, mod: 0x7cff4f };
 const ROUTE_LABEL: Record<string, string> = { gearbox: 'GEARBOX', cooler: 'COOLER', blast: 'BLAST', base: 'CORE', mod: 'MECH MOD' };
@@ -240,7 +241,7 @@ export class HudScene extends Phaser.Scene {
       if (hasIcon) parts.push(this.add.image(cw / 2, 112, icon).setScale(PIXEL_SCALE * 2));
       const card = this.add.container(x, y, parts);
       card.setSize(cw, ch);
-      bg.setInteractive({ useHandCursor: true })
+      bg.setInteractive({ cursor: hoverCursor() })
         .on('pointerover', () => { this.cursor = i; this.highlight(); })
         .on('pointerdown', () => this.pick(i));
       this.cards.push(card);

@@ -12,6 +12,10 @@
   python tools/sprite_qc.py                      全部素材，报告写到 docs/调研/素材质检/
   python tools/sprite_qc.py knight_px_ enemy_px_ 只查编号以这些开头的
   python tools/sprite_qc.py --raw <文件夹>        查一个文件夹里的 png（每张当一帧，看 PixelLab 原图有没有这些问题）
+  python tools/sprite_qc.py --ref <旧图文件夹> enemy_iron_boar
+                                                 重做的素材和旧图逐帧比剪影（2026-11-26 Jacky：重做的冲锋野猪「马上快要变成两条腿的人站起来跑步了」
+                                                 ——过了洞的检查，动作却变了）。旧图按同名 png 找；每帧算剪影重合度（IoU）、高、宽、重心，
+                                                 IoU < REF_IOU 或高 / 宽变了超过 REF_SIZE 的帧标出来，并出一张旧 / 新逐帧 4 倍对照图，收货时必须看
 """
 import csv
 import json
@@ -30,6 +34,8 @@ LIGHT = 110      # 轮廓上亮度高于这个算「缺描边」
 STRAY_MAX = 6    # 碎块不超过几格算散点
 CUT_MIN = 6      # 笔直无描边的边至少几格算硬切
 ALPHA = 128
+REF_IOU = 0.85   # 重做的帧和旧帧剪影重合度低于这个 = 姿势变了
+REF_SIZE = 0.08  # 高或宽变了超过这个比例 = 姿势变了
 SMALL_HOLE = 4   # 封闭透明区不超过几格算「缺像素的小洞」
 
 
@@ -227,8 +233,76 @@ def font(size):
     return ImageFont.load_default()
 
 
+def silhouette(fr):
+    a = fr.convert('RGBA').getchannel('A').point(lambda v: 1 if v >= ALPHA else 0)
+    bb = a.getbbox()
+    px = a.load()
+    pts = [(x, y) for y in range(fr.height) for x in range(fr.width) if px[x, y]]
+    return a, bb, pts
+
+
+def compare_ref(ref_dir, prefixes):
+    """重做的素材逐帧和旧图比剪影；返回有没有姿势变了的帧"""
+    man = json.loads((ART / 'manifest.art.json').read_text(encoding='utf-8'))
+    assets = [a for a in man['assets'] if a.get('pixelArt') and not a['id'].endswith('_glow') and any(a['id'].startswith(p) for p in prefixes)]
+    tiles = []
+    drift_any = False
+    f = font(14)
+    for a in assets:
+        old_p = Path(ref_dir) / Path(a['path']).name
+        if not old_p.exists():
+            continue
+        new = frames_of(a)
+        oim = Image.open(old_p).convert('RGBA')
+        fw, fh = new[0].size
+        cols = max(1, oim.width // fw)
+        old = [oim.crop(((i % cols) * fw, (i // cols) * fh, (i % cols) * fw + fw, (i // cols) * fh + fh)) for i in range(len(new))]
+        print(a['id'])
+        row = []
+        for i, (o, n) in enumerate(zip(old, new)):
+            ao, bo, po = silhouette(o)
+            an, bn, pn = silhouette(n)
+            so, sn = set(po), set(pn)
+            iou = len(so & sn) / max(1, len(so | sn))
+            ho, wo = (bo[3] - bo[1], bo[2] - bo[0]) if bo else (0, 0)
+            hn, wn = (bn[3] - bn[1], bn[2] - bn[0]) if bn else (0, 0)
+            dh = abs(hn - ho) / max(1, ho)
+            dw = abs(wn - wo) / max(1, wo)
+            drift = iou < REF_IOU or dh > REF_SIZE or dw > REF_SIZE
+            drift_any |= drift
+            print(f"  #{i} IoU {iou:.2f}  高 {ho}→{hn}  宽 {wo}→{wn}{'   ← 姿势变了' if drift else ''}")
+            row.append((o, n, iou, drift))
+        z = 4
+        w, h = fw * z, fh * z
+        t = Image.new('RGBA', (w * len(row), h * 2 + 60), (30, 30, 30, 255))
+        d = ImageDraw.Draw(t)
+        d.text((4, 2), f"{a['id']}   上 = 旧   下 = 新", fill=(255, 255, 255), font=f)
+        for k, (o, n, iou, drift) in enumerate(row):
+            for r, im in enumerate((o, n)):
+                bg = Image.new('RGBA', (w, h), (190, 190, 190, 255))
+                bg.alpha_composite(im.resize((w, h), Image.NEAREST))
+                t.paste(bg, (k * w, 20 + r * h))
+            d.text((k * w + 4, 22 + 2 * h), f'IoU {iou:.2f}', fill=(255, 90, 90) if drift else (160, 230, 160), font=f)
+        tiles.append(t)
+    if tiles:
+        W = max(t.width for t in tiles)
+        sheet = Image.new('RGBA', (W, sum(t.height for t in tiles)), (20, 20, 20, 255))
+        y = 0
+        for t in tiles:
+            sheet.alpha_composite(t, (0, y))
+            y += t.height
+        OUT.mkdir(parents=True, exist_ok=True)
+        out = OUT / f"旧新对照_{'_'.join(prefixes)}.png"
+        sheet.convert('RGB').save(out)
+        print('对照图', out)
+    print('有姿势变了的帧' if drift_any else '姿势都和旧图一致')
+    return drift_any
+
+
 def main():
     args = [a for a in sys.argv[1:]]
+    if args and args[0] == '--ref':
+        sys.exit(1 if compare_ref(args[1], args[2:]) else 0)
     raw = None
     if args and args[0] == '--raw':
         raw = Path(args[1])

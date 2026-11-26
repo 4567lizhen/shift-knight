@@ -478,6 +478,25 @@ export const LIGHTING = {
    */
   pixel: { bands: 5, dither: 0.7, stepArt: 4 },
   /**
+   * 会动的影子（光影第二步，game/castShadows.ts）：每个东西挑身边最亮的 maxPerCaster 盏灯，往背光方向投自己的剪影。
+   * 只有半径 ≥ minRadius、亮度 ≥ minIntensity 的灯投影子（火星这种小灯不投）；离灯 < selfDist 的算这个东西自己的灯，不投；
+   * 灯照到它的亮度（落到它身上的那一档 × 灯亮度）< minStrength 不投。影子最深 alpha，亮度 × strengthGain 后封顶；
+   * 长度：贴着灯时 lenMin 倍身高，在灯边上 lenMax 倍。margin：镜头外多远以内的也画（影子会伸进画面）。数都是假设
+   */
+  shadows: {
+    enabled: true,
+    maxPerCaster: 2,
+    minRadius: 120,
+    minIntensity: 0.3,
+    selfDist: 60,
+    minStrength: 0.08,
+    alpha: 0.6,
+    strengthGain: 2,
+    lenMin: 0.35,
+    lenMax: 0.95,
+    margin: 120,
+  },
+  /**
    * 粒子发光（第一步的另一半）：火星、齿轮火花、腐蚀液绿烟每颗是一盏小灯，越到寿命末尾越暗；刀光、零档曳光也照亮周围。
    * 每帧最多 max 盏粒子灯（最亮的优先）。radius 屏幕像素；intensity 刚冒出来时的亮度。数都是假设
    */

@@ -63,6 +63,12 @@ export class Lighting {
     this.clip = scene.make.graphics({}, false);
   }
 
+  /** 上一次 render 画的那些灯（会动的影子按它们投，见 castShadows.ts） */
+  private last: Light[] = [];
+  get frameLights(): readonly Light[] {
+    return this.last;
+  }
+
   /** 这一帧加一个光源（世界坐标，半径是屏幕像素） */
   add(x: number, y: number, radius: number, color: number, intensity = 1): void {
     if (intensity <= 0 || radius <= 0) return;
@@ -77,6 +83,7 @@ export class Lighting {
     const cull2 = LIGHTING.cullDistance * LIGHTING.cullDistance;
     const lights = this.queue.filter((l) => (l.x - cx) ** 2 + (l.y - cy) ** 2 <= cull2 + l.r * l.r);
     this.queue.length = 0;
+    this.last = lights;
     if (OLD_LIGHT) {
       this.renderOld(lights);
       return;

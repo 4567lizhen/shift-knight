@@ -28,6 +28,7 @@ import { UI } from '../../data/hud';
 import { ENEMY_ACTIONS, ENEMY_DEATH, ENEMY_SHADOW, KNIGHT_DIRS, ORB_SPRITE, PICKUPS } from '../../data/sprites';
 import { ACID_LOOK, ATMOSPHERE, BACK_WALL, LIQUID, REFLECT, WALL_FOOT, CEILING, DECALS, DEPTH, ENEMY_GLOW, GROUND, HIGH_WALL, LIGHTING, MACHINERY, PIXEL, PROPS, WALL, WALL_GEARS } from '../../data/pixel';
 import { Lighting, OLD_LIGHT, snap, ysort } from '../lighting';
+import { CastShadows, type Caster } from '../castShadows';
 import { TurnTracker, type TurnSnapshot } from '../../rules/turning';
 import { BreakProps, type Prop } from '../breakProps';
 import { RasterFx } from '../rasterFx';
@@ -377,6 +378,8 @@ export class GameScene extends Phaser.Scene {
   private realDt = 1 / 60;
   /** 光照图；LIGHTING.enabled 为 false 时没有 */
   private lighting: Lighting | null = null;
+  /** 会动的影子（光影第二步）：跟着这一帧的灯投 */
+  private castShadows: CastShadows | null = null;
   /** 会发光的场景道具（世界坐标） */
   private propLights: { x: number; y: number; r: number; color: number }[] = [];
   /** 过热闪光剩余秒数（真实时间） */
@@ -534,6 +537,8 @@ export class GameScene extends Phaser.Scene {
     this.fxG = this.add.graphics().setDepth(20);
     this.fxLayer = new PixelLayer(this, this.fxG, 20);
     this.lighting = LIGHTING.enabled && !DEBUG.view ? new Lighting(this) : null;
+    // 会动的影子：站立物体下面、地面那张光照图下面一点（影子也被地面光照压暗）
+    this.castShadows = this.lighting && !OLD_LIGHT ? new CastShadows(this, DEPTH.actors - 0.02) : null;
     this.flames = new Flames(this, LIGHTING.depth + 1);
     // 火带：地面光照图之上、所有角色之下
     this.trailFx = new SkateTrailFx(this, DEPTH.actors - 0.005);
@@ -3965,6 +3970,19 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  /** 会动的影子：骑士、站在地上的怪（飞的、被炸到空中的不算）、立着的物件，按这一帧的灯投 */
+  private renderCastShadows(L: Lighting): void {
+    const CS = this.castShadows;
+    if (!CS || !CS.enabled) return;
+    const casters: Caster[] = [{ sprite: this.knight, x: this.kx, y: this.ky }];
+    for (const e of this.active) {
+      if (!e.active || e.hop > 1 || ENEMY_SHADOW.flying.includes(e.kind)) continue;
+      casters.push({ sprite: e.sprite, x: e.x, y: e.y });
+    }
+    for (const p of this.breakProps.all) casters.push({ sprite: p.sprite });
+    CS.render(L.frameLights, casters);
+  }
+
   /** 这一帧的光源：骑士、热量、发光道具、出入口、地面预警、过热闪光 */
   private renderLights(realDt: number): void {
     const L = this.lighting;
@@ -4051,6 +4069,7 @@ export class GameScene extends Phaser.Scene {
       L.add(f.x + Math.cos(f.dir) * f.r * PL.slash.along, f.y + Math.sin(f.dir) * f.r * PL.slash.along, f.r * PL.slash.radiusMul, tones[Math.min(tones.length - 1, 2)], PL.slash.intensity * k);
     }
     L.render();
+    this.renderCastShadows(L);
     // 雾按这一帧的光染色（改版后）
     this.atmosphere.colorize();
   }

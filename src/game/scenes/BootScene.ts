@@ -20,9 +20,6 @@ export class BootScene extends Phaser.Scene {
   }
 
   create(): void {
-    // 鼠标指针：菜单里用机械朋克像素指针，游戏进行中藏起来（GameScene 管）
-    initCursors();
-    setCursorMode(this, 'menu');
     const n = queueAssets(this);
     const fonts = loadTtfFonts();
     const go = () => fonts.then(() => this.goNext());
@@ -38,6 +35,9 @@ export class BootScene extends Phaser.Scene {
   /** 素材和字体都读完：带调试参数时跳过主菜单直接开局 */
   private goNext(): void {
     finalizeAssets(this);
+    // 鼠标指针：菜单里用机械朋克像素指针（素材加载完才有图），游戏进行中藏起来（GameScene 管）
+    initCursors(this);
+    setCursorMode(this, 'menu');
     const p = new URLSearchParams(window.location.search);
     const debug = ['t', 'stress', 'god', 'gear5', 'seed', 'play', 'view'].some((k) => p.has(k));
     // ?map：直接开一局走地图的（跳过主菜单）

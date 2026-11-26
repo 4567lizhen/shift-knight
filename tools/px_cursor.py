@@ -4,6 +4,8 @@
     python tools/px_cursor.py sheet <轮次名>            # 候选拼成一张放大的总览图（编号在左上角）
     python tools/px_cursor.py init <轮次名> <强度,强度,…> [每个强度几张]
                                                        # 样图当起始帧（bitforge init_image），PixelLab 在它上面重画（2026-11-26 Jacky 定）
+    python tools/px_cursor.py reinit <轮次名> <起始帧 png> <强度,强度,…> [每个强度几张]
+                                                       # 拿上一轮挑中的那张当起始帧、开 PixelLab 的黑色描边重画（画布四边多留 1 格给描边）
 
 第一轮（gen r1）把样图当「参考图」，PixelLab 只照大概重画：64 张都朝右上、尾巴成了钝的剑柄，Jacky 一张都不要（「这就不能做到一模一样吗」）。
 所以改成「起始帧」：样图按它自己的格子（约 16 像素一格）取成原生大小、暗底抠透明，放进 20×24 画布，
@@ -131,6 +133,59 @@ def init(name, strengths, per=2, w=20, h=24):
     print(f'出了 {k} 张，扣 {before - after} 次，剩 {after}')
 
 
+def reinit(name, src, strengths, per=2, ring=False):
+    """上一轮挑中的图当起始帧，outline = single color black outline 重画。
+    2026-11-26 Jacky：起始帧那轮「其实我更喜欢第一个（00 号），但是这个指针需要有一个黑色的边缘……现在没有描边」。
+    规矩是重新生成、不在原图上补，所以描边让 PixelLab 画。"""
+    out = DIR / 'pixellab' / name
+    out.mkdir(parents=True, exist_ok=True)
+    im = Image.open(src).convert('RGBA')
+    bb = im.getbbox()
+    im = im.crop(bb)
+    w, h = im.width + 4, im.height + 4
+    f0 = Image.new('RGBA', (w, h), (0, 0, 0, 0))
+    f0.alpha_composite(im, (2, 2))
+    if ring:
+        # 第三轮光开 outline 选项没用（起始帧强度 400–700 时 PixelLab 照原样保留了没有黑边的轮廓）：
+        # 起始帧外面先套一圈黑（只是喂给 PixelLab 的起始帧，成品还是它重画的，不在成品上改）
+        a = f0.split()[3].point(lambda v: 255 if v >= 128 else 0)
+        from PIL import ImageFilter
+        grown = a.filter(ImageFilter.MaxFilter(3))
+        ringmask = Image.eval(Image.merge('RGB', (grown, a, a)).split()[0], lambda v: v)
+        black = Image.new('RGBA', (w, h), (16, 10, 8, 255))
+        ring_only = Image.composite(black, Image.new('RGBA', (w, h), (0, 0, 0, 0)), grown)
+        ring_only.alpha_composite(f0)
+        f0 = ring_only
+    f0.save(out / '起始帧.png')
+    buf = io.BytesIO()
+    f0.save(buf, 'PNG')
+    ib = base64.b64encode(buf.getvalue()).decode('ascii')
+    before = P.balance()['subscription']['generations']
+    k = 0
+    for st in strengths:
+        for j in range(per):
+            body = {
+                'description': DESC + ' Thick solid black outline around the whole pointer so it stands out on any background.',
+                'image_size': {'width': w, 'height': h},
+                'no_background': True,
+                'outline': 'single color black outline',
+                'init_image': {'type': 'base64', 'base64': ib, 'format': 'png'},
+                'init_image_strength': st,
+                'seed': 5100 + k,
+            }
+            r = P.call('POST', '/create-image-bitforge', body, timeout=300)
+            P.log_usage('/create-image-bitforge', {kk: vv for kk, vv in body.items() if kk != 'init_image'}, {kk: vv for kk, vv in r.items() if kk != 'image'}, f'cursor {name} reinit {st}')
+            data = (r.get('image') or {}).get('base64')
+            if data:
+                Image.open(io.BytesIO(base64.b64decode(data))).save(out / f'{k:02d}_s{st}.png')
+            k += 1
+    after = P.balance()['subscription']['generations']
+    meta = {'endpoint': '/create-image-bitforge', 'src': str(src), 'size': [w, h], 'outline': 'single color black outline',
+            'strengths': strengths, 'per': per, 'spent': before - after, 'balance_after': after}
+    (out / 'meta.json').write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding='utf-8')
+    print(f'出了 {k} 张，扣 {before - after} 次，剩 {after}')
+
+
 def sheet(name, z=6):
     src = DIR / 'pixellab' / name
     files = sorted(src.glob('[0-9][0-9]*.png'))
@@ -155,5 +210,7 @@ if __name__ == '__main__':
         gen(a[1], *(int(v) for v in a[2:4]))
     elif a[0] == 'sheet':
         sheet(a[1])
+    elif a[0] == 'reinit':
+        reinit(a[1], Path(a[2]), [int(v) for v in a[3].split(',')], *(int(v) for v in a[4:5] if v != '--ring'), ring='--ring' in a)
     elif a[0] == 'init':
         init(a[1], [int(v) for v in a[2].split(',')], *(int(v) for v in a[3:4]))

@@ -60,43 +60,13 @@ export const UI = {
     rivet: 0x8a5a30,
   },
   /**
-   * 菜单里的鼠标指针（样图 C 的指针，docs/调研/鼠标样图/样图C.png）。2026-11-26 Jacky：「稍微再做小一号」；第一版 10×15 太简，
-   * Jacky：「应该长这样吧？你给我那个菜单指针也有点太抽象了」→ 照样图的格子布局手画第二版（17×21）：
-   * 细长的橙色针尖（左边一道亮边、右上一道斜的高光带、几颗锯齿）、黄铜横条压一颗带暗圈的铆钉、下面铁黑的燕尾（V 形缺口，右边那尖更长，带灰色亮边），
-   * 黄铜描边外面再一圈深色。每格 = 1 个美术像素，显示放大 scale 倍；hot = 鼠标的点（针尖那一格）。hover：停在按钮上时热的那半更亮。
-   * 字符：o 外圈深色、b 黄铜描边、T 黄铜横条、Y 高光、H 亮橙、h 橙、d 暗橙、i 铁黑、m 铁的中间色、I 铁的亮边、G g c 铆钉（金、高光、暗圈）、空格透明
+   * 菜单里的鼠标指针（样图 C 的指针，docs/调研/鼠标样图/样图C.png）。2026-11-26：我手画了两版，Jacky：「用 pixel lab 吧，你以后再也不许自己画了」
+   * → PixelLab 出（tools/px_cursor.py）：样图当起始帧重画、他挑 00 号，再加黑色描边重画一次。图 = manifest 的 id，
+   * 游戏里放大 scale 倍当 CSS 光标用（不受游戏缩放影响）；鼠标的点 = 最上面一行最左边那一格（针尖）。停在按钮上用同一张图
    */
   cursor: {
+    id: 'ui_cursor',
     scale: 2,
-    hot: [1, 1] as readonly [number, number],
-    rows: [
-      'obbo',
-      'bhYbo',
-      'bhYHboo',
-      'bhhYTbbo',
-      'bdhhYHHboo',
-      'bdhhhHYTbboo',
-      'obdhhhhYHHbboo',
-      'obddhhhhhHYTbboo',
-      ' obdhhcchhhHYHbbo',
-      ' obdhcgGcTTTTTTTb',
-      ' obddcGGcmiiiiIbo',
-      '  obdmccmmiiiiIbo',
-      '  obdmmmiiiiiiIbo',
-      '   obmmmibiiiiIbo',
-      '   obmmmbbiiiiIbo',
-      '   obmmboobiiiIbo',
-      '   obmbo  obiiIbo',
-      '    obo    obiIbo',
-      '     o      obiIb',
-      '             obIb',
-      '              obo',
-    ] as readonly string[],
-    colors: {
-      o: 0x1a120e, b: 0xd69c42, T: 0xbe8230, Y: 0xffe696, H: 0xffb040, h: 0xf0781e, d: 0xc45618,
-      i: 0x2c2832, m: 0x46424e, I: 0x9c9aa4, G: 0xe2aa3a, g: 0xffeca0, c: 0x7a4e1c,
-    } as Readonly<Record<string, number>>,
-    hoverColors: { Y: 0xffffff, H: 0xffd070, h: 0xffa040, d: 0xe07020 } as Readonly<Record<string, number>>,
   },
   combo: {
     id: 'hud_px_combo',

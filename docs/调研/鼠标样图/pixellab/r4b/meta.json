@@ -1,0 +1,15 @@
+{
+ "endpoint": "/create-image-bitforge",
+ "src": "docs\\调研\\鼠标样图\\pixellab\\r2\\00_s600.png",
+ "size": [
+  21,
+  26
+ ],
+ "outline": "single color black outline",
+ "strengths": [
+  200
+ ],
+ "per": 2,
+ "spent": 2.0,
+ "balance_after": 1377.0
+}

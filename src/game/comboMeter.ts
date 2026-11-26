@@ -113,9 +113,10 @@ export class ComboMeter {
   private numAt(size: number): PxText {
     let t = this.nums.get(size);
     if (!t) {
-      // 不带投影：数字以外的东西不挡后面的火（2026-11-26 Jacky）
-      t = new PxText(this.scene, 0, 0, '', { size, origin: [0.5, 0.5], font: 'title' });
-      t.obj.setDepth(4);
+      // 2026-11-26 Jacky：先说「数字以外的东西不挡后面的火」（去掉了投影和压暗），再说「数字外面包一圈……不然被后面的火一冲就看不清」
+      // → 字外面一圈深色描边（1 个美术像素），画在火上面，火只被数字和这圈边挡住
+      t = new PxText(this.scene, 0, 0, '', { size, origin: [0.5, 0.5], font: 'title', outline: UI.combo.digitOutline });
+      t.setDepth(4);
       this.nums.set(size, t);
     }
     return t;
@@ -132,7 +133,7 @@ export class ComboMeter {
   }
 
   private setVisible(v: boolean): void {
-    for (const t of this.nums.values()) t.obj.setVisible(v && t === this.num);
+    for (const t of this.nums.values()) t.setVisible(v && t === this.num);
     this.label.obj.setVisible(v);
   }
 

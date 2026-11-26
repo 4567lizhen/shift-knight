@@ -60,6 +60,22 @@ export const KNIGHT_DIRS = {
 } as const;
 
 /**
+ * 怪脚下的接地影子（2026-11-26 Jacky：「所有敌人都应该加上地面的接触阴影」）：和骑士脚下同一种黑色半透明椭圆，画在地面层。
+ * 宽 = 怪的半径 × widthMul × 2，高 = 宽 × hMul，往下挪 dy（屏幕像素，怪的锚点在脚底）。
+ * 飞的怪（flying）离地，影子小一圈、淡一些。数都是假设。
+ * alpha 骑士脚下也用这个（人和怪的影子一样深）。原来骑士是 0.28，影子大半压在身子底下、只露脚边一圈，暗处几乎看不出来 → 0.4
+ */
+export const ENEMY_SHADOW = {
+  widthMul: 1.6,
+  hMul: 0.34,
+  alpha: 0.4,
+  dy: 2,
+  flying: ['steel_bat'] as readonly string[],
+  flyWidthMul: 1.0,
+  flyAlpha: 0.18,
+} as const;
+
+/**
  * 能量球：价值 ≥ bigValue 的大球换成原生大图 bigId（16×16，美术会话 2026-11-24 出的；完美像素，不放大）。
  * bigScale 只在没有 orb_big 时用来放大小球。
  */

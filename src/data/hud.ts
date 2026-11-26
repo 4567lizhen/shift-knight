@@ -154,8 +154,11 @@ export const UI = {
       recoilSec: 0.05,
       fallback: { tip: [125, 40] as [number, number], edges: [33, 46] as readonly number[], from: 84, barrelLen: 12, frames: 8, glintSec: 0.12, muzzleSec: 0.12 },
     },
-    /** 齿轮跳一格的「嘎哒」声：只在前几档响（volume 的长度 = 响到第几档），之后引擎声接管。没有这个声音就不响 */
-    tick: { id: 'sfx_gauge_tick', volume: [0.5, 0.32] as readonly number[] },
+    /**
+     * 齿轮跳一格的「嘎哒」声：只在前几档响（volume 的长度 = 响到第几档），之后引擎声接管。没有这个声音就不响。
+     * 2026-11-26 Jacky：低档「很明显的时钟的滴答声……我不喜欢这个声音，把这个声音去掉」→ 空表 = 哪一档都不响（原来 [0.5, 0.32]）
+     */
+    tick: { id: 'sfx_gauge_tick', volume: [] as readonly number[] },
     /** 表顶的火点着的那一声 */
     sfxIgnite: 'sfx_gauge_ignite',
     /**

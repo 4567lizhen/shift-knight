@@ -25,7 +25,7 @@ import { baseStats, type PlayerStats } from '../../rules/stats';
 import { UpgradeBook, type UpgradeChoice } from '../../rules/upgrades';
 import { FEEL } from '../../data/feel';
 import { UI } from '../../data/hud';
-import { ENEMY_ACTIONS, ENEMY_DEATH, KNIGHT_DIRS, ORB_SPRITE, PICKUPS } from '../../data/sprites';
+import { ENEMY_ACTIONS, ENEMY_DEATH, ENEMY_SHADOW, KNIGHT_DIRS, ORB_SPRITE, PICKUPS } from '../../data/sprites';
 import { ACID_LOOK, ATMOSPHERE, BACK_WALL, LIQUID, REFLECT, WALL_FOOT, CEILING, DECALS, DEPTH, ENEMY_GLOW, GROUND, HIGH_WALL, LIGHTING, MACHINERY, PIXEL, PROPS, WALL, WALL_GEARS } from '../../data/pixel';
 import { Lighting, OLD_LIGHT, snap, ysort } from '../lighting';
 import { TurnTracker, type TurnSnapshot } from '../../rules/turning';
@@ -3599,6 +3599,14 @@ export class GameScene extends Phaser.Scene {
       const w = Math.max(4, r * AS.widthMul * (1 - Math.min(0.6, h / 160)));
       gg.fillStyle(0x000000, AS.alpha).fillEllipse(snap(x), snap(y), snap(w * 2), snap(w * 0.7));
     });
+    // 站在地上的怪：脚下的接地影子（ENEMY_SHADOW）
+    const ES = ENEMY_SHADOW;
+    for (const e of this.active) {
+      if (!e.active || e.hop > 1) continue;
+      const fly = ES.flying.includes(e.kind);
+      const w = e.r * (fly ? ES.flyWidthMul : ES.widthMul);
+      gg.fillStyle(0x000000, fly ? ES.flyAlpha : ES.alpha).fillEllipse(snap(e.x), snap(e.y + ES.dy), snap(w * 2), snap(w * 2 * ES.hMul));
+    }
     // 被冲击波推得跳起来的活怪：同样一块影子
     for (const e of this.active) {
       if (!e.active || e.hop <= 1) continue;
@@ -3662,7 +3670,7 @@ export class GameScene extends Phaser.Scene {
 
     // 脚下阴影 + 动力核心（颜色跟热量）
     const shadowY = this.knightFacing === null ? KNIGHT_DIRS.greyboxShadowOffsetY : KNIGHT_DIRS.shadowOffsetY;
-    gg.fillStyle(0x000000, 0.28).fillEllipse(snap(this.kx), snap(this.ky + shadowY), 46, 16);
+    gg.fillStyle(0x000000, ENEMY_SHADOW.alpha).fillEllipse(snap(this.kx), snap(this.ky + shadowY), 46, 16);
     const heat = this.drive.heatFrac;
     const core = heat < 0.5
       ? Phaser.Display.Color.Interpolate.ColorWithColor(Phaser.Display.Color.ValueToColor(COLORS.heat0), Phaser.Display.Color.ValueToColor(COLORS.heat1), 100, heat * 200)

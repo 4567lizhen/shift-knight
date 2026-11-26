@@ -113,7 +113,8 @@ export class ComboMeter {
   private numAt(size: number): PxText {
     let t = this.nums.get(size);
     if (!t) {
-      t = new PxText(this.scene, 0, 0, '', { size, origin: [0.5, 0.5], font: 'title', shadow: true });
+      // 不带投影：数字以外的东西不挡后面的火（2026-11-26 Jacky）
+      t = new PxText(this.scene, 0, 0, '', { size, origin: [0.5, 0.5], font: 'title' });
       t.obj.setDepth(4);
       this.nums.set(size, t);
     }
@@ -292,10 +293,8 @@ export class ComboMeter {
       const ink = inkBox(this.num.obj);
       const o = this.num.obj;
       this.num.at(this.cx * s - (ink.x0 + ink.x1) / 2 + o.width / 2, (this.cy - bump) * s - (ink.y0 + ink.y1) / 2 + o.height / 2);
-      // 数字那块（美术像素，往外多一格）：火烧到这里压暗两档，像数字后面一块烟熏的玻璃，火再大数字也看得清
-      const hw = (ink.x1 - ink.x0) / s / 2 + 2;
-      const hh = (ink.y1 - ink.y0) / s / 2 + 2;
-      this.digitBox = [this.cx - hw, this.cy - bump - hh, this.cx + hw, this.cy - bump + hh];
+      // 原来数字那块的火压暗两档（烟熏玻璃），2026-11-26 Jacky：「不要让数字本身以外的任何东西挡住火焰特效」→ 不压暗
+      this.digitBox = null;
     }
     const vent = (art as unknown as { vent?: [number, number] }).vent ?? [fw / 2, 0];
     this.ventX = left + vent[0];

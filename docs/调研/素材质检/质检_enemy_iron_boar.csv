@@ -1,0 +1,15 @@
+﻿id,frames,bad_frames,small_holes,holes,max_holes,strays,parts,no_outline_pct_max,cuts,semi
+enemy_iron_boar,8,0,0,10,10,0,0,0.4,0,0
+enemy_iron_boar_charge,8,0,0,0,0,0,0,0.4,0,0
+enemy_iron_boar_elite,8,2,5,70,48,0,0,1.0,0,0
+enemy_iron_boar_elite_charge,8,2,3,3,2,0,0,1.2,0,0
+enemy_iron_boar_death,8,6,7,7,3,0,1,21.3,5,0
+enemy_iron_boar_elite_death,8,1,3,22,13,0,0,0.9,0,0
+enemy_iron_boar_death2,8,1,4,9,5,0,0,4.0,0,0
+enemy_iron_boar_death3,8,5,7,7,2,0,0,8.1,0,0
+enemy_iron_boar_death4,8,3,6,6,4,0,0,5.7,0,0
+enemy_iron_boar_death5,8,8,7,12,5,0,9,21.4,15,0
+enemy_iron_boar_elite_death2,8,5,7,21,8,0,0,2.9,0,0
+enemy_iron_boar_elite_death3,8,2,4,4,3,0,0,4.1,1,0
+enemy_iron_boar_elite_death4,8,4,7,7,2,0,0,4.1,0,0
+enemy_iron_boar_elite_death5,8,3,10,33,30,0,1,4.0,1,0

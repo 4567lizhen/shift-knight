@@ -109,7 +109,7 @@ def tile_sheet(d, k=8):
 # ───────────────────────── 地面：变体图 + 圆形练武场（本地拼，不花次数） ─────────────────────────
 TILE_SETS = {'grass': ['grass_6101', 'grass_6102'], 'dirt': ['dirt_6202']}
 TARGET = {'grass': (128, 150, 50), 'dirt': (218, 155, 87)}    # 定稿概念图里草地 / 泥地的颜色（量的）
-YARD_D = 550               # 练武场直径（美术像素）= 1100 屏幕像素
+YARD_D = 1100              # 练武场直径（美术像素）= 2200 屏幕像素（2026-11-25 Jacky：太小，3–4 档冲过去 3–4 秒就撞栅栏 → 半径 275 → 550）
 YARD_PAD = 24              # 圆外多留一圈（边上的草）
 ROAD_W = 56                # 北边出口那条土路宽（美术像素）
 ROAD_LEN = 120             # 土路从圆边往北伸出去多长
@@ -525,7 +525,7 @@ def yard_image_v2(grass, seed=11):
                 lighter(y - 1, x + j, 2)
 
     # ③ 车辙（两道平行的弧，从北门进来往里拐）和蹄印（成对的小月牙），只压暗一档、断断续续
-    for (a0, a1, rr, ox) in ((-1.75, -0.55, R * 0.62, 0.0), (-2.6, -1.95, R * 0.55, 0.0)):
+    for (a0, a1, rr, ox) in ((-1.75, -0.55, R * 0.62, 0.0), (-2.6, -1.95, R * 0.55, 0.0), (0.3, 1.6, R * 0.7, 0.0), (2.0, 2.9, R * 0.45, 0.0)):
         for off in (-5, 5):
             for t in np.linspace(a0, a1, int(abs(a1 - a0) * rr * 1.2)):
                 x = int(round(cx + (rr + off) * np.cos(t) + ox))
@@ -539,7 +539,7 @@ def yard_image_v2(grass, seed=11):
             x = int(round(cx + x_ + 1.5 * np.sin(y / 23.0)))
             if dirt_m[y, x] and rng.random() < 0.8:
                 darker(y, x, 1)
-    for _ in range(26):                                               # 蹄印：一串串成对的小月牙
+    for _ in range(int(26 * (R / 275) ** 2)):                         # 蹄印：一串串成对的小月牙（数量跟面积走）
         t0 = rng.uniform(-np.pi, np.pi)
         rr = R * rng.uniform(0.25, 0.85)
         for k in range(int(rng.integers(3, 7))):
@@ -571,7 +571,8 @@ def yard_image_v2(grass, seed=11):
     sp = {k: np.array(PAL.rgb(v), np.uint8) for k, v in SPROUT.items()}
     clumps = 0
     tries = 0
-    while clumps < 120 and tries < 6000:
+    n_clumps = int(120 * (R / 275) ** 2)                              # 草芽丛数跟面积走（半径 275 时 120 丛）
+    while clumps < n_clumps and tries < 30000:
         tries += 1
         a = rng.uniform(-np.pi, np.pi)
         rr = R * np.sqrt(rng.uniform(0.0, 1.0))
@@ -672,7 +673,7 @@ def build_ground(manifest=False):
 # ───────────────────────── 栅栏：代码照定稿概念图画（粗圆木桩 + 两道圆木横杆 + 草绳绑扎），沿圆一段一段精确画 ─────────────────────────
 # 尺寸照概念图量：概念图练武场横向约 575 美术像素，和游戏里 550 几乎一样大，所以桩高、桩距直接照抄：
 # 骑士约 44 高 → 中景木桩约 26 高、桩距约 44。
-FENCE_R = 282              # 栅栏圆半径（美术像素），练武场土边外面一点、站在草上
+FENCE_R = 557              # 栅栏圆半径（美术像素），练武场土边外面一点、站在草上（桩内沿约 553；2026-11-25 跟着练武场放大，原来 282）
 FENCE_SEG = 44             # 桩距（沿地面，美术像素）
 GATE_W = 76                # 北边门口宽（两根门柱中心距）
 POST_W = 7                 # 木桩粗
@@ -680,8 +681,8 @@ POST_H = 24                # 木桩露出地面多高（不算桩顶切面）
 RAIL_H = (8, 17)           # 两道横杆（中心）离地多高
 RAIL_R = 2.1               # 横杆半粗
 GATE_POST_W, GATE_POST_H = 9, 34
-SEG_CW, SEG_CH = 100, 112  # 每帧画布；锚点 = 这段起点那根木桩的底
-SEG_AX, SEG_AY = 50, 70
+SEG_CW, SEG_CH = 108, 112  # 每帧画布；锚点 = 这段起点那根木桩的底（半径 557 时北门那段几乎水平，门柱草绳要超过 100）
+SEG_AX, SEG_AY = 54, 70
 FENCE_COLS = 10            # 图集一行几帧（总宽别超 4096）
 WOOD = dict(ink='#2f271a', d2='#503624', d1='#674b33', m='#855a39', m2='#996d40', l='#c18047', h='#d29353',
             cut='#e3a15f', cut2='#f0ba76', rope='#bea653', rope_d='#776846', rope_h='#e9d262')
@@ -1499,11 +1500,11 @@ def build_bunting(manifest=False):
 
 # ───────────────────────── 小溪：静态一层（溪床、深浅水色、湿泥岸、岸边和水里的石头）+ 流动一层（逐帧：水面的亮纹、闪点、石头边的白沫顺着水流往下走） ─────────────────────────
 # 路线（相对练武场圆心，美术像素）：从东北角外面下来，贴着橡树后面往南，在东南角外面拐向西南出画——照定稿概念图「右边一条小溪、右下一座木桥」
-STREAM_PATH = [(560, -600), (505, -430), (468, -250), (452, -80), (446, 90), (418, 240), (360, 370), (280, 490), (205, 600)]
-STREAM = dict(hw=30, bank=3, rim=4, period=64, frames=6, pad=40)
+STREAM_PATH = [(737, -880), (714, -670), (720, -460), (722, -250), (746, -40), (771, 170), (753, 380), (736, 590), (724, 800), (706, 1010), (728, 1220)]   # 2026-11-25 练武场放大到半径 550：整条挪到东边，水边离栅栏外沿约 130；北从远景树排后面下来，南出草地下沿
+STREAM = dict(hw=30, bank=3, rim=4, period=64, frames=6, pad=30)
 WATER = dict(deep='#3f82a0', mid='#4f9cbb', base='#62b2cf', light='#86c9de', shallow='#a6d6de', bed='#b9b48a',
              hi='#c4e8ee', spark='#f4f8ee', ripple='#356b80', mud='#584732', mud_d='#403c37', foam='#e6f2ee')
-BRIDGE_S = 0.70           # 木桥放在溪流全长的 70% 处（东南角外面）
+BRIDGE_Y = 450            # 木桥放在溪流经过 y = 450 那里（东南）
 
 
 def _catmull(pts, step=0.5):
@@ -1617,6 +1618,7 @@ def build_stream(rocks, manifest=False, seed=4):
         m = a[..., 3] > 0
         img[Y:Y + h, X:X + w][m] = a[m]
         return (X, Y, w, h, m)
+    s_bridge = S[int(np.argmin(np.abs(path[:, 1] - BRIDGE_Y)))]
     s_ = 30.0
     while s_ < L - 30:
         k = int(np.searchsorted(S, s_))
@@ -1630,7 +1632,7 @@ def build_stream(rocks, manifest=False, seed=4):
             if name != getattr(build_stream, '_last', None):
                 break
         build_stream._last = name
-        if abs(s_ - BRIDGE_S * L) < 42:                                 # 桥脚两边不放
+        if abs(s_ - s_bridge) < 42:                                     # 桥脚两边不放
             s_ += 20
             continue
         hwl = c['hw'] + 3 * np.sin(s_ / 95)
@@ -1640,7 +1642,7 @@ def build_stream(rocks, manifest=False, seed=4):
         if r:
             placed.append(('bank', r))
         s_ += rng.uniform(22, 48)
-    for f in (0.18, 0.43, 0.58, 0.86):                                 # 水里露头的石头（白沫绕着它）
+    for f in (0.1, 0.22, 0.36, 0.5, 0.63, 0.78, 0.9):                  # 水里露头的石头（白沫绕着它；溪变长了多放几块）
         k = int(np.searchsorted(S, f * L))
         p = path[k] - (x0, y0) + rng.uniform(-6, 6, 2)
         name, a = rk[2 if len(rk) > 2 else 0]
@@ -1684,7 +1686,7 @@ def build_stream(rocks, manifest=False, seed=4):
     ART.mkdir(parents=True, exist_ok=True)
     Image.fromarray(static).save(ART / 'stream.png')
     Image.fromarray(np.concatenate(frames, axis=1)).save(ART / 'stream_flow.png')
-    kb = int(np.searchsorted(S, BRIDGE_S * L))
+    kb = int(np.argmin(np.abs(path[:, 1] - BRIDGE_Y)))
     bx, by = path[kb]
     tg = path[min(kb + 6, len(path) - 1)] - path[max(kb - 6, 0)]
     out = dict(origin=(x0, y0), size=(W, H), bridge=(round(float(bx), 1), round(float(by), 1)),
@@ -1699,7 +1701,7 @@ def build_stream(rocks, manifest=False, seed=4):
                      '岸上一圈半透明压暗（叠在草地上），岸边一串石头、水里 4 块露头的石头（PixelLab 转的石头盖上去的）。'
                      'at = 本图左上角相对练武场圆心的位置（美术像素），锚点 = 左上角；贴地，画在草地上、所有物件下面。'
                      'course = 溪流中线经过的点（同一坐标）；bridgeAt = 木桥的锚点（village_px_bridge 底边中点放这儿，桥横着跨过去）。'
-                     '路线在练武场东边栅栏外 160 以上，骑士碰不到。'},
+                     '路线在练武场东边栅栏外（水边离栅栏外沿约 130），从北边远景树排后面下来、往南出草地下沿；两头的圆头都在画面外。骑士碰不到。'},
             {'id': 'village_px_stream_flow', 'type': 'spritesheet', 'path': 'art/village/px/stream_flow.png', 'frameWidth': W, 'frameHeight': H,
              'frames': N, 'displayHeight': H * 2, 'origin': [0, 0], 'pixelArt': True, 'status': 'sample', 'loop': True, 'frameRate': 8,
              'layer': 'ground', 'at': [x0, y0],

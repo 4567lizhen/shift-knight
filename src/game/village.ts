@@ -86,6 +86,13 @@ export class Village {
       const meta = ART.get(d.id) as unknown as DecorArt | undefined;
       let x = this.cx + d.x;
       let y = this.cy + d.y;
+      if (d.from) {
+        const v = (ART.get(d.from[0]) as unknown as Record<string, unknown> | undefined)?.[d.from[1]];
+        if (Array.isArray(v) && v.length >= 2) {
+          x = this.cx + Number(v[0]) * S;
+          y = this.cy + Number(v[1]) * S;
+        }
+      }
       let depth = d.depth ?? ysort(y);
       if (d.on) {
         // 叠在另一件上：轴心对准那件的 hub（美术像素、相对那张图左上）

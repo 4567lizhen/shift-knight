@@ -3,7 +3,7 @@
     python tools/art/px_backdrop.py pixel castle|tree1..tree5   # Codex 参考 → PixelLab image-to-pixelart（各 1 次）
     python tools/art/px_backdrop.py build [--manifest]         # 拼：天空、云、三层山丘按像素画，城堡、树盖上去；出分层 + 整张
 
-宽 1200 美术像素（= 2400 屏幕像素）。分三层，宽高一样、左下角对齐（主线可以做视差，也可以只用拼好的整张）：
+宽 2400 美术像素（= 4800 屏幕像素；2026-11-25 练武场放大后从 1200 加宽）。分三层，宽高一样、左下角对齐（主线可以做视差，也可以只用拼好的整张）：
   village_px_backdrop_far   天空、云、最远的山、城堡（最慢）
   village_px_backdrop_hills 近一点的两层山丘（中）
   village_px_backdrop_trees 前景一排树和灌木，底边逐像素抖进草地（和地面一起动）
@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / 'raw' / 'art' / 'concept' / 'village' / 'backdrop'
 RAW = PR.OUT / 'village' / 'backdrop'
 ART = V.ART
-W, H = 1200, 250
+W, H = 2400, 250            # 2026-11-25 练武场放大后相机左右能到 ±870（加半屏 ±1190），原来 1200 不够
 GROUND_Y = H - 14          # 树根那一行（往下 14 行是树脚下的草，逐像素抖成透明，接地上的草地）
 
 
@@ -253,14 +253,15 @@ def build(manifest=False, seed=7):
     import px_export_showroom as EX
     rng = np.random.default_rng(seed)
     far = sky(rng)
-    for (cx, cy, w) in ((140, 34, 60), (420, 22, 44), (640, 52, 36), (930, 30, 70), (1120, 58, 40)):
-        cloud(far, cx, cy, w, rng)
+    xs = np.sort(rng.uniform(60, W - 60, 11))
+    for cx in xs:
+        cloud(far, float(cx), float(rng.uniform(18, 60)), int(rng.uniform(34, 80)), rng)
     tops = {}
     for spec in HILLS[:2]:
         tops[spec[0]] = hill_layer(far, rng, spec)
         if spec[0] == 'far':                        # 城堡站在最远那层山脊上（偏右，照概念图），下面那层山会挡住它的山脚
             cas = keyed('castle')
-            cx = int(W * 0.62)
+            cx = int(W * 0.5 + 230)                 # 正中略偏右（照概念图）；骑士在北门时正好在屏幕上方偏右
             by = int(tops['far'][cx]) + 10
             place(far, cas, cx, by)
     hills = np.zeros((H, W, 4), np.uint8)
@@ -312,7 +313,7 @@ def build(manifest=False, seed=7):
         dict(base, id='village_px_backdrop', path='art/village/px/backdrop.png',
              note=f'村庄北边远景整张（{W}×{H} 美术像素 = {W * 2}×{H * 2} 屏幕像素）：上面蓝天白云，最远一层蓝绿山脊上偏右是很远的蒸汽城堡剪影（淡紫蓝、冒烟、带齿轮，空气透视），'
                   '往近一层层山丘越来越绿越暖，最下面一排树和灌木挡住草地的边，树脚下一条草地，最底 10 行逐像素抖成透明接地面的草。'
-                  f'锚点 = 树根那一行（groundY = {GROUND_Y}）的正中。审图是放在练武场圆心 + (0, −520)：骑士走出北门上了土路，屏幕上方是树排和山丘，再往北一点城堡整个露出来。'
+                  f'锚点 = 树根那一行（groundY = {GROUND_Y}）的正中，放在练武场圆心 + (0, −795)（练武场半径 550 + 245）。'
                   f'**图的顶边就是天空的上沿**（锚点往上 {GROUND_Y}），镜头再往北会露出外面的草地和路——镜头往北最多到这条边，'
                   '或者把 far 那层钉在屏幕上方做视差。画在地面（草地、练武场、土路）上面、所有物件下面：风车、房子站在树排前面，土路钻进树排后面。'
                   '不想做视差就只用这一张；要视差就用下面三层。'),

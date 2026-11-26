@@ -186,9 +186,23 @@ export class ShiftGauge {
       this.wasLocked = st.locked;
       this.on.lock?.(st.locked);
       if (this.lockSpr) {
-        this.lockSpr.setVisible(st.locked);
         const key = `${G.id}_lock:loop`;
-        if (st.locked && this.scene.anims.exists(key)) this.lockSpr.play(key);
+        const spr = this.lockSpr;
+        spr.off('animationcomplete');
+        if (st.locked) {
+          // 锁上：铁链甩进来、一圈圈缠住剑身、红锁扣上，停在最后一帧
+          spr.setVisible(true);
+          spr.anims.timeScale = 1;
+          if (this.scene.anims.exists(key)) spr.play(key);
+        } else if (this.scene.anims.exists(key) && spr.visible) {
+          // 解锁：同一段倒着快放（锁弹开、链子一圈圈松开甩走），放完收起来
+          spr.anims.timeScale = 2;
+          spr.playReverse(key);
+          spr.once('animationcomplete', () => {
+            spr.anims.timeScale = 1;
+            if (!this.wasLocked) spr.setVisible(false);
+          });
+        } else spr.setVisible(false);
       }
     }
     // 蒸汽：快过热和锁死时都喷

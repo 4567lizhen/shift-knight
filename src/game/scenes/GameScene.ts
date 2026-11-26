@@ -347,7 +347,6 @@ export class GameScene extends Phaser.Scene {
   private zeroFireT = -1;
   private zeroShotAcc = 0;
   private bulletTime = false;
-  private prevShiftHeld = false;
   private zeroCharging = false;
   /** 零档扫射的曳光（世界坐标，剩几秒，真实时间） */
   private tracers: { x0: number; y0: number; x1: number; y1: number; t: number }[] = [];
@@ -438,7 +437,6 @@ export class GameScene extends Phaser.Scene {
     this.zeroHoldT = 0;
     this.zeroFireT = -1;
     this.bulletTime = false;
-    this.prevShiftHeld = false;
     this.zeroCharging = false;
     this.tracers = [];
     this.chain = null;
@@ -698,7 +696,8 @@ export class GameScene extends Phaser.Scene {
   private updateKnight(dt: number): void {
     for (const cmd of this.controls.pollShift()) {
       if (cmd === 'up') {
-        if (!this.zeroArmed()) this.onUpshift();
+        // 长按 Shift 在任何档位都是升档（零档射击改成停稳自动开火，不再占用长按；2026-11-26 Jacky）
+        this.onUpshift();
       } else if (this.drive.gear === 0) {
         // 零档里短按：回 1 档
         this.onUpshift();
@@ -867,6 +866,20 @@ export class GameScene extends Phaser.Scene {
       if (this.knight.anims.isPlaying && this.knight.anims.currentAnim?.key === this.knightClip) return;
       this.knightClip = null;
       this.knightTex = '';
+    }
+    // 零档停稳：刹停的静止姿势（KNIGHT_DIRS.poses.stop），不播滑行循环（2026-11-26 Jacky：停着时不要「原地踏步」）
+    const ST = KNIGHT_DIRS.poses.stop;
+    if (this.zeroStopped() && this.textures.exists(ST.prefix + dirName)) {
+      const tex = ST.prefix + dirName;
+      if (this.knightTex !== tex || this.knightPhase !== 'stop') {
+        this.knight.anims.stop();
+        this.knight.setTexture(tex, ST.frame).setOrigin(...originOf(tex));
+        this.knightTex = tex;
+        this.knightPhase = 'stop';
+        this.knightDirLen = dirName.length;
+      }
+      this.knightPose = null;
+      return;
     }
     // 换了一套直行姿势（滑行 / 前探 / 冲刺）：先播过渡
     const P = KNIGHT_DIRS.poses;
@@ -1973,25 +1986,29 @@ export class GameScene extends Phaser.Scene {
     this.rasterFx.add({ x, y, layer: 'fx', holds: SL.look.frames, tones, realtime: true, build: (f) => slashRuns(spec, f, SL.look) });
   }
 
-  /** 零档停稳了、改造也有：按住 Shift 是蓄力，不是升档 */
+  /** 零档停稳了、改造也有：自动蓄力开火 */
   private zeroArmed(): boolean {
     return this.drive.gear === 0 && this.stats.zeroLv >= 1 && this.zeroV <= MODS.zero.stopSpeed && !this.drive.locked;
   }
 
+  /** 零档停稳了（有没有改造都算）：骑士换成刹停的静止姿势，不再原地踏步 */
+  private zeroStopped(): boolean {
+    return this.drive.gear === 0 && this.zeroV <= MODS.zero.stopSpeed;
+  }
+
   /**
-   * 零档射击（MODS.zero）：停稳后按住 Shift，蓄力 chargeSec 秒开火，每秒 shotsPerSec 发打身边的怪，最多 fireSec 秒，松手就停。
-   * 2 级射程越扫越远；3 级一按下就进子弹时间（骑士以外慢到 1/5），松手或扫完就退。全部按真实时间算。
+   * 零档射击（MODS.zero）：停稳后自动蓄力 chargeSec 秒开火，每秒 shotsPerSec 发打身边的怪，扫 fireSec 秒后自动挂 afterGear 档冲出去。
+   * 2026-11-26 Jacky：原来是「停稳后按住 Shift 蓄力」，和长按 Shift 升档冲突（不想射击的人没法正常升档）→ 改成停稳就自动打，
+   * Shift 在零档里照常是升降档：长按 / 短按都挂回 1 档，蓄力、扫射跟着取消。
+   * 2 级射程越扫越远；3 级蓄力和扫射期间一直是子弹时间（骑士以外慢到 1/5）。全部按真实时间算。
    */
   private updateZero(rdt: number): void {
     const Z = MODS.zero;
-    const held = this.controls.enabled && this.controls.shift.holding;
-    const pressed = held && !this.prevShiftHeld;
-    this.prevShiftHeld = held;
     const armed = this.zeroArmed();
-    // 子弹时间：停稳后一按下就开；松手、扫完、离开零档就关
+    // 子弹时间：停稳就开，扫完或离开零档就关
     const fireDone = this.zeroFireT >= Z.fireSec;
-    this.setBulletTime(this.stats.zeroLv >= 3 && armed && held && (pressed || this.bulletTime) && !fireDone);
-    if (!armed || !held) {
+    this.setBulletTime(this.stats.zeroLv >= 3 && armed && !fireDone);
+    if (!armed) {
       if (this.zeroCharging) this.audio.stop('sfx_zero_charge');
       this.zeroHoldT = 0;
       this.zeroFireT = -1;

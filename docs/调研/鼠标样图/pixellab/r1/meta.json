@@ -1,0 +1,11 @@
+{
+ "endpoint": "/generate-image-v2",
+ "size": [
+  20,
+  24
+ ],
+ "count": 64,
+ "spent": 10.0,
+ "balance_after": 1395.0,
+ "desc": "a mouse cursor pointer icon for a steampunk game menu, an arrow pointer whose sharp tip points to the top-left corner. The upper half (the tip) is glowing orange-hot metal with bright yellow highlight streaks and a slightly serrated right edge. A thin brass bar crosses the middle with one round gold rivet on it. The lower half is dark iron shaped like a swallow tail: a V-shaped notch at the bottom, the right point longer than the left, with a light grey bevel on its right edge. Brass outline around the whole pointer and a thin dark outer edge. Single object, centered, crisp pixel art, transparent background, no shadow, no text."
+}

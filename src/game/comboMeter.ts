@@ -5,6 +5,8 @@ import { PIXEL } from '../data/pixel';
 import { ART } from './assets';
 import { PxText } from './pixelFont';
 import { PixelFire, fireTone } from '../rules/pixelFire';
+import { NoiseFire } from '../rules/noiseFire';
+import { FireSmoke } from './fireSmoke';
 import { CogTicker } from '../rules/gauge';
 import { comboHeat, comboTier } from '../rules/progression';
 
@@ -58,7 +60,8 @@ export class ComboMeter {
   private tierImg: Phaser.GameObjects.Image | null = null;
   private readonly cog = new CogTicker(UI.combo.cogStepsPerSec.slice(1));
   private cogFrame = 0;
-  private readonly fire: PixelFire;
+  private readonly fire: NoiseFire;
+  private readonly topSmoke = new FireSmoke();
   private fireAcc = 0;
   private sparkAcc = 0;
   private sparks: { x: number; y: number; vx: number; t: number; life: number }[] = [];
@@ -77,7 +80,7 @@ export class ComboMeter {
     const C = UI.combo;
     const s = PIXEL.scale;
     const W = scene.scale.width / s;
-    this.fire = new PixelFire(C.fire.w, C.fire.h, 23);
+    this.fire = new NoiseFire(C.fire.w, C.fire.h, 23);
     const cogId = `${UI.gauge.id}_cog`;
     if (scene.textures.exists(cogId)) this.cogImg = scene.add.image(0, 0, cogId).setOrigin(0.5, 0.5).setScale(s).setVisible(false);
     this.gFire = scene.add.graphics();
@@ -434,11 +437,14 @@ export class ComboMeter {
       p.x += p.vx * dt;
       if (p.t >= p.life) this.sparks.splice(i, 1);
     }
-    if (!stepped && dt > 0 && this.sparks.length === 0) return;
+    const top = this.fire.height();
+    this.topSmoke.update(dt, burning && top > 4 ? FI.smokePerSec[tier] : 0, fx + FI.w / 2, fy + FI.h - top);
+    if (!stepped && dt > 0 && this.sparks.length === 0 && !this.topSmoke.active) return;
     const g = this.gFire;
     g.clear();
     const tones = FEEL.slash.tones[Math.min(FEEL.slash.tones.length - 1, Math.max(0, tier))];
     const levels = UI.gauge.fire.levels;
+    this.topSmoke.draw((x: number, y: number, w: number, h: number, c: number) => this.box(g, x, y, w, h, c));
     for (let y = 0; y < FI.h; y++) {
       let run = -1;
       let start = 0;

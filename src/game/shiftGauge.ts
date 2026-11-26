@@ -3,7 +3,9 @@ import { FEEL } from '../data/feel';
 import { UI } from '../data/hud';
 import { PIXEL } from '../data/pixel';
 import { CogTicker, Morph, arcFrame, chargeHeight, digitFrame, gearBars, heatLevel, litSegments } from '../rules/gauge';
-import { PixelFire, fireTone } from '../rules/pixelFire';
+import { fireTone } from '../rules/pixelFire';
+import { NoiseFire } from '../rules/noiseFire';
+import { FireSmoke } from './fireSmoke';
 import { ART } from './assets';
 import { PxText } from './pixelFont';
 
@@ -45,7 +47,8 @@ export class ShiftGauge {
   /** 火的格子左上角、底边中点（美术像素，相对左上角） */
   private readonly fireX: number;
   private readonly fireY: number;
-  private readonly fire: PixelFire;
+  private readonly fire: NoiseFire;
+  private readonly smoke = new FireSmoke();
   private readonly cog: CogTicker;
   private fireAcc = 0;
   private sparks: { x: number; y: number; vx: number; life: number; t: number }[] = [];
@@ -111,7 +114,7 @@ export class ShiftGauge {
     const vent = this.useArt && a!.vent ? a!.vent : F.vent;
     this.fireX = vent[0] - Math.floor(G.fire.w / 2);
     this.fireY = vent[1] - G.fire.h;
-    this.fire = new PixelFire(G.fire.w, G.fire.h, 7);
+    this.fire = new NoiseFire(G.fire.w, G.fire.h, 7);
     this.cog = new CogTicker(G.cogStepsPerSec);
 
     const at = (p: [number, number] | undefined): [number, number] => [this.x0 + (p?.[0] ?? 0) * s, this.y0 + (p?.[1] ?? 0) * s];
@@ -394,11 +397,15 @@ export class ShiftGauge {
       p.x += p.vx * dt;
       if (p.t >= p.life) this.sparks.splice(i, 1);
     }
-    if (!stepped && this.sparks.length === 0 && dt <= 0) return;
+    // 烟：火舌最高处一团团冒出来（火越高冒得越勤）
+    const top = this.fire.height();
+    this.smoke.update(dt, burning && top > 4 ? FI.smokePerSec[gi] : 0, this.fireX + FI.w / 2, this.fireY + FI.h - top);
+    if (!stepped && this.sparks.length === 0 && !this.smoke.active && dt <= 0) return;
     // 重画
     const g = this.gFire;
     g.clear();
     const tones = FEEL.slash.tones[Math.max(0, Math.min(FEEL.slash.tones.length - 1, st.gear - 1))];
+    this.smoke.draw((x, y, w, h, c) => this.box(g, x, y, w, h, c));
     for (let y = 0; y < FI.h; y++) {
       let run = -1;
       let start = 0;

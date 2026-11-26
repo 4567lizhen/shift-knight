@@ -31,6 +31,8 @@ export const UI = {
    * 每 +1 数字往上弹一格；升档那一下整块闪白 + sfxTier（按档升调）；挨打断了：旧数字变红、一格格往下掉、分几步消失。
    * 美术的框（hud_px_combo + 5 帧的 hud_px_combo_tier）到了自动换上；没到前代码画一块剑格风的小铭牌。数都是假设
    */
+  /** 火顶上冒的烟（src/game/fireSmoke.ts）：每团活多久、每秒往上飘多远、颜色（从浓到淡，几步跳）。数都是假设 */
+  fireSmoke: { life: [0.9, 1.6] as [number, number], rise: 16, colors: [0x8a7e76, 0x6e6560, 0x55504c, 0x3e3a38] as readonly number[] },
   combo: {
     id: 'hud_px_combo',
     margin: 6,
@@ -77,13 +79,14 @@ export const UI = {
     /** 顶上的火：每档火源强度、火源宽、往上凉多快；火星每秒几颗 */
     fire: {
       w: 30,
-      h: 20,
+      h: 22,
       stepsPerSec: 20,
       source: [0, 0, 0, 0.55, 0.8, 1] as readonly number[],
-      sourceWidth: [0, 0, 0, 14, 20, 28] as readonly number[],
-      decay: [0.3, 0.3, 0.3, 0.07, 0.04, 0.022] as readonly number[],
+      sourceWidth: [0, 0, 0, 10, 13, 16] as readonly number[],
+      decay: [0.3, 0.3, 0.3, 0.022, 0.016, 0.012] as readonly number[],
       taper: 0.7,
       sparksPerSec: [0, 0, 0, 2, 5, 10] as readonly number[],
+      smokePerSec: [0, 0, 0, 3, 4, 6] as readonly number[],
     },
     /** 每 +1 往上弹几格、弹多久；升档白闪多久（秒，真实时间） */
     bumpPx: 2,
@@ -166,13 +169,15 @@ export const UI = {
       h: 46,
       stepsPerSec: 20,
       source: [0, 0, 0.6, 0.82, 1] as readonly number[],
-      sourceWidth: [0, 0, 6, 9, 12] as readonly number[],
-      decay: [0.3, 0.3, 0.05, 0.026, 0.014] as readonly number[],
+      sourceWidth: [0, 0, 8, 11, 14] as readonly number[],
+      decay: [0.3, 0.3, 0.032, 0.021, 0.014] as readonly number[],
       taper: 0.9,
       dieDecay: 0.2,
       warnBoost: 0.15,
       sparksPerSec: [0, 0, 2, 5, 10] as readonly number[],
       sparkRise: 34,
+      /** 火顶每秒冒几团烟（按档） */
+      smokePerSec: [0, 0, 3, 4, 6] as readonly number[],
       levels: [0.06, 0.18, 0.34, 0.52, 0.72] as readonly number[],
     },
     fallback: {

@@ -7,6 +7,7 @@ import { ShiftInput } from '../src/rules/shiftInput';
 import { baseStats, type PlayerStats } from '../src/rules/stats';
 import { facingSector, inSector, steer, wrapAngle, DEG } from '../src/rules/geometry';
 import { Progression, Combo, comboTier, comboHeat } from '../src/rules/progression';
+import { NoiseFire } from '../src/rules/noiseFire';
 import { attackIntervalMul, chainNext, inChainZone, recallAt, zeroRange } from '../src/rules/mods';
 import { buildRunMap } from '../src/rules/runMap';
 import { UpgradeBook, UPGRADES } from '../src/rules/upgrades';
@@ -1522,5 +1523,37 @@ describe('接地影子按美术量的着地圈画', () => {
     // 大半在底边上方（被物件挡住），只在底边下面露出几格
     expect(Math.min(...ys)).toBeLessThan(-10);
     expect(Math.max(...ys)).toBeLessThanOrEqual(4);
+  });
+});
+
+describe('像素火（NoiseFire）', () => {
+  it('不点火就全是 0；点上火有高度、热量在 0–1；同一个种子算出来一样；熄火后慢慢矮下去灭掉', () => {
+    const a = new NoiseFire(30, 24, 5);
+    const b = new NoiseFire(30, 24, 5);
+    for (let i = 0; i < 5; i++) {
+      a.step(0, 0, 0.3);
+      b.step(0, 0, 0.3);
+    }
+    expect(a.height()).toBe(0);
+    for (let i = 0; i < 40; i++) {
+      a.step(1, 12, 0.014, 0.6);
+      b.step(1, 12, 0.014, 0.6);
+    }
+    expect(a.height()).toBeGreaterThan(12);
+    let max = 0;
+    for (let y = 0; y < 24; y++) for (let x = 0; x < 30; x++) {
+      const v = a.at(x, y);
+      expect(v).toBeGreaterThanOrEqual(0);
+      expect(v).toBeLessThanOrEqual(1);
+      expect(v).toBe(b.at(x, y));
+      max = Math.max(max, v);
+    }
+    expect(max).toBeGreaterThan(0.6);
+    const tall = a.height();
+    a.step(0, 0, 0.3);
+    expect(a.height()).toBeGreaterThan(0);
+    for (let i = 0; i < 60; i++) a.step(0, 0, 0.3);
+    expect(a.height()).toBe(0);
+    expect(tall).toBeGreaterThan(0);
   });
 });

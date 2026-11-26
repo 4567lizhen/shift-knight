@@ -1839,6 +1839,12 @@ export class GameScene extends Phaser.Scene {
     // 每层从 0 计时，10:00 这一层的 BOSS 进场；刷怪时间线从这一层的 timeOffset 起
     this.floorDiff = MAP.difficulty[Math.max(0, Math.min(MAP.difficulty.length - 1, node.floor - 1))];
     this.elapsed = 0;
+    // 计时归零了：按 elapsed 记时间的东西一起清掉（不然旧时间戳比现在大，滑轮火带一直是刚喷出来的白芯、
+    // 还会从上一层最后的位置连一条线拉到这一层的起点；擦痕同理。2026-11-25 Jacky 试玩：出村进第一层「屏幕上巨大的白色条痕迹」）
+    this.trailFx.reset();
+    this.skids.length = 0;
+    this.skidPrev = null;
+    this.lastShiftVoiceAt = -999;
     this.bossSpawned = false;
     this.boss = null;
     this.winning = false;

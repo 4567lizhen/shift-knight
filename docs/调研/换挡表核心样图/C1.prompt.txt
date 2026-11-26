@@ -1,0 +1,1 @@
+GEAR NUMBER: on the front of the boiler, just above the fire door, a small built-in brass number window (part of the boiler, not a separate dial) shows the gear number as a bright pixel digit: 0, 1, 2, 3, 4, 5. Keep it small but readable. No other text.

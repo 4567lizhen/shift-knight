@@ -1,0 +1,15 @@
+Concept sheet for the gear UI of "Shift Knight", a 2D pixel-art steampunk survivor game. Match the pixel-art style, palette (brass, bronze, dark iron, warm orange glow) and pixel size of the attached images exactly. The attached concept sheet "C" is the chosen direction: keep its boiler-heart core design and how it transforms, but redesign the layout as described here.
+The gear UI is a POWER CORE shaped like a riveted steampunk boiler heart. Each gear (0 to 5) is a stage of how much energy the core releases, and the boiler transforms stage by stage, getting more violent and engine-like.
+IMPORTANT CHANGES from the attached sheet C: there is NO round gauge dial in front of the boiler and NO brass cogs/gears in front. Remove them completely. The boiler itself is the main, front, fully visible element.
+Layout: ONE image, a 3x2 grid of six equal panels on a near-black background. Top row: gear 0, gear 1, gear 2. Bottom row: gear 3, gear 4, gear 5. Every panel shows the same object at the same scale and the same position (the boiler body stays centered at exactly the same spot), so the six panels could be flipped through like animation frames.
+Two layers per panel:
+1) THE BOILER HEART (center, transforms with the gear):
+gear 0: a compact riveted brass-and-iron boiler, valves shut, fire door closed, cold and dark.
+gear 1: warming up: the fire door's small grille glows orange, a little heat shimmer.
+gear 2: two small pressure valves on top hiss short puffs of steam, seams glow faintly.
+gear 3: two chimney stacks rise from the top and an exhaust stack extends from the bottom; side pistons with connecting rods push out on the left and right.
+gear 4: the side pistons pump hard, the chimneys belch thick smoke and white steam, the fire door is open showing roaring flames.
+gear 5: overdrive: the boiler plates crack open showing molten orange glow, the chimneys shoot flames, steam bursts from every valve, sparks fly.
+2) THE SWORD (bottom, the knight's current attack): a horizontal sword whose guard is mounted on the bottom of the boiler, blade pointing to the right, with NO round dial or disc on it: gear 0 = short blade folded or sheathed; gear 1 = short sword; gear 2 = long sword; gear 3 = big greatsword; gear 4 = the greatsword splits open and a cannon barrel extends forward; gear 5 = bigger glowing twin cannon.
+Rules: crisp pixel art only, hard pixel edges, no smooth gradients, no blur, no UI boxes or frames around the panels (just thin dark gaps), same lighting direction in all panels.
+GEAR NUMBER: none. There are NO digits or numbers anywhere in the image; the gear is shown only by how far the boiler has transformed. No text at all.

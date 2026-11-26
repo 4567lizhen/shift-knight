@@ -2983,8 +2983,8 @@ export class GameScene extends Phaser.Scene {
     this.audio.sfx(SLASH_SFX[atk.kind]);
     // 左下角的档位表跟着出刀：剑身亮一下 / 枪口冒火
     this.events.emit('strike', atk.kind);
-    // 骑士挥刀（上一刀、换挡过渡没播完就不打断）
-    if (!this.knightClip && this.turn.kind === 'none') this.playKnightClip(KNIGHT_DIRS.poses.slash);
+    // 骑士挥刀（上一刀、换挡过渡没播完就不打断）；playSlash 关着时骑士只播移动动画
+    if (KNIGHT_DIRS.poses.playSlash && !this.knightClip && this.turn.kind === 'none') this.playKnightClip(KNIGHT_DIRS.poses.slash);
     // 刀风把刀光那一块的雾吹开
     const FS = ATMOSPHERE.fog.slash;
     this.atmosphere.blow(this.kx + Math.cos(dir) * reach * 0.6, this.ky + Math.sin(dir) * reach * 0.6, reach * FS.radiusMul, FS.strength, FS.life);

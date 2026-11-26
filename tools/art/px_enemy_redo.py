@@ -130,8 +130,11 @@ def ref_metrics(cand, old):
 
 
 def ref_ok(cand, old):
+    """姿势（剪影）和样子（颜色，2026-11-26 精英野猪尾巴变白骨以后主线加的）都要和旧帧对得上，门槛同 sprite_qc --ref。"""
     iou, dh, dw = ref_metrics(cand, old)
-    return iou >= Q.REF_IOU and dh <= Q.REF_SIZE and dw <= Q.REF_SIZE
+    if not (iou >= Q.REF_IOU and dh <= Q.REF_SIZE and dw <= Q.REF_SIZE):
+        return False
+    return Q.color_drift(old.convert('RGBA'), cand.convert('RGBA')) <= Q.REF_COLOR
 
 
 def _shifted(img, dx, dy):
@@ -403,7 +406,8 @@ def ref_rows(eid, new_path=None):
     for i in range(n):
         box = (i * cw, 0, (i + 1) * cw, ch)
         iou, dh, dw = ref_metrics(nw.crop(box), o.crop(box))
-        rows.append((i, iou, dh, dw, iou < Q.REF_IOU or dh > Q.REF_SIZE or dw > Q.REF_SIZE))
+        cd = Q.color_drift(o.crop(box), nw.crop(box))
+        rows.append((i, iou, dh, dw, iou < Q.REF_IOU or dh > Q.REF_SIZE or dw > Q.REF_SIZE or cd > Q.REF_COLOR))
     return rows
 
 
@@ -499,6 +503,8 @@ def redo(eid):
     print(eid, '←', src, flush=True)
     fix(eid, src, desc, loop=loop, direction=direction, cdir=cdir, seed0=9600 + (sum(map(ord, eid)) % 300) * 10)
     bad, clipped = export(eid, src + '_fixed', direction=direction, feet_src=src)
+    import px_redo_gate as G                                    # 复查过关才留在 public，不过就退回旧图、新图进 redo_stage
+    G.gate(eid)
     return bad, clipped
 
 

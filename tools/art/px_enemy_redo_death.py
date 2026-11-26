@@ -141,22 +141,21 @@ def what_of(eid, n):
     return D.vwhat(eid, n)
 
 
-def export_fixed(eid, n):
-    """用 _fixed 里的帧走原来的导出（放法、对齐、发光件熄灭都一样），关掉 FLAT 压扁和去绿两道后处理；帧数 / fps / hold / 锚点不变。"""
-    import shutil
+def _pipe(eid, n, use_fixed, outdir):
+    """跑一遍原来的死亡导出流程（放法、对齐、发光件熄灭都一样；FLAT 压扁、去绿关掉），写到 outdir，返回 (帧, 发光帧)。
+    use_fixed：读 _fixed 里补好的帧；否则读原始帧（用来和旧图对位置）。"""
     rel, d, skip, cdir = src(eid, n)
     m, act = kind_of(eid, n)
     did = death_id(eid, n)
     e = entry(did)
     ge = entry(did + '_glow')
-    R.OLD.mkdir(parents=True, exist_ok=True)
-    for x in (e, ge):
-        if x:
-            pth = ROOT / 'public' / 'assets' / x['path']
-            if pth.exists() and not (R.OLD / pth.name).exists():
-                shutil.copy(pth, R.OLD / pth.name)
     fixed = ROOT / (rel + '_fixed')
-    orig_anim, orig_skel, orig_h1, orig_clean = D.anim_folder, D.skel_dir, D.corpse_h1, D._clean_green
+    orig_anim, orig_skel, orig_h1, orig_clean, orig_vf = D.anim_folder, D.skel_dir, D.corpse_h1, D._clean_green, D.variant_frames
+    tot0 = None
+    if n != 1:
+        # 整段左右平移（第 0 帧对齐走路图）按**原来那段**算：新补的第 0 帧中心差一两格，不能带着整段一起挪（2026-11-26 蝙蝠死法 2 踩过）
+        D.variant_frames(eid, n)
+        tot0 = D.SHIFT[(eid, n)]
 
     def anim_folder(cfg, kind):
         f = orig_anim(cfg, kind)
@@ -169,23 +168,128 @@ def export_fixed(eid, n):
         if e_ == eid and n_ == n and m == 'skel' and fixed.exists():
             return fixed
         return dd
-    D.anim_folder, D.skel_dir = anim_folder, skel_dir
+    def variant_frames(e_, n_):
+        """同 px_enemy_death.variant_frames，但平移量固定用原来那段的 tot0；不删绿、不压扁"""
+        import numpy as np
+        frs, cell, base = D._variant_raw(e_, n_, D.PAD)
+        out = []
+        for f in frs:
+            g = np.roll(f, tot0, axis=1)
+            if tot0 > 0:
+                g[:, :tot0] = 0
+            elif tot0 < 0:
+                g[:, tot0:] = 0
+            out.append(np.ascontiguousarray(g[D.PAD:D.PAD + cell, D.PAD:D.PAD + cell]))
+        return out, cell, base
+    def placed(e_, kind, pad=0):
+        """同 px_enemy_death.placed，但放进格子的偏移按**原来那段**算：死亡画布和走路不一样大时，原代码按第 0 帧脚底定上下，
+        新补的第 0 帧脚底差 1 格就会带着整段上下挪（2026-11-26 蝙蝠死法 2 踩过）"""
+        if not (e_ == eid and kind == act):
+            return orig_placed(e_, kind, pad)
+        import numpy as np
+        from PIL import Image as _I
+        cfg = D.ENEMIES[e_]
+        ent = D.manifest_entry(e_)
+        cell = ent['frameWidth']
+        base = int(round(ent['origin'][1] * cell))
+        walk = D.S.anim_frames(D.store_dir(cfg), orig_anim(cfg, cfg['walk']))[cfg['dir']]
+        feet = max(D.S.bbox_of(f)[3] for f in walk)
+        cw = walk[0].size[0]
+        dx, dy = (cell - cw) // 2, base - feet
+        src0 = D.S.anim_frames(D.store_dir(cfg), orig_anim(cfg, kind))[cfg['dir']]
+        if src0[0].size[0] != cw:
+            dx = (cell - src0[0].size[0]) // 2
+            dy = base - D.S.bbox_of(src0[0])[3]
+        src_ = D.S.anim_frames(D.store_dir(cfg), anim_folder(cfg, kind))[cfg['dir']]
+        out = []
+        for f in src_:
+            g = D.PAL.snap(f, 'enemy')
+            c = _I.new('RGBA', (cell + 2 * pad, cell + 2 * pad), (0, 0, 0, 0))
+            c.paste(g, (dx + pad, dy + pad), g)
+            out.append(np.asarray(c))
+        return out, cell, base
+    orig_placed, orig_art = D.placed, D.ART
+    if use_fixed:
+        D.anim_folder, D.skel_dir, D.placed = anim_folder, skel_dir, placed
+    D.ART = outdir
     D.corpse_h1 = lambda _e: None                     # 不压扁
     D._clean_green = lambda frames: frames            # 不删绿 / 不删碎块
+    if tot0 is not None:
+        D.variant_frames = variant_frames
     D.FLAT.pop((eid, n), None)
     try:
         frames, glow, walk, hs, wh = D.export(eid, manifest=False, fps=e['fps'], hold=tuple(e['hold']), n=n)
     finally:
-        D.anim_folder, D.skel_dir, D.corpse_h1, D._clean_green = orig_anim, orig_skel, orig_h1, orig_clean
+        D.anim_folder, D.skel_dir, D.corpse_h1, D._clean_green, D.variant_frames = orig_anim, orig_skel, orig_h1, orig_clean, orig_vf
+        D.placed, D.ART = orig_placed, orig_art
+    return frames, glow
+
+
+def _shift(a, dx, dy):
+    import numpy as np
+    out = np.zeros_like(a)
+    H, W = a.shape[:2]
+    ys, yd = (slice(0, H - dy), slice(dy, H)) if dy >= 0 else (slice(-dy, H), slice(0, H + dy))
+    xs, xd = (slice(0, W - dx), slice(dx, W)) if dx >= 0 else (slice(-dx, W), slice(0, W + dx))
+    out[yd, xd] = a[ys, xs]
+    return out
+
+
+def export_fixed(eid, n):
+    """以旧图为底，只把补好的那几帧整格换进去（2026-11-26：整段重新渲染会把没动的帧也带偏——甲虫死法 1 当初的位置和现在的流程差 2 格，
+    蝙蝠死法 4、5 的旧尸体帧是压扁过的）。换进去的帧放在哪：原始帧走一遍流程、找出和旧图这一格逐像素对上的偏移，用同一个偏移；
+    对不上的（旧帧压扁 / 删过绿）用最近一帧对上的偏移。没动的帧一个像素都不变；manifest 不改。"""
+    import shutil
+    import tempfile
+    import numpy as np
+    did = death_id(eid, n)
+    e = entry(did)
+    ge = entry(did + '_glow')
+    R.OLD.mkdir(parents=True, exist_ok=True)
+    for x in (e, ge):
+        if x:
+            pth = ROOT / 'public' / 'assets' / x['path']
+            if pth.exists() and not (R.OLD / pth.name).exists():
+                shutil.copy(pth, R.OLD / pth.name)
+    tmp = Path(tempfile.mkdtemp())
+    fo, go = _pipe(eid, n, False, tmp / 'o')
+    fn, gn = _pipe(eid, n, True, tmp / 'n')
+    cell, N = e['frameWidth'], e['frames']
+    if len(fn) != N or len(fo) != N:
+        raise SystemExit(f'{did}：帧数 {len(fn)} / {len(fo)} ≠ {N}')
+    old = np.asarray(Image.open(R.OLD / Path(e['path']).name).convert('RGBA')).copy()
+    oldg = np.asarray(Image.open(R.OLD / Path(ge['path']).name).convert('RGBA')).copy() if ge and (R.OLD / Path(ge['path']).name).exists() else None
+    offs = {}
+    for i in range(N):
+        oc = old[:, i * cell:(i + 1) * cell]
+        for dy in range(-4, 5):
+            for dx in range(-4, 5):
+                if np.array_equal(_shift(fo[i], dx, dy), oc):
+                    offs[i] = (dx, dy)
+                    break
+            if i in offs:
+                break
+    replaced = [i for i in range(N) if not np.array_equal(fo[i], fn[i])]
+    new, newg = old.copy(), (oldg.copy() if oldg is not None else None)
+    used = {}
+    for i in replaced:
+        if i in offs:
+            off = offs[i]
+        elif offs:
+            off = offs[min(offs, key=lambda j: abs(j - i))]
+        else:
+            off = (0, 0)
+        used[i] = off
+        new[:, i * cell:(i + 1) * cell] = _shift(fn[i], *off)
+        if newg is not None:
+            newg[:, i * cell:(i + 1) * cell] = _shift(gn[i], *off)
+    Image.fromarray(new).save(ROOT / 'public' / 'assets' / e['path'])
+    if newg is not None:
+        Image.fromarray(newg).save(ROOT / 'public' / 'assets' / ge['path'])
+    frames = [new[:, i * cell:(i + 1) * cell] for i in range(N)]
+    print(f'  {did}：换了 {replaced or "无"}' + (f'（偏移 {used}；旧图里对得上位置的帧 {sorted(offs)}）' if replaced else ''), flush=True)
     if len(frames) != e['frames']:
         raise SystemExit(f'{did}：帧数 {len(frames)} ≠ {e["frames"]}')
-    if n != 1:
-        cell = e['frameWidth']
-        base = int(round(e['origin'][1] * cell))
-        land = D.LAND[(eid, n)] if (eid, n) in D.LAND else D.land_of(frames, base, hs)
-        if land != e.get('land'):
-            patch_entry(did, land=land)
-            print(f'  {did}：砸地帧 {e.get("land")} → {land}')
     okf = ok_fn_of(eid, n)
     res = []
     for i, f in enumerate(frames):
@@ -199,7 +303,7 @@ def export_fixed(eid, n):
     return {'id': did, 'bad': bad, 'debris': debris, 'drift': drift}
 
 
-def redo(eid, ns, tries=4):
+def redo(eid, ns, tries=3):
     out = []
     for n in ns:
         if not entry(death_id(eid, n)):
@@ -210,6 +314,9 @@ def redo(eid, ns, tries=4):
         R.fix(death_id(eid, n), rel, what_of(eid, n), loop=False, direction=d, cdir=cdir, skip=skip, ok_fn=ok_fn_of(eid, n),
               seed0=seed0, tries=tries)
         out.append(export_fixed(eid, n))
+        import px_redo_gate as G                                # 复查过关才留在 public，不过就退回旧图、新图进 redo_stage
+        ok, info = G.gate(death_id(eid, n))
+        out[-1]['published'] = ok
     return out
 
 
@@ -220,6 +327,14 @@ if __name__ == '__main__':
         raise SystemExit(__doc__)
     if a[0] == 'audit':
         audit()
+    elif a[0] == 'reexport':                               # reexport <编号> [n...]：只用已经补好的 _fixed 重新导出 + 过发布关卡（不花次数）
+        import px_redo_gate as G
+        for n in ([int(x) for x in a[2:]] or [1, 2, 3, 4, 5]):
+            rel_, d_, _, _ = src(a[1], n)
+            fx = ROOT / (rel_ + '_fixed') / d_ if d_ else ROOT / (rel_ + '_fixed')
+            if entry(death_id(a[1], n)) and fx.exists() and any(p.stem.isdigit() for p in fx.glob('*.png')):   # 补到一半被停的：空文件夹，跳过
+                export_fixed(a[1], n)
+                G.gate(death_id(a[1], n))
     elif a[0] == 'redo':                                   # redo <编号> [n...]
         before = P.generations_left()
         ns = [int(x) for x in a[2:]] or [1, 2, 3, 4, 5]

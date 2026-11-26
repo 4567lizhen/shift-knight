@@ -36,6 +36,8 @@ CUT_MIN = 6      # 笔直无描边的边至少几格算硬切
 ALPHA = 128
 REF_IOU = 0.85   # 重做的帧和旧帧剪影重合度低于这个 = 姿势变了
 REF_SIZE = 0.08  # 高或宽变了超过这个比例 = 姿势变了
+REF_COLOR = 40   # 新帧里「旧帧同位置附近 ±2 格都找不到相近颜色」的格子超过这么多 = 样子变了（2026-11-26 精英野猪尾巴变成一根白骨，剪影检查没抓到）
+COLOR_FAR = 70   # 颜色差多少（RGB 欧氏距离）算「找不到相近的」
 SMALL_HOLE = 4   # 封闭透明区不超过几格算「缺像素的小洞」
 
 
@@ -241,6 +243,29 @@ def silhouette(fr):
     return a, bb, pts
 
 
+def color_drift(o, n):
+    """新帧里有多少格在旧帧同位置附近（±2 格）找不到相近的颜色：新冒出来的东西、变了色的部件"""
+    w, h = n.size
+    op, np_ = o.load(), n.load()
+    far = 0
+    for y in range(h):
+        for x in range(w):
+            c = np_[x, y]
+            if c[3] < ALPHA:
+                continue
+            best = 1e18
+            for dy in (-2, -1, 0, 1, 2):
+                for dx in (-2, -1, 0, 1, 2):
+                    xx, yy = x + dx, y + dy
+                    if 0 <= xx < w and 0 <= yy < h:
+                        d = op[xx, yy]
+                        if d[3] >= ALPHA:
+                            best = min(best, (c[0] - d[0]) ** 2 + (c[1] - d[1]) ** 2 + (c[2] - d[2]) ** 2)
+            if best > COLOR_FAR ** 2:
+                far += 1
+    return far
+
+
 def compare_ref(ref_dir, prefixes):
     """重做的素材逐帧和旧图比剪影；返回有没有姿势变了的帧"""
     man = json.loads((ART / 'manifest.art.json').read_text(encoding='utf-8'))
@@ -268,9 +293,13 @@ def compare_ref(ref_dir, prefixes):
             hn, wn = (bn[3] - bn[1], bn[2] - bn[0]) if bn else (0, 0)
             dh = abs(hn - ho) / max(1, ho)
             dw = abs(wn - wo) / max(1, wo)
-            drift = iou < REF_IOU or dh > REF_SIZE or dw > REF_SIZE
+            cd = color_drift(o.convert('RGBA'), n.convert('RGBA'))
+            pose = iou < REF_IOU or dh > REF_SIZE or dw > REF_SIZE
+            look = cd > REF_COLOR
+            drift = pose or look
             drift_any |= drift
-            print(f"  #{i} IoU {iou:.2f}  高 {ho}→{hn}  宽 {wo}→{wn}{'   ← 姿势变了' if drift else ''}")
+            why = ('   ← 姿势变了' if pose else '') + (f'   ← 样子变了（{cd} 格新颜色）' if look else '')
+            print(f"  #{i} IoU {iou:.2f}  高 {ho}→{hn}  宽 {wo}→{wn}  新颜色 {cd} 格{why}")
             row.append((o, n, iou, drift))
         z = 4
         w, h = fw * z, fh * z

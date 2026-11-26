@@ -1,0 +1,16 @@
+{
+ "endpoint": "/create-image-bitforge",
+ "size": [
+  20,
+  24
+ ],
+ "strengths": [
+  600,
+  800,
+  900
+ ],
+ "per": 2,
+ "spent": 6.0,
+ "balance_after": 1389.0,
+ "desc": "a mouse cursor pointer icon for a steampunk game menu, an arrow pointer whose sharp tip points to the top-left corner and whose tail ends in a sharp point at the bottom-right. The upper half (the tip) is glowing orange-hot metal with bright yellow highlight streaks and a slightly serrated right edge. A thin brass bar crosses the middle with one round gold rivet on it. The lower half is dark iron shaped like a swallow tail: a V-shaped notch at the bottom, the right point longer than the left, with a light grey bevel on its right edge. Brass outline around the whole pointer and a thin dark outer edge. Single object, centered, crisp pixel art, transparent background, no shadow, no text."
+}

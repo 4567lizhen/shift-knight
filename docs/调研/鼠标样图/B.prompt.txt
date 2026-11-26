@@ -1,0 +1,5 @@
+VARIANT B — "Cog ring".
+Ring: a ring made of short gear-tooth segments (dashed, like the outer edge of a cog), dark iron with faint brass highlights, mostly transparent; implied to turn slowly.
+Arrow: one big chunky gear tooth / wedge on the ring, pointing outward, brass with a glowing orange edge and two rivets, clearly larger than the other teeth.
+Menu pointer: a bold arrow pointer with a tiny cog at its tail, iron body, brass rim, orange glowing tip; hovered state: the tiny cog turns and the tip glows.
+Tag "B" in a corner.

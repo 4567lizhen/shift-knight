@@ -1,0 +1,5 @@
+VARIANT A — "Brass gauge bezel".
+Ring: a thin brass gauge bezel, 1 pixel line with small tick marks every 30 degrees like a pressure gauge, about 50% transparent, slightly darker on the far side.
+Arrow: a bright gauge-needle tip sitting on the ring, brass with a glowing orange core (same orange as the knight's heat glow), a short trail of 2-3 tick marks lighting up behind it.
+Menu pointer: a classic arrow pointer shaped like a brass gauge needle, dark outline, one rivet at its base, orange glowing tip; hovered state: the tip glows brighter.
+Tag "A" in a corner.

@@ -1,0 +1,11 @@
+Concept mockup for the game "Shift Knight": a 2D top-down (3/4 view) pixel-art action survivor game set in a dark steampunk dungeon.
+Use the attached screenshot as the exact style reference: same pixel-art resolution (chunky pixels, every element drawn on a 2x pixel grid), same dark stone floor, warm orange lamp light around the knight, brass-and-iron steampunk UI.
+Image layout (one 16:9 image, two parts side by side):
+LEFT 2/3: a gameplay frame. The knight (white hair, brass mask, roller skates) is in the centre, a few green-eyed goblins and cog-rats around him in the dark. A ring is drawn on the ground around the knight (radius about 1.6x the knight's height), centred on him, and ONE arrow sits on that ring pointing to the upper-right (that is where the mouse is; the knight will skate toward the arrow). There is NO normal mouse cursor in this frame. The ring must stay subtle (thin, partly transparent, does not hide enemies), the arrow must be the brightest, easiest thing to read.
+RIGHT 1/3: on a dark menu panel, the custom mouse pointer used in menus (pause menu, level-up cards), shown three times: big (8x), at real size over a menu button, and in a hovered/clicking state. It must still read instantly as "a mouse pointer": an arrow whose tip is the hotspot at the top-left.
+Rules: direct, readable shapes (no hands, no gear levers, no real-world objects standing in for the arrow), steampunk only as decoration (brass, rivets, small cogs, glow). No text labels except a tiny "A"/"B"/"C" tag in the corner. Pixel art only, no smooth gradients, no blur.
+VARIANT B — "Cog ring".
+Ring: a ring made of short gear-tooth segments (dashed, like the outer edge of a cog), dark iron with faint brass highlights, mostly transparent; implied to turn slowly.
+Arrow: one big chunky gear tooth / wedge on the ring, pointing outward, brass with a glowing orange edge and two rivets, clearly larger than the other teeth.
+Menu pointer: a bold arrow pointer with a tiny cog at its tail, iron body, brass rim, orange glowing tip; hovered state: the tiny cog turns and the tip glows.
+Tag "B" in a corner.

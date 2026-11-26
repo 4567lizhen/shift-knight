@@ -1,0 +1,5 @@
+VARIANT C — "Segmented compass".
+Ring: four thin brass arcs with gaps between them (like a compass bezel), each arc with a rivet at its middle, about 50% transparent.
+Arrow: a compass-needle style arrowhead that pokes outward from the ring, half bright orange-hot metal, half dark iron, with a tiny puff of steam pixels behind it.
+Menu pointer: an arrow pointer split into two halves like a compass needle (hot orange half at the tip, dark iron half at the tail), brass outline, one rivet; hovered state: a small steam puff at the tail.
+Tag "C" in a corner.

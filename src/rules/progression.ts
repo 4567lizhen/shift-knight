@@ -69,3 +69,19 @@ export function comboTier(count: number, thresholds: readonly number[]): number 
   for (const th of thresholds) if (count >= th) t++;
   return t;
 }
+
+/**
+ * 连击数 → 连击表舷窗里的炉火旺度 0–1（2026-11-25 Jacky：连击表「随着击杀数上涨，里面会有火焰燃烧……现在只有数字在变」）。
+ * 第 1 下就有一点余烬（levels[0]），到每个门槛涨到 levels[i + 1]，门槛之间按连击数线性涨，最后一档封顶。
+ */
+export function comboHeat(count: number, thresholds: readonly number[], levels: readonly number[]): number {
+  if (count <= 0) return 0;
+  const pts: [number, number][] = [[1, levels[0]], ...thresholds.map((th, i): [number, number] => [th, levels[Math.min(levels.length - 1, i + 1)]])];
+  if (count >= pts[pts.length - 1][0]) return pts[pts.length - 1][1];
+  for (let i = 1; i < pts.length; i++) {
+    const [c1, h1] = pts[i];
+    const [c0, h0] = pts[i - 1];
+    if (count <= c1) return h0 + ((h1 - h0) * (count - c0)) / Math.max(1, c1 - c0);
+  }
+  return pts[pts.length - 1][1];
+}

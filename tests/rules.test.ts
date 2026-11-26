@@ -6,7 +6,7 @@ import { Drivetrain } from '../src/rules/drivetrain';
 import { ShiftInput } from '../src/rules/shiftInput';
 import { baseStats, type PlayerStats } from '../src/rules/stats';
 import { facingSector, inSector, steer, wrapAngle, DEG } from '../src/rules/geometry';
-import { Progression, Combo, comboTier } from '../src/rules/progression';
+import { Progression, Combo, comboTier, comboHeat } from '../src/rules/progression';
 import { attackIntervalMul, chainNext, inChainZone, recallAt, zeroRange } from '../src/rules/mods';
 import { buildRunMap } from '../src/rules/runMap';
 import { UpgradeBook, UPGRADES } from '../src/rules/upgrades';
@@ -1405,6 +1405,25 @@ describe('连击：挨打才清零', () => {
     expect(comboTier(25, th)).toBe(1);
     expect(comboTier(199, th)).toBe(3);
     expect(comboTier(900, th)).toBe(5);
+  });
+
+  it('连击炉火：0 不烧，第 1 下有余烬，门槛之间线性涨，封顶', () => {
+    const th = [25, 50, 100, 200, 500];
+    const lv = [0.1, 0.3, 0.5, 0.7, 0.85, 1];
+    expect(comboHeat(0, th, lv)).toBe(0);
+    expect(comboHeat(1, th, lv)).toBeCloseTo(0.1);
+    expect(comboHeat(25, th, lv)).toBeCloseTo(0.3);
+    expect(comboHeat(13, th, lv)).toBeCloseTo(0.2);
+    expect(comboHeat(75, th, lv)).toBeCloseTo(0.6);
+    expect(comboHeat(500, th, lv)).toBe(1);
+    expect(comboHeat(9999, th, lv)).toBe(1);
+    // 只涨不跌
+    let last = 0;
+    for (let c = 0; c <= 600; c++) {
+      const h = comboHeat(c, th, lv);
+      expect(h).toBeGreaterThanOrEqual(last);
+      last = h;
+    }
   });
 });
 

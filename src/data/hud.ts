@@ -38,6 +38,31 @@ export const UI = {
     fireRoom: 18,
     /** 用美术框（炉门舷窗）时，框顶上留给炉顶火的高度 */
     artFireRoom: 12,
+    /**
+     * 美术框的位置（美术像素）：框右边离屏幕右边多远、框顶离屏幕顶多远。
+     * 2026-11-25 Jacky：「这个 UI 应该再往左上方移动一些」——原来右边只留 6、顶上留 18
+     */
+    artRight: 16,
+    artTop: 10,
+    /**
+     * 舷窗里的炉火（2026-11-25 Jacky：「随着击杀数上涨，里面会有火焰燃烧……现在只有数字在变，没有其他任何的这个东西在交互或者在变」）。
+     * levels：第 1 下、到每个门槛时的旺度（comboHeat）；r：火画在舷窗里多大的圆里（美术像素，比 manifest window 半径小一圈，不压铆钉环）；
+     * 旺度 0→1 时：火源强度、火源占圆宽的比例、每格往上凉多少（越小越高）；flare：每杀一只火猛地一窜（加多少旺度、每秒退多少）；
+     * ventSparks：每杀一只从炉顶口崩几颗火星（按档）；smoke：断连击时炉火被闷灭、炉顶口冒几团烟、每团活多久。数都是假设
+     */
+    furnace: {
+      levels: [0.25, 0.42, 0.55, 0.7, 0.85, 1] as readonly number[],
+      r: 18,
+      source: [0.65, 1] as [number, number],
+      width: [0.45, 1] as [number, number],
+      decay: [0.075, 0.03] as [number, number],
+      taper: 0.55,
+      stepsPerSec: 20,
+      flare: 0.4,
+      flareDecayPerSec: 1.8,
+      ventSparks: [1, 2, 2, 3, 4, 5] as readonly number[],
+      smoke: { puffs: 12, life: [0.7, 1.2] as [number, number], rise: 26, colors: [0xd8d0c4, 0xa8a098, 0x787270, 0x4e4a48] as readonly number[] },
+    },
     showFrom: 0,
     thresholds: [25, 50, 100, 200, 500] as readonly number[],
     /** 每一档数字的字号（字的 1 点 = 几个美术像素）和颜色；下标 = 档 */
@@ -52,7 +77,7 @@ export const UI = {
     /** 顶上的火：每档火源强度、火源宽、往上凉多快；火星每秒几颗 */
     fire: {
       w: 30,
-      h: 26,
+      h: 20,
       stepsPerSec: 20,
       source: [0, 0, 0, 0.55, 0.8, 1] as readonly number[],
       sourceWidth: [0, 0, 0, 14, 20, 28] as readonly number[],
@@ -61,7 +86,7 @@ export const UI = {
       sparksPerSec: [0, 0, 0, 2, 5, 10] as readonly number[],
     },
     /** 每 +1 往上弹几格、弹多久；升档白闪多久（秒，真实时间） */
-    bumpPx: 1,
+    bumpPx: 2,
     bumpSec: 0.05,
     flashSec: 0.08,
     /** 断了：旧数字变红往下掉，几步消失（每步多少秒） */

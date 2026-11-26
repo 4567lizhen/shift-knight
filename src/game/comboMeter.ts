@@ -6,7 +6,7 @@ import { ART } from './assets';
 import { PxText } from './pixelFont';
 import { PixelFire, fireTone } from '../rules/pixelFire';
 import { CogTicker } from '../rules/gauge';
-import { comboTier } from '../rules/progression';
+import { comboHeat, comboTier } from '../rules/progression';
 
 /**
  * 右上角的连击数（UI.combo；2026-11-25 Jacky：「参考过热挡位条的美术风格。在屏幕右上角添加当前人物的连击数，
@@ -14,9 +14,39 @@ import { comboTier } from '../rules/progression';
  * 分层，从下往上：框后面的齿轮（第 2 档起转）→ 顶上的火（第 3 档起烧，按像素逐帧算，和档位表顶上的火同一套）→ 铭牌 → 数字 + COMBO。
  * 美术的框（hud_px_combo，manifest 里给 digits 空位）到了就用图，档位叠加图 hud_px_combo_tier 第 n 帧 = 第 n 档；没到前代码画铭牌。
  */
+/** 一行位图字真正有墨的那块（相对文字对象左上角，屏幕像素）：按字体里每个字的偏移和大小算，不含行高留白 */
+function inkBox(o: Phaser.GameObjects.BitmapText): { x0: number; x1: number; y0: number; y1: number } {
+  const fd = o.fontData;
+  const k = o.scaleX * (o.fontSize / fd.size);
+  let cur = 0;
+  let x0 = Infinity;
+  let x1 = -Infinity;
+  let y0 = Infinity;
+  let y1 = -Infinity;
+  for (const ch of o.text) {
+    const c = fd.chars[ch.charCodeAt(0)];
+    if (!c) continue;
+    if (c.width > 0 && c.height > 0) {
+      x0 = Math.min(x0, cur + c.xOffset);
+      x1 = Math.max(x1, cur + c.xOffset + c.width);
+      y0 = Math.min(y0, c.yOffset);
+      y1 = Math.max(y1, c.yOffset + c.height);
+    }
+    cur += (c as unknown as { xAdvance: number }).xAdvance + o.letterSpacing;
+  }
+  if (!Number.isFinite(x0)) return { x0: 0, x1: o.width, y0: 0, y1: o.height };
+  return { x0: x0 * k, x1: x1 * k, y0: y0 * k, y1: y1 * k };
+}
+
 export class ComboMeter {
   private readonly g: Phaser.GameObjects.Graphics;
   private readonly gFire: Phaser.GameObjects.Graphics;
+  /** 舷窗里的炉火、炉顶口的烟（画在框和档位叠加图上面、数字下面） */
+  private readonly gInner: Phaser.GameObjects.Graphics;
+  private readonly inner: PixelFire;
+  private innerAcc = 0;
+  private flare = 0;
+  private smoke: { x: number; y: number; vx: number; t: number; life: number; r: number }[] = [];
   /** 每种字号一个数字（PxText 的字号在建的时候定），用到哪个显示哪个 */
   private readonly nums = new Map<number, PxText>();
   private num: PxText;
@@ -57,6 +87,14 @@ export class ComboMeter {
       this.frameImg = scene.add.image(0, 0, C.id).setOrigin(1, 0).setScale(s).setVisible(false);
       if (scene.textures.exists(`${C.id}_tier`)) this.tierImg = scene.add.image(0, 0, `${C.id}_tier`).setOrigin(1, 0).setScale(s).setVisible(false);
     }
+    // 叠放顺序：炉顶的火 → 框 → 档位叠加 → 舷窗里的炉火 → 数字
+    this.gInner = scene.add.graphics();
+    this.inner = new PixelFire(C.furnace.r * 2, C.furnace.r * 2, 57);
+    this.gFire.setDepth(0);
+    this.frameImg?.setDepth(1);
+    this.tierImg?.setDepth(2);
+    this.gInner.setDepth(3);
+    this.g.setDepth(3);
     this.cx = W - C.margin - 26;
     this.cy = C.margin + 14;
     this.num = this.numAt(C.size[0]);
@@ -73,6 +111,7 @@ export class ComboMeter {
     let t = this.nums.get(size);
     if (!t) {
       t = new PxText(this.scene, 0, 0, '', { size, origin: [0.5, 0.5], font: 'title', shadow: true });
+      t.obj.setDepth(4);
       this.nums.set(size, t);
     }
     return t;
@@ -82,6 +121,7 @@ export class ComboMeter {
     let t = this.ghosts.get(size);
     if (!t) {
       t = new PxText(this.scene, 0, 0, '', { size, color: UI.combo.breakColor, origin: [0.5, 0.5], font: 'title' });
+      t.obj.setDepth(4);
       this.ghosts.set(size, t);
     }
     return t;
@@ -103,8 +143,12 @@ export class ComboMeter {
       this.ghost?.obj.setVisible(false);
       this.ghost = this.ghostAt(C.size[this.tier]);
       this.on.broke?.();
+      this.snuff();
     }
-    if (count > this.shown) this.bumpT = C.bumpSec;
+    if (count > this.shown) {
+      this.bumpT = C.bumpSec;
+      this.kick(Math.min(count - this.shown, 5), comboTier(count, C.thresholds));
+    }
     const tier = count >= C.showFrom ? comboTier(count, C.thresholds) : 0;
     if (tier > this.tier) {
       this.flashT = C.flashSec;
@@ -221,16 +265,17 @@ export class ComboMeter {
     const s = PIXEL.scale;
     const art = ART.get(C.id)!;
     const fw = this.frameImg!.width;
-    const left = W - C.margin - fw;
-    // 炉顶的火往上窜：框往下让出火的高度
-    const top = C.margin + C.artFireRoom;
-    this.frameImg!.setVisible(visible).setPosition((W - C.margin) * s, top * s);
-    this.tierImg?.setVisible(visible && tier > 0).setPosition((W - C.margin) * s, top * s).setFrame(Math.max(0, tier - 1));
+    const left = W - C.artRight - fw;
+    const top = C.artTop;
+    this.frameImg!.setVisible(visible).setPosition((W - C.artRight) * s, top * s);
+    this.tierImg?.setVisible(visible && tier > 0).setPosition((W - C.artRight) * s, top * s).setFrame(Math.max(0, tier - 1));
     this.label.obj.setVisible(false);
     this.cogImg?.setVisible(false);
     const [dx, dy, dw, dh] = (art as unknown as { digits?: [number, number, number, number] }).digits ?? [fw / 2 - 16, 40, 32, 16];
-    this.cx = left + dx + dw / 2;
-    this.cy = top + dy + dh / 2;
+    // 数字放在舷窗正中（manifest window 的圆心；没有就用数字空位的中心）
+    const win = (art as unknown as { window?: [number, number, number] }).window;
+    this.cx = left + (win ? win[0] : dx + dw / 2);
+    this.cy = top + (win ? win[1] : dy + dh / 2);
     if (visible) {
       // 放得进空位的最大字号
       for (const size of [2, 1]) {
@@ -240,13 +285,110 @@ export class ComboMeter {
         this.num.set(text).color(color).at(0, 0);
         if (this.num.obj.getTextBounds(true).global.width / s <= dw + 2) break;
       }
-      const b = this.num.obj.getTextBounds(true).global;
-      const offY = (b.y - this.num.obj.y) / s;
-      const h = b.height / s;
-      this.num.at(this.cx * s, (this.cy - h / 2 - offY + this.num.obj.height / s / 2 - bump) * s);
+      // 按字形真正有墨的那块居中（字体的行高下面还留着一截空，按整个框居中数字会偏上）
+      const ink = inkBox(this.num.obj);
+      const o = this.num.obj;
+      this.num.at(this.cx * s - (ink.x0 + ink.x1) / 2 + o.width / 2, (this.cy - bump) * s - (ink.y0 + ink.y1) / 2 + o.height / 2);
+      // 数字那块（美术像素，往外多一格）：火烧到这里压暗两档，像数字后面一块烟熏的玻璃，火再大数字也看得清
+      const hw = (ink.x1 - ink.x0) / s / 2 + 2;
+      const hh = (ink.y1 - ink.y0) / s / 2 + 2;
+      this.digitBox = [this.cx - hw, this.cy - bump - hh, this.cx + hw, this.cy - bump + hh];
     }
     const vent = (art as unknown as { vent?: [number, number] }).vent ?? [fw / 2, 0];
-    this.stepFire(dt, visible ? tier : 0, left + vent[0], top + vent[1]);
+    this.ventX = left + vent[0];
+    this.ventY = top + vent[1];
+    this.stepFire(dt, visible ? tier : 0, this.ventX, this.ventY);
+    const wr = win ? win : [dx + dw / 2, dy + dh / 2, 20];
+    this.stepInner(dt, visible ? this.shown : 0, tier, left + wr[0], top + wr[1]);
+  }
+
+  private ventX = 0;
+  private digitBox: [number, number, number, number] | null = null;
+  private ventY = 0;
+
+  /** 每杀一只：炉火猛地一窜、炉顶口崩几颗火星 */
+  private kick(kills: number, tier: number): void {
+    const F = UI.combo.furnace;
+    this.flare = Math.min(1, this.flare + F.flare * Math.min(2, kills));
+    const n = F.ventSparks[Math.min(F.ventSparks.length - 1, tier)];
+    for (let i = 0; i < n; i++) {
+      this.sparks.push({ x: this.ventX + (this.rand() - 0.5) * 6, y: this.ventY - 1, vx: (this.rand() - 0.5) * 24, life: 0.35 + 0.4 * this.rand(), t: 0 });
+    }
+  }
+
+  /** 断了：炉火一下子闷灭（只剩几格余烬自己凉掉），炉顶口冒一串烟 */
+  private snuff(): void {
+    const F = UI.combo.furnace;
+    this.flare = 0;
+    this.inner.step(0, 0, 0.5, 0);
+    for (let i = 0; i < F.smoke.puffs; i++) {
+      this.smoke.push({ x: this.ventX + (this.rand() - 0.5) * 6, y: this.ventY - this.rand() * 4, vx: (this.rand() - 0.3) * 10, t: -i * 0.06, life: F.smoke.life[0] + this.rand() * (F.smoke.life[1] - F.smoke.life[0]), r: 3 + Math.floor(this.rand() * 2) });
+    }
+  }
+
+  /**
+   * 舷窗里的炉火：按像素一步步算的火（和炉顶、档位表的火同一套），底边是火源，只画在舷窗里面那个圆里（炉膛）；
+   * 旺度 = comboHeat(连击数) + 每杀一只的猛窜。颜色按现在的档取刀光那套色阶。炉顶口的烟也画在这层
+   */
+  private stepInner(dt: number, count: number, tier: number, wx: number, wy: number): void {
+    const C = UI.combo;
+    const F = C.furnace;
+    this.flare = Math.max(0, this.flare - F.flareDecayPerSec * dt);
+    const base = comboHeat(count, C.thresholds, F.levels);
+    const h = base > 0 ? Math.min(1, base + this.flare) : 0;
+    const lerp = (r: readonly [number, number]): number => r[0] + (r[1] - r[0]) * h;
+    const R = F.r;
+    this.innerAcc += dt * F.stepsPerSec;
+    let stepped = false;
+    while (this.innerAcc >= 1) {
+      this.innerAcc -= 1;
+      this.inner.step(h > 0 ? lerp(F.source) : 0, h > 0 ? lerp(F.width) * R * 2 : 0, h > 0 ? lerp(F.decay) : 0.3, F.taper);
+      stepped = true;
+    }
+    for (let i = this.smoke.length - 1; i >= 0; i--) {
+      const p = this.smoke[i];
+      p.t += dt;
+      if (p.t < 0) continue;
+      p.y -= F.smoke.rise * dt;
+      p.x += p.vx * dt;
+      if (p.t >= p.life) this.smoke.splice(i, 1);
+    }
+    if (!stepped && this.smoke.length === 0) return;
+    const g = this.gInner;
+    g.clear();
+    const tones = FEEL.slash.tones[Math.min(FEEL.slash.tones.length - 1, Math.max(0, tier))];
+    const levels = UI.gauge.fire.levels;
+    const ox = Math.round(wx - R);
+    const oy = Math.round(wy - R);
+    for (let y = 0; y < R * 2; y++) {
+      // 这一行在圆里的那一段
+      const dyc = y + 0.5 - R;
+      const half = Math.sqrt(Math.max(0, R * R - dyc * dyc));
+      const x0 = Math.ceil(R - half);
+      const x1 = Math.floor(R + half);
+      let run = -1;
+      let start = x0;
+      const db = this.digitBox;
+      const rowIn = !!db && oy + y >= db[1] && oy + y < db[3];
+      for (let x = x0; x <= x1; x++) {
+        let tone = x < x1 ? fireTone(this.inner.at(x, y), levels) : -1;
+        if (tone >= 0 && rowIn && ox + x >= db![0] && ox + x < db![2]) tone = tone + 2 < levels.length ? tone + 2 : -1;
+        if (tone !== run) {
+          if (run >= 0) this.box(g, ox + start, oy + y, x - start, 1, tones[Math.min(tones.length - 1, run)]);
+          run = tone;
+          start = x;
+        }
+      }
+    }
+    const SM = F.smoke;
+    for (const p of this.smoke) {
+      if (p.t < 0) continue;
+      const k = p.t / p.life;
+      const c = SM.colors[Math.min(SM.colors.length - 1, Math.floor(k * SM.colors.length))];
+      // 烟团越往上越大、越暗（几步跳，不平滑）
+      const r = p.r + Math.floor(k * 3);
+      this.box(g, p.x - r / 2, p.y - r / 2, r, r, c);
+    }
   }
 
   /** 代码画的铭牌：深色底 + 黄铜边，两头削角；第 1 档起四角铆钉，第 4 档起边烧红 */

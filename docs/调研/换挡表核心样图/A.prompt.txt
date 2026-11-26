@@ -1,0 +1,7 @@
+CORE DESIGN A, "Piston core":
+gear 0: a closed dark iron sphere, cold, no glow, plates shut.
+gear 1: the same sphere, closed, glowing a dull orange as it heats up, a faint heat shimmer.
+gear 2: the sphere's surface plates open slightly along their seams, thin lines of orange light leak out and small wisps of hot steam escape from the gaps.
+gear 3: the core opens: one brass cylinder extends straight up from the top and one straight down from the bottom, and four short pistons push out around the sides.
+gear 4: the pistons are pumping (shown extended at different lengths), every piston and vent blasts thick white steam, the seams glow bright orange.
+gear 5: fully deployed overdrive: cooling fins fan out wide around the core, pistons fully extended, the core inside glows white-hot, flames and steam jet out, small sparks fly.

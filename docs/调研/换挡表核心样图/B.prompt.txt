@@ -1,0 +1,7 @@
+CORE DESIGN B, "Blooming heat-sink petals":
+gear 0: a closed armored sphere of overlapping curved iron petals, cold and dark.
+gear 1: the petals still closed, a warm orange glow seeping through the cracks between them.
+gear 2: the petals lift open a little, like a bud starting to bloom, revealing a glowing orange reactor inside; thin heat haze rises.
+gear 3: the petals open wider and turn into ribbed brass heat-sink fins; short pistons push out between the petals.
+gear 4: the petals are fully open like a flower, their edges glowing red-hot; steam pours out between them; pistons pumping.
+gear 5: the petals splay all the way back and extend into a large radiating crown of fins, the reactor inside blazing white-yellow, flame jets and sparks shooting out between the fins.

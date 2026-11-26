@@ -1,0 +1,7 @@
+CORE DESIGN C, "Boiler heart":
+gear 0: a compact riveted brass boiler, valves shut, fire door closed, cold.
+gear 1: the boiler warms up: the fire door's small grille glows orange, a pressure needle rises.
+gear 2: two small pressure valves on top hiss short puffs of steam; seams glow faintly.
+gear 3: two chimney stacks rise from the top and an exhaust stack extends from the bottom; side pistons with connecting rods push out on the left and right.
+gear 4: the side pistons pump hard, the chimneys belch thick dark smoke and white steam, the fire door is open showing roaring flames.
+gear 5: overdrive: the boiler plates crack open showing molten orange glow, the chimneys shoot flames, steam bursts from every valve, rivets pop and sparks fly.

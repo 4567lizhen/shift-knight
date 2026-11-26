@@ -1,0 +1,15 @@
+Concept sheet for the gear UI of "Shift Knight", a 2D pixel-art steampunk survivor game. Match the pixel-art style, palette (brass, bronze, dark iron, warm orange glow) and pixel size of the attached screenshots exactly; this replaces the round gauge in the bottom-left corner of the game screen.
+The gear UI is a POWER CORE. Each gear (0 to 5) is a stage of how much energy the core is releasing, and the core's machinery transforms stage by stage, getting more violent and engine-like with every gear.
+Layout: ONE image, a 3x2 grid of six equal panels on a near-black background. Top row: gear 0, gear 1, gear 2. Bottom row: gear 3, gear 4, gear 5. Every panel shows the same object at the same scale and the same position, so the six panels could be flipped through like animation frames.
+Each panel has three layers:
+1) FRONT CENTER (identical in all six panels, never moves or changes design): a round brass dial with a big pixel digit showing the gear number (0, 1, 2, 3, 4, 5) and a ring of small heat lights around it, like the current gauge.
+2) THE CORE around and behind the dial: this is what transforms from gear to gear (described below). It must stay centered on the dial in every panel.
+3) THE SWORD underneath, lying horizontally and pointing to the right: gear 0 = a short blade folded or sheathed; gear 1 = short sword; gear 2 = long sword; gear 3 = big greatsword; gear 4 = the greatsword splits open and a cannon barrel extends forward; gear 5 = a bigger, hotter cannon (twin barrels or a glowing muzzle).
+Rules: crisp pixel art only, hard pixel edges, no smooth gradients, no blur, no text other than the dial digits, no UI boxes or frames around the panels (just thin dark gaps), same lighting direction in all panels.
+CORE DESIGN B, "Blooming heat-sink petals":
+gear 0: a closed armored sphere of overlapping curved iron petals, cold and dark.
+gear 1: the petals still closed, a warm orange glow seeping through the cracks between them.
+gear 2: the petals lift open a little, like a bud starting to bloom, revealing a glowing orange reactor inside; thin heat haze rises.
+gear 3: the petals open wider and turn into ribbed brass heat-sink fins; short pistons push out between the petals.
+gear 4: the petals are fully open like a flower, their edges glowing red-hot; steam pours out between them; pistons pumping.
+gear 5: the petals splay all the way back and extend into a large radiating crown of fins, the reactor inside blazing white-yellow, flame jets and sparks shooting out between the fins.

@@ -6,6 +6,7 @@ import { COLORS } from '../../data/placeholders';
 import { HEAT, gearSpec } from '../../data/balance';
 import { UI } from '../../data/hud';
 import { ShiftGauge } from '../shiftGauge';
+import { BoilerGauge } from '../boilerGauge';
 import { ComboMeter } from '../comboMeter';
 import { TutorialBoard, type BoardStep } from '../tutorialBoard';
 import { PxText } from '../pixelFont';
@@ -31,7 +32,7 @@ export class HudScene extends Phaser.Scene {
   /** 只有网址带 ?debug 才显示 */
   private debugText: Phaser.GameObjects.Text | null = null;
   private bossLabel!: PxText;
-  private gauge!: ShiftGauge;
+  private gauge!: ShiftGauge | BoilerGauge;
   private comboMeter!: ComboMeter;
   private cards: Phaser.GameObjects.Container[] = [];
   private choices: UpgradeChoice[] = [];
@@ -63,15 +64,17 @@ export class HudScene extends Phaser.Scene {
     const play = (id: string, volume = 1): void => {
       if (audio.has(id)) audio.sfx(id, { volume });
     };
-    this.gauge = new ShiftGauge(this, {
-      lock: (locked) => play(locked ? UI.gauge.sfxLock : UI.gauge.sfxUnlock),
+    // 有锅炉核心那两张图就用新表（UI.boiler），没有退回圆表
+    const sounds = {
+      lock: (locked: boolean) => play(locked ? UI.gauge.sfxLock : UI.gauge.sfxUnlock),
       // 齿轮跳一格「嘎哒」一声：只在前几档响
-      tick: (gear) => {
+      tick: (gear: number) => {
         const v = UI.gauge.tick.volume[gear - 1];
         if (v) play(UI.gauge.tick.id, v);
       },
       ignite: () => play(UI.gauge.sfxIgnite),
-    });
+    };
+    this.gauge = this.textures.exists(UI.boiler.id) && this.textures.exists(UI.boiler.bladeId) ? new BoilerGauge(this, sounds) : new ShiftGauge(this, sounds);
     // 右上角的连击数：升档那一下响一声（按档升调），断了「咔」一声
     this.comboMeter = new ComboMeter(this, {
       tier: (tier) => {

@@ -266,6 +266,62 @@ export const UI = {
       },
     },
   },
+  /**
+   * 左下角的新换挡表「锅炉核心」（2026-11-27 Jacky 定稿：剑在后、锅炉在前挡住一半剑身，露出来那半截上 5 颗档位光点永远不被挡；
+   * 锅炉按档位变形、剑按档位变长 → 劈开出炮管 → 双管炮；锅炉上一个大数字窗 = 档位；热量 = 锅炉从下往上烧红，红到哪里热量就到哪里）。
+   * 有 hud_boiler 和 hud_boiler_blade 两张图就用这一套（src/game/boilerGauge.ts），没有就退回上面那只圆表。
+   * 坐标都是美术像素，相对锅炉那一帧（76×80）的左上角；数是假设，等 Jacky 试玩
+   */
+  boiler: {
+    id: 'hud_boiler',
+    bladeId: 'hud_boiler_blade',
+    /** 离屏幕左边、下边多远 */
+    margin: 4,
+    /** 剑身那一帧（96×32）的左上角 */
+    blade: [65, 39] as [number, number],
+    /** 档位数字（借圆表那套数字图 hud_px_gauge_digit，13×17）的左上角：正好落在数字窗里 */
+    digit: [37, 35] as [number, number],
+    /** 5 颗光点座的左上角（剑身帧里，每档都一样）：4×4 去掉四角的十字 */
+    sockets: [[7, 14], [13, 14], [19, 14], [25, 14], [31, 14]] as [number, number][],
+    /** 光点颜色：第 1–5 颗琥珀 → 红；当前档那颗顶上一条白 */
+    lit: [0xffc858, 0xffb040, 0xff9830, 0xff7828, 0xff5820] as readonly number[],
+    current: 0xffffff,
+    /** 没解锁的那几颗：铁盖铆死（盖子、高光、中间的铆钉） */
+    sealed: { cap: 0x4e444a, hi: 0x857a80, rivet: 0x1c1618 },
+    /**
+     * 热量：锅炉从 top 到 bottom 这一段按热量从下往上烧红。
+     * 烧红的那段 = 同一帧的锅炉（剑柄头那几列除外）乘 bodyTint 压成暗红，再叠加发光 glow（越热越亮，按 thresholds 分级用 glowAlpha）；
+     * 红的最上沿一条亮线 edge（按 edgeHz 一闪一闪，像铁水的液面）；快过热时整台锅炉按 UI.gauge.warnBlinkHz 闪 warn
+     */
+    heat: {
+      top: 21,
+      bottom: 80,
+      /** 从这一列往右才烧（左边是露出来的剑柄头，不跟着锅炉红） */
+      left: 16,
+      bodyTint: 0xff9474,
+      glow: 0xff4a1a,
+      thresholds: [0.35, 0.6, 0.85] as readonly number[],
+      glowAlpha: [0.14, 0.2, 0.26, 0.32] as readonly number[],
+      edge: 0xffc860,
+      edgeAlpha: [0.55, 0.9] as [number, number],
+      edgeHz: 7,
+      warn: 0xff2a10,
+      warnAlpha: 0.55,
+    },
+    /** 挥剑时剑身上扫过去的一道亮光：从剑身哪一格扫到剑尖、扫多久、光带几格宽、颜色、不透明度 */
+    glint: { from: 6, sec: 0.12, width: 4, color: 0xfff2c8, alpha: 0.85 },
+    /** 开炮的火光（借圆表那套 hud_px_gauge_muzzle，26×22）摆在哪：按剑身那一帧的档位，每根炮管一朵 */
+    muzzle: { 4: [[146, 44]], 5: [[147, 39], [147, 48]] } as Record<number, [number, number][]>,
+    /** 过热锁死的铁链（借圆表那套 hud_px_gauge_lock，100×64）：左上角摆在哪；只露出锅炉右边那截（铁链本地 x 从 cropX 起） */
+    lock: { at: [16, 14] as [number, number], cropX: 54 },
+    /** 快过热 / 锁死时喷的蒸汽（借 hud_px_gauge_steam，72×26）摆在哪 */
+    steam: [8, 6] as [number, number],
+    /** 烟囱口（3–5 档的锅炉帧里两根短烟囱的顶）：按档位每秒冒几团烟 */
+    chimneys: [[36, 21], [50, 21]] as [number, number][],
+    smokePerSec: [0, 0, 0, 1.2, 2.5, 4] as readonly number[],
+    /** 升到这一档时「轰」一声（UI.gauge.sfxIgnite）：炉门打开见火 */
+    igniteAt: 4,
+  },
   /** 脚下血条（世界坐标，跟着骑士）：宽、高、离脚底多远；低于 low 变红 */
   hpBar: { width: 48, height: 4, below: 18, color: 0x6fd85a, lowColor: 0xff4a1c, low: 0.3 },
   // 开局底部那行操作提示（HOLD SHIFT: GEAR UP · TAP SHIFT: GEAR DOWN）2026-11-24 Jacky：「操作提示不保留」，已删。

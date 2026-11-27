@@ -345,6 +345,46 @@ def pack(boiler_src: list[str], blade_src: list[str]):
     return socks
 
 
+TRANS = DIR / 'pixellab' / 'transition'
+SHEETS = {'boiler': ('hud_boiler.png', BOILER_CANVAS), 'blade': ('hud_boiler_blade.png', BLADE_CANVAS)}
+ACTION = {
+    'boiler': 'the steampunk boiler mechanically transforms: plates slide, parts extend or retract, glow changes; it stays in place at the same size',
+    'blade': 'the sword blade mechanically transforms: it extends, splits open and a cannon barrel slides out; the hilt on the left stays fixed',
+}
+
+
+def interp(layer: str, a: int, b: int, seed: int = 9100):
+    """PixelLab interpolation-v2：游戏里那张精灵表的第 a、b 帧当首尾关键帧，出中间的过渡帧（>64 格只给 2 张，10 点一次）"""
+    import pixellab as P
+    TRANS.mkdir(parents=True, exist_ok=True)
+    name, (fw, fh) = SHEETS[layer]
+    sheet = Image.open(PUB / name).convert('RGBA')
+    key = lambda i: sheet.crop((i * fw, 0, (i + 1) * fw, fh))
+    kf = lambda im: {'image': {'type': 'base64', 'base64': b64(im), 'format': 'png'}, 'size': {'width': fw, 'height': fh}}
+    body = {'start_image': kf(key(a)), 'end_image': kf(key(b)), 'action': ACTION[layer],
+            'image_size': {'width': fw, 'height': fh}, 'no_background': True, 'seed': seed}
+    before = P.balance()['subscription']['generations']
+    r = P.call('POST', '/interpolation-v2', body, timeout=300)
+    P.log_usage('/interpolation-v2', {k: v for k, v in body.items() if k not in ('start_image', 'end_image')}, r, f'gauge {layer} {a}->{b}')
+    job = r.get('background_job_id') or r.get('job_id')
+    res = P.wait_job(job, quiet=True) if job else {'status': 'completed', 'last_response': r}
+    if res.get('status') != 'completed':
+        raise SystemExit(f'没出成：{json.dumps(res, ensure_ascii=False)[:800]}')
+    imgs = (res.get('last_response') or {}).get('images') or []
+    files = []
+    for k, it in enumerate(imgs):
+        data = it.get('base64') if isinstance(it, dict) else it
+        if isinstance(data, str) and data.startswith('data:'):
+            data = data.split(',', 1)[1]
+        got = Image.open(io.BytesIO(base64.b64decode(data))).convert('RGBA')
+        f = TRANS / f'{layer}_{a}_{b}_{k}.png'
+        got.save(f)
+        files.append(f)
+    after = P.balance()['subscription']['generations']
+    print(f'{layer} {a}→{b}：出了 {len(imgs)} 张 {[Image.open(f).size for f in files]}，扣 {before - after} 次，剩 {after}')
+    return files
+
+
 def bf(layer: str, frame: int, rnd: str, style_from: str, strengths: list[int], per: int = 3, seed: int = 8100):
     """单张用 bitforge 起始帧重画（起始帧强度高 = 长短形状贴住起始帧）；风格图、色板取同一批里已经出好的一张，保证画风一致。
     2026-11-27：edit-images-v2 每次都把 2 档剑身拉长到画布边（67 → 91 格，比 3 档还长），画布收窄又被画成一把带护手的短刀。"""
@@ -397,3 +437,6 @@ if __name__ == '__main__':
         # python tools/gauge_boiler.py px boiler 0,1,2,3,4,5 r1 [edit_with_reference|edit_with_text] [seed]
         # 可选第 6 个参数：画布收窄到多宽
         px(a[1], [int(v) for v in a[2].split(',')], a[3], *(a[4:5] or []), *(int(v) for v in a[5:7]))
+    elif a[0] == 'interp':
+        # python tools/gauge_boiler.py interp boiler 3 4 [seed]：出 3→4 档的过渡帧
+        interp(a[1], int(a[2]), int(a[3]), *(int(v) for v in a[4:5]))

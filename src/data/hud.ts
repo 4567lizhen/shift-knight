@@ -88,6 +88,13 @@ export const UI = {
     id: 'ui_cursor',
     /** 指针图放大几倍（图 21×26）。2026-11-27 Jacky「光标缩小」：2 → 1 */
     scale: 1,
+    /**
+     * 点击反馈（2026-11-27 Jacky：「点的时候这光标连动都不动一下，我怎么知道我点上了」）：
+     * press：按下时换成往右下压 1 格的指针，暗 darken、针尖一点 tipGlow；按得再快也至少显示 minMs 毫秒。
+     * ring：点的地方一圈像素环，ms 毫秒内半径从 r0 涨到 r1（美术像素），颜色一档档变暗，画布 size 格见方。数是假设
+     */
+    press: { darken: 0.22, tipGlow: '#ffe08a', minMs: 90 },
+    ring: { ms: 260, r0: 2, r1: 7, size: 24, colors: ['#ffffff', '#ffe08a', '#e8a93a', '#a8642a', '#5a3418'] as readonly string[] },
   },
   combo: {
     id: 'hud_px_combo',
@@ -129,6 +136,13 @@ export const UI = {
     /** 数字外面一圈描边的颜色和粗细（美术像素），火再旺数字也看得清。2026-11-27 Jacky「连杀数 ui 添加黑边」：1 格、近黑 → 2 格、纯黑 */
     digitOutline: 0x000000,
     digitOutlineWidth: 2,
+    /**
+     * 整个连杀表外面一圈黑边（框、框后面露出来的齿轮、高档的叠加图、COMBO 字）。2026-11-27 Jacky：「是给连杀这个 UI 加个黑边儿……
+     * 我们现在游戏的美术标准就是所有的……人物、怪物、UI……都要加一个黑边儿」。框原图的描边是深棕（亮度约 24），压在暗地面上看不出边。
+     * 不改原图，代码在图下面垫一圈黑（game/spriteOutline.ts），粗细按美术像素
+     */
+    frameOutline: 0x000000,
+    frameOutlineWidth: 1,
     label: 'COMBO',
     labelColor: 0x9aa3ae,
     /** 铭牌：深色底 + 黄铜边，左右各多出几格 */

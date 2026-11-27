@@ -4,6 +4,7 @@ import { FEEL } from '../data/feel';
 import { PIXEL } from '../data/pixel';
 import { ART } from './assets';
 import { PxText } from './pixelFont';
+import { SpriteOutline } from './spriteOutline';
 import { fireTone } from '../rules/pixelFire';
 import { NoiseFire } from '../rules/noiseFire';
 import { FireSmoke } from './fireSmoke';
@@ -58,6 +59,8 @@ export class ComboMeter {
   private cogImg: Phaser.GameObjects.Image | null = null;
   private frameImg: Phaser.GameObjects.Image | null = null;
   private tierImg: Phaser.GameObjects.Image | null = null;
+  /** 整个表外面一圈黑边（UI.combo.frameOutline）：框、齿轮、高档叠加图各一圈，每帧跟着原图走 */
+  private readonly outlines: SpriteOutline[] = [];
   private readonly cog = new CogTicker(UI.combo.cogStepsPerSec.slice(1));
   private cogFrame = 0;
   private readonly fire: NoiseFire;
@@ -96,12 +99,18 @@ export class ComboMeter {
     this.gFire.setDepth(0);
     this.frameImg?.setDepth(1);
     this.tierImg?.setDepth(2);
+    // 黑边：都垫在框下面（叠加图的黑边也在框下面，只露出伸到框外的那部分，不在框里面描一道道黑线）；齿轮的在火下面
+    const OC = C.frameOutline;
+    const OW = C.frameOutlineWidth;
+    if (this.cogImg) this.outlines.push(new SpriteOutline(scene, this.cogImg, OC, OW, -0.01));
+    if (this.tierImg) this.outlines.push(new SpriteOutline(scene, this.tierImg, OC, OW, 0.985));
+    if (this.frameImg) this.outlines.push(new SpriteOutline(scene, this.frameImg, OC, OW, 0.99));
     this.gInner.setDepth(3);
     this.g.setDepth(3);
     this.cx = W - C.margin - 26;
     this.cy = C.margin + 14;
     this.num = this.numAt(C.size[0]);
-    this.label = new PxText(scene, 0, 0, C.label, { size: 1, color: C.labelColor, origin: [0.5, 0], font: 'body', shadow: true });
+    this.label = new PxText(scene, 0, 0, C.label, { size: 1, color: C.labelColor, origin: [0.5, 0], font: 'body', outline: C.frameOutline });
     this.setVisible(false);
   }
 
@@ -135,7 +144,7 @@ export class ComboMeter {
 
   private setVisible(v: boolean): void {
     for (const t of this.nums.values()) t.setVisible(v && t === this.num);
-    this.label.obj.setVisible(v);
+    this.label.setVisible(v);
   }
 
   /** dt：真实时间（暂停、升级卡时传 0）。count：现在的连击数 */
@@ -195,6 +204,7 @@ export class ComboMeter {
         if (count < C.showFrom) this.ghost.at((this.scene.scale.width / s - C.margin - Math.ceil(this.ghost.width / s) / 2 - C.plate.padX) * s, (C.margin + C.fireRoom + 8 + step * 2) * s);
       }
     }
+    for (const o of this.outlines) o.sync();
   }
 
   private box(g: Phaser.GameObjects.Graphics, x: number, y: number, w: number, h: number, color: number): void {
@@ -275,7 +285,7 @@ export class ComboMeter {
     const top = C.artTop;
     this.frameImg!.setVisible(visible).setPosition((W - C.artRight) * s, top * s);
     this.tierImg?.setVisible(visible && tier > 0).setPosition((W - C.artRight) * s, top * s).setFrame(Math.max(0, tier - 1));
-    this.label.obj.setVisible(false);
+    this.label.setVisible(false);
     this.cogImg?.setVisible(false);
     const [dx, dy, dw, dh] = (art as unknown as { digits?: [number, number, number, number] }).digits ?? [fw / 2 - 16, 40, 32, 16];
     // 数字放在舷窗正中（manifest window 的圆心；没有就用数字空位的中心）
@@ -287,7 +297,7 @@ export class ComboMeter {
       for (const size of [2, 1]) {
         this.num = this.numAt(size);
         this.setVisible(true);
-        this.label.obj.setVisible(false);
+        this.label.setVisible(false);
         this.num.set(text).color(color).at(0, 0);
         if (this.num.obj.getTextBounds(true).global.width / s <= dw + 2) break;
       }

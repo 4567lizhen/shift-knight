@@ -94,6 +94,7 @@ export class HudPulse {
   destroy(): void {
     for (const f of this.flashes) f.copy.destroy();
     this.flashes.length = 0;
-    this.scene.cameras.main.setScroll(0, 0);
+    // 场景关掉时镜头已经先销毁了（shutdown 里调到这里），这时候不用复位
+    this.scene.cameras?.main?.setScroll(0, 0);
   }
 }

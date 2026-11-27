@@ -17,7 +17,8 @@ export const UI = {
    * 2026-11-27 Jacky：「先调整一下现在四个 UI 的位置和大小」，选了预览 docs/调研/界面协调/布局_调整后.png（原来四个角各留 4–20 格不等）
    */
   inset: 8,
-  timer: { y: 18 },
+  /** 计时；分数在计时下面 scoreDy（屏幕像素），颜色 scoreColor（2026-11-27 加分数） */
+  timer: { y: 18, scoreDy: 20, scoreColor: 0xffd25a },
   /**
    * BOSS 血条：屏幕底部正中，名字在条的正上方（2026-11-24 调研：原来在顶上，BOSS 名和计时器上下咬在一起；
    * 看的 8 款 BOSS 条里一半放底部，写了名字的都在条的正上方或正下方）。bottom = 条离屏幕底边多远。
@@ -508,6 +509,12 @@ export const UI = {
     roll: { delay: 0.45, stagger: 0.22, sec: 1.1, tickEvery: 0.06 },
     /** 计数轮数字：字体（title = Alagard；窗口放不下就退回 5×7）、颜色、前面补 0 的浅色 */
     digit: { font: 'title' as 'title' | 'body', color: 0x24140a, lead: 0xc8b898 },
+    /**
+     * 右边的分数面板（2026-11-27 分数、排行榜）：借暂停菜单的铆钉面板 panelId，放在炉门右边 gapX、往下 dy；
+     * 上半格（manifest upper）里：标题、分数（字号 numberSize）、BEST、破纪录闪 NEW BEST!（这几行离上半格顶多远）。
+     * 分数在五行战绩滚完后用 rollSec 秒滚上去；顶上压力表的表针按「这一局 / 最高分」从 needleFrom 度摆到 needleTo 度
+     */
+    score: { panelId: 'ui_pause_panel', gapX: 6, dy: 0, labelY: 12, numberY: 38, numberSize: 3, bestY: 66, newY: 86, bestColor: 0xc8b898, rollSec: 1.2, needleFrom: 200, needleTo: 345 },
     /** 五个战绩铜牌的悬停名字 */
     statNames: ['TIME', 'KILLS', 'LEVEL', 'BEST COMBO', 'OVERHEATS'] as readonly string[],
     lockSec: 0.8,

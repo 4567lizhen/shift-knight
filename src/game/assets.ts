@@ -108,6 +108,11 @@ export function queueAssets(scene: Phaser.Scene): number {
   const art = scene.cache.json.get('manifest.art') as Manifest<ArtEntry> | undefined;
   for (const a of art?.assets ?? []) {
     const url = `assets/${a.path}`;
+    // 四格漫画（comic_*，1536×1024 的大图）不在开机时加载，播的时候再加载（loadLazy）
+    if (isLazy(a.id)) {
+      ART.set(a.id, a);
+      continue;
+    }
     if (a.type === 'spritesheet' && a.frameWidth && a.frameHeight) {
       scene.load.spritesheet(a.id, url, { frameWidth: a.frameWidth, frameHeight: a.frameHeight });
     } else if (a.type === 'atlas') {
@@ -139,6 +144,23 @@ export function queueAssets(scene: Phaser.Scene): number {
     AUDIO.set(a.id, { ...a, keys });
   }
   return n;
+}
+
+/** 开机不加载、用到再加载的素材：四格漫画 */
+export function isLazy(id: string): boolean {
+  return id.startsWith('comic_');
+}
+
+/** 加载几张开机时没加载的图（manifest 里有的才加载），都好了（或失败了）调 done */
+export function loadLazy(scene: Phaser.Scene, ids: string[], done: () => void): void {
+  const want = ids.filter((id) => ART.has(id) && !scene.textures.exists(id));
+  if (want.length === 0) {
+    done();
+    return;
+  }
+  for (const id of want) scene.load.image(id, `assets/${ART.get(id)!.path}`);
+  scene.load.once(Phaser.Loader.Events.COMPLETE, () => done());
+  scene.load.start();
 }
 
 /** 给缺素材的编号画占位贴图，并为精灵条建动画 */

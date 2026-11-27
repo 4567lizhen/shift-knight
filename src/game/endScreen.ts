@@ -5,7 +5,7 @@ import { ART } from './assets';
 import { glyphDots, PxText } from './pixelFont';
 import { Tooltip } from './tooltip';
 import { hoverCursor } from './cursor';
-import { dot } from './pixelDraw';
+import { dot, needle } from './pixelDraw';
 import { FireSmoke } from './fireSmoke';
 import { NoiseFire } from '../rules/noiseFire';
 import { fireTone } from '../rules/pixelFire';
@@ -30,11 +30,20 @@ export interface EndSummary {
   level: number;
   maxCombo: number;
   overheats: number;
+  /** 关卡选择开的局才有：分数、最高分、破没破纪录、第几关、能不能继续无尽 */
+  score?: number;
+  best?: number;
+  newBest?: boolean;
+  levelId?: number | null;
+  mode?: 'normal' | 'endless';
+  canEndless?: boolean;
 }
 
 export interface EndActions {
   restart(): void;
   menu(): void;
+  /** 普通模式通关后接着打无尽 */
+  endless?(): void;
   /** 计数轮跳一格 / 换按钮（出一声；volume 0–1） */
   tick(volume: number): void;
 }
@@ -61,7 +70,9 @@ export class EndScreen {
   private readonly gFx: Phaser.GameObjects.Graphics;
   private readonly rows: Row[] = [];
   private readonly windows: Box[];
-  private readonly buttons: { img: Phaser.GameObjects.Image; text: PxText }[] = [];
+  private readonly buttons: { img: Phaser.GameObjects.Image; text: PxText; act: 'restart' | 'menu' | 'endless' }[] = [];
+  /** 右边的分数面板：分数从 0 滚上去、表针按「这一局 / 最高分」摆、破纪录一闪一闪 */
+  private scorePanel: { text: PxText; target: number; best: number; newBest: PxText | null; gauge: [number, number, number]; g: Phaser.GameObjects.Graphics; shown: number; angle: number } | null = null;
   private cursor = 0;
   private t = 0;
   private lastTick = -1;
@@ -139,11 +150,15 @@ export class EndScreen {
     this.gDigits = scene.add.graphics();
     parts.push(this.gDigits);
 
-    // 门下面两个按钮
+    // 门下面的按钮：关卡选择开的局 = （通关时）ENDLESS + PLAY AGAIN + LEVELS；调试开的局照旧 PLAY AGAIN + MENU
     const bt = scene.textures.get(E.buttonId).get();
     const by = dy0 + door.height + E.btnDy;
-    const bx0 = Math.round(W / 2 - (E.buttons.length * bt.width + (E.buttons.length - 1) * E.btnGap) / 2);
-    E.buttons.forEach((label, i) => {
+    const levelRun = sum.levelId !== undefined && sum.levelId !== null;
+    const btns: [string, 'restart' | 'menu' | 'endless'][] = levelRun
+      ? [...(sum.canEndless && act.endless ? [['ENDLESS', 'endless'] as [string, 'endless']] : []), ['PLAY AGAIN', 'restart'], ['LEVELS', 'menu']]
+      : [[E.buttons[0], 'restart'], [E.buttons[1], 'menu']];
+    const bx0 = Math.round(W / 2 - (btns.length * bt.width + (btns.length - 1) * E.btnGap) / 2);
+    btns.forEach(([label, what], i) => {
       const bx = bx0 + i * (bt.width + E.btnGap);
       const b = img(bx, by, E.buttonId, 0);
       const text = new PxText(scene, (bx + bt.width / 2) * s, (by + bt.height / 2) * s, label, { font: 'title', color: UI.pause.textColor, origin: [0.5, 0.5], capCenter: true });
@@ -151,8 +166,34 @@ export class EndScreen {
       b.setInteractive({ cursor: hoverCursor() })
         .on('pointerover', () => this.select(i))
         .on('pointerdown', () => this.activate(i));
-      this.buttons.push({ img: b, text });
+      this.buttons.push({ img: b, text, act: what });
     });
+
+    // 右边的分数面板（借暂停菜单的铆钉面板 + 顶上的压力表）：SCORE、分数、BEST，破纪录闪 NEW BEST!；下半格留给排行榜
+    const P = UI.end.score;
+    if (sum.score !== undefined && scene.textures.exists(P.panelId)) {
+      const pt = scene.textures.get(P.panelId).get();
+      const px = Math.min(Math.round(W - pt.width - 4), dx0 + door.width + P.gapX);
+      const py = E.top + P.dy;
+      img(px, py, P.panelId);
+      const [ux, uy, uw] = slot<Box>(P.panelId, 'upper', [15, 64, 120, 102]);
+      const cxp = px + ux + uw / 2;
+      const label = (y: number, t: string, color: number, font: 'title' | 'body' = 'body', size = 1) => {
+        const o = new PxText(scene, cxp * s, (py + uy + y) * s, t, { font, size, color, origin: [0.5, 0.5], edge: true, capCenter: true });
+        parts.push(o.obj);
+        return o;
+      };
+      label(P.labelY, sum.mode === 'endless' ? 'ENDLESS SCORE' : 'SCORE', UI.accent, 'title');
+      const text = label(P.numberY, '0', 0xfff2c8, 'title', P.numberSize);
+      const best = Math.max(sum.best ?? 0, sum.score);
+      label(P.bestY, `BEST ${best}`, P.bestColor);
+      const nb = sum.newBest ? label(P.newY, 'NEW BEST!', 0xffd25a, 'title') : null;
+      nb?.setVisible(false);
+      const gg = scene.add.graphics();
+      parts.push(gg);
+      const gauge = slot<[number, number, number]>(P.panelId, 'gauge', [74, 32, 14]);
+      this.scorePanel = { text, target: sum.score, best, newBest: nb, gauge: [px + gauge[0], py + gauge[1], gauge[2]], g: gg, shown: -1, angle: P.needleFrom };
+    }
 
     parts.push(this.tip.obj);
     this.root = scene.add.container(0, 0, parts).setDepth(200);
@@ -191,6 +232,26 @@ export class EndScreen {
       }
       this.drawCounter(g, r, c);
     });
+    // 分数：最后一行滚完再滚（滚的时候也响）；表针跟着摆
+    const sp = this.scorePanel;
+    if (sp) {
+      const P = UI.end.score;
+      const p = Phaser.Math.Clamp((this.t - E.roll.delay - this.rows.length * E.roll.stagger) / P.rollSec, 0, 1);
+      const v = Math.floor(sp.target * (1 - Math.pow(1 - p, 3)));
+      if (v !== sp.shown) {
+        if (sp.shown >= 0 && v > sp.shown) moved = true;
+        sp.shown = v;
+        sp.text.set(String(v));
+      }
+      if (sp.newBest) sp.newBest.setVisible(p >= 1 && Math.floor(this.t * 3) % 2 === 0);
+      const k = sp.best > 0 ? Math.min(1, v / sp.best) : 0;
+      const a = Math.round(P.needleFrom + (P.needleTo - P.needleFrom) * k);
+      if (a !== sp.angle) {
+        sp.angle = a;
+        const N = UI.card.needle;
+        needle(sp.g.clear(), sp.gauge[0], sp.gauge[1], sp.gauge[2], a, N.color, N.tip, N.cap);
+      }
+    }
     if (moved && this.t - this.lastTick >= E.roll.tickEvery) {
       this.lastTick = this.t;
       this.act.tick(0.35);
@@ -295,8 +356,11 @@ export class EndScreen {
 
   private activate(i: number): void {
     if (this.t < UI.end.lockSec) return;
-    if (i === 0) this.act.restart();
-    else if (i === 1) this.act.menu();
+    const b = this.buttons[i];
+    if (!b) return;
+    if (b.act === 'endless') this.act.endless?.();
+    else if (b.act === 'restart') this.act.restart();
+    else this.act.menu();
   }
 
   private renderButtons(): void {

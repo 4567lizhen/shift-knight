@@ -1688,3 +1688,77 @@ describe('零档射击（2026-11-27 改：40/60/100 发、射速线性涨、冷�
     expect(d.gear).toBe(0);
   });
 });
+
+import { ScoreKeeper, comboMultiplier, endlessScale, killPoints } from '../src/rules/score';
+import { SCORE, ENDLESS } from '../src/data/score';
+import { cleanName, emptyProgress, endlessUnlocked, enemyKnown, levelEnemies, levelKnown, levelPlayable, recordBest, sanitizeProgress } from '../src/rules/levels';
+
+describe('分数', () => {
+  it('连击越高乘得越多，精英、BOSS 分高', () => {
+    expect(comboMultiplier(0, SCORE)).toBe(1);
+    expect(comboMultiplier(25, SCORE)).toBeGreaterThan(1);
+    expect(comboMultiplier(500, SCORE)).toBe(SCORE.comboMul[SCORE.comboMul.length - 1]);
+    expect(killPoints('cog_rat', false, 0, SCORE)).toBe(SCORE.kill.cog_rat);
+    expect(killPoints('cog_rat', true, 0, SCORE)).toBe(SCORE.kill.cog_rat * SCORE.eliteMul);
+    expect(killPoints('boss', false, 0, SCORE)).toBe(SCORE.boss);
+    expect(killPoints('unknown', false, 0, SCORE)).toBe(0);
+    const k = new ScoreKeeper(SCORE);
+    k.kill('rivet_goblin', false, 100);
+    k.clear();
+    expect(k.total).toBe(Math.round(SCORE.kill.rivet_goblin * comboMultiplier(100, SCORE)) + SCORE.clear);
+  });
+
+  it('无尽模式越久越难，到封顶为止', () => {
+    const a = endlessScale(0, 32, 760, ENDLESS);
+    const b = endlessScale(5, 32, 760, ENDLESS);
+    const c = endlessScale(500, 32, 760, ENDLESS);
+    expect(a.hpMul).toBe(1);
+    expect(b.hpMul).toBeGreaterThan(a.hpMul);
+    expect(b.maxRate).toBeGreaterThan(a.maxRate);
+    expect(c.maxRate).toBe(ENDLESS.rateCap);
+    expect(c.maxAlive).toBe(ENDLESS.aliveCap);
+    expect(c.eliteEvery).toBe(ENDLESS.eliteMinSec);
+  });
+});
+
+describe('关卡解锁和图鉴', () => {
+  it('教学关、第一关一开始能玩，打通一关解锁下一关', () => {
+    const p = emptyProgress();
+    expect(levelPlayable(0, p)).toBe(true);
+    expect(levelPlayable(1, p)).toBe(true);
+    expect(levelPlayable(2, p)).toBe(false);
+    p.cleared.push(1);
+    expect(levelPlayable(2, p)).toBe(true);
+    expect(levelPlayable(3, p)).toBe(false);
+    expect(endlessUnlocked(1, p)).toBe(true);
+    expect(endlessUnlocked(2, p)).toBe(false);
+  });
+
+  it('进过关卡才显示信息，杀过才解锁敌人；最高分只记更高的', () => {
+    const p = emptyProgress();
+    expect(levelKnown(1, p)).toBe(false);
+    p.entered.push(1);
+    expect(levelKnown(1, p)).toBe(true);
+    expect(enemyKnown('cog_rat', p)).toBe(false);
+    p.kills.cog_rat = 3;
+    expect(enemyKnown('cog_rat', p)).toBe(true);
+    expect(recordBest(p, 1, 'normal', 500)).toBe(true);
+    expect(recordBest(p, 1, 'normal', 300)).toBe(false);
+    expect(p.best['1:normal']).toBe(500);
+  });
+
+  it('坏存档补成空的，名字只留大写字母数字', () => {
+    const p = sanitizeProgress({ entered: [1, 'x', 2.5], kills: { a: -1, b: 4 }, name: 'jack<script>y!!' });
+    expect(p.entered).toEqual([1]);
+    expect(p.kills).toEqual({ b: 4 });
+    expect(p.name).toBe('JACKSCRIPTY');
+    expect(sanitizeProgress(null)).toEqual(emptyProgress());
+    expect(cleanName('  a  b  c d e f g h i  ')).toBe('A B C D E F');
+  });
+
+  it('一关会刷哪些怪：按这一关的时间线算', () => {
+    const E = { a: { appearAt: 0, weight: 1 }, b: { appearAt: 30, weight: 1, fadeTo: 360 }, c: { appearAt: 700, weight: 1 }, d: { appearAt: 0, weight: 0 } };
+    expect(levelEnemies(0, 600, E)).toEqual(['a', 'b']);
+    expect(levelEnemies(400, 600, E)).toEqual(['a', 'c']);
+  });
+});

@@ -44,7 +44,7 @@ GitHub Game Off 2026 参赛作品（主题 SHIFT，**截止 2026-12-01 13:37 PST
 - 看刀光每一帧长什么样（不用开游戏）：见 `tools/preview-slash.ts` 文件头的两行命令。
 - `npm run pack`：打 itch 网页版 zip 到 `builds/shift-knight-web.zip`，并检查 index.html 在根目录、路径是正斜杠。
 - `tools/save-pixellab-key.cmd`：存钥匙用。Jacky 先在网站上点复制，再在文件夹里双击它；它把剪贴板里的钥匙存进用户环境变量并清空剪贴板，全程不显示钥匙。别的网站用 `tools/save-key.ps1 -Name 变量名 -Prefix 钥匙前缀`。
-- 浏览器面板在后台时页面不刷新：开发版控制台里用 `__SK.run(秒)` 手动推进游戏来测。
+- 浏览器面板在后台时页面不刷新：开发版控制台里用 `__SK.run(秒)` 手动推进游戏来测。关卡进度、图鉴、最高分存在浏览器本地，`__SK.resetProgress()` 清空。
 - 全分辨率截图（1280×720，不用开窗口）：无头 Edge `msedge --headless=new --window-size=1280,720 --virtual-time-budget=15000 --enable-unsafe-swiftshader --use-angle=swiftshader --screenshot=out.png "http://localhost:5173/?mute&god&seed=1"`；刚改完代码第一次常截到加载画面，先在浏览器面板里开一次再截，或加长 budget。
 
 ## 验证

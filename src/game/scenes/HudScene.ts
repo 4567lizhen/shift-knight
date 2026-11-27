@@ -22,6 +22,8 @@ import { EndScreen, endArtReady } from '../endScreen';
 import { HpBar, hpArtReady } from '../hpBar';
 import { XpTube, xpArtReady } from '../xpTube';
 import { HudPulse, type PulseKind } from '../hudPulse';
+import { LEVELS } from '../../data/levels';
+import { comicReady } from './ComicScene';
 
 const ROUTE_COLOR: Record<string, number> = { gearbox: 0xe8a93a, cooler: 0x5fb8ff, blast: 0xff4a1c, base: 0x9aa3ae, mod: 0x7cff4f };
 const ROUTE_LABEL: Record<string, string> = { gearbox: 'GEARBOX', cooler: 'COOLER', blast: 'BLAST', base: 'CORE', mod: 'MECH MOD' };
@@ -35,6 +37,8 @@ export class HudScene extends Phaser.Scene {
   private game_!: GameScene;
   private g!: Phaser.GameObjects.Graphics;
   private timerText!: PxText;
+  /** 分数（计时下面；关卡选择开的局才显示） */
+  private scoreText!: PxText;
   private tutActive = false;
   /** 只有网址带 ?debug 才显示 */
   private debugText: Phaser.GameObjects.Text | null = null;
@@ -108,6 +112,7 @@ export class HudScene extends Phaser.Scene {
 
     const { height } = this.scale;
     this.timerText = new PxText(this, width / 2, UI.timer.y, '00:00', { color: UI.text, origin: [0.5, 0.5], shadow: true });
+    this.scoreText = new PxText(this, width / 2, UI.timer.y + UI.timer.scoreDy, '0', { color: UI.timer.scoreColor, origin: [0.5, 0.5], shadow: true });
     this.debugText = new URLSearchParams(window.location.search).has('debug')
       ? this.add.text(12, height - 8, '', { fontFamily: 'Consolas, monospace', fontSize: '12px', color: '#c8c8c8' }).setOrigin(0, 1)
       : null;
@@ -230,6 +235,8 @@ export class HudScene extends Phaser.Scene {
     // 计时
     const t = Math.floor(gm.elapsed);
     this.timerText.obj.setVisible(!this.tutActive);
+    this.scoreText.obj.setVisible(!this.tutActive && gm.levelId !== null);
+    if (gm.levelId !== null) this.scoreText.set(String(gm.score.total));
     this.timerText.set(`${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`);
 
     // BOSS 血条
@@ -455,10 +462,22 @@ export class HudScene extends Phaser.Scene {
 
   private showEnd(s: RunSummary): void {
     this.endShown = true;
+    // 普通模式通关：先放这一关的漫画（有图才放），放完再出结算
+    const lv = s.levelId !== null ? LEVELS[s.levelId] : null;
+    if (s.victory && s.mode === 'normal' && lv?.comicAfter && comicReady(lv.comicAfter)) {
+      this.scene.launch('comic', { group: lv.comicAfter, onDone: () => this.showEndScreen(s) });
+      this.scene.bringToTop('comic');
+      return;
+    }
+    this.showEndScreen(s);
+  }
+
+  private showEndScreen(s: RunSummary): void {
     if (endArtReady(this)) {
       this.endScreen = new EndScreen(this, s, {
         restart: () => this.restart(),
         menu: () => this.toMenu(),
+        endless: () => this.continueEndless(),
         tick: (volume) => {
           const id = UI.gauge.tick.id;
           if (this.game_.audio.has(id)) this.game_.audio.sfx(id, { volume });
@@ -485,18 +504,36 @@ export class HudScene extends Phaser.Scene {
     dim.setInteractive().on('pointerdown', () => this.restart());
   }
 
+  /** 结算界面的 LEVELS / MENU：关卡选择开的局回关卡选择，调试开的局回主菜单 */
   private toMenu(): void {
     RUN.active = false;
+    const levels = this.game_.levelId !== null;
     this.scene.stop('game');
-    this.scene.start('menu');
+    this.scene.start(levels ? 'levels' : 'menu');
+  }
+
+  /** 普通模式通关后接着打无尽（结算界面 ENDLESS）：关掉结算，游戏接着跑 */
+  private continueEndless(): void {
+    this.endScreen?.destroy();
+    this.endScreen = null;
+    this.overlay?.destroy();
+    this.overlay = null;
+    this.endShown = false;
+    this.game_.continueEndless();
   }
 
   /** 再来一局：按关卡走的局从第一层重开（2026-11-27 取消了世界地图）；调试参数直接开的局照旧直接重开 */
   private restart(): void {
-    const mapRun = !!this.game_.stage;
+    const gm = this.game_;
+    const mapRun = !!gm.stage;
+    const level = gm.levelId;
+    const mode = gm.startMode;
     this.scene.stop('hud');
     this.scene.stop('game');
-    if (mapRun) {
+    if (level !== null) {
+      // 关卡选择开的局：同一关、同一个模式重开（教学关练完进了第一关的，按第一关算）
+      this.scene.start('game', { level, mode });
+    } else if (mapRun) {
       newRun(Date.now());
       this.scene.start('game', { node: advance() });
     } else {

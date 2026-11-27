@@ -4,6 +4,9 @@ import { MapScene } from './game/scenes/MapScene';
 import { GameScene } from './game/scenes/GameScene';
 import { HudScene } from './game/scenes/HudScene';
 import { MenuScene } from './game/scenes/MenuScene';
+import { LevelSelectScene } from './game/scenes/LevelSelectScene';
+import { ComicScene } from './game/scenes/ComicScene';
+import { resetProgress } from './game/progress';
 import { PIXEL } from './data/pixel';
 
 const WIDTH = 1280;
@@ -21,7 +24,7 @@ const game = new Phaser.Game({
   // 全游戏原生像素画（2026-11-23）：最近邻缩放、整像素绘制
   render: { pixelArt: true, powerPreference: 'high-performance' },
   fps: { target: 60 },
-  scene: [BootScene, MenuScene, MapScene, GameScene, HudScene],
+  scene: [BootScene, MenuScene, LevelSelectScene, ComicScene, MapScene, GameScene, HudScene],
 });
 
 /**
@@ -55,6 +58,8 @@ if (import.meta.env.DEV) {
   (window as unknown as { __SK: unknown }).__SK = {
     game,
     scene: () => game.scene.getScene('game') as GameScene,
+    /** 清空关卡进度、图鉴、最高分（src/game/progress.ts） */
+    resetProgress,
     run(seconds: number, fps = 60) {
       const dt = 1000 / fps;
       const frames = Math.round(seconds * fps);

@@ -1,5 +1,6 @@
-import { RUN, advance, newRun } from '../runState';
-import { TUTORIAL } from '../../data/tutorial';
+import { COMICS } from '../../data/levels';
+import { progress } from '../progress';
+import { comicReady } from './ComicScene';
 import Phaser from 'phaser';
 import { UI } from '../../data/hud';
 import { GROUND, PIXEL } from '../../data/pixel';
@@ -163,20 +164,18 @@ export class MenuScene extends Phaser.Scene {
 
   // ———————————————————————————— 四个按钮 ————————————————————————————
 
+  /**
+   * START（2026-11-27 Jacky：「玩家在主菜单点击开始游戏之后不会直接进入到场景当中，而是会进入到一个关卡选择界面」）：
+   * 进关卡选择；第一次按 START 先放开场漫画（有图才放，src/game/scenes/ComicScene.ts）
+   */
   private start(): void {
     this.starting = true;
     if (settings().flashes) this.cameras.main.flash(120, 255, 210, 63);
-    // 开新的一局（2026-11-27 取消了世界地图）：第一次玩先到村庄练一遍（新手教学关），练完直接进第一层；练过的直接进第一层
-    newRun(Date.now());
-    let done = false;
-    try {
-      done = localStorage.getItem(TUTORIAL.storageKey) === '1';
-    } catch {
-      done = false;
-    }
-    const village = RUN.nodes.find((n) => n.kind === 'start');
-    const node = done || !village ? advance() : village;
-    this.time.delayedCall(140, () => this.scene.start('game', { node }));
+    const first = !progress().comics.includes(COMICS.opening) && comicReady(COMICS.opening);
+    this.time.delayedCall(140, () => {
+      if (first) this.scene.start('comic', { group: COMICS.opening, next: { scene: 'levels' } });
+      else this.scene.start('levels');
+    });
   }
 
   private openSettings(): void {

@@ -12,6 +12,8 @@ const IDS = Object.keys(ENEMIES) as EnemyId[];
 export class SpawnDirector {
   private acc = 0;
   private nextElite: number;
+  /** 无尽模式改上限（rules/score.ts endlessScale）：每秒最多刷几只、同屏最多几只、精英几秒一只；不给就用 SPAWN / ELITE */
+  limits: { maxRate?: number; maxAlive?: number; eliteEvery?: number } = {};
 
   /** startAt：时间线从第几秒起（后面的层从后期开始，精英也按这个时间往后排） */
   constructor(startAt = 0) {
@@ -19,7 +21,7 @@ export class SpawnDirector {
   }
 
   rate(t: number): number {
-    return Math.min(SPAWN.maxRate, SPAWN.baseRate + SPAWN.perMinute * (t / 60));
+    return Math.min(this.limits.maxRate ?? SPAWN.maxRate, SPAWN.baseRate + SPAWN.perMinute * (t / 60));
   }
 
   /** t 秒时这种怪的刷怪权重：没到出场时间是 0；有逐渐退场的，按时间线性降到 0 */
@@ -39,7 +41,7 @@ export class SpawnDirector {
   update(t: number, dt: number, alive: number, rng: Rng): SpawnOrder[] {
     const out: SpawnOrder[] = [];
     if (t >= this.nextElite) {
-      this.nextElite += ELITE.everySec;
+      this.nextElite += this.limits.eliteEvery ?? ELITE.everySec;
       const pool = this.available(t);
       out.push({ id: rng.pickWeighted(pool, (id) => this.weightAt(id, t) * ENEMIES[id].hp), elite: true });
     }
@@ -47,7 +49,7 @@ export class SpawnDirector {
     const pool = this.available(t);
     while (this.acc >= 1) {
       this.acc -= 1;
-      if (alive + out.length >= SPAWN.maxAlive) continue;
+      if (alive + out.length >= (this.limits.maxAlive ?? SPAWN.maxAlive)) continue;
       out.push({ id: rng.pickWeighted(pool, (id) => this.weightAt(id, t)), elite: false });
     }
     return out;

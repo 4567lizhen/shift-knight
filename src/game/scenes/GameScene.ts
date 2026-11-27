@@ -14,6 +14,11 @@ import { SpinFx } from '../spinFx';
 import { spinRuns } from '../../rules/spinRaster';
 import { pointerLock } from '../pointerLock';
 import { TUTORIAL } from '../../data/tutorial';
+import { LEVELS } from '../../data/levels';
+import { SCORE, ENDLESS } from '../../data/score';
+import { ScoreKeeper, endlessScale } from '../../rules/score';
+import { recordBest } from '../../rules/levels';
+import { updateProgress } from '../progress';
 import { Village } from '../village';
 import { hash } from '../../rules/pixelNoise';
 import { VillageFx } from '../villageFx';
@@ -180,6 +185,21 @@ export interface RunSummary {
   level: number;
   maxCombo: number;
   overheats: number;
+  /** 这一局的分数、这一关这个模式的最高分、是不是破了纪录 */
+  score: number;
+  best: number;
+  newBest: boolean;
+  /** 关卡选择开的局：第几关、普通 / 无尽（null = 调试参数开的局） */
+  levelId: number | null;
+  mode: 'normal' | 'endless';
+  /** 普通模式通关：结算界面多一个「继续无尽模式」 */
+  canEndless: boolean;
+}
+
+/** 关卡选择开的一关（每关单独打，2026-11-27）：当成地图上的最后一个节点，打赢 BOSS 就算通关 */
+function levelNode(level: number): MapNode {
+  const L = LEVELS[Math.max(0, Math.min(LEVELS.length - 1, level))];
+  return { id: `L${L.id}`, kind: L.tutorial ? 'start' : 'fight', floor: L.floor, step: L.id, lane: 0, t0: 0, t1: null, next: [], last: true };
 }
 
 const params = new URLSearchParams(window.location.search);
@@ -335,6 +355,18 @@ export class GameScene extends Phaser.Scene {
    * intro：开场骑士站起来、起跑（MAP.intro）
    */
   stage: MapNode | null = null;
+  /** 关卡选择开的局：第几关（null = 调试参数 / 旧地图开的局）、普通还是无尽（2026-11-27） */
+  levelId: number | null = null;
+  mode: 'normal' | 'endless' = 'normal';
+  /** 这一局开始时选的模式（普通模式打通后继续无尽，「再来一局」还是从普通模式开） */
+  startMode: 'normal' | 'endless' = 'normal';
+  /** 分数（src/rules/score.ts）：杀怪 × 连击，普通、无尽都算 */
+  score = new ScoreKeeper(SCORE);
+  /** 无尽模式从第几秒开始算难度（继续无尽时 = 通关那一刻）；这一刻起小怪生命多乘几 */
+  private endlessAt = 0;
+  private endlessHpMul = 1;
+  /** 这一局杀了哪些怪（结束时并进图鉴存档，src/game/progress.ts） */
+  private killKinds: Record<string, number> = {};
   /** 这一层的难度（MAP.difficulty）；null = 调试直接开局的老规矩 */
   private floorDiff: { timeOffset: number; hpMul: number; bossHpMul: number } | null = null;
   private clearing: { t: number; rewarded: boolean } | null = null;
@@ -436,8 +468,16 @@ export class GameScene extends Phaser.Scene {
     super('game');
   }
 
-  create(data?: { node?: MapNode }): void {
-    this.stage = data?.node ?? null;
+  create(data?: { node?: MapNode; level?: number; mode?: 'normal' | 'endless' }): void {
+    this.levelId = data?.level ?? null;
+    this.mode = data?.mode ?? 'normal';
+    this.startMode = this.mode;
+    this.stage = data?.node ?? (this.levelId !== null ? levelNode(this.levelId) : null);
+    this.score = new ScoreKeeper(SCORE);
+    this.killKinds = {};
+    this.endlessAt = 0;
+    this.endlessHpMul = 1;
+    this.markEntered();
     this.clearing = null;
     this.intro = null;
     this.stats = baseStats();
@@ -2037,7 +2077,17 @@ export class GameScene extends Phaser.Scene {
    */
   private nextStage(): void {
     if (this.leaving) return;
-    const next = advance();
+    let next: MapNode | undefined;
+    if (this.levelId !== null) {
+      // 关卡选择开的局：只有教学关练完会接着进第一关（和原来一样），并记下教学关通过、第一关进过
+      if (this.levelId !== 0) return;
+      this.flushKills(true);
+      this.levelId = 1;
+      next = levelNode(1);
+      this.markEntered();
+    } else {
+      next = advance();
+    }
     if (!next) return;
     this.leaving = true;
     this.clearing = null;
@@ -2623,7 +2673,7 @@ export class GameScene extends Phaser.Scene {
     e.elite = elite;
     e.active = true;
     e.r = (spec ? spec.radius : BOSS.radius) * scaleMul;
-    e.maxHp = e.hp = (spec ? spec.hp * (this.floorDiff?.hpMul ?? 1) : BOSS.hp * (this.floorDiff?.bossHpMul ?? 1)) * (elite ? ELITE.hpMul : 1);
+    e.maxHp = e.hp = (spec ? spec.hp * (this.floorDiff?.hpMul ?? 1) * this.endlessHpMul : BOSS.hp * (this.floorDiff?.bossHpMul ?? 1)) * (elite ? ELITE.hpMul : 1);
     e.speed = spec ? spec.speed : BOSS.speed;
     e.contact = spec ? spec.contactDamage : BOSS.contactDamage;
     e.energy = (spec ? spec.energy : 0) * (elite ? ELITE.energyMul : 1);
@@ -2958,7 +3008,9 @@ export class GameScene extends Phaser.Scene {
     e.sprite.setVisible(false).setActive(false).stop();
     e.glow?.setVisible(false);
     this.kills++;
+    this.killKinds[e.kind] = (this.killKinds[e.kind] ?? 0) + 1;
     const milestone = this.combo.kill();
+    this.score.kill(e.kind, e.elite, this.combo.count);
     if (milestone) {
       this.announce(`${milestone} COMBO!`, COLORS.comicYellow, 44);
       this.audio.voice(VO.combo(milestone), VO_PRIORITY.mid);
@@ -3622,6 +3674,16 @@ export class GameScene extends Phaser.Scene {
 
   private updateSpawning(dt: number): void {
     if (this.intro || this.clearing || this.tut || this.leaving) return;
+    // 无尽模式（关卡选择开的局）：不出 BOSS，刷怪不停；从进无尽那一刻起越来越多、越来越硬（ENDLESS，规则在 rules/score.ts endlessScale）
+    const endless = this.mode === 'endless' && this.levelId !== null;
+    if (endless) {
+      const k = endlessScale((this.elapsed - this.endlessAt) / 60, SPAWN.maxRate, SPAWN.maxAlive, ENDLESS);
+      this.director.limits = { maxRate: k.maxRate, maxAlive: k.maxAlive, eliteEvery: k.eliteEvery };
+      this.endlessHpMul = k.hpMul;
+      const orders = this.director.update(this.elapsed + (this.floorDiff?.timeOffset ?? 0), dt, this.active.length, this.rng);
+      for (const o of orders) this.spawnAtEdge(o.id, o.elite);
+      return;
+    }
     if (!this.bossSpawned && this.elapsed >= (this.stage ? MAP.floorSec : BOSS.appearAt)) {
       this.bossSpawned = true;
       this.announce('BOSS INCOMING!', COLORS.danger, 52);
@@ -3763,8 +3825,63 @@ export class GameScene extends Phaser.Scene {
     this.audio.playMusic(victory ? 'music_victory' : 'music_defeat');
     if (!victory) this.knight.setTint(0x555555);
     this.audio.voice(victory ? VO.victory : VO.knightDown, VO_PRIORITY.final);
-    const summary: RunSummary = { victory, time: this.elapsed, kills: this.kills, level: this.progression.level, maxCombo: this.maxCombo, overheats: this.overheats };
+    // 关卡选择开的局：普通模式通关加奖励分、记通关；杀过的怪并进图鉴；记最高分
+    const lv = this.levelId;
+    if (victory && this.mode === 'normal' && lv !== null) this.score.clear();
+    let best = this.score.total;
+    let newBest = false;
+    if (lv !== null) {
+      this.flushKills(victory && this.mode === 'normal');
+      updateProgress((p) => {
+        newBest = recordBest(p, lv, this.mode, this.score.total);
+        best = p.best[`${lv}:${this.mode}`] ?? this.score.total;
+      });
+    }
+    const summary: RunSummary = {
+      victory, time: this.elapsed, kills: this.kills, level: this.progression.level, maxCombo: this.maxCombo, overheats: this.overheats,
+      score: this.score.total, best, newBest, levelId: lv, mode: this.mode,
+      canEndless: victory && this.mode === 'normal' && lv !== null && lv >= 1,
+    };
     this.events.emit('end', summary);
+  }
+
+  /** 进了一关：记进图鉴存档（关卡信息解锁） */
+  private markEntered(): void {
+    const id = this.levelId;
+    if (id === null) return;
+    updateProgress((p) => {
+      if (!p.entered.includes(id)) p.entered.push(id);
+    });
+  }
+
+  /** 这一局杀过的怪并进图鉴存档；cleared：这一关（普通模式）算打通了 */
+  private flushKills(cleared: boolean): void {
+    const id = this.levelId;
+    updateProgress((p) => {
+      for (const [k, n] of Object.entries(this.killKinds)) p.kills[k] = (p.kills[k] ?? 0) + n;
+      if (cleared && id !== null && !p.cleared.includes(id)) p.cleared.push(id);
+    });
+    this.killKinds = {};
+  }
+
+  /**
+   * 普通模式打赢之后接着打无尽模式（2026-11-27 Jacky：「游戏在完成一个地图之后可以进入无尽模式」）：结算界面点 ENDLESS。
+   * 同一局接着打：等级、改造、分数都留着；不再出 BOSS，刷怪不停、越刷越多越硬（ENDLESS），死了才结束
+   */
+  continueEndless(): void {
+    if (!this.ended || this.levelId === null) return;
+    this.ended = false;
+    this.winning = false;
+    this.mode = 'endless';
+    this.endlessAt = this.elapsed;
+    this.director = new SpawnDirector(this.elapsed + (this.floorDiff?.timeOffset ?? 0));
+    this.controls.enabled = true;
+    this.knight.clearTint();
+    this.iframes = 1.5;
+    this.audio.stopMusic();
+    if (!this.music.start('music_main')) this.audio.playMusic('music_main');
+    this.announce('ENDLESS MODE', COLORS.danger, 48);
+    this.sfxOr('sfx_endless_start', 'sfx_boss_intro', { volume: 0.8 });
   }
 
   // ———————————————————————————— 画面 ————————————————————————————

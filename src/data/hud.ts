@@ -428,6 +428,71 @@ export const UI = {
     /** 选中：贴着框一圈金边（外面还有黑边），整张往上抬几格 */
     select: { ring: 0xe8a93a, lift: 3 },
   },
+  /**
+   * 暂停界面（2026-11-27 Jacky 选 B 版「背包工作台」，画在 src/game/pauseMenu.ts）：左边大框里是骑士背包剖面，这一局装上的部件点亮、
+   * 四块引线铭牌标等级，底下一排核心属性和机械改造；右边铁板上三个按钮 + 设置。素材缺一张就退回原来的文字暂停。单位：美术像素。数是假设
+   * gap：两块框之间；dim：压暗；btnGap：按钮之间；rowPitch：设置每行多高；packDy：背包离框内顶多远；stripGap：底下一排图标之间。
+   * labels：设置的短名（下格只有 120 宽，一行放「名字 + 80 宽的滑条」）。fill：滑条填充的颜色（照满槽那帧的琥珀色）。
+   * needle：铁板压力表的表针（角度 0 朝右、90 朝下），平时停在 rest 微微抖，改设置时往 kick 那边冲一下。
+   */
+  pause: {
+    showcaseId: 'ui_pause_showcase',
+    panelId: 'ui_pause_panel',
+    packId: 'ui_pause_pack',
+    litId: 'ui_pause_pack_lit',
+    buttonId: 'ui_menu_button',
+    plateId: 'ui_menu_plate',
+    trackId: 'ui_menu_track',
+    knobId: 'ui_menu_knob',
+    toggleId: 'ui_menu_toggle',
+    iconsId: 'ui_menu_icons',
+    gap: 6,
+    dim: 0.62,
+    btnGap: 7,
+    rowPitch: 20,
+    packDy: 2,
+    stripGap: 4,
+    buttons: ['RESUME', 'RESTART', 'MAIN MENU'] as readonly string[],
+    labels: { master: 'MASTER', music: 'MUSIC', sfx: 'SFX', shake: 'SHAKE', flashes: 'FLASHES' } as Record<string, string>,
+    titleColor: 0xffd25a,
+    textColor: 0xf0e2c0,
+    textSel: 0x2a1408,
+    labelColor: 0xd8ccb4,
+    labelSel: 0xffe08a,
+    line: 0xd8a24a,
+    lineDim: 0x4a3a2c,
+    fill: { hi: 0xffe08a, body: 0xf0a020, lo: 0xb8650f, div: 0x7a4410 },
+    needle: { rest: 205, kick: 300, tremble: 1.5, trembleHz: 6, stiffness: 120, damping: 9, color: 0x15100f, tip: 0xc81e1e, cap: 0xd8a24a },
+  },
+  /**
+   * 结算界面（2026-11-27 Jacky 选 A 版「炉门」，画在 src/game/endScreen.ts）：炉门圈里五行战绩（铜牌图标 + 机械计数轮，数字像里程表一样滚上去），
+   * 失败 = 裂开的冷玻璃、王冠炉口冒冷烟；胜利 = 完好玻璃后面烧着火。门下面两个按钮。素材缺一张就退回原来的文字结算。单位：美术像素。数是假设
+   * top：炉门顶边离屏幕顶；btnDy：按钮离炉门底多远；rowPitch：战绩每行多高；roll：第一行等 delay 秒开始滚，每行晚 stagger 秒，滚 sec 秒；
+   * lockSec：弹出后多久才收输入（死的时候手上可能还按着键）。
+   */
+  end: {
+    doorId: 'ui_end_door',
+    glassId: 'ui_end_glass',
+    statsId: 'ui_end_stats',
+    counterId: 'ui_end_counter',
+    buttonId: 'ui_menu_button',
+    top: 6,
+    btnDy: 2,
+    btnGap: 12,
+    dim: 0.68,
+    rowPitch: 24,
+    titleDefeat: 'KNIGHT DOWN',
+    titleWin: 'VICTORY!',
+    colorDefeat: 0xff6a2a,
+    colorWin: 0xffd25a,
+    buttons: ['PLAY AGAIN', 'MAIN MENU'] as readonly string[],
+    roll: { delay: 0.45, stagger: 0.22, sec: 1.1, tickEvery: 0.06 },
+    digit: { color: 0x24140a, lead: 0xc8b898 },
+    lockSec: 0.8,
+    smokePerSec: 7,
+    /** 胜利时玻璃上的火：NoiseFire 的旺度 source、底宽（× 洞半径）width、高低 decay（越小越高）、收尖 taper */
+    fire: { levels: [0.2, 0.36, 0.5, 0.66, 0.82, 0.95] as readonly number[], tones: [0xfff4c8, 0xffe08a, 0xffb040, 0xf0601e, 0xa82814, 0x4a1a10] as readonly number[], stepsPerSec: 18, source: 0.95, width: 1.7, decay: 0.011, taper: 0.3 },
+  },
   /** 脚下血条（世界坐标，跟着骑士）：宽、高、离脚底多远；低于 low 变红 */
   hpBar: { width: 48, height: 4, below: 18, color: 0x6fd85a, lowColor: 0xff4a1c, low: 0.3 },
   // 开局底部那行操作提示（HOLD SHIFT: GEAR UP · TAP SHIFT: GEAR DOWN）2026-11-24 Jacky：「操作提示不保留」，已删。

@@ -17,6 +17,8 @@ import { SettingsPanel } from '../settingsPanel';
 import { applyAudioSettings } from '../audioSettings';
 import { hoverCursor } from '../cursor';
 import { UpgradeCard, cardArtReady, cardArtSize } from '../upgradeCard';
+import { PauseMenu, pauseArtReady } from '../pauseMenu';
+import { EndScreen, endArtReady } from '../endScreen';
 
 const ROUTE_COLOR: Record<string, number> = { gearbox: 0xe8a93a, cooler: 0x5fb8ff, blast: 0xff4a1c, base: 0x9aa3ae, mod: 0x7cff4f };
 const ROUTE_LABEL: Record<string, string> = { gearbox: 'GEARBOX', cooler: 'COOLER', blast: 'BLAST', base: 'CORE', mod: 'MECH MOD' };
@@ -47,8 +49,11 @@ export class HudScene extends Phaser.Scene {
   private overlay: Phaser.GameObjects.Container | null = null;
   private paused = false;
   private panel: SettingsPanel | null = null;
+  /** 美术版暂停 / 结算（素材齐了才用；否则还是 overlay + panel 那套文字版） */
+  private pauseMenu: PauseMenu | null = null;
+  private endScreen: EndScreen | null = null;
   private endShown = false;
-  private padPrev = { left: false, right: false, a: false, start: false };
+  private padPrev = { left: false, right: false, up: false, down: false, a: false, start: false };
 
   constructor() {
     super('hud');
@@ -62,6 +67,8 @@ export class HudScene extends Phaser.Scene {
     this.overlay = null;
     this.paused = false;
     this.panel = null;
+    this.pauseMenu = null;
+    this.endScreen = null;
     this.endShown = false;
     this.g = this.add.graphics();
     // 左下角的档位 + 热量表：先建，升级卡、暂停面板都盖在它上面
@@ -169,8 +176,11 @@ export class HudScene extends Phaser.Scene {
     });
 
     this.comboMeter.update(live ? Math.min(delta / 1000, 1 / 20) : 0, gm.combo.count);
-    // 升级卡上的表针、等级灯、宝石（游戏停着也要动）
-    for (const v of this.cardViews) v.update(Math.min(delta / 1000, 1 / 20));
+    // 升级卡上的表针、等级灯、宝石（游戏停着也要动）；暂停、结算界面的表针、计数轮、火和烟
+    const uiDt = Math.min(delta / 1000, 1 / 20);
+    for (const v of this.cardViews) v.update(uiDt);
+    this.pauseMenu?.update(uiDt);
+    this.endScreen?.update(uiDt);
     this.drawTutorialKey();
 
     // 计时
@@ -362,6 +372,21 @@ export class HudScene extends Phaser.Scene {
       this.game_.controls.cancelHold();
       this.game_.setDucked(true);
       this.scene.pause('game');
+      if (pauseArtReady(this)) {
+        this.pauseMenu = new PauseMenu(this, this.game_.book, {
+          resume: () => this.togglePause(),
+          restart: () => this.restart(),
+          menu: () => this.toMenu(),
+          changed: () => {
+            applyAudioSettings(this.game);
+            // 游戏场景暂停着不会自己刷新混音，这里手动套一次新音量
+            this.game_.setDucked(true);
+            this.game_.audio.sfx('sfx_ui_move');
+          },
+          tick: () => this.game_.audio.sfx('sfx_ui_move'),
+        });
+        return;
+      }
       const dim = this.add.rectangle(0, 0, width, height, 0x000000, 0.6).setOrigin(0);
       const t = new PxText(this, width / 2, 120, 'PAUSED', { size: 4, color: UI.accent, origin: [0.5, 0.5], shadow: true }).obj;
       const h = new PxText(this, width / 2, 190, 'ESC RESUME  ·  R RESTART  ·  M MAIN MENU', { color: 0xffffff, origin: [0.5, 0.5], shadow: true }).obj;
@@ -374,6 +399,8 @@ export class HudScene extends Phaser.Scene {
       });
     } else {
       this.paused = false;
+      this.pauseMenu?.destroy();
+      this.pauseMenu = null;
       this.overlay?.destroy();
       this.overlay = null;
       this.panel?.destroy();
@@ -384,6 +411,18 @@ export class HudScene extends Phaser.Scene {
 
   private showEnd(s: RunSummary): void {
     this.endShown = true;
+    if (endArtReady(this)) {
+      this.endScreen = new EndScreen(this, s, {
+        restart: () => this.restart(),
+        menu: () => this.toMenu(),
+        tick: (volume) => {
+          const id = UI.gauge.tick.id;
+          if (this.game_.audio.has(id)) this.game_.audio.sfx(id, { volume });
+          else this.game_.audio.sfx('sfx_ui_move', { volume });
+        },
+      });
+      return;
+    }
     const { width, height } = this.scale;
     const dim = this.add.rectangle(0, 0, width, height, 0x000000, 0.65).setOrigin(0);
     const title = new PxText(this, width / 2, 200, s.victory ? 'VICTORY!' : 'KNIGHT DOWN', { size: 5, color: s.victory ? UI.accent : COLORS.heat1, origin: [0.5, 0.5], shadow: true }).obj;
@@ -426,8 +465,20 @@ export class HudScene extends Phaser.Scene {
   private pollPad(): void {
     const pad = this.input.gamepad?.pad1;
     if (!pad) return;
-    const now = { left: pad.left || pad.leftStick.x < -0.6, right: pad.right || pad.leftStick.x > 0.6, a: pad.A, start: pad.buttons[9]?.pressed ?? false };
-    if (this.choices.length > 0) {
+    const now = {
+      left: pad.left || pad.leftStick.x < -0.6,
+      right: pad.right || pad.leftStick.x > 0.6,
+      up: pad.up || pad.leftStick.y < -0.6,
+      down: pad.down || pad.leftStick.y > 0.6,
+      a: pad.A,
+      start: pad.buttons[9]?.pressed ?? false,
+    };
+    const edge = (k: 'left' | 'right' | 'up' | 'down' | 'a') => now[k] && !this.padPrev[k];
+    if (this.pauseMenu) {
+      for (const k of ['up', 'down', 'left', 'right', 'a'] as const) if (edge(k)) this.pauseMenu.pad(k);
+    } else if (this.endScreen) {
+      for (const k of ['left', 'right', 'a'] as const) if (edge(k)) this.endScreen.pad(k);
+    } else if (this.choices.length > 0) {
       if (now.left && !this.padPrev.left) this.moveCursor(-1);
       if (now.right && !this.padPrev.right) this.moveCursor(1);
       if (now.a && !this.padPrev.a) this.pick(this.cursor);

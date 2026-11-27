@@ -1,0 +1,4 @@
+﻿id,frames,bad_frames,small_holes,holes,max_holes,strays,parts,no_outline_pct_max,cuts,semi
+pack_cooler,1,0,0,0,0,0,0,0.0,0,0
+pack_dark,1,0,0,0,0,0,0,0.0,0,0
+pack_gearbox,1,0,0,0,0,0,0,0.0,0,0

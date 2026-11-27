@@ -1,0 +1,4 @@
+﻿id,frames,bad_frames,small_holes,holes,max_holes,strays,parts,no_outline_pct_max,cuts,semi
+button,1,0,0,0,0,0,0,0.0,0,0
+button_sel,1,0,0,0,0,0,0,0.0,0,0
+plate,1,0,0,0,0,0,0,0.0,0,0

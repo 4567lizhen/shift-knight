@@ -1,0 +1,4 @@
+﻿id,frames,bad_frames,small_holes,holes,max_holes,strays,parts,no_outline_pct_max,cuts,semi
+knob,1,0,0,0,0,0,0,0.0,0,0
+track,1,0,0,0,0,0,0,0.0,0,0
+track_full,1,0,0,0,0,0,0,0.0,0,0

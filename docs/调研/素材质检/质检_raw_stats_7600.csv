@@ -1,0 +1,7 @@
+﻿id,frames,bad_frames,small_holes,holes,max_holes,strays,parts,no_outline_pct_max,cuts,semi
+counter,1,0,0,0,0,0,0,0.0,0,0
+stat_combo,1,0,0,0,0,0,0,0.0,0,0
+stat_kills,1,0,0,0,0,0,0,0.0,0,0
+stat_level,1,0,0,0,0,0,0,0.0,0,0
+stat_overheat,1,0,0,0,0,0,0,0.0,0,0
+stat_time,1,0,0,0,0,0,0,0.0,0,0

@@ -1,0 +1,301 @@
+import Phaser from 'phaser';
+import { PIXEL } from '../data/pixel';
+import { UI } from '../data/hud';
+import { ART } from './assets';
+import { GLYPHS, PxText } from './pixelFont';
+import { hoverCursor } from './cursor';
+import { dot } from './pixelDraw';
+import { FireSmoke } from './fireSmoke';
+import { NoiseFire } from '../rules/noiseFire';
+import { fireTone } from '../rules/pixelFire';
+
+type Box = [number, number, number, number];
+
+function slot<T>(id: string, key: string, def: T): T {
+  const v = (ART.get(id) as unknown as Record<string, unknown> | undefined)?.[key];
+  return (v as T) ?? def;
+}
+
+/** 结算界面的美术都到了才用新界面 */
+export function endArtReady(scene: Phaser.Scene): boolean {
+  const E = UI.end;
+  return [E.doorId, E.glassId, E.statsId, E.counterId, E.buttonId].every((k) => scene.textures.exists(k));
+}
+
+export interface EndSummary {
+  victory: boolean;
+  time: number;
+  kills: number;
+  level: number;
+  maxCombo: number;
+  overheats: number;
+}
+
+export interface EndActions {
+  restart(): void;
+  menu(): void;
+  /** 计数轮跳一格 / 换按钮（出一声；volume 0–1） */
+  tick(volume: number): void;
+}
+
+/** 一行战绩：滚到 target；time = 按「分:秒」显示 */
+interface Row {
+  target: number;
+  time: boolean;
+  x: number;
+  y: number;
+  shown: number;
+}
+
+/**
+ * 结算界面（2026-11-27 Jacky 选 A 版「炉门」，概念图 docs/调研/暂停和结算/concept_a_end.png）。
+ * 一扇圆炉门：顶上标题牌写 KNIGHT DOWN / VICTORY!；圈里五行战绩——铜牌图标（沙漏 / 骷髅 / 星 / 火 / 炸开的锅炉）+ 机械计数轮，
+ * 数字像里程表一样一行接一行滚上去，个位是连续滚的；前面补的 0 颜色浅。
+ * 失败：裂开的冷玻璃，王冠炉口冒冷烟；胜利：完好的玻璃，后面烧着火。门下面两个按钮（再来一局 / 回主菜单）。
+ * 键盘 ←→ 选、回车 / 空格确认（R、M 照旧直接用）；手柄 ←→ + A。弹出后 lockSec 秒内不收确认。
+ */
+export class EndScreen {
+  private readonly root: Phaser.GameObjects.Container;
+  private readonly gDigits: Phaser.GameObjects.Graphics;
+  private readonly gFx: Phaser.GameObjects.Graphics;
+  private readonly rows: Row[] = [];
+  private readonly windows: Box[];
+  private readonly buttons: { img: Phaser.GameObjects.Image; text: PxText }[] = [];
+  private cursor = 0;
+  private t = 0;
+  private lastTick = -1;
+  private readonly smoke = new FireSmoke();
+  private readonly fire: NoiseFire | null;
+  private fireAcc = 0;
+  private readonly hole: [number, number, number];
+  private readonly vent: [number, number];
+  private readonly keyHandler: (e: KeyboardEvent) => void;
+
+  constructor(
+    private readonly scene: Phaser.Scene,
+    sum: EndSummary,
+    private readonly act: EndActions,
+  ) {
+    const E = UI.end;
+    const s = PIXEL.scale;
+    const W = scene.scale.width / s;
+    const parts: Phaser.GameObjects.GameObject[] = [];
+    const img = (x: number, y: number, key: string, frame?: number) => {
+      const o = scene.add.image(x * s, y * s, key, frame).setOrigin(0).setScale(s);
+      parts.push(o);
+      return o;
+    };
+    parts.push(scene.add.rectangle(0, 0, scene.scale.width, scene.scale.height, 0x000000, E.dim).setOrigin(0).setInteractive());
+
+    const door = scene.textures.get(E.doorId).get();
+    const [hcx, hcy, hr] = slot<[number, number, number]>(E.doorId, 'hole', [192.5, 149.5, 85]);
+    // 炉圈对准屏幕正中（门左边多一截剑柄，所以门本身偏右）
+    const dx0 = Math.round(W / 2 - hcx);
+    const dy0 = E.top;
+    this.hole = [dx0 + hcx, dy0 + hcy, hr];
+    const v = slot<[number, number]>(E.doorId, 'vent', [193, 14]);
+    this.vent = [dx0 + v[0], dy0 + v[1]];
+
+    // 玻璃垫在门下面（失败 = 裂的冷玻璃，胜利 = 完好的）
+    parts.push(scene.add.image(this.hole[0] * s, this.hole[1] * s, E.glassId, sum.victory ? 1 : 0).setScale(s));
+    // 胜利：玻璃上烧火（看着像隔着玻璃）
+    this.fire = sum.victory ? new NoiseFire(Math.round(hr * 2), Math.round(hr * 2), 71) : null;
+    this.gFx = scene.add.graphics();
+    parts.push(this.gFx);
+    // 门 + 外面一圈纯黑
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (dx || dy) img(dx0 + dx, dy0 + dy, E.doorId).setTintFill(0x000000);
+    img(dx0, dy0, E.doorId);
+
+    // 标题牌
+    const [tx, ty, tw, th] = slot<Box>(E.doorId, 'title', [126, 56, 130, 16]);
+    parts.push(new PxText(scene, (dx0 + tx + tw / 2) * s, (dy0 + ty + th / 2) * s, sum.victory ? E.titleWin : E.titleDefeat, {
+      font: 'title', color: sum.victory ? E.colorWin : E.colorDefeat, origin: [0.5, 0.5], edge: true,
+    }).obj);
+
+    // 五行战绩：铜牌 + 计数轮，摆在炉圈正中
+    const st = scene.textures.get(E.statsId).get();
+    const ct = scene.textures.get(E.counterId).get();
+    this.windows = slot<Box[]>(E.counterId, 'windows', [[13, 5, 5, 9], [21, 5, 5, 9], [29, 5, 6, 9], [38, 5, 5, 9], [46, 5, 5, 9]]);
+    const rowW = st.width + 4 + ct.width;
+    const n = 5;
+    const blockH = (n - 1) * E.rowPitch + Math.max(st.height, ct.height);
+    const rx = Math.round(this.hole[0] - rowW / 2);
+    const ry0 = Math.round(this.hole[1] - blockH / 2) + 4;
+    const values = [sum.time, sum.kills, sum.level, sum.maxCombo, sum.overheats];
+    values.forEach((val, i) => {
+      const y = ry0 + i * E.rowPitch;
+      img(rx, y, E.statsId, i);
+      const cx = rx + st.width + 4;
+      const cy = y + Math.round((st.height - ct.height) / 2);
+      img(cx, cy, E.counterId);
+      this.rows.push({ target: Math.max(0, Math.floor(val)), time: i === 0, x: cx, y: cy, shown: -1 });
+    });
+    this.gDigits = scene.add.graphics();
+    parts.push(this.gDigits);
+
+    // 门下面两个按钮
+    const bt = scene.textures.get(E.buttonId).get();
+    const by = dy0 + door.height + E.btnDy;
+    const bx0 = Math.round(W / 2 - (E.buttons.length * bt.width + (E.buttons.length - 1) * E.btnGap) / 2);
+    E.buttons.forEach((label, i) => {
+      const bx = bx0 + i * (bt.width + E.btnGap);
+      const b = img(bx, by, E.buttonId, 0);
+      const text = new PxText(scene, (bx + bt.width / 2) * s, (by + bt.height / 2) * s, label, { font: 'title', color: UI.pause.textColor, origin: [0.5, 0.5] });
+      parts.push(text.obj);
+      b.setInteractive({ cursor: hoverCursor() })
+        .on('pointerover', () => this.select(i))
+        .on('pointerdown', () => this.activate(i));
+      this.buttons.push({ img: b, text });
+    });
+
+    this.root = scene.add.container(0, 0, parts).setDepth(200);
+    this.keyHandler = (e: KeyboardEvent) => {
+      const k = e.key;
+      if (k === 'ArrowLeft' || k === 'a' || k === 'A') this.move(-1);
+      else if (k === 'ArrowRight' || k === 'd' || k === 'D') this.move(1);
+      else if (k === 'Enter' || k === ' ') this.activate(this.cursor);
+    };
+    scene.input.keyboard?.on('keydown', this.keyHandler);
+    scene.events.once('shutdown', () => scene.input.keyboard?.off('keydown', this.keyHandler));
+    this.renderButtons();
+    this.update(0);
+  }
+
+  pad(dir: 'left' | 'right' | 'a'): void {
+    if (dir === 'left') this.move(-1);
+    else if (dir === 'right') this.move(1);
+    else this.activate(this.cursor);
+  }
+
+  update(dt: number): void {
+    const E = UI.end;
+    const s = PIXEL.scale;
+    this.t += dt;
+    // ———— 计数轮 ————
+    const g = this.gDigits.clear();
+    let moved = false;
+    this.rows.forEach((r, i) => {
+      const p = Phaser.Math.Clamp((this.t - E.roll.delay - i * E.roll.stagger) / E.roll.sec, 0, 1);
+      const k = 1 - Math.pow(1 - p, 3);
+      const c = r.target * k;
+      if (Math.floor(c) !== r.shown) {
+        if (r.shown >= 0) moved = true;
+        r.shown = Math.floor(c);
+      }
+      this.drawCounter(g, r, c);
+    });
+    if (moved && this.t - this.lastTick >= E.roll.tickEvery) {
+      this.lastTick = this.t;
+      this.act.tick(0.35);
+    }
+    // ———— 胜利的火 / 失败的冷烟 ————
+    const f = this.gFx.clear();
+    const box = (x: number, y: number, w: number, h: number, c: number) => f.fillStyle(c, 1).fillRect(Math.round(x) * s, Math.round(y) * s, Math.max(1, Math.round(w)) * s, Math.max(1, Math.round(h)) * s);
+    if (this.fire) {
+      const F = E.fire;
+      this.fireAcc += dt * F.stepsPerSec;
+      const [hx, hy, hr] = this.hole;
+      while (this.fireAcc >= 1) {
+        this.fireAcc -= 1;
+        this.fire.step(F.source, hr * F.width, F.decay, F.taper);
+      }
+      const R = Math.round(hr);
+      const ox = Math.round(hx - R);
+      const oy = Math.round(hy - R);
+      for (let y = 0; y < R * 2; y++) {
+        const dyc = y + 0.5 - R;
+        const half = Math.sqrt(Math.max(0, (R - 2) * (R - 2) - dyc * dyc));
+        const x0 = Math.ceil(R - half);
+        const x1 = Math.floor(R + half);
+        let run = -1;
+        let start = x0;
+        for (let x = x0; x <= x1; x++) {
+          const tone = x < x1 ? fireTone(this.fire.at(x, y), F.levels) : -1;
+          if (tone !== run) {
+            if (run >= 0) f.fillStyle(F.tones[Math.min(F.tones.length - 1, run)], 0.85).fillRect((ox + start) * s, (oy + y) * s, (x - start) * s, s);
+            run = tone;
+            start = x;
+          }
+        }
+      }
+      this.smoke.update(dt, E.smokePerSec * 0.5, this.vent[0], this.vent[1]);
+    } else {
+      this.smoke.update(dt, E.smokePerSec, this.vent[0], this.vent[1]);
+    }
+    // 烟团放大一倍（原来是档位表顶上那种小烟，压在暗底上看不见）
+    this.smoke.draw((x, y, w, h, c) => box(x - w / 2, y - h / 2, w * 2, h * 2, c));
+  }
+
+  destroy(): void {
+    this.scene.input.keyboard?.off('keydown', this.keyHandler);
+    this.root.destroy();
+  }
+
+  // ————————————————————————————————————————————————
+
+  /** 一行计数轮：五个窗口，c 是现在滚到的数（带小数，个位按小数往上滚） */
+  private drawCounter(g: Phaser.GameObjects.Graphics, r: Row, c: number): void {
+    const D = UI.end.digit;
+    const whole = Math.floor(c);
+    const frac = c - whole;
+    let chars: string[];
+    if (r.time) {
+      const mm = Math.min(99, Math.floor(whole / 60));
+      const ss = whole % 60;
+      chars = [...String(mm).padStart(2, '0'), ':', ...String(ss).padStart(2, '0')];
+    } else {
+      chars = [...String(Math.min(99999, whole)).padStart(5, '0')];
+    }
+    // 前面补的 0（不算个位）用浅色
+    const leadCount = r.time ? 0 : Math.max(0, chars.length - String(Math.min(99999, whole)).length);
+    chars.forEach((ch, i) => {
+      const [wx, wy, ww, wh] = this.windows[i];
+      const x0 = r.x + wx + Math.floor((ww - 5) / 2);
+      const y0 = r.y + wy + Math.floor((wh - 7) / 2);
+      const color = i < leadCount ? D.lead : D.color;
+      // 个位往上滚：这一位往上挪 frac 个窗口高，下一位从底下跟上来
+      const roll = i === chars.length - 1 && r.target > 0 && whole < r.target ? Math.round(frac * wh) : 0;
+      const next = ch === ':' ? ':' : String((Number(ch) + 1) % 10);
+      this.glyph(g, ch, x0, y0 - roll, r.y + wy, r.y + wy + wh, color);
+      if (roll > 0) this.glyph(g, next, x0, y0 - roll + wh, r.y + wy, r.y + wy + wh, color);
+    });
+  }
+
+  /** 5×7 字形，只画落在 [top, bottom) 这几行里的点 */
+  private glyph(g: Phaser.GameObjects.Graphics, ch: string, x: number, y: number, top: number, bottom: number, color: number): void {
+    const rows = GLYPHS[ch]?.split('|');
+    if (!rows) return;
+    rows.forEach((line, dy) => {
+      const yy = y + dy;
+      if (yy < top || yy >= bottom) return;
+      for (let dx = 0; dx < line.length; dx++) if (line[dx] === '#') dot(g, x + dx, yy, color);
+    });
+  }
+
+  private select(i: number): void {
+    if (i === this.cursor) return;
+    this.cursor = i;
+    this.renderButtons();
+  }
+
+  private move(d: number): void {
+    const n = this.buttons.length;
+    this.cursor = (this.cursor + d + n) % n;
+    this.renderButtons();
+    this.act.tick(1);
+  }
+
+  private activate(i: number): void {
+    if (this.t < UI.end.lockSec) return;
+    if (i === 0) this.act.restart();
+    else if (i === 1) this.act.menu();
+  }
+
+  private renderButtons(): void {
+    this.buttons.forEach((b, i) => {
+      const on = i === this.cursor;
+      b.img.setFrame(on ? 1 : 0);
+      b.text.color(on ? UI.pause.textSel : UI.pause.textColor);
+    });
+  }
+}

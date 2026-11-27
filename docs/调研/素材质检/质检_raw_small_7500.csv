@@ -1,0 +1,8 @@
+﻿id,frames,bad_frames,small_holes,holes,max_holes,strays,parts,no_outline_pct_max,cuts,semi
+icon_blast,1,0,0,24,24,0,0,0.0,0,0
+icon_cooler,1,0,0,0,0,0,0,25.0,1,0
+icon_core,1,0,0,0,0,0,0,2.5,0,0
+icon_gearbox,1,1,1,1,1,0,0,2.2,0,0
+knob,1,0,0,0,0,0,0,0.0,0,0
+toggle_off,1,0,0,0,0,0,0,0.0,0,0
+toggle_on,1,0,0,0,0,0,0,0.0,0,0

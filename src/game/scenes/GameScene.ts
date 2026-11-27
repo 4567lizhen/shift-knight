@@ -398,6 +398,8 @@ export class GameScene extends Phaser.Scene {
   private zeroDenyT = 0;
   private zeroReadyT = 0;
   private zeroIcon: Phaser.GameObjects.Image | null = null;
+  /** 上一声零档枪声的时刻（秒，真实时间） */
+  private zeroSfxAt = -1;
   private bulletTime = false;
   private zeroCharging = false;
   /** 零档扫射的曳光（世界坐标，剩几秒，真实时间） */
@@ -2224,7 +2226,7 @@ export class GameScene extends Phaser.Scene {
       this.slashAt(mx, my, dir, range * (0.5 + Math.random() * 0.4), 0, Z.beamWidth, true, 3);
       this.feel.embers(mx + Math.cos(dir) * 14, my + Math.sin(dir) * 14, dir, 2);
       this.drive.heat = Math.min(HEAT.max, this.drive.heat + Z.heatPerShot);
-      this.sfxOr('sfx_zero_shot', 'sfx_hit', { volume: 0.45, detune: (Math.random() - 0.5) * 200 });
+      this.zeroShotSfx(0.45);
       this.events.emit('strike', 'thrust');
       return;
     }
@@ -2239,8 +2241,19 @@ export class GameScene extends Phaser.Scene {
     this.feel.embers(mx + Math.cos(dir) * 14, my + Math.sin(dir) * 14, dir, 2);
     if (this.hitEnemy(e, gearSpec(Z.damageGear).attack.damage * this.stats.damageMul, dir, Z.knockback)) this.feel.punch(dir, FEEL.punch.kill1);
     this.drive.heat = Math.min(HEAT.max, this.drive.heat + Z.heatPerShot);
-    this.sfxOr('sfx_zero_shot', 'sfx_hit', { volume: 0.55, detune: (Math.random() - 0.5) * 200 });
+    this.zeroShotSfx(0.55);
     this.events.emit('strike', 'thrust');
+  }
+
+  /**
+   * 零档一发的枪声：射速涨到每秒 50 发时每发只隔 20 毫秒，每声 120 毫秒会叠成一团（音频会话 2026-11-27 提醒），
+   * 所以两声之间至少隔 MODS.zero.shotSfxGap 秒（真实时间），中间那几发不出声
+   */
+  private zeroShotSfx(volume: number): void {
+    const now = this.time.now / 1000;
+    if (now - this.zeroSfxAt < MODS.zero.shotSfxGap) return;
+    this.zeroSfxAt = now;
+    this.sfxOr('sfx_zero_shot', 'sfx_hit', { volume, detune: (Math.random() - 0.5) * 200 });
   }
 
   /** 连锁斩击的第一只：身前指示区里最近的 */

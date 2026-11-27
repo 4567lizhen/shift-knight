@@ -177,15 +177,18 @@ def ledger_total() -> int:
     return total
 
 
-# 第一批上限 25,000，实际花了 4,604。第二批（量产）报给 Jacky 的上限是 8,000，所以累计不超过 12,604。
-BUDGET = 4_604 + 8_000
+# 原来：第一批上限 25,000（实际 4,604）+ 第二批报给 Jacky 的 8,000，累计不超过 12,604。
+# 2026-11-27 Jacky：「Eleven Labs 你没有使用上限，你想用多少就用多少，直到用完为止，用完直接跟我说，我再去充钱。」
+# 所以现在只按账户剩余额度拦：不够这一次就停，停了告诉他去充值。
+BUDGET = None
 
 
 def guard(expected: int) -> None:
-    """超出本轮预算就停。"""
-    spent = ledger_total()
-    if spent + expected > BUDGET:
-        raise SystemExit(f"预算保护：已花 {spent}，这次预计 {expected}，会超过 {BUDGET}")
+    """账户剩余额度不够这一次就停（查订阅接口，不扣积分）。"""
+    s = get("/v1/user/subscription")
+    left = int(s["character_limit"]) - int(s["character_count"])
+    if expected > left:
+        raise SystemExit(f"额度不够：账户还剩 {left}，这次预计 {expected}。告诉 Jacky 去充值")
 
 
 if __name__ == "__main__":

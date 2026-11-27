@@ -479,6 +479,7 @@ export class HudScene extends Phaser.Scene {
         restart: () => this.restart(),
         menu: () => this.toMenu(),
         endless: () => this.continueEndless(),
+        fanfare: () => { if (this.game_.audio.has('sfx_score_new')) this.game_.audio.sfx('sfx_score_new'); },
         tick: (volume) => {
           const id = UI.gauge.tick.id;
           if (this.game_.audio.has(id)) this.game_.audio.sfx(id, { volume });

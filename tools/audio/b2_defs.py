@@ -712,14 +712,17 @@ SFX = [
              "highest point with no shot. Dry, no voice, no music, no explosion."},
     # 成品：zero_charge_1 的平稳段（1.94 秒，再往后它自己变小了）做滑音，播放速度从 0.42 按指数滑到 1.28（音高升 1.6 个八度），
     # 正好拉成 2.5 秒；同时音量从 −12 dB 升到满。结尾停在最高、最响的地方，不带发射（发射是 sfx_zero_shot）。
-    {"file": "zero_charge", "id": "sfx_zero_charge", "group": "零档射击改造", "what": "蓄力 2.5 秒 · 机械嗡鸣一路升高、越来越响，停在最高处",
-     "from": {"raw": "zero_charge_1", "at_ms": 60, "len_ms": 1940, "pre_ms": 0},
-     "glide": {"from": 0.42, "to": 1.28}, "swell_db": -12, "exact_ms": 2500,
+    # 2026-11-27：代码里蓄力从 2.5 秒改成 2 秒（MODS.zero.chargeSec），一进零档就开始蓄。声音也改成正好 2 秒：
+    # 音高的起点和终点不变，只把素材取短（1.94 → 1.545 秒，滑音拉出来正好 2 秒）、引擎那层取短（3.25 → 2.6 秒）。
+    # 2.5 秒那一版会在开火以后还多响半秒（代码只在离开零档时才停它）。
+    {"file": "zero_charge", "id": "sfx_zero_charge", "group": "零档射击改造", "what": "蓄力 2 秒 · 机械嗡鸣一路升高、越来越响，停在最高处",
+     "from": {"raw": "zero_charge_1", "at_ms": 60, "len_ms": 1545, "pre_ms": 0},
+     "glide": {"from": 0.42, "to": 1.28}, "swell_db": -12, "exact_ms": 2000,
      # 这段嗡鸣最强的音在 62 Hz，升上去也才 80 Hz，小音箱上听不出「在升」。所以叠一层游戏自己的引擎循环音
      # （engine_loop 的前 3.25 秒，播放速度从 0.6 滑到 2.4，升两个八度，正好也是 2.5 秒）：是引擎被越拉越高的声音，
      # 它的泛音在几百到几千赫兹，升调听得清楚。
-     "layers": [{"raw": "engine_loop", "head_db": -70, "take_ms": 3246, "glide": {"from": 0.6, "to": 2.4}, "gain_db": -2}],
-     "seconds": 2.5, "batch": 8, "head_db": -70, "tail_db": -70, "hp_hz": 50, "fade_in_ms": 80, "fade_out_ms": 6,
+     "layers": [{"raw": "engine_loop", "head_db": -70, "take_ms": 2597, "glide": {"from": 0.6, "to": 2.4}, "gain_db": -2}],
+     "seconds": 2.0, "batch": 8, "head_db": -70, "tail_db": -70, "hp_hz": 50, "fade_in_ms": 80, "fade_out_ms": 6,
      "text": "（不是单独生成的：zero_charge_1 的 60–2200 ms 做滑音）"},
     # 枪声：每秒 8 发连着放（间隔 125 ms），所以每发要收在 120 ms 以内、起音干脆、低频不堆
     {"file": "zero_shot_1", "id": "sfx_zero_shot", "group": "零档射击改造", "what": "单发 · 蒸汽铆钉枪，脆的一声",
@@ -1058,6 +1061,162 @@ SFX = [
      "seconds": 60.0, "loop": True, "built": True, "stereo": True, "batch": 9,
      "text": "（不是单独生成的：tools/audio/b9_amb.py 拼的 60 秒立体声循环）"},
 
+    # ---- 2026-11-27 第十批：零档冷却、关卡选择卷轴、图鉴、漫画、最高分（9 个编号）。先做零档三个，主线最先接。
+    # 零档：一切进 0 档，代码同时放 sfx_gear_zero（哐地落进空挡 + 引擎音高往下掉，中低频）、sfx_downshift（泄压 + 咔哒）
+    # 和 sfx_zero_charge（蓄力，一路升）。冷却声要和它们分开频段：主体放在高频的「呲」+ 金属收缩的细小「叮 / 吱」，不要中低频的轰。
+    # 查到的做法：「不行」的提示要短、软、往下走、偏中低频（200–500 Hz），告诉玩家不能用，但不能像在骂人；
+    # 「好了」和「不行」是同一家的声音，靠走向分开（好了：清脆、往上；不行：闷、往下）。
+    {"file": "zero_cool_1", "id": "sfx_zero_cool", "group": "零档冷却", "what": "备选，没进游戏 · 淬冷（0.2 秒就没了，主峰 3.2 kHz 偏尖）",
+     "seconds": 1.2, "batch": 10, "hold": True, "head_db": -30, "hp_hz": 150,
+     "text": "A red-hot iron boiler being rapidly quenched: a forceful burst of steam hissing out under pressure, "
+             "quickly settling into a fading sizzle, with the iron plates ticking and creaking as they cool and "
+             "contract. Powerful but smooth, not shrill. Starts instantly, about one second. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "zero_cool_2", "id": "sfx_zero_cool", "group": "零档冷却", "what": "备选，没进游戏 · 冷却阀（0.26 秒就掉下去，中低频太多，会和挂零档的声音挤）",
+     "seconds": 1.2, "batch": 10, "hold": True, "head_db": -30, "hp_hz": 150,
+     "text": "A big cooling valve thrown fully open on a hot steam engine: a strong, rushing whoosh of escaping steam "
+             "that dies away within a second, and a few small metallic pings and groans of hot metal shrinking. "
+             "Forceful, airy, not harsh. Starts instantly. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "zero_cool_3", "id": "sfx_zero_cool", "group": "零档冷却", "what": "备选，没进游戏 · 铁块浸水（0.16 秒就没了，82% 在 4 kHz 以上）",
+     "seconds": 1.2, "batch": 10, "hold": True, "head_db": -30, "hp_hz": 150,
+     "text": "A blacksmith plunging a glowing hot iron bar into a bucket of cold water: one loud, sharp hiss of steam "
+             "that quickly fades into a soft bubbling sizzle, with a faint metallic tick. Starts instantly, about "
+             "one second. Dry one-shot game sound, no voice, no music, no reverb."},
+    # 上面三条都是 0.2 秒左右的一冲就没了（掉 20 dB 只要 160–260 ms），不是要的 0.8–1.2 秒「呲——」。
+    # 补两条强调「持续一整秒、然后断掉」的，再单出一条金属收缩的细小声音当垫层。
+    {"file": "zero_cool_4", "id": "sfx_zero_cool", "group": "零档冷却", "what": "（只当垫层用）泄压阀的长「呲」",
+     # 88% 在 4 kHz 以上，冲一下以后在 −20 dB 上下一直嘶到 0.8 秒。单用太亮太薄，给主体当拉长尾巴的那一层。
+     "seconds": 1.2, "batch": 10, "layer_only": True,
+     "text": "Steam blasting out of a big pressure-relief valve on a hot boiler: an instant, strong hiss that keeps "
+             "rushing steadily for a full second and then cuts off as the valve snaps shut. Powerful, smooth, airy, "
+             "not shrill. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "zero_cool_5", "id": "sfx_zero_cool", "group": "零档冷却", "what": "切进零档 · 冷水浇在烧热的铁壳上「呲——」+ 铁件收缩的细小咔",
+     # 主体：前 450 ms 都是满的，150 Hz–1 kHz 有 23%（有分量），约 0.5 秒掉 20 dB。
+     # 叠 zero_cool_4 的高频长「呲」（只留 3 kHz 以上，低 8 dB），把尾巴拉到 0.8 秒；
+     # 再在 0.15 秒处叠 zero_cool_ticks 的金属收缩声（只留 800 Hz 以上，低 15 dB）：「呲」底下铁件冷下来咔、叮几下。
+     # 第一版放在 0.25 秒、低 9 dB：最响那一下落在「呲」已经掉下去的 0.75 秒，单独冒出来像另一声；现在提前、压低。
+     # 9 kHz 低通把最毛的那一点收掉（要「有力，不刺耳」）。
+     "seconds": 1.2, "batch": 10, "head_db": -30, "hp_hz": 150, "lp_hz": 9000, "max_ms": 1150, "hold_ms": 820,
+     "layers": [{"raw": "zero_cool_4", "head_db": -30, "gain_db": -8, "hp_hz": 3000},
+                {"raw": "zero_cool_ticks", "head_db": -30, "gain_db": -15, "hp_hz": 800, "delay_ms": 150}],
+     "text": "A bucket of cold water thrown over a red-hot iron engine casing: a big, sustained hiss and sizzle of "
+             "steam lasting about one second, slowly thinning out at the end. Forceful but not shrill, starts "
+             "instantly. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "zero_cool_ticks", "id": "sfx_zero_cool", "group": "零档冷却", "what": "（只当垫层用）烧热的铁件冷下来时的细小咔、叮",
+     "seconds": 1.0, "batch": 10, "layer_only": True,
+     "text": "Hot iron pipes and plates contracting as they cool down quickly: a scattered series of small, dry "
+             "metallic ticks, pings and tiny creaks over one second, close up. No hiss, no steam. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "zero_denied_1", "id": "sfx_zero_denied", "group": "零档冷却", "what": "备选，没进游戏 · 换挡杆撞挡块（180 ms 里乱响四下，像卡住在抖）",
+     "seconds": 0.5, "batch": 10, "hold": True, "head_db": -30, "max_ms": 330, "hold_ms": 180, "hp_hz": 90,
+     "text": "A heavy gear lever slammed against a locked stop and refusing to move: two quick, dull, low metallic "
+             "clunks, the second one slightly lower, short and blunt, starting instantly. No ringing, no chime. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "zero_denied_2", "id": "sfx_zero_denied", "group": "零档冷却", "what": "备选，没进游戏 · 棘轮一顿（只有 27 ms 的一下，太薄）",
+     "seconds": 0.5, "batch": 10, "hold": True, "head_db": -30, "max_ms": 330, "hold_ms": 180, "hp_hz": 90,
+     "text": "A jammed iron ratchet catching and stopping dead: one short, muffled mechanical clack-thunk, dull and "
+             "heavy, as if blocked. Starts instantly, under a third of a second. No ringing, no chime. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "zero_denied_3", "id": "sfx_zero_denied", "group": "零档冷却", "what": "零档还在冷却 · 闷的两下「咚、咚」，第二下低三个半音",
+     # 原始文件是一下很闷的「咚」（56% 在 150 Hz–1 kHz，主峰 160–190 Hz），只有一下。
+     # 105 ms 后再叠同一下、放慢到 0.84 倍（低 3 个半音）、轻 2 dB：往下走的两下，是「不行」最常见的说法。
+     # 4 kHz 低通让它更闷。0.3 秒以内。
+     "seconds": 0.5, "batch": 10, "head_db": -30, "max_ms": 300, "hold_ms": 190, "hp_hz": 90, "lp_hz": 4000,
+     "layers": [{"raw": "zero_denied_3", "head_db": -30, "speed": 0.84, "delay_ms": 105, "gain_db": -2}],
+     "text": "Someone yanking on a locked iron latch that will not open: a short, dull double knock of metal against "
+             "metal, low and muted. Starts instantly, under a third of a second. No ringing, no chime. Dry one-shot game sound, no voice, no music, no reverb."},
+    # 上面三条都很亮很薄（80% 以上的能量在 4 kHz 以上，150 Hz–1 kHz 只有 1%），没有「上膛」那一下的分量。补一条有分量的。
+    {"file": "zero_ready_4", "id": "sfx_zero_ready", "group": "零档冷却", "what": "零档冷却完 · 棘轮一拉、枪栓「咔—嚓」推到位",
+     # 原始文件是很干脆的两下「咔、嚓」（相隔 45 ms），61% 在 1–4 kHz、14% 在 150 Hz–1 kHz，比另外三条有分量。
+     # 前面垫 zero_ready_2 的前 60 ms（棘轮往后拉的那一下，只留 2 kHz 以上，低 8 dB，先响 60 ms）：
+     # 第一版取了 95 ms、先响 90 ms，把它自己那声「咔」也带进来了，100 ms 里连响三下，主音晚到 0.13 秒；现在只留棘轮。
+     # 先拉、再推上去卡住，是一个往上走、收得很干脆的动作。
+     "seconds": 0.5, "batch": 10, "head_db": -30, "max_ms": 320, "hold_ms": 180, "hp_hz": 120,
+     "layers": [{"raw": "zero_ready_2", "head_db": -30, "gain_db": -8, "hp_hz": 2000, "take_ms": 60, "delay_ms": -60}],
+     "text": "A heavy bolt-action rifle bolt being worked: a quick pull back and a solid push forward that locks with "
+             "a weighty, chunky metallic ka-chunk, crisp on top with a firm low-mid body. Starts instantly, under a "
+             "third of a second. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "zero_ready_1", "id": "sfx_zero_ready", "group": "零档冷却", "what": "备选，没进游戏 · 弹仓推进去（只有 25 ms 的一下，太薄）",
+     "seconds": 0.5, "batch": 10, "hold": True, "head_db": -30, "max_ms": 330, "hold_ms": 200, "hp_hz": 150,
+     "text": "A magazine snapping into a heavy steam rifle and the bolt slamming forward into place: one quick, crisp, "
+             "bright metallic ka-chunk, clean and satisfying, starting instantly. Under a third of a second. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "zero_ready_2", "id": "sfx_zero_ready", "group": "零档冷却", "what": "（只当垫层用）机械弩上弦：棘轮一拉 + 咔",
+     "seconds": 0.5, "batch": 10, "layer_only": True,
+     "text": "A mechanical crossbow being cocked: a short ratcheting pull ending in a crisp, bright click as the string "
+             "locks into the trigger. Clean and satisfying, starting instantly, under a third of a second. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "zero_ready_3", "id": "sfx_zero_ready", "group": "零档冷却", "what": "备选，没进游戏 · 左轮（两下隔了 0.2 秒，84% 在 4 kHz 以上）",
+     "seconds": 0.5, "batch": 10, "hold": True, "head_db": -30, "max_ms": 330, "hold_ms": 200, "hp_hz": 150,
+     "text": "A revolver cylinder being snapped shut and the hammer cocked: a quick, crisp, bright two-step metallic "
+             "click-clack, clean and precise, starting instantly. Under a third of a second. Dry one-shot game sound, no voice, no music, no reverb."},
+
+    # -- 第十批其余六个：关卡选择的卷轴、图鉴、漫画、最高分。界面音要比游戏里的声音轻、短（查到的做法：界面音会被点几百次）。
+    {"file": "scroll_open_1", "id": "sfx_scroll_open", "group": "关卡选择与界面", "what": "备选，没进游戏 · 卷轴展开（前 200 ms 是很轻的沙沙，主声晚到）",
+     "seconds": 0.8, "batch": 10, "hold": True, "head_db": -30, "max_ms": 600, "hold_ms": 380, "hp_hz": 120,
+     "text": "An old parchment scroll being unrolled quickly on a wooden table: a crisp, papery swish as the parchment opens, with a soft wooden knock and roll of the scroll's wooden rod, about half a second, starting instantly. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "scroll_open_2", "id": "sfx_scroll_open", "group": "关卡选择与界面", "what": "（只当素材用）地图卷轴一抖：两三声干脆的纸响",
+     # 76% 在 1–4 kHz，两三声很干脆的纸响，0.38 秒就完了。给展开当开头那一声，倒过来放就是收起。
+     "seconds": 0.8, "batch": 10, "layer_only": True,
+     "text": "A rolled map scroll flicked open with one quick motion: a dry rustling whoosh of thick paper spreading out and a light crackle as it flattens, about half a second, starting instantly. Dry one-shot game sound, no voice, no music, no reverb."},
+    # 收起：「同上反过来，短一点」。把展开用的那条干脆纸响倒过来放、加快 1.1 倍：纸声越来越紧，最后停在最响的那一下上，
+    # 像卷好时「啪」地一收。和展开是同一个声音的正反两面。不花积分。
+    {"file": "scroll_close", "id": "sfx_scroll_close", "group": "关卡选择与界面", "what": "卷轴收起 · 展开那声倒过来，越卷越紧、最后一收",
+     "from": {"raw": "scroll_open_2", "at_ms": 255, "len_ms": 360, "pre_ms": 0}, "reverse": True, "speed": 1.1,
+     "seconds": 0.36, "batch": 10, "head_db": -70, "tail_db": -70, "hp_hz": 150, "fade_in_ms": 60, "fade_out_ms": 4,
+     "text": "（不是单独生成的：scroll_open_2 的 255–615 ms 倒放、加快 1.1 倍）"},
+    {"file": "scroll_open_3", "id": "sfx_scroll_open", "group": "关卡选择与界面", "what": "卷轴展开 · 一路「唰——」展开，木轴磕一下，开头一声干脆的纸响",
+     # 这条是 0.6 秒顺滑、一直很满的展开声（−8 到 0 dB），0.3 秒处木轴磕一下，最像「展开」。
+     # 原始文件 45% 的能量在 150 Hz 以下（桌面的轰），高通 150 Hz 去掉。
+     # 开头叠第 2 条最干脆的那一声纸响（低 4 dB）：一点开马上有声，不用等它慢慢起来。
+     # 8 kHz 低通：它最强的谱峰在 10.5 kHz，太毛（界面会反复点）。
+     "seconds": 0.8, "batch": 10, "head_db": -30, "max_ms": 620, "hold_ms": 440, "hp_hz": 150, "lp_hz": 8000,
+     "layers": [{"raw": "scroll_open_2", "head_db": -12, "gain_db": -4}],
+     "text": "Untying and unrolling a heavy vellum scroll: a short leather cord slip followed by a smooth, crinkly unrolling swish of thick parchment and a soft wooden tap, about half a second. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "scroll_close_1", "id": "sfx_scroll_close", "group": "关卡选择与界面", "what": "备选，没进游戏 · 卷轴卷起来（单出的一条，0.3 秒里沙沙四下）",
+     "seconds": 0.6, "batch": 10, "hold": True, "head_db": -30, "max_ms": 420, "hold_ms": 260, "hp_hz": 120,
+     "text": "A parchment scroll being quickly rolled back up: a short papery rustle that tightens and ends with a soft wooden tap of the rod, about a third of a second, starting instantly. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "ui_tile_1", "id": "sfx_ui_tile", "group": "关卡选择与界面", "what": "备选，没进游戏 · 铜按钮（24 ms 的一下，60% 在 4 kHz 以上，太薄）",
+     "seconds": 0.5, "batch": 10, "hold": True, "head_db": -30, "max_ms": 110, "hold_ms": 45, "hp_hz": 300,
+     "text": "A small brass push-button on an old machine being pressed: one light, clean metallic click with a tiny soft ring, very short. One click only, starting instantly. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "ui_tile_2", "id": "sfx_ui_tile", "group": "关卡选择与界面", "what": "图鉴小方块 · 黄铜小开关「嗒」，带一点很短的音",
+     # 一上来就到顶，约 44 ms 掉 20 dB；三个频段各三分之一，带一点 D5（601 Hz）的音：比 sfx_ui_move（重心 10 kHz）、
+     # sfx_map_hover（83% 在 1–4 kHz）圆一点，是「按下一个小金属按钮」。
+     "seconds": 0.5, "batch": 10, "head_db": -30, "max_ms": 110, "hold_ms": 45, "hp_hz": 300,
+     "text": "A tiny brass toggle on a clockwork panel flicked once: a delicate, crisp metallic tick with a hint of a high pitch, very short. One click only, starting instantly. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "ui_tile_3", "id": "sfx_ui_tile", "group": "关卡选择与界面", "what": "备选，没进游戏 · 打字机键（74% 在 4 kHz 以上，150 ms 处还有一下）",
+     "seconds": 0.5, "batch": 10, "hold": True, "head_db": -30, "max_ms": 110, "hold_ms": 45, "hp_hz": 300,
+     "text": "A single key pressed on an antique metal typewriter: one short, light, satisfying metallic clack, very short. One press only, starting instantly. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "ui_locked_1", "id": "sfx_ui_locked", "group": "关卡选择与界面", "what": "备选，没进游戏 · 挂锁（90% 在 4 kHz 以上，有个 9 kHz 的尖音）",
+     "seconds": 0.5, "batch": 10, "hold": True, "head_db": -30, "max_ms": 260, "hold_ms": 140, "hp_hz": 100,
+     "text": "Tugging on a small locked iron padlock: one short, dull, muffled clack of the shackle catching and not opening, low and blunt, starting instantly. No ringing. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "ui_locked_2", "id": "sfx_ui_locked", "group": "关卡选择与界面", "what": "没解锁 · 锁住的箱扣一卡，闷的「咔咚」",
+     # 很闷的一下（24% 在 150 Hz 以下、33% 在 150 Hz–1 kHz），约 40 ms 掉 20 dB。和零档「不行」（往下走的两下）是一家，
+     # 但只有一下、更短：点到上锁的东西是「这里锁着」，不是「你现在不能用」。5 kHz 低通让它更闷。
+     "seconds": 0.5, "batch": 10, "head_db": -30, "max_ms": 220, "hold_ms": 110, "hp_hz": 100, "lp_hz": 5000,
+     "text": "Trying to open a locked iron clasp on a wooden chest: a quick, dull, low knock-clunk of the clasp jamming, short and muted, starting instantly. No ringing. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "comic_page_1", "id": "sfx_comic_page", "group": "关卡选择与界面", "what": "漫画翻页 · 厚纸翻过去（第二个变体）",
+     # 同样卡到翻过去那一下上。厚一点（11% 在 150 Hz 以下）。两个变体轮着，连着翻不像复读。
+     "seconds": 0.5, "batch": 10, "gain_db": -1.4, "head_db": -6, "max_ms": 300, "hold_ms": 160, "hp_hz": 150,
+     "text": "Turning one page of a thick illustrated book: a quick, crisp, papery flip and swish, about a third of a second, starting instantly. One page only. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "comic_page_2", "id": "sfx_comic_page", "group": "关卡选择与界面", "what": "漫画翻页 · 一页刷过去「唰、啪」",
+     # 三条都是先有 150–250 ms 很轻的掀起声，然后才是翻过去的那一下：点下一格要马上有声，所以卡到翻过去那一下上
+     # （head_db −8）。这一条翻过去是两下（掀、落，相隔 75 ms），20% 在 4 kHz 以上，最脆。
+     "seconds": 0.5, "batch": 10, "head_db": -8, "max_ms": 300, "hold_ms": 160, "hp_hz": 150,
+     "text": "Flipping a single page of a comic book: a light, snappy paper flick with a soft whoosh, about a third of a second, starting instantly. One page only. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "comic_page_3", "id": "sfx_comic_page", "group": "关卡选择与界面", "what": "备选，没进游戏 · 羊皮纸页（慢慢起来，300 ms 才到最响）",
+     "seconds": 0.5, "batch": 10, "hold": True, "head_db": -30, "max_ms": 380, "hold_ms": 220, "hp_hz": 150,
+     "text": "Turning a heavy parchment page in an old storybook: a smooth, dry page turn with a gentle crackle, about a third of a second, starting instantly. One page only. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "score_new_1", "id": "sfx_score_new", "group": "关卡选择与界面", "what": "备选，没进游戏 · 小号 + 铃（C 大三和弦一直响，没有上行，和别的调也不合）",
+     "seconds": 1.5, "batch": 10, "hold": True, "hp_hz": 60, "fade_out_ms": 200,
+     "text": "A short, bright achievement fanfare for a new high score: a trumpet plays two quick rising notes ending on a held note, with a sparkling bell chime on top, about one second, clean ending. Triumphant but brief. No vocals, no drums."},
+    {"file": "score_new_2", "id": "sfx_score_new", "group": "关卡选择与界面", "what": "（只当垫层用）铜管 + 钟琴的 D 大三和弦",
+     # 是一个一直响着的 D 大三和弦（D、F♯、A），没有上行的走向，单用不像「刷新纪录」。给第 3 条当亮的那一层。
+     "seconds": 1.5, "batch": 10, "layer_only": True,
+     "text": "New record jingle: a bright brass trio plays a quick three-note rising arpeggio that lands on a ringing major chord, with a glockenspiel sparkle, about one second, clean ending. Short and rewarding. No vocals, no drums."},
+    {"file": "score_new_3", "id": "sfx_score_new", "group": "关卡选择与界面", "what": "刷新最高分 · 号角 A → D 上扬、长音，上面一层铜管和钟琴的亮音",
+     # 号角从 D4 落到 A3、再上扬一个纯四度到 D4 长音（0.3 秒起），93% 在 150 Hz–1 kHz，很纯。D 大调：和通关尾声、
+     # 过关声同一个调；A → D 的上扬和村庄「教学完成」的 D → G 是同一种走法。
+     # 单用太闷，上面叠第 2 条（D 大三和弦的铜管 + 钟琴，D5 正好 587.4 Hz）的 1.2 kHz 以上，低 5 dB：亮、有「叮」
+     # （低 9 dB 时 1 kHz 以上只有 12%，还是闷）。
+     "seconds": 1.5, "batch": 10, "head_db": -30, "max_ms": 1300, "hold_ms": 950, "hp_hz": 80, "fade_out_ms": 200,
+     "layers": [{"raw": "score_new_2", "head_db": -30, "gain_db": -5, "hp_hz": 1200}],
+     "text": "A medieval herald's horn plays a short rising call that ends on a bright held note, while a few small bells ring upward on top, about one second, clean ending. Proud and rewarding, not epic. No vocals, no drums."},
+
     # ---- BOSS
     {"file": "boss_intro", "id": "sfx_boss_intro", "group": "BOSS", "what": "登场", "seconds": 3.5,
      "text": "A giant war machine powering up and stepping into an arena: a massive boiler igniting, a deep metallic groan, a heavy footstep slam and a menacing blast from a steam horn. Epic, ominous, cinematic game boss entrance sound, no voice."},
@@ -1102,7 +1261,7 @@ SFX_VOLUME = {
     "sfx_heal_tick": 0.3,            # −28.0：比零件拾取低 6 dB，会密集重复
     "sfx_shockwave_return": 0.8,     # −19.0
     "sfx_gear_zero": 0.6,            # −21.2：和升档一个量级
-    "sfx_zero_charge": 0.4,          # −23.3（它最响的结尾处）；要连着响 2.5 秒，不能抢
+    "sfx_zero_charge": 0.46,         # −23.3（它最响的结尾处）；2026-11-27 改成 2 秒以后声级低了 1.3 dB，音量从 0.4 提到 0.46 保持不变
     "sfx_zero_shot": 0.65,           # −22.9：每秒 8 发，比普通挥砍略低
     "sfx_bullet_time_in": 0.5, "sfx_bullet_time_out": 0.4,  # −20.8 / −21.2
     "sfx_dash_slash": 0.75,          # −19.9：比普通挥砍高 2 dB 上下
@@ -1120,6 +1279,17 @@ SFX_VOLUME = {
     "sfx_tut_flag": 0.5,       # −25.2：比「完成一步」轻 3 dB
     "sfx_tut_done": 0.55,      # −19.6；按响度是 −19.8 LUFS，和过关、音乐一样响
     "amb_village": 0.28,       # 成品 −14.8 LUFS，0.28 时 −25.9 LUFS，比音乐（−16 LUFS × 0.7）低约 7 dB；地图氛围是 −27
+    # 第十批（2026-11-27）：同样按 b5_levels.py 的声级找起点，括号里是「声级 × 音量」，全是假设。
+    "sfx_zero_cool": 0.5,      # −21.3：和挂零档（−21.2）一样响，它们同时响，频段错开（冷却声在高频，挂零档在中低频）
+    "sfx_zero_denied": 0.45,   # −26.2：和界面确认差不多；「不行」要软，不能像在骂人
+    "sfx_zero_ready": 0.55,    # −24.1：和过热卡扣扣死差不多
+    # 对照：界面移动 −30.1，地图悬停 −31.4，界面确认 −26.1，地图选定 −25.6，升级 −19.7，过关 −18.9，教学完成 −19.6。
+    "sfx_scroll_open": 0.32,   # −26.1：和界面确认、地图选定一样响
+    "sfx_scroll_close": 0.6,   # −26.8：比展开轻一点
+    "sfx_ui_tile": 0.4,        # −28.9：在界面移动和界面确认之间（会被点很多次）
+    "sfx_ui_locked": 0.5,      # −28.2：和点小方块差不多，不比它响（「这里锁着」，不是报错）
+    "sfx_comic_page": 0.5,     # −27.3：两个变体拉平到同一声级
+    "sfx_score_new": 0.6,      # −19.5；按响度 −19.1 LUFS，和过关、教学完成一样响
     "sfx_gear_clank": 0.6,  # 贴脸时峰值和横扫挥砍相当、整体响度低约 6 dB，比 1 档引擎声高约 1 dB；代码还会按距离乘 0.2–1
     "sfx_acid_sizzle": 0.5,  # 按响度算：成品 −18.2 LUFS，冷却声 −11.5 LUFS；0.5 时在游戏里比冷却声（0.4）低约 5 dB
     "sfx_ui_move": 0.4, "sfx_ui_confirm": 0.5,

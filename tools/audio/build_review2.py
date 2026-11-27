@@ -582,6 +582,18 @@ TEMPLATE = r"""<!doctype html>
         [0, 300, 500].forEach((d, i) => shot('sfx_tut_flag', t0 + i * 0.9, d, 1, true)); shot('sfx_tut_step', t0 + 3 * 0.9, 0, 1, true); });
       seq('最后一步 → 教学完成', ['sfx_tut_step', 'sfx_tut_done'], t0 => {
         shot('sfx_tut_step', t0, 0, 1, true); shot('sfx_tut_done', t0 + 0.8, 0, 1, true); }); }
+    if (items.some(s => s.id === 'sfx_zero_cool'))
+      seq('切进零档：挂零档 + 降档 + 冷却 + 蓄力一起（和游戏里一样）', ['sfx_gear_zero', 'sfx_downshift', 'sfx_zero_cool', 'sfx_zero_charge'], t0 => {
+        shot('sfx_gear_zero', t0); shot('sfx_downshift', t0); shot('sfx_zero_cool', t0); shot('sfx_zero_charge', t0, 0, 0.8, true); });
+    if (items.some(s => s.id === 'sfx_zero_denied'))
+      seq('冷却中连按三次（不行）→ 冷却完（好了）', ['sfx_zero_denied', 'sfx_zero_ready'], t0 => {
+        for (let i = 0; i < 3; i++) shot('sfx_zero_denied', t0 + i * 0.45); shot('sfx_zero_ready', t0 + 1.8); });
+    if (items.some(s => s.id === 'sfx_scroll_open')) {
+      seq('卷轴展开 → 点三个小方块 → 点到一个锁着的 → 收起', ['sfx_scroll_open', 'sfx_ui_tile', 'sfx_ui_locked', 'sfx_scroll_close'], t0 => {
+        shot('sfx_scroll_open', t0); [0.9, 1.3, 1.7].forEach(t => shot('sfx_ui_tile', t0 + t)); shot('sfx_ui_locked', t0 + 2.2);
+        shot('sfx_scroll_close', t0 + 2.9); });
+      seq('漫画连翻四格 → 刷新最高分', ['sfx_comic_page', 'sfx_score_new'], t0 => {
+        for (let i = 0; i < 4; i++) shot('sfx_comic_page', t0 + i * 0.7); shot('sfx_score_new', t0 + 3.2, 0, 1, true); }); }
     if (items.some(s => s.id === 'sfx_map_hover'))
       seq('悬停 5 下 → 选定 → 过关', ['sfx_map_hover', 'sfx_map_select', 'sfx_stage_clear'], t0 => {
         for (let i = 0; i < 5; i++) shot('sfx_map_hover', t0 + i * 0.22); shot('sfx_map_select', t0 + 1.3);
@@ -613,6 +625,7 @@ TEMPLATE = r"""<!doctype html>
     <li>音效和音乐的音量平衡没在游戏里听过。</li>
     <li>循环音（引擎、冷却）游戏代码还没接；过热警报代码现在是一次性播放，所以我做成了一次性的。</li>
     <li>档位表的嘎哒声要一直当背景响：连着听 15 秒烦不烦、叠在音乐上（先点上面的主战斗曲再点嘎哒的按钮）抢不抢戏，要你听。点火声很低调，和升档声叠在一起还听不听得出来，也要你听。</li>
+    <li>第十批（2026-11-27：零档冷却、关卡选择卷轴、图鉴、漫画、最高分，9 个编号）：一条都没人听过。我量了起音、长度、频段、响度，最高分那条量了音高走向（A → D，D 大调）。零档那组照游戏里同时放的几声一起放了一个按钮，冷却声和挂零档声挤不挤要你听。</li>
     <li>村庄新手教学关（2026-11-25 第九批）：音乐、环境、7 个音效都没人听过。我量了音乐的节拍（112 BPM，相位偏差不到 1 ms）、接缝、响度；音效的起音、频段、音高（「完成一步」D6 → G6、小旗 B4、教学完成的号角落在 G5，都在村庄音乐的调里）；环境里每个点缀在自己的频段里比底高多少。「音乐 + 村庄环境一起」那个按钮是照清单音量放的，两者的比例要你听。</li>
     <li>第八批（2026-11-25：玩家死亡、开场站起、连击升档、三种改造技能、世界地图，21 个编号）：一条都没人听过，游戏代码也还没接。我量了每条的起音、长度、音高走向（蓄力一路升、挂零档和进子弹时间一路降、退出一路升）、响度，和会连放的几个（枪声、连锁斩、回血）叠起来的样子。每组下面「连起来听」的按钮里，先后顺序和间隔是我假设的。地图氛围是三层拼的 12 秒循环，耳机里够不够「远」、小音箱上听不听得见，要你听。</li>
     <li>敌人倒地（2026-11-25 新增）：我只量了起音、频谱、响度，和照最密的放法叠 12 声以后的样子，没人听过。「一炮下去」那个按钮里，倒地声在击杀声之后 0.3 秒开始、每 45 ms 一声，是我假设的节奏，不等于游戏里的；垫在击杀声后面够不够低、成片倒下像不像，要你听。</li>

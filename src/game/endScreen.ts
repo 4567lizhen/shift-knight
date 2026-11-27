@@ -47,6 +47,8 @@ export interface EndActions {
   menu(): void;
   /** 普通模式通关后接着打无尽 */
   endless?(): void;
+  /** 破了最高分，分数滚完那一下（放 sfx_score_new） */
+  fanfare?(): void;
   /** 计数轮跳一格 / 换按钮（出一声；volume 0–1） */
   tick(volume: number): void;
 }
@@ -80,7 +82,7 @@ export class EndScreen {
    * 排行榜没上线（data/leaderboard.ts 的 url 空）就整格不显示
    */
   private board: { nameText: PxText; status: PxText; btn: Phaser.GameObjects.Image; btnText: PxText; field: Phaser.GameObjects.Graphics; editing: boolean; name: string; sent: boolean; busy: boolean; entry: Omit<ScoreEntry, 'name'> } | null = null;
-  private scorePanel: { text: PxText; target: number; best: number; newBest: PxText | null; gauge: [number, number, number]; g: Phaser.GameObjects.Graphics; shown: number; angle: number } | null = null;
+  private scorePanel: { fanfare?: boolean; text: PxText; target: number; best: number; newBest: PxText | null; gauge: [number, number, number]; g: Phaser.GameObjects.Graphics; shown: number; angle: number } | null = null;
   private cursor = 0;
   private t = 0;
   private lastTick = -1;
@@ -304,6 +306,11 @@ export class EndScreen {
         sp.text.set(String(v));
       }
       if (sp.newBest) sp.newBest.setVisible(p >= 1 && Math.floor(this.t * 3) % 2 === 0);
+      // 破纪录：分数滚完那一下放一声号角（只一次）
+      if (sp.newBest && p >= 1 && !sp.fanfare) {
+        sp.fanfare = true;
+        this.act.fanfare?.();
+      }
       const k = sp.best > 0 ? Math.min(1, v / sp.best) : 0;
       const a = Math.round(P.needleFrom + (P.needleTo - P.needleFrom) * k);
       if (a !== sp.angle) {

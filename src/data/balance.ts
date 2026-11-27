@@ -104,6 +104,8 @@ export const MODS = {
      * 「玩家在进入零档时会急速冷却并伴有冷却音效」：进 0 档那一下 quenchSec 秒内把热量降到 0，背包喷一大团蒸汽（quenchPuff 团）
      */
     cooldownSec: 6,
+    /** 零档枪声两声之间至少隔几秒（射速最快每秒 50 发，每发都响会糊成一团） */
+    shotSfxGap: 0.06,
     quenchSec: 0.5,
     quenchPuff: 26,
     /**

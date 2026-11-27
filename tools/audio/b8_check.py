@@ -24,7 +24,7 @@ import process as P
 SR = 44100
 RAW = el.RAW / "b2" / "sfx"
 TMP = P.WORK / "b2" / "sfx"
-BATCH = 8
+BATCH = 8  # 默认看第八批；别的批次用 --batch
 
 
 def load(name: str, done: bool) -> np.ndarray:

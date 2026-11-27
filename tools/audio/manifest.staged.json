@@ -603,9 +603,9 @@
       "variants": [
         "audio/sfx/zero_charge"
       ],
-      "volume": 0.4,
+      "volume": 0.46,
       "status": "sample",
-      "note": "2026-11-25 新增（第八批）：蓄力，正好 2.5 秒：音高和音量一路升（自己做的滑音，叠了引擎循环音升两个八度），停在最高最响处，不带发射。提前松手的话代码要自己掐掉。Jacky 还没听。音量是假设。"
+      "note": "2026-11-25 新增（第八批）；2026-11-27 跟着代码改成正好 2 秒（MODS.zero.chargeSec）：音高和音量一路升（自己做的滑音，叠了引擎循环音升两个八度），停在最高最响处，不带发射。提前松手的话代码要自己掐掉。Jacky 还没听。音量是假设。"
     },
     {
       "id": "sfx_zero_shot",
@@ -777,6 +777,97 @@
       "loop": true,
       "status": "sample",
       "note": "2026-11-25 新增（第九批，村庄新手教学关）：村庄环境，60 秒无缝循环，**立体声**（规范里音效是单声道，环境声的底留了立体声，见记录）。风吹草 + 云雀和麻雀一直有；乌鸫 / 知更鸟 5 次、风车吱呀 4 次、牛铃 2 次、远处鸡鸣 1 次，间隔都不一样。用 setLoop('amb_village', true) 放，离开村庄时关掉。Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_zero_cool",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/zero_cool_5"
+      ],
+      "volume": 0.5,
+      "status": "sample",
+      "note": "2026-11-27 新增（第十批）：切进零档时锅炉急速冷却，1.14 秒：「呲——」满响约 0.45 秒、拖到 0.8 秒，底下铁件收缩咔、叮几下。主体在 1–4 kHz（55%），和同时响的 sfx_gear_zero（中低频）错开。Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_zero_denied",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/zero_denied_3"
+      ],
+      "volume": 0.45,
+      "status": "sample",
+      "note": "2026-11-27 新增（第十批）：零档冷却中还想切零档，0.3 秒：闷的两下「咚、咚」，第二下低三个半音（往下走 = 不行）。Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_zero_ready",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/zero_ready_4"
+      ],
+      "volume": 0.55,
+      "status": "sample",
+      "note": "2026-11-27 新增（第十批）：零档冷却完可以再用，0.26 秒：棘轮一拉、枪栓「咔—嚓」推到位；拉的声音从 0 秒就响，「嚓」在第 0.14 秒。Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_scroll_close",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/scroll_close"
+      ],
+      "volume": 0.6,
+      "status": "sample",
+      "note": "2026-11-27 新增（第十批）：卷轴收起，0.34 秒：展开用的那声纸响倒过来放、加快一点，越卷越紧，停在最响的那一下（第 0.26 秒）。Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_scroll_open",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/scroll_open_3"
+      ],
+      "volume": 0.32,
+      "status": "sample",
+      "note": "2026-11-27 新增（第十批）：关卡选择的卷轴展开，0.62 秒：开头一声干脆的纸响，一路「唰——」展开，0.3 秒处木轴磕一下。Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_ui_tile",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/ui_tile_2"
+      ],
+      "volume": 0.4,
+      "status": "sample",
+      "note": "2026-11-27 新增（第十批）：点图鉴里的敌人小方块，0.11 秒：黄铜小开关「嗒」，带一点很短的音。Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_ui_locked",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/ui_locked_2"
+      ],
+      "volume": 0.5,
+      "status": "sample",
+      "note": "2026-11-27 新增（第十批）：点到没解锁的关卡或图鉴，0.19 秒：锁住的箱扣一卡，闷的「咔咚」，只有一下（零档的「不行」是往下走的两下）。Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_comic_page",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/comic_page_1",
+        "audio/sfx/comic_page_2"
+      ],
+      "volume": 0.5,
+      "status": "sample",
+      "note": "2026-11-27 新增（第十批）：漫画换下一格，0.21 / 0.22 秒，两个变体（一脆一厚），已拉平响度，一上来就是翻过去那一下。Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_score_new",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/score_new_3"
+      ],
+      "volume": 0.6,
+      "status": "sample",
+      "note": "2026-11-27 新增（第十批）：刷新最高分，1.3 秒：号角 A → D 上扬到长音，上面一层铜管和钟琴的亮音，D 大调（和通关尾声同调）。对过调，最好加进 SFX_EXACT 不加随机音高。Jacky 还没听。音量是假设。"
     },
     {
       "id": "sfx_boss_intro",

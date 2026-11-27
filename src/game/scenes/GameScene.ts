@@ -348,6 +348,9 @@ export class GameScene extends Phaser.Scene {
   private hiddenForVillage: Phaser.GameObjects.GameObject[] = [];
   /** 零档（零档射击改造）：现在的速度（降到 0 档后慢慢停）；按住 Shift 多久了、扫射了多久（-1 = 没在扫，真实秒）；子弹时间开着没 */
   private zeroV = 0;
+  /** 骑士平滑灯的闪烁（追着 torchFlicker 的目标值走，见 renderLights） */
+  private lampK = 1;
+  private lampR = 0;
   /** 降到 0 档那一刻的速度、降档后滑了多久（MODS.zero.slideSec） */
   private zeroV0 = 0;
   private zeroSlideT = 0;
@@ -554,7 +557,8 @@ export class GameScene extends Phaser.Scene {
     this.lighting = LIGHTING.enabled && !DEBUG.view ? new Lighting(this) : null;
     // 骑士的灯（蛋形、会扩缩一档）几种半径 × 各个朝向的图先画好，免得第一次转身时卡一下
     const KS = LIGHTING.pixel.stepArt * PIXEL.scale;
-    this.lighting?.prewarmDir([-1, 0, 1].map((k) => LIGHTING.knight.radius + k * KS));
+    // 平滑灯（LIGHTING.knight.smooth）用一张平滑贴图转着画，不用先画像素朝向图
+    if (!LIGHTING.knight.smooth) this.lighting?.prewarmDir([-1, 0, 1].map((k) => LIGHTING.knight.radius + k * KS));
     // 会动的影子：站立物体下面、地面那张光照图下面一点（影子也被地面光照压暗）
     this.castShadows = this.lighting && !OLD_LIGHT ? new CastShadows(this, DEPTH.actors - 0.02) : null;
     this.flames = new Flames(this, LIGHTING.depth + 1);
@@ -4185,28 +4189,38 @@ export class GameScene extends Phaser.Scene {
     const SB = FEEL.shiftBeat;
     this.shiftDipT = Math.max(0, this.shiftDipT - realDt);
     const dip = 1 - SB.dip.amount * (this.shiftDipT / SB.dip.sec);
-    // 骑士的灯：蛋形跟着朝向（前亮后暗），火把式一明一暗、偶尔扩一档、光心抖一格（LIGHTING.knight.dir / flicker）
+    // 骑士的灯：蛋形跟着朝向（前亮后暗），火把式一明一暗（LIGHTING.knight.dir / flicker）。
+    // 2026-11-27 Jacky 全屏玩发现骑士的光「非常的辣眼睛」→ 骑士身上的几盏灯改成平滑渐变（K.smooth）：蛋形跟着朝向连续转，
+    // 闪烁不再一档档跳（明暗、扩缩都往目标值平滑追，光心不抖）
     const fl = torchFlicker(this.elapsed, K.flicker);
     const s = PIXEL.scale;
-    L.add(this.kx + fl.jx * s, this.ky + K.offsetY + fl.jy * s, K.radius + fl.rStep * LIGHTING.pixel.stepArt * s, K.color, K.intensity * dip * fl.k, lightDirIndex(this.heading, K.dir.dirs));
+    const soft = K.smooth ? { smooth: true } : undefined;
+    if (K.smooth) {
+      const f = Math.min(1, realDt * K.flickerFollow);
+      this.lampK += (fl.k - this.lampK) * f;
+      this.lampR += (fl.rStep - this.lampR) * f;
+      L.add(this.kx, this.ky + K.offsetY, K.radius * (1 + this.lampR * K.radiusFlicker), K.color, K.intensity * dip * this.lampK, lightDirIndex(this.heading, K.dir.dirs), { smooth: true, angle: this.heading });
+    } else {
+      L.add(this.kx + fl.jx * s, this.ky + K.offsetY + fl.jy * s, K.radius + fl.rStep * LIGHTING.pixel.stepArt * s, K.color, K.intensity * dip * fl.k, lightDirIndex(this.heading, K.dir.dirs));
+    }
     // 升档：多一盏热量色的灯，瞬间撑大再回落（档位越高越大）
     if (this.shiftPulseT > 0) {
       this.shiftPulseT = Math.max(0, this.shiftPulseT - realDt);
       const u = this.shiftPulseT / SB.pulse.sec;
-      L.add(this.kx, this.ky + K.offsetY, K.radius * (1 + SB.pulse.radiusPerGear * this.drive.gear) * (0.7 + 0.3 * u), this.heatColor(), SB.pulse.intensity * u * u);
+      L.add(this.kx, this.ky + K.offsetY, K.radius * (1 + SB.pulse.radiusPerGear * this.drive.gear) * (0.7 + 0.3 * u), this.heatColor(), SB.pulse.intensity * u * u, undefined, soft);
     }
     const H = LIGHTING.heat;
     const heat = this.drive.heatFrac;
-    L.add(this.kx, this.ky + H.offsetY, H.radiusMin + (H.radiusMax - H.radiusMin) * heat, this.heatColor(), H.intensityMin + (H.intensityMax - H.intensityMin) * heat);
+    L.add(this.kx, this.ky + H.offsetY, H.radiusMin + (H.radiusMax - H.radiusMin) * heat, this.heatColor(), H.intensityMin + (H.intensityMax - H.intensityMin) * heat, undefined, soft);
     if (this.flameLight > 0) {
       const F = FEEL.flame;
-      L.add(this.kx - Math.cos(this.heading) * F.back, this.ky - Math.sin(this.heading) * F.back + F.lift, this.flameLight, this.heatColor(), F.lightIntensity);
+      L.add(this.kx - Math.cos(this.heading) * F.back, this.ky - Math.sin(this.heading) * F.back + F.lift, this.flameLight, this.heatColor(), F.lightIntensity, undefined, soft);
     }
     // 火带自己照亮地面（它画在光照图下面，不打灯的话离骑士远的那一段是暗的）
     const TL = FEEL.trail.light;
     if (this.drive.gear >= TL.fromGear) {
       const tr = TL.base + TL.perGear * this.drive.gear;
-      this.trailFx.lights(this.elapsed, (x, y, k) => L.add(x, y, tr, COLORS.heat0, TL.intensity * k));
+      this.trailFx.lights(this.elapsed, (x, y, k) => L.add(x, y, tr, COLORS.heat0, TL.intensity * k, undefined, soft));
     }
     for (const p of this.propLights) L.add(p.x, p.y, p.r, p.color);
     for (const p of this.breakProps.lights()) L.add(p.x, p.y, p.r, p.color);

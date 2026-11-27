@@ -10,8 +10,19 @@ export const OLD_LIGHT = typeof window !== 'undefined' && new URLSearchParams(wi
 export const SMOOTH_LIGHT = typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('smoothlight');
 
 
-/** dir：朝向光（骑士的灯）朝第几个方向（LIGHTING.knight.dir.dirs 个里的一个）；没有 = 正圆 */
-interface Light { x: number; y: number; r: number; color: number; a: number; dir?: number }
+/**
+ * dir：朝向光（骑士的灯）朝第几个方向（LIGHTING.knight.dir.dirs 个里的一个）；没有 = 正圆。
+ * smooth：平滑渐变的灯（不分档、不抖点）；angle：平滑朝向光朝哪（弧度，连续转，不按 dirs 取整）
+ */
+interface Light { x: number; y: number; r: number; color: number; a: number; dir?: number; smooth?: boolean; angle?: number }
+
+/** add() 的可选项 */
+export interface LightOpts {
+  /** 平滑渐变（2026-11-27 Jacky：骑士自己的光「非常的辣眼睛……改成平滑光照……不要像素的光照了」） */
+  smooth?: boolean;
+  /** 平滑朝向光的朝向（弧度）；给了就画蛋形（LIGHTING.knight.dir 的前后比例），不给是正圆 */
+  angle?: number;
+}
 
 /**
  * 朝向光的图：key → 光心在图里的位置（按图宽高的比例，给 setOrigin）。贴图存在全局的贴图管理器里，场景重开（再来一局、回菜单再开）
@@ -51,6 +62,11 @@ export class Lighting {
   private static readonly TEX = 'light_radial';
   private static readonly FILL = 'light_fill';
   private static readonly TEX_SIZE = 128;
+  /** 平滑光：正圆、蛋形各一张（余弦衰减，中心到边缘导数都连续，不会看出一圈圈）；蛋形朝右画，用的时候转 */
+  private static readonly SOFT = 'light_soft';
+  private static readonly SOFT_EGG = 'light_soft_egg';
+  private static readonly SOFT_R = 96;
+  private static softEggOrigin = { ox: 0.5, oy: 0.5 };
 
   constructor(private readonly scene: Phaser.Scene) {
     Lighting.ensureTextures(scene);
@@ -76,10 +92,10 @@ export class Lighting {
     return this.last;
   }
 
-  /** 这一帧加一个光源（世界坐标，半径是屏幕像素）。dir：朝向光的方向序号（见 LIGHTING.knight.dir），不给就是正圆 */
-  add(x: number, y: number, radius: number, color: number, intensity = 1, dir?: number): void {
+  /** 这一帧加一个光源（世界坐标，半径是屏幕像素）。dir：朝向光的方向序号（见 LIGHTING.knight.dir），不给就是正圆；opts：平滑光 */
+  add(x: number, y: number, radius: number, color: number, intensity = 1, dir?: number, opts?: LightOpts): void {
     if (intensity <= 0 || radius <= 0) return;
-    this.queue.push({ x, y, r: radius, color, a: Math.min(1, intensity), dir });
+    this.queue.push({ x, y, r: radius, color, a: Math.min(1, intensity), dir, smooth: opts?.smooth, angle: opts?.angle });
   }
 
   /** 每帧镜头定下来之后调用一次 */
@@ -120,7 +136,7 @@ export class Lighting {
       // 像素台阶光：一盏灯一张按美术像素画好的图（1:1 不缩放），中心落在格子上。同样大的灯排在一起画，少换几次图
       this.lamp.setScale(1);
       const P = LIGHTING.pixel;
-      const order = lights.map((l) => ({ l, R: Math.max(2, Math.round(l.r / s / P.stepArt) * P.stepArt) })).sort((a, b) => a.R - b.R);
+      const order = lights.filter((l) => !l.smooth).map((l) => ({ l, R: Math.max(2, Math.round(l.r / s / P.stepArt) * P.stepArt) })).sort((a, b) => a.R - b.R);
       for (const { l, R } of order) {
         if (l.dir === undefined) this.lamp.setTexture(this.pixelLamp(R)).setOrigin(0.5);
         else {
@@ -130,7 +146,19 @@ export class Lighting {
         this.lamp.setTint(colorOf(l.color)).setAlpha(l.a * gain);
         rt.batchDraw(this.lamp, Math.round((l.x - cam.scrollX) / s), Math.round((l.y - cam.scrollY) / s));
       }
-      this.lamp.setOrigin(0.5);
+      // 平滑光（骑士身上的几盏）：一张平滑贴图按半径缩放、按朝向连续转，位置不取整
+      for (const l of lights) {
+        if (!l.smooth) continue;
+        if (l.angle !== undefined) {
+          const O = Lighting.softEggOrigin;
+          this.lamp.setTexture(Lighting.SOFT_EGG).setOrigin(O.ox, O.oy).setRotation(l.angle).setScale(l.r / s / Lighting.SOFT_R);
+        } else {
+          this.lamp.setTexture(Lighting.SOFT).setOrigin(0.5).setRotation(0).setScale(l.r / s / Lighting.SOFT_R);
+        }
+        this.lamp.setTint(colorOf(l.color)).setAlpha(l.a * gain);
+        rt.batchDraw(this.lamp, (l.x - cam.scrollX) / s, (l.y - cam.scrollY) / s);
+      }
+      this.lamp.setOrigin(0.5).setRotation(0).setScale(1);
     }
     if (clip && this.drawClip()) rt.batchDraw(this.clip, 0, 0);
     rt.endDraw(false);
@@ -277,6 +305,7 @@ export class Lighting {
         f.refresh();
       }
     }
+    Lighting.ensureSoft(scene);
     if (scene.textures.exists(Lighting.TEX)) return;
     const n = Lighting.TEX_SIZE;
     const tex = scene.textures.createCanvas(Lighting.TEX, n, n);
@@ -289,6 +318,54 @@ export class Lighting {
     g.addColorStop(1, 'rgba(255,255,255,0)');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, n, n);
+    tex.refresh();
+    tex.setFilter(Phaser.Textures.FilterMode.LINEAR);
+  }
+
+  /**
+   * 平滑光的两张图：亮度 = 0.5 + 0.5 cos(π d)（d = 离光心的距离 ÷ 这个方向能照多远），和像素台阶光的平均亮度差不多（0.35 处约 0.73、0.7 处约 0.21），
+   * 只是不分档、不抖点、没有折角。蛋形朝右（角度 0），前方照 front 倍、身后 back 倍（LIGHTING.knight.dir），用 eggReach 同一个形状
+   */
+  private static ensureSoft(scene: Phaser.Scene): void {
+    const R = Lighting.SOFT_R;
+    const fall = (d: number) => (d >= 1 ? 0 : 0.5 + 0.5 * Math.cos(Math.PI * d));
+    if (!scene.textures.exists(Lighting.SOFT)) {
+      const n = R * 2;
+      const tex = scene.textures.createCanvas(Lighting.SOFT, n, n);
+      if (tex) {
+        const ctx = tex.getContext();
+        const img = ctx.createImageData(n, n);
+        for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+          const i = (y * n + x) * 4;
+          img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
+          img.data[i + 3] = Math.round(fall(Math.hypot(x + 0.5 - R, y + 0.5 - R) / R) * 255);
+        }
+        ctx.putImageData(img, 0, 0);
+        tex.refresh();
+        tex.setFilter(Phaser.Textures.FilterMode.LINEAR);
+      }
+    }
+    const D = LIGHTING.knight.dir;
+    const front = Math.ceil(R * D.front);
+    const back = Math.ceil(R * D.back);
+    const side = Math.ceil(R * Math.max(1, (D.front + D.back) / 2));
+    const w = front + back;
+    const h = side * 2;
+    Lighting.softEggOrigin = { ox: back / w, oy: 0.5 };
+    if (scene.textures.exists(Lighting.SOFT_EGG)) return;
+    const tex = scene.textures.createCanvas(Lighting.SOFT_EGG, w, h);
+    if (!tex) return;
+    const ctx = tex.getContext();
+    const img = ctx.createImageData(w, h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const dx = x + 0.5 - back;
+      const dy = y + 0.5 - side;
+      const reach = R * eggReach(Math.atan2(dy, dx), 0, D.front, D.back);
+      const i = (y * w + x) * 4;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
+      img.data[i + 3] = Math.round(fall(Math.hypot(dx, dy) / reach) * 255);
+    }
+    ctx.putImageData(img, 0, 0);
     tex.refresh();
     tex.setFilter(Phaser.Textures.FilterMode.LINEAR);
   }

@@ -469,6 +469,13 @@ export const LIGHTING = {
      */
     dir: { front: 1.4, back: 0.6, dirs: 16 },
     /**
+     * 骑士身上的灯（主灯、热量灯、升档闪光、脚跟火光、火带的光）用平滑渐变（2026-11-27 Jacky 全屏玩：骑士的光「非常的辣眼睛……改成平滑光照……不要像素的光照了」）；
+     * 场景里别的灯照旧是像素台阶光。flickerFollow：平滑时明暗往闪烁目标值追的快慢（每秒）；radiusFlicker：闪烁「扩一档」换成半径变多少（比例）。数是假设
+     */
+    smooth: true,
+    flickerFollow: 10,
+    radiusFlicker: 0.04,
+    /**
      * 火把式一明一暗（2026-11-27 Jacky：光「不会动……还是一张贴图贴在上面……做点一明一暗的那种效果，不然的话就是感觉很假」）：
      * 每秒 hz 步，亮度在 1 − amount 到 1 之间跳（灯亮度封顶 1，只能往暗里闪）；随机值过了 ±rStepAt 光圈扩 / 缩一档（LIGHTING.pixel.stepArt，
      * 亮时大、暗时小）；dipChance 的概率猛暗 dip 并缩一档；jitterChance 的概率光心挪一个美术像素（抖点花纹跟着动）。

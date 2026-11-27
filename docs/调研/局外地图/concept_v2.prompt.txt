@@ -1,0 +1,19 @@
+World map screen for "Shift Knight", a 2D pixel-art steampunk-medieval action game. Landscape 16:9. Crisp native pixel art: hard pixel edges, strong dark outlines around every shape, bright saturated colors, limited palette, no blur, no smooth gradients. Packed with many small readable details; each region has its own dominant color.
+
+CAMERA (very important): a steep bird's-eye TOP-DOWN view, looking almost straight down from very high in the sky, like a map spread out on a table. NO horizon, NO sky, NO distant mountains: the ground fills the entire picture from edge to edge. Buildings show mostly their roofs and only a thin sliver of their front walls. Soft fluffy pixel-art clouds float over the four edges of the map and partly cover the corners.
+Attached image 1 is our previous draft: use it ONLY for the color palette, the pixel style and what each region contains. Do NOT copy its camera angle, its sky or its layout.
+
+SCALE (very important): everything is at one consistent real-world scale. Village houses are TINY: each house is only about 1/40 of the picture width. The tower is ENORMOUS: its base is wider than 25 houses side by side, it dominates the map and must feel huge and towering over the tiny world around it.
+
+LAYOUT from left to right:
+1. FAR LEFT, only about the leftmost 15% of the width: a tiny peaceful village seen from above: a cluster of small thatched roofs around a little square with a well, vegetable gardens, a windmill, a stream with a tiny bridge, green trees. Sunny and calm.
+2. About 15-35% of the width: polluted farmland seen from above: patchwork fields turning from green to withered brown and grey, puddles and thin streams of glowing poison-green sludge, broken fences, a few tiny houses with caved-in roofs, scattered scrap metal and rusty pipes snaking across the fields toward the tower.
+3. About 35-100% of the width and almost the full height: ONE colossal steampunk tower seen from above, built like a giant stepped wedding cake of three huge round tiers stacked on top of each other, each tier narrower than the one below, so that from above they read as three concentric rings around the central spire, each ring a clearly separate terrace with a strong border (a wall, a dark gap, a ring of pipes):
+   - outer ring, the bottom tier (the Underworks): the widest, a massive stone-and-iron base ring: sewer grates, tanks, outflow pipes pouring glowing poison-green liquid into a moat around the whole tower. Dominant color dark green.
+   - middle ring, the middle tier (the Forge): rooftops of furnaces and foundries glowing molten orange, huge gears lying flat and turning, smokestacks seen from above with smoke drifting sideways. Dominant color orange.
+   - center, the top tier (the Spire): a narrow dark spire seen from above, its pointed roof and a red-glowing clockwork crown, small red lightning arcs. Dominant color red.
+   NO stairs, NO walkway, NO ramps, NO catwalk wrapping around the outside of the tower.
+
+A thin dirt road leads from the village square across the farmland to a big gate in the outer ring of the tower. Show the progress markers as small crisp pixel-art details: a small cloth flag on a pole planted on the village square, and a trail of small cream-white dashes along the road from the village to the tower gate. Nothing else marked.
+
+No text, no letters, no numbers, no UI, no icons, no arrows, no people, no characters, no frame.

@@ -2254,10 +2254,10 @@ export class GameScene extends Phaser.Scene {
       else this.shoveEnemy(e);
     });
     this.deathWave = null;
-    // 刀光：外圈一道、里圈反着转一道，每次换一边转；按这一档的刀光色
+    // 刀光：外圈一道、里圈反着转一道，每次换一边转；颜色按升到的档位（FEEL.spin.tones：1 档白 → 5 档红到发黑）
     const px = PIXEL.scale;
     const look = { ...FEEL.slash.look, ...SP.look };
-    const tones = FEEL.slash.tones[Phaser.Math.Clamp(g - 1, 0, FEEL.slash.tones.length - 1)];
+    const tones = SP.tones[Phaser.Math.Clamp(g - 1, 0, SP.tones.length - 1)];
     this.spinSide = this.spinSide === 1 ? -1 : 1;
     const cy = ky - FEEL.slash.liftPx;
     const rings: [number, number, 1 | -1][] = [[1, 1, this.spinSide], [SP.innerR, SP.innerW, this.spinSide === 1 ? -1 : 1]];
@@ -2269,7 +2269,7 @@ export class GameScene extends Phaser.Scene {
     // 冲击环（和过热爆炸同一种按像素算的环）
     const RL = FEEL.overheatFx.ring;
     const ringSeed = ++this.fxSeed;
-    this.rasterFx.add({ x: kx, y: ky, layer: 'fx', holds: RL.look.frames, tones: RL.tones, realtime: true, build: (f) => ringRuns({ r: R / px, seed: ringSeed }, f, RL.look) });
+    this.rasterFx.add({ x: kx, y: ky, layer: 'fx', holds: RL.look.frames, tones, realtime: true, build: (f) => ringRuns({ r: R / px, seed: ringSeed }, f, RL.look) });
     // 火星：圈上一圈往外飞，再从身上往四面崩一把
     for (let i = 0; i < SP.ringSparks; i++) {
       const a = (i / SP.ringSparks) * Math.PI * 2 + this.rng.range(-0.1, 0.1);

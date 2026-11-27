@@ -357,7 +357,8 @@ export class GameScene extends Phaser.Scene {
   private chainCd = 0;
   private chainBlinkT = 0;
   /** 升档斩击（过热斩击 1 级）还冲几秒 */
-  private slashDashT = 0;
+  /** 旋风斩这一次往哪边转（每次换一边） */
+  private spinSide: 1 | -1 = 1;
   /** 磁力炸弹（火箭冲刺 2 级）：这一刻掉的零件炸完要飞回来、能回血 */
   private magnetDrops = false;
   /** 冲击波回收（火箭冲刺 3 级）的环 */
@@ -450,7 +451,6 @@ export class GameScene extends Phaser.Scene {
     this.chain = null;
     this.chainCd = 0;
     this.chainBlinkT = 0;
-    this.slashDashT = 0;
     this.magnetDrops = false;
     this.recalls = [];
     this.bossSpawned = false;
@@ -782,10 +782,6 @@ export class GameScene extends Phaser.Scene {
     if (this.dashT > 0) {
       this.dashT -= dt;
       speed *= 1 + SHIFT.dashBoost;
-    }
-    if (this.slashDashT > 0) {
-      speed *= MODS.slash.dashBoost;
-      this.updateSlashDash(dt);
     }
     if (this.missileT > 0) speed = MISSILE.speed;
     // 零档：从刚才的速度慢慢停下来
@@ -1183,8 +1179,8 @@ export class GameScene extends Phaser.Scene {
     const sparks = FEEL.upshiftFx.sparks.base + FEEL.upshiftFx.sparks.perGear * this.drive.gear;
     for (let i = 0; i < sparks; i++) this.feel.embers(this.kx - Math.cos(this.heading) * 10, this.ky - 6 - Math.sin(this.heading) * 10, back + (this.rng.next() - 0.5) * 1.2, 1);
     this.upshiftFx(top);
-    // 升档斩击（过热斩击 1 级）：升到 4、5 档往前冲一段，一路砍过去
-    if (this.stats.slashLv >= 1 && this.drive.gear >= MODS.slash.fromGear && !this.chain) this.startSlashDash();
+    // 旋风斩（过热斩击 1 级，2026-11-27 重做）：每次升档都在身边一圈 360° 大斩；连锁斩击触发时不放（它收尾自己有一圈）
+    if (this.stats.slashLv >= 1 && !this.chain) this.spinSlash();
     if (this.drive.gear === this.stats.maxGear) {
       this.announce('TOP GEAR!', COLORS.comicYellow, 40);
       this.audio.voice(VO.topGear, VO_PRIORITY.mid);
@@ -1850,8 +1846,7 @@ export class GameScene extends Phaser.Scene {
       this.recalls = [];
       this.chain = null;
       this.missileT = 0;
-      this.slashDashT = 0;
-      this.pendingHits.length = 0;
+        this.pendingHits.length = 0;
       for (const o of this.orbs) {
         if (!o.active) continue;
         o.active = false;
@@ -2079,6 +2074,8 @@ export class GameScene extends Phaser.Scene {
       while (this.drive.gear < Z.afterGear && this.drive.shiftUp()) {
         // 一档一档挂上去
       }
+      // 这也是升档：有旋风斩就放一圈
+      if (this.stats.slashLv >= 1) this.spinSlash();
       this.zeroCharging = false;
       this.boostT = SHIFT.upshiftBoostSec * 2;
       this.upshiftFx(false);
@@ -2140,7 +2137,6 @@ export class GameScene extends Phaser.Scene {
   private startChain(first: Enemy): void {
     this.chain = { phase: 'hop', t: 0, fromX: this.kx, fromY: this.ky, target: first, dir: Math.atan2(first.y - this.ky, first.x - this.kx), hops: 0, hit: new Set() };
     this.missileT = 0;
-    this.slashDashT = 0;
     this.pendingHits.length = 0;
     this.announce('CHAIN SLASH!', COLORS.heat0, 34);
     // 时停：骑士以外几乎停住
@@ -2232,32 +2228,60 @@ export class GameScene extends Phaser.Scene {
     this.sfxOr('sfx_chain_finisher', 'sfx_overheat_boom', { volume: 0.8 });
   }
 
-  /** 升档斩击（过热斩击 1 级）：往前冲，一路扫过去 */
-  private startSlashDash(): void {
+  /**
+   * 旋风斩（过热斩击 1 级；2026-11-27 Jacky：「每次升档……都会触发三百六十度范围的劈砍……刀光的特效要重做，要比普通攻击的频率更快，
+   * 范围更大，并且形状也要不一样，并且伴有大量的特效，而且最好是在斩击的时候加一点慢动作」）。
+   * 一圈 360° 判定（半径、伤害随档位涨，见 MODS.slash），砍不死的推开；刀光是一整圈从刀头甩满（外圈一道、里圈反着一道，FEEL.spin），
+   * 再加冲击环、往外崩的火星、圈上一圈火花、震屏、吹开雾、一亮，最后慢一下（FEEL.slowmo.spinSlash）
+   */
+  private spinSlash(): void {
     const S = MODS.slash;
-    this.slashDashT = S.dashSec;
-    this.dashId++;
-    this.iframes = Math.max(this.iframes, S.dashSec + 0.08);
-    this.slashAt(this.kx, this.ky - FEEL.slash.liftPx, this.heading, gearSpec(this.drive.gear).speed * S.dashBoost * S.dashSec + 40, 0, 30, true, 4);
-    this.sfxOr('sfx_dash_slash', 'sfx_slash_3');
-  }
-
-  /** 冲刺中：碰到的怪各吃一下；冲完在落点再来一记 4 档的突刺 */
-  private updateSlashDash(dt: number): void {
-    const S = MODS.slash;
-    this.grid.forEachNear(this.kx, this.ky, S.dashRadius + MAX_ENEMY_R, (e) => {
-      if (!e.active || e.dashHit === this.dashId) return;
-      if (Math.hypot(e.x - this.kx, e.y - this.ky) > S.dashRadius + e.r) return;
-      e.dashHit = this.dashId;
-      this.feel.hitSparks(e.x, e.y - e.r * 0.5, this.heading, true);
-      this.hitEnemy(e, S.dashDamage * this.stats.damageMul, this.heading, FEEL.target.knockback);
+    const SP = FEEL.spin;
+    const g = Math.max(1, this.drive.gear);
+    const R = (S.spinR + S.spinRPerGear * g) * this.stats.rangeMul;
+    const dmg = (S.spinDamage + S.spinDamagePerGear * g) * this.stats.damageMul;
+    const { kx, ky } = this;
+    // 判定：圈里的怪（还在场地边缘显形的不算）
+    this.deathWave = { x: kx, y: ky, r: R, power: 0.6, ringDelay: 0 };
+    let kills = 0;
+    this.grid.forEachNear(kx, ky, R + MAX_ENEMY_R, (e) => {
+      if (!e.active || e.entering || Math.hypot(e.x - kx, e.y - ky) > R + e.r) return;
+      const dir = Math.atan2(e.y - ky, e.x - kx);
+      this.feel.hitSparks(e.x, e.y - e.r * 0.5, dir, true);
+      if (this.hitEnemy(e, dmg, dir, 0)) kills++;
+      else this.shoveEnemy(e);
     });
-    this.slashDashT -= dt;
-    if (this.slashDashT <= 0) {
-      this.slashDashT = 0;
-      const atk = gearSpec(Math.max(4, this.drive.gear)).attack;
-      this.strike(this.heading, { ...atk, damage: atk.damage * S.endMul, hits: 1 }, atk.radius * this.stats.rangeMul);
+    this.deathWave = null;
+    // 刀光：外圈一道、里圈反着转一道，每次换一边转；按这一档的刀光色
+    const px = PIXEL.scale;
+    const look = { ...FEEL.slash.look, ...SP.look };
+    const tones = FEEL.slash.tones[Phaser.Math.Clamp(g - 1, 0, FEEL.slash.tones.length - 1)];
+    this.spinSide = this.spinSide === 1 ? -1 : 1;
+    const cy = ky - FEEL.slash.liftPx;
+    const rings: [number, number, 1 | -1][] = [[1, 1, this.spinSide], [SP.innerR, SP.innerW, this.spinSide === 1 ? -1 : 1]];
+    for (const [rMul, wMul, side] of rings) {
+      const seed = ++this.fxSeed;
+      const spec = { kind: 'arc' as const, dir: this.heading, r: (R * rMul) / px, half: Math.PI, side, width: (R * SP.widthMul * wMul) / px, start: 0, seed };
+      this.rasterFx.add({ x: kx, y: cy, layer: 'fx', holds: look.frames, tones, realtime: true, build: (f) => slashRuns(spec, f, look) });
     }
+    // 冲击环（和过热爆炸同一种按像素算的环）
+    const RL = FEEL.overheatFx.ring;
+    const ringSeed = ++this.fxSeed;
+    this.rasterFx.add({ x: kx, y: ky, layer: 'fx', holds: RL.look.frames, tones: RL.tones, realtime: true, build: (f) => ringRuns({ r: R / px, seed: ringSeed }, f, RL.look) });
+    // 火星：圈上一圈往外飞，再从身上往四面崩一把
+    for (let i = 0; i < SP.ringSparks; i++) {
+      const a = (i / SP.ringSparks) * Math.PI * 2 + this.rng.range(-0.1, 0.1);
+      this.feel.embers(kx + Math.cos(a) * R * 0.92, cy + Math.sin(a) * R * 0.92, a, 1);
+    }
+    const n = SP.burst + SP.burstPerGear * g;
+    for (let i = 0; i < n; i++) this.feel.embers(kx, cy, this.rng.range(0, Math.PI * 2), 1);
+    // 震屏、吹开雾、一亮、声音、慢一下（整屏白闪试过：前两帧整个画面发白，刀光的形状反而看不见，去掉了）
+    this.feel.bigTrauma(FEEL.trauma.eliteKill);
+    this.atmosphere.blow(kx, ky, R * 1.3, 1, 1);
+    this.blastLights.push({ x: kx, y: ky, t: BREAK.explosion.lightSec });
+    this.sfxOr('sfx_spin_slash', 'sfx_chain_finisher', { volume: 0.75, detune: (g - 3) * 100 });
+    this.feel.slowmo('spinSlash');
+    this.feel.massKill('slash', kills);
   }
 
   /** 冲击波回收（火箭冲刺 3 级）：环往外扩、停一下、缩回骑士身上，缩回来的路上扫到的怪挨一下并被拽过来 */

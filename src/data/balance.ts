@@ -97,13 +97,16 @@ export const MODS = {
     bulletTime: 0.2,
   },
   slash: {
-    /** ①升档斩击：升到 4、5 档时往前冲 dashSec 秒（速度 × dashBoost），路上扫到的怪吃 dashDamage；冲完在落点再斩一刀（4 档突刺的形状、伤害 × endMul） */
-    dashSec: 0.18,
-    dashBoost: 2.4,
-    dashDamage: 34,
-    dashRadius: 46,
-    endMul: 1.5,
-    fromGear: 4,
+    /**
+     * ①旋风斩（2026-11-27 Jacky 重做；原来是「升到 4、5 档往前冲一段砍过去」）：每次升档（0→1 到 4→5 都算）在骑士身边一圈 360° 大斩，
+     * 半径 spinR + spinRPerGear × 新档位（再乘攻击范围加成；普通攻击挥砍 95–125、突刺 220–240 但很窄），
+     * 伤害 spinDamage + spinDamagePerGear × 新档位（再乘伤害加成；普通攻击 10–28），砍不死的推开。
+     * 导弹冲刺优先；连锁斩击（③）触发时不放（它收尾自己有一圈大斩）。数是假设
+     */
+    spinR: 170,
+    spinRPerGear: 15,
+    spinDamage: 24,
+    spinDamagePerGear: 6,
     /** ②过热斩击：出刀间隔 × (1 − (1 − hotMul) × 热量比例)，锁档时 × lockedMul */
     hotMul: 0.65,
     lockedMul: 0.55,

@@ -242,7 +242,7 @@ export class FeelDirector {
     this.stop.request(sec);
   }
 
-  slowmo(kind: 'eliteKill' | 'bossDeath' | 'playerDeath'): void {
+  slowmo(kind: 'eliteKill' | 'bossDeath' | 'playerDeath' | 'spinSlash'): void {
     const s = FEEL.slowmo[kind];
     this.slowBy(s.factor, s.duration, kind !== 'eliteKill');
   }

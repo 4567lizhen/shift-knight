@@ -66,7 +66,8 @@ export const UPGRADES: readonly UpgradeDef[] = [
     id: 'slash',
     route: 'mod',
     levels: [
-      { title: 'Ascending Slash', desc: 'Shifting into gear 4 or 5 dashes forward and slashes everything in the way', apply: (s) => { s.slashLv = 1; } },
+      // 2026-11-27 Jacky 重做：原来是「升到 4、5 档往前冲一段砍过去」
+      { title: 'Whirlwind Slash', desc: 'Every upshift unleashes a 360 spin slash around you', apply: (s) => { s.slashLv = 1; } },
       { title: 'Overheat Frenzy', desc: 'The hotter you run, the faster you attack. Fastest while overheated', apply: (s) => { s.slashLv = 2; } },
       { title: 'Chain Slash', desc: 'Upshift with enemies in the zone ahead: leap from foe to foe, untouchable, then a 360 slash', apply: (s) => { s.slashLv = 3; } },
     ],

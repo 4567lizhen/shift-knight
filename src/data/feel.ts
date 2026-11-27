@@ -106,6 +106,8 @@ export const FEEL = {
       ],
     },
     eliteKill: { factor: 0.4, duration: 0.2 },
+    /** 旋风斩（MODS.slash ①，每次升档都放）：短一点，不然升档一多就老在慢 */
+    spinSlash: { factor: 0.35, duration: 0.22 },
     bossDeath: { factor: 0.15, duration: 1.2 },
     playerDeath: { factor: 0.35, duration: 1.1 },
     /** 后面这一段（占总时长）平滑加速回到正常，前面一直最慢 */
@@ -384,6 +386,38 @@ export const FEEL = {
       bands: [0.42, 0.68, 1.01] as readonly number[],
     },
     tones: [0xb3a184, 0x857559, 0x55493a] as readonly number[],
+  },
+  /**
+   * 旋风斩的刀光（2026-11-27 Jacky：「刀光的特效要重做，要比普通攻击的频率更快，范围更大，并且形状也要不一样，并且伴有大量的特效，
+   * 而且最好是在斩击的时候加一点慢动作」）。和普通刀光同一套按像素算的画法（rules/slashRaster.ts），区别：
+   * - 形状：一整圈（半张角 180°），刀头最粗、拖一条长尾巴绕满一圈；外圈一道、里圈 innerR 倍半径再一道反着转（细一些，innerW）；
+   * - 快：前 3 帧（每帧 1 个游戏帧）就从刀头甩满一整圈，第 3 帧整圈发白，之后 4 帧撕碎（普通刀光一出来就是整道月牙）；
+   *   按真实时间播，慢动作时世界慢下来、刀光照样快，反差更大；
+   * - 特效：冲击环、往外崩的火星、圈上一圈火花、震屏、吹开雾、灯光一亮（整屏白闪试过，盖住了刀光的形状，去掉了）。
+   * widthMul：外圈最粗处 = 半径 × widthMul。数是假设
+   */
+  spin: {
+    widthMul: 0.3,
+    innerR: 0.62,
+    innerW: 0.65,
+    look: {
+      frames: [
+        { hold: 1, u0: 0, u1: 0.42, w: 1, cool: -0.3, erode: 0 },
+        { hold: 1, u0: 0, u1: 0.78, w: 1, cool: -0.24, erode: 0 },
+        { hold: 1, u0: 0, u1: 1, w: 1.05, cool: -0.32, erode: 0 },
+        { hold: 1, u0: 0.06, u1: 1, w: 1, cool: 0.02, erode: 0.22 },
+        { hold: 1, u0: 0.2, u1: 1, w: 0.92, cool: 0.14, erode: 0.42 },
+        { hold: 2, u0: 0.4, u1: 1, w: 0.8, cool: 0.26, erode: 0.6 },
+        { hold: 2, u0: 0.62, u1: 1, w: 0.66, cool: 0.38, erode: 0.74 },
+      ],
+      /** 刀头偏后：最粗处在露出那段的 85%，前面一小截收尖，后面拖长尾 */
+      peakAt: 0.85,
+      teeth: 34,
+    },
+    /** 圈上一圈火花：几颗、往外飞；往外崩的火星：几颗（+ 每档几颗） */
+    ringSparks: 28,
+    burst: 26,
+    burstPerGear: 6,
   },
   slash: {
     /** 弧形刀光的半径 = 判定半径 × radiusMul；最粗处 = 半径 × widthMul */

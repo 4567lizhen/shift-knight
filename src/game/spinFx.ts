@@ -14,6 +14,7 @@ interface Spin {
   t: number;
   acc: number;
   tw: number;
+  sm: number;
 }
 
 interface Part {
@@ -26,6 +27,10 @@ interface Part {
   tone: number;
   drag: number;
   palette: readonly number[];
+  /** 几个美术像素见方（火星 1，烟 2） */
+  size: number;
+  /** 烟：颜色不随寿命变（一直是暗色），火星按寿命变暗 */
+  smoke: boolean;
 }
 
 /**
@@ -45,7 +50,7 @@ export class SpinFx {
 
   /** follow：喷点跟着谁走（旋风斩跟着骑士）；喷出去的粒子留在世界里自己飞 */
   add(x: number, y: number, spec: SpinBladeSpec, holds: readonly { hold: number }[], palette: readonly number[], P: SpinParticleSpec, follow?: () => { x: number; y: number }): void {
-    this.spins.push({ x, y, follow, spec, holds, palette, P, t: 0, acc: 0, tw: 0 });
+    this.spins.push({ x, y, follow, spec, holds, palette, P, t: 0, acc: 0, tw: 0, sm: 0 });
   }
 
   update(realDt: number): void {
@@ -88,6 +93,8 @@ export class SpinFx {
             tone: Math.round(P.startTone[0] + (P.startTone[1] - P.startTone[0]) * this.rand()),
             drag: P.drag,
             palette: s.palette,
+            size: 1,
+            smoke: false,
           });
         }
       }
@@ -98,7 +105,25 @@ export class SpinFx {
         const a = this.rand() * Math.PI * 2;
         const rr = sp.rMax * Math.sqrt(0.08 + 0.92 * this.rand());
         const tone = Math.round(P.twinkleTone[0] + (P.twinkleTone[1] - P.twinkleTone[0]) * this.rand());
-        this.parts.push({ x: s.x / S + Math.cos(a) * rr, y: s.y / S + Math.sin(a) * rr, vx: 0, vy: 0, t: 0, life: P.twinkleLife, tone, drag: 0, palette: s.palette });
+        this.parts.push({ x: s.x / S + Math.cos(a) * rr, y: s.y / S + Math.sin(a) * rr, vx: 0, vy: 0, t: 0, life: P.twinkleLife, tone, drag: 0, palette: s.palette, size: 1, smoke: false });
+      }
+      // 刀尾冒烟（5 档）：从刀尾慢慢往上飘
+      const SM = P.smoke;
+      if (SM) {
+        s.sm += SM.perFrame * realDt * 60;
+        while (s.sm >= 1) {
+          s.sm -= 1;
+          const b = Math.floor(this.rand() * sp.blades);
+          const k = sp.blades > 1 ? b / (sp.blades - 1) : 1;
+          const r = sp.rMin + (sp.rMax - sp.rMin) * k - sp.width * this.rand();
+          const a = sp.dir + (b * Math.PI * 2) / sp.blades + rot - sp.side * sp.half * (0.6 + 0.4 * this.rand());
+          const tone = Math.round(SM.tone[0] + (SM.tone[1] - SM.tone[0]) * this.rand());
+          this.parts.push({
+            x: s.x / S + Math.cos(a) * r, y: s.y / S + Math.sin(a) * r,
+            vx: (this.rand() - 0.5) * 8, vy: -SM.rise * (0.6 + 0.4 * this.rand()),
+            t: 0, life: SM.life[0] + (SM.life[1] - SM.life[0]) * this.rand(), tone, drag: 0.6, palette: s.palette, size: SM.size, smoke: true,
+          });
+        }
       }
     }
     for (let i = this.parts.length - 1; i >= 0; i--) {
@@ -122,6 +147,18 @@ export class SpinFx {
     const S = PIXEL.scale;
     for (const p of this.parts) {
       const n = p.palette.length;
+      if (p.smoke) {
+        // 烟：一团 size×size 的暗块，最后三成寿命缺一角（不是方块一下没了）
+        g.fillStyle(p.palette[Math.min(n - 1, p.tone)], 1);
+        const sx = Math.round(p.x);
+        const sy = Math.round(p.y);
+        g.fillRect(sx * S, sy * S, p.size * S, p.size * S);
+        if (p.t / p.life > 0.7) {
+          g.fillStyle(p.palette[n - 1], 1);
+          g.fillRect((sx + p.size - 1) * S, sy * S, S, S);
+        }
+        continue;
+      }
       const tone = Math.min(n - 1, p.tone + Math.floor((p.t / p.life) * (n - p.tone)));
       g.fillStyle(p.palette[tone], 1);
       const x = Math.round(p.x);

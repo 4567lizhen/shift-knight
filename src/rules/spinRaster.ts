@@ -61,6 +61,8 @@ export interface SpinParticleSpec {
   twinkleLife: number;
   /** 亮点用色板第几到第几级（第一版全是最亮的白，满屏白点像雪） */
   twinkleTone: readonly [number, number];
+  /** 刀尾冒的烟（5 档的黑烟）：每道刀每个游戏帧几团、活多久、每秒往上飘多远（美术像素）、用色板第几到第几级、每团多大（美术像素） */
+  smoke?: { perFrame: number; life: readonly [number, number]; rise: number; tone: readonly [number, number]; size: number };
 }
 
 /** 色板一共几级：刀光的 5 级每两级之间插 split − 1 级 */

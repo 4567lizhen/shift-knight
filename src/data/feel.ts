@@ -5,6 +5,19 @@ import type { SpinParticleSpec, SpinScatter, SpinStreaks } from '../rules/spinRa
 
 const F = 1 / 60;
 
+/** 旋风斩第二版的刀逐帧怎么画（每档共用；和普通刀光同一套字段）：一出来就是整道月牙，亮 4 帧，再一点点碎掉，一共 20 个游戏帧 */
+const SPIN_FRAMES = [
+  { hold: 2, u0: 0, u1: 0.7, w: 0.8, cool: -0.3, erode: 0 },
+  { hold: 2, u0: 0, u1: 1, w: 1, cool: -0.3, erode: 0 },
+  { hold: 2, u0: 0, u1: 1, w: 1, cool: -0.16, erode: 0 },
+  { hold: 2, u0: 0, u1: 1, w: 1, cool: -0.06, erode: 0 },
+  { hold: 2, u0: 0.05, u1: 1, w: 0.96, cool: 0.04, erode: 0.12 },
+  { hold: 2, u0: 0.14, u1: 1, w: 0.92, cool: 0.12, erode: 0.28 },
+  { hold: 2, u0: 0.28, u1: 1, w: 0.86, cool: 0.2, erode: 0.44 },
+  { hold: 2, u0: 0.42, u1: 1, w: 0.8, cool: 0.28, erode: 0.58 },
+  { hold: 3, u0: 0.58, u1: 1, w: 0.7, cool: 0.36, erode: 0.7 },
+] as const;
+
 /** 旋风斩第二版的一档（FEEL.spin.variants） */
 export interface SpinVariant {
   blades: number;
@@ -450,7 +463,9 @@ export const FEEL = {
     /**
      * 第二版（2026-11-27 Jacky：「不够细节有几个原因，一个就是没有细碎的这种特效，粒子特效……第二点……太粗了。
      * 第三点……颜色分的还是太简单……加入更多的颜色，然后更杂乱一点」，先改一档看）。按升到的档位各一套，有的档用新画法
-     * （刀：rules/spinRaster.ts；粒子：game/spinFx.ts），没有的档还用上面的老画法。先做了 3 档。
+     * （刀：rules/spinRaster.ts；粒子：game/spinFx.ts），没有的档还用上面的老画法。先做了 3 档，Jacky 点头后五档都做了，每档不一样：
+     * 1 档两道银白细风刃（风线最多）、2 档两道金刀带金粉闪点、3 档三道橙刀、4 档四道红刀排成螺旋（火舌锯齿）、5 档五道血红到发黑的刀加黑烟；
+     * 刀越多、越粗、转得越快、火星越多。
      * - blades 几道细月牙，每道半张角 halfDeg、粗细 = 半径 × widthMul，半径从 rMin × R 到 R 一道道错开（漩涡）；
      *   每帧整体转 rotDeg[帧]（累计度数）；look 是刀的逐帧画法（同普通刀光那套字段，没写的用普通刀光的）；
      * - palette 色板从最亮到最暗，级数 = 4 × scatter.split + 1；scatter：每个格子在相邻两级之间按噪声抖开，jitter 的格子再跳一级，sparkle 的格子变成闪点；
@@ -458,29 +473,60 @@ export const FEEL = {
      * - particles 粒子（见 game/spinFx.ts 的 SpinParticleSpec）。数都是假设
      */
     variants: {
+      // 1 档「清风」：两道最细的银白风刃，风线最多，火星少而淡，干净利落；转得最慢
+      1: {
+        blades: 2,
+        halfDeg: 58,
+        widthMul: 0.08,
+        rMin: 0.72,
+        rotDeg: [0, 30, 60, 90, 120, 150, 180, 212, 245, 270, 290],
+        look: { frames: SPIN_FRAMES, peakAt: 0.72, teeth: 10, teethDepth: 0.18, minHot: 1 },
+        scatter: { split: 2, jitter: 0.1, sparkle: 0.015 },
+        palette: [0xffffff, 0xf6f7fa, 0xe4e7ee, 0xc9ced8, 0xa9b0be, 0x8890a2, 0x687184, 0x4a5164, 0x2c3140] as readonly number[],
+        streaks: { perFrame: 11, rMin: 0.3, rMax: 1.06, span: [0.3, 0.85] as [number, number], tone: [1, 4] as [number, number] },
+        particles: {
+          perFrame: 0.8,
+          speed: [25, 70] as [number, number],
+          outward: 0.3,
+          drag: 3.2,
+          life: [0.15, 0.4] as [number, number],
+          startTone: [0, 2] as [number, number],
+          twinkles: 0.5,
+          twinkleLife: 0.07,
+          twinkleTone: [0, 1] as [number, number],
+        },
+      },
+      // 2 档「金」：两道淡金刀，刀身闪点多、漩涡里金色亮点一闪一闪（像金粉）
+      2: {
+        blades: 2,
+        halfDeg: 60,
+        widthMul: 0.1,
+        rMin: 0.66,
+        rotDeg: [0, 35, 70, 105, 140, 175, 210, 248, 288, 315, 340],
+        look: { frames: SPIN_FRAMES, peakAt: 0.72, teeth: 12, teethDepth: 0.24, minHot: 1 },
+        scatter: { split: 2, jitter: 0.14, sparkle: 0.05 },
+        palette: [0xffffff, 0xfffbe0, 0xfff0a8, 0xffdc6c, 0xf2bc3c, 0xd6962a, 0xa86e1e, 0x744816, 0x40260c] as readonly number[],
+        streaks: { perFrame: 6, rMin: 0.35, rMax: 1.04, span: [0.25, 0.7] as [number, number], tone: [1, 5] as [number, number] },
+        particles: {
+          perFrame: 1.1,
+          speed: [30, 85] as [number, number],
+          outward: 0.35,
+          drag: 3,
+          life: [0.18, 0.48] as [number, number],
+          startTone: [0, 3] as [number, number],
+          twinkles: 2.4,
+          twinkleLife: 0.1,
+          twinkleTone: [0, 2] as [number, number],
+        },
+      },
+      // 3 档「火」：三道橙刀（第一版，Jacky 看过点头）
       3: {
         blades: 3,
         halfDeg: 62,
         widthMul: 0.11,
         rMin: 0.6,
         rotDeg: [0, 40, 80, 120, 160, 200, 240, 285, 330, 360, 385],
-        look: {
-          frames: [
-            { hold: 2, u0: 0, u1: 0.7, w: 0.8, cool: -0.3, erode: 0 },
-            { hold: 2, u0: 0, u1: 1, w: 1, cool: -0.3, erode: 0 },
-            { hold: 2, u0: 0, u1: 1, w: 1, cool: -0.16, erode: 0 },
-            { hold: 2, u0: 0, u1: 1, w: 1, cool: -0.06, erode: 0 },
-            { hold: 2, u0: 0.05, u1: 1, w: 0.96, cool: 0.04, erode: 0.12 },
-            { hold: 2, u0: 0.14, u1: 1, w: 0.92, cool: 0.12, erode: 0.28 },
-            { hold: 2, u0: 0.28, u1: 1, w: 0.86, cool: 0.2, erode: 0.44 },
-            { hold: 2, u0: 0.42, u1: 1, w: 0.8, cool: 0.28, erode: 0.58 },
-            { hold: 3, u0: 0.58, u1: 1, w: 0.7, cool: 0.36, erode: 0.7 },
-          ],
-          peakAt: 0.72,
-          teeth: 14,
-          teethDepth: 0.3,
-          minHot: 1,
-        },
+        look: { frames: SPIN_FRAMES, peakAt: 0.72, teeth: 14, teethDepth: 0.3, minHot: 1 },
         scatter: { split: 2, jitter: 0.16, sparkle: 0.025 },
         palette: [0xffffff, 0xfff2c4, 0xffd878, 0xffb040, 0xff8a26, 0xf0601c, 0xc83c16, 0x8a2410, 0x4a1208] as readonly number[],
         streaks: { perFrame: 7, rMin: 0.35, rMax: 1.04, span: [0.25, 0.7] as [number, number], tone: [2, 6] as [number, number] },
@@ -494,6 +540,53 @@ export const FEEL = {
           twinkles: 0.8,
           twinkleLife: 0.08,
           twinkleTone: [1, 3] as [number, number],
+        },
+      },
+      // 4 档「烈焰」：四道红刀排成螺旋（半径拉得更开），内缘锯齿加深像火舌，火星更多更远
+      4: {
+        blades: 4,
+        halfDeg: 56,
+        widthMul: 0.12,
+        rMin: 0.5,
+        rotDeg: [0, 45, 90, 135, 180, 225, 270, 318, 368, 400, 430],
+        look: { frames: SPIN_FRAMES, peakAt: 0.7, teeth: 16, teethDepth: 0.42, minHot: 1 },
+        scatter: { split: 2, jitter: 0.2, sparkle: 0.02 },
+        palette: [0xfff0d8, 0xffc08a, 0xff8a52, 0xff5a34, 0xe8341e, 0xb81e14, 0x82120c, 0x4e0a08, 0x260404] as readonly number[],
+        streaks: { perFrame: 8, rMin: 0.3, rMax: 1.05, span: [0.25, 0.75] as [number, number], tone: [2, 6] as [number, number] },
+        particles: {
+          perFrame: 1.9,
+          speed: [40, 120] as [number, number],
+          outward: 0.45,
+          drag: 2.8,
+          life: [0.2, 0.55] as [number, number],
+          startTone: [0, 3] as [number, number],
+          twinkles: 0.8,
+          twinkleLife: 0.08,
+          twinkleTone: [1, 3] as [number, number],
+        },
+      },
+      // 5 档「血红黑」：五道深红到发黑的刀，转得最快、最乱；红火星最多，刀尾冒黑烟
+      5: {
+        blades: 5,
+        halfDeg: 50,
+        widthMul: 0.13,
+        rMin: 0.42,
+        rotDeg: [0, 52, 104, 156, 208, 260, 312, 368, 425, 460, 490],
+        look: { frames: SPIN_FRAMES, peakAt: 0.7, teeth: 18, teethDepth: 0.38, minHot: 1 },
+        scatter: { split: 2, jitter: 0.24, sparkle: 0.012 },
+        palette: [0xff6a52, 0xe83a2a, 0xb81c18, 0x8a0e10, 0x600808, 0x3e0506, 0x260304, 0x140102, 0x080000] as readonly number[],
+        streaks: { perFrame: 9, rMin: 0.3, rMax: 1.06, span: [0.25, 0.8] as [number, number], tone: [2, 7] as [number, number] },
+        particles: {
+          perFrame: 2.3,
+          speed: [45, 140] as [number, number],
+          outward: 0.5,
+          drag: 2.6,
+          life: [0.22, 0.6] as [number, number],
+          startTone: [0, 3] as [number, number],
+          twinkles: 0.6,
+          twinkleLife: 0.08,
+          twinkleTone: [0, 2] as [number, number],
+          smoke: { perFrame: 0.9, life: [0.4, 0.8] as [number, number], rise: 18, tone: [5, 8] as [number, number], size: 2 },
         },
       },
     } as Record<number, SpinVariant>,

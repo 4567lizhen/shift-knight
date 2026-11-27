@@ -792,15 +792,17 @@ describe('刀光的像素画法', () => {
     expect(slashRuns({ ...arc, seed: 6 }, 2, look)).not.toEqual(slashRuns(arc, 2, look));
   });
 
-  it('旋风斩：一整圈从刀头甩满——第 1 帧只有一截，第 3 帧四个方向都有，之后越碎越少', () => {
+  it('旋风斩：一整圈从刀头甩满——第 1 帧只有一截，甩满那一帧四个方向都有，之后越碎越少', () => {
     const spinLook = { ...FEEL.slash.look, ...FEEL.spin.look } as SlashLook;
     const spin: SlashSpec = { kind: 'arc', dir: 0.3, r: 100, half: Math.PI, side: 1, width: 30, start: 0, seed: 11 };
     const quadrants = (f: number) => new Set(slashRuns(spin, f, spinLook).map((r) => (r.x + r.len / 2 >= 0 ? 1 : 0) + (r.y >= 0 ? 2 : 0))).size;
+    const full = spinLook.frames.findIndex((f) => f.u0 === 0 && f.u1 >= 1);
+    expect(full).toBeGreaterThan(0);
     expect(quadrants(0)).toBeLessThan(4);
-    expect(quadrants(2)).toBe(4);
+    expect(quadrants(full)).toBe(4);
     const n = spinLook.frames.map((_, f) => count(slashRuns(spin, f, spinLook)));
-    expect(n[2]).toBeGreaterThan(n[0]);
-    expect(n[n.length - 1]).toBeLessThan(n[2] * 0.4);
+    expect(n[full]).toBeGreaterThan(n[0] * 2);
+    expect(n[n.length - 1]).toBeLessThan(n[full] * 0.4);
   });
 
   it('突刺：沿朝向从起点到矛尖，宽度不超过给的最宽处', () => {

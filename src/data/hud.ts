@@ -86,7 +86,8 @@ export const UI = {
    */
   cursor: {
     id: 'ui_cursor',
-    scale: 2,
+    /** 指针图放大几倍（图 21×26）。2026-11-27 Jacky「光标缩小」：2 → 1 */
+    scale: 1,
   },
   combo: {
     id: 'hud_px_combo',
@@ -125,8 +126,9 @@ export const UI = {
     /** 每一档数字的字号（字的 1 点 = 几个美术像素）和颜色；下标 = 档 */
     size: [2, 2, 3, 3, 3, 3] as readonly number[],
     colors: [0xe6e1d8, 0xe8a93a, 0xffb040, 0xff7a2a, 0xff4a1c, 0xfff2c8] as readonly number[],
-    /** 数字外面一圈描边的颜色（和铭牌描边同色），火再旺数字也看得清 */
-    digitOutline: 0x0a0709,
+    /** 数字外面一圈描边的颜色和粗细（美术像素），火再旺数字也看得清。2026-11-27 Jacky「连杀数 ui 添加黑边」：1 格、近黑 → 2 格、纯黑 */
+    digitOutline: 0x000000,
+    digitOutlineWidth: 2,
     label: 'COMBO',
     labelColor: 0x9aa3ae,
     /** 铭牌：深色底 + 黄铜边，左右各多出几格 */

@@ -261,6 +261,8 @@ export interface PxOpts {
    * 有描边时显示 / 层级用 PxText.setVisible / setDepth，别直接改 obj，不然描边不跟着
    */
   outline?: number;
+  /** 描边几个美术像素粗（默认 1）。2026-11-27 Jacky：连杀数字「添加黑边」——1 格的边压在深色舷窗里看不出来，连杀数字用 2 格 */
+  outlineWidth?: number;
   /**
    * 字体：title（Alagard）/ body（m5x7）/ px（自己画的 5×7）。不给就按字号自动选：size ≥ 2 用 title，其余用 body。
    * 第三方字体没读到时一律退回 px。
@@ -284,6 +286,8 @@ export class PxText {
   /** 描边：同一行字的 8 个深色副本，各往一个方向挪 1 个美术像素 */
   private readonly rim: Phaser.GameObjects.BitmapText[] = [];
   private static readonly RIM_DIRS: readonly (readonly [number, number])[] = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]];
+  /** 这一个字的描边往哪些方向错开（美术像素）：1 格粗就是四周四角 8 个；更粗的铺满一个圆角方块，不留缝 */
+  private readonly rimDirs: readonly (readonly [number, number])[];
 
   constructor(scene: Phaser.Scene, x: number, y: number, text: string, o: PxOpts = {}) {
     ensurePixelFont(scene);
@@ -306,8 +310,14 @@ export class PxText {
     if (o.maxWidth) this.obj.setMaxWidth(o.maxWidth / k);
     if (o.align !== undefined) this.obj.align = o.align;
     if (o.shadow) this.obj.setDropShadow(1, 1, 0x000000, 1);
+    const ow = Math.max(1, Math.round(o.outlineWidth ?? 1));
+    const dirs: [number, number][] = [];
+    if (ow > 1) {
+      for (let dy = -ow; dy <= ow; dy++) for (let dx = -ow; dx <= ow; dx++) if ((dx || dy) && dx * dx + dy * dy <= ow * ow + 1) dirs.push([dx, dy]);
+    }
+    this.rimDirs = ow > 1 ? dirs : PxText.RIM_DIRS;
     if (o.outline !== undefined) {
-      for (let i = 0; i < PxText.RIM_DIRS.length; i++) {
+      for (let i = 0; i < this.rimDirs.length; i++) {
         const r = scene.add.bitmapText(0, 0, key, '').setOrigin(0, 0).setScale(k).setTint(o.outline);
         if (o.maxWidth) r.setMaxWidth(o.maxWidth / k);
         if (o.align !== undefined) r.align = o.align;
@@ -332,6 +342,13 @@ export class PxText {
   setVisible(v: boolean): this {
     this.obj.setVisible(v);
     for (const r of this.rim) r.setVisible(v);
+    return this;
+  }
+
+  /** 透明度（连描边一起） */
+  setAlpha(a: number): this {
+    this.obj.setAlpha(a);
+    for (const r of this.rim) r.setAlpha(a);
     return this;
   }
 
@@ -363,6 +380,6 @@ export class PxText {
     const left = Math.round((this.ax - this.obj.width * this.ox) / s) * s;
     const top = Math.round((this.ay - this.obj.height * this.oy) / s) * s;
     this.obj.setPosition(left, top);
-    this.rim.forEach((r, i) => r.setPosition(left + PxText.RIM_DIRS[i][0] * s, top + PxText.RIM_DIRS[i][1] * s));
+    this.rim.forEach((r, i) => r.setPosition(left + this.rimDirs[i][0] * s, top + this.rimDirs[i][1] * s));
   }
 }

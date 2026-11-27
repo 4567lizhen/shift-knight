@@ -115,7 +115,7 @@ export class ComboMeter {
     if (!t) {
       // 2026-11-26 Jacky：先说「数字以外的东西不挡后面的火」（去掉了投影和压暗），再说「数字外面包一圈……不然被后面的火一冲就看不清」
       // → 字外面一圈深色描边（1 个美术像素），画在火上面，火只被数字和这圈边挡住
-      t = new PxText(this.scene, 0, 0, '', { size, origin: [0.5, 0.5], font: 'title', outline: UI.combo.digitOutline });
+      t = new PxText(this.scene, 0, 0, '', { size, origin: [0.5, 0.5], font: 'title', outline: UI.combo.digitOutline, outlineWidth: UI.combo.digitOutlineWidth });
       t.setDepth(4);
       this.nums.set(size, t);
     }
@@ -125,8 +125,9 @@ export class ComboMeter {
   private ghostAt(size: number): PxText {
     let t = this.ghosts.get(size);
     if (!t) {
-      t = new PxText(this.scene, 0, 0, '', { size, color: UI.combo.breakColor, origin: [0.5, 0.5], font: 'title' });
-      t.obj.setDepth(4);
+      // 断了往下掉的旧数字也包同样的黑边（透明度、显示都走 PxText，描边跟着）
+      t = new PxText(this.scene, 0, 0, '', { size, color: UI.combo.breakColor, origin: [0.5, 0.5], font: 'title', outline: UI.combo.digitOutline, outlineWidth: UI.combo.digitOutlineWidth });
+      t.setDepth(4);
       this.ghosts.set(size, t);
     }
     return t;
@@ -145,7 +146,7 @@ export class ComboMeter {
     if (count < this.shown && this.shown >= C.showFrom) {
       this.breakT = 0;
       this.breakFrom = this.shown;
-      this.ghost?.obj.setVisible(false);
+      this.ghost?.setVisible(false);
       this.ghost = this.ghostAt(C.size[this.tier]);
       this.on.broke?.();
       this.snuff();
@@ -186,9 +187,9 @@ export class ComboMeter {
       const step = Math.floor(this.breakT / C.breakStepSec);
       if (step >= C.breakSteps || !this.ghost) {
         this.breakT = -1;
-        this.ghost?.obj.setVisible(false);
+        this.ghost?.setVisible(false);
       } else {
-        this.ghost.obj.setVisible(true).setAlpha(1 - step / C.breakSteps);
+        this.ghost.setVisible(true).setAlpha(1 - step / C.breakSteps);
         this.ghost.set(`${this.breakFrom}`).at(this.cx * s, (this.cy + step * 2) * s);
         // 断了以后铭牌已经收起来了：鬼影贴着屏幕右边往下掉
         if (count < C.showFrom) this.ghost.at((this.scene.scale.width / s - C.margin - Math.ceil(this.ghost.width / s) / 2 - C.plate.padX) * s, (C.margin + C.fireRoom + 8 + step * 2) * s);

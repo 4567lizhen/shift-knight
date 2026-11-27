@@ -1,4 +1,4 @@
-import { RUN, newRun } from '../runState';
+import { RUN, advance, newRun } from '../runState';
 import { TUTORIAL } from '../../data/tutorial';
 import Phaser from 'phaser';
 import { UI } from '../../data/hud';
@@ -164,9 +164,8 @@ export class MenuScene extends Phaser.Scene {
   private start(): void {
     this.starting = true;
     if (settings().flashes) this.cameras.main.flash(120, 255, 210, 63);
-    // 开新的一局：先到世界地图（村庄），选第一关
+    // 开新的一局（2026-11-27 取消了世界地图）：第一次玩先到村庄练一遍（新手教学关），练完直接进第一层；练过的直接进第一层
     newRun(Date.now());
-    // 第一次玩：先到村庄练一遍（新手教学关），练完进地图；练过的直接进地图
     let done = false;
     try {
       done = localStorage.getItem(TUTORIAL.storageKey) === '1';
@@ -174,7 +173,8 @@ export class MenuScene extends Phaser.Scene {
       done = false;
     }
     const village = RUN.nodes.find((n) => n.kind === 'start');
-    this.time.delayedCall(140, () => (done || !village ? this.scene.start('map') : this.scene.start('game', { node: village })));
+    const node = done || !village ? advance() : village;
+    this.time.delayedCall(140, () => this.scene.start('game', { node }));
   }
 
   private openSettings(): void {

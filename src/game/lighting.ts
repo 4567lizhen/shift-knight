@@ -13,6 +13,12 @@ export const SMOOTH_LIGHT = typeof window !== 'undefined' && new URLSearchParams
 /** dir：朝向光（骑士的灯）朝第几个方向（LIGHTING.knight.dir.dirs 个里的一个）；没有 = 正圆 */
 interface Light { x: number; y: number; r: number; color: number; a: number; dir?: number }
 
+/**
+ * 朝向光的图：key → 光心在图里的位置（按图宽高的比例，给 setOrigin）。贴图存在全局的贴图管理器里，场景重开（再来一局、回菜单再开）
+ * 不会删，所以这张表也放在模块里跟着贴图走，不能挂在 Lighting 实例上（2026-11-27 挂在实例上时，重开一局后每帧报「编号已占用」、光退回正圆）
+ */
+const DIR_LAMPS = new Map<string, { key: string; ox: number; oy: number }>();
+
 /** 把颜色往白色拉 k（0 = 原色，1 = 纯白）：乘法用淡的灯色，不把别的颜色乘掉 */
 function pale(color: number, k: number): number {
   if (k <= 0) return color;
@@ -168,8 +174,6 @@ export class Lighting {
     }
   }
 
-  /** 朝向光的图：key → 光心在图里的位置（按图宽高的比例，给 setOrigin） */
-  private readonly dirLamps = new Map<string, { key: string; ox: number; oy: number }>();
 
   /**
    * 半径 R 个美术像素、朝第 dir 个方向的蛋形台阶光（LIGHTING.knight.dir：前方照 front 倍、身后 back 倍）。
@@ -178,8 +182,10 @@ export class Lighting {
   private pixelLampDir(R: number, dir: number): { key: string; ox: number; oy: number } {
     const D = LIGHTING.knight.dir;
     const key = `light_px_${R}_d${dir}`;
-    const hit = this.dirLamps.get(key);
-    if (hit) return hit;
+    const hit = DIR_LAMPS.get(key);
+    if (hit && this.scene.textures.exists(key)) return hit;
+    // 图还在、记录没了（开发时热更新会清掉这张表）：删掉重画，不然 createCanvas 会因为编号重复失败
+    if (this.scene.textures.exists(key)) this.scene.textures.remove(key);
     const P = LIGHTING.pixel;
     const ang = lightDirAngle(dir, D.dirs);
     const c = Math.ceil(R * Math.max(D.front, D.back));
@@ -222,7 +228,7 @@ export class Lighting {
     tex.refresh();
     tex.setFilter(Phaser.Textures.FilterMode.NEAREST);
     const out = { key, ox: (c - x0) / w, oy: (c - y0) / h };
-    this.dirLamps.set(key, out);
+    DIR_LAMPS.set(key, out);
     return out;
   }
 

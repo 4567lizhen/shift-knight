@@ -9,7 +9,8 @@ export const MAP = {
    * 打赢 BOSS 清场回地图进下一层，打赢第三层通关。等级、改造、生命带到下一层。（原来是一局 10 分钟切成四个 2 分钟小关 + 塔顶 BOSS，理解错了）
    * 每层有 eliteChance 的概率其中一个是精英关
    */
-  plan: { floors: [1, 1, 1] as readonly number[], eliteChance: 0.7 },
+  // 2026-11-27 Jacky 取消了世界地图（按顺序一层层打），没法再左右选，精英关一起拿掉：eliteChance 0.7 → 0
+  plan: { floors: [1, 1, 1] as readonly number[], eliteChance: 0 },
   floorSec: 600,
   /**
    * 每层多难（下标 = 第几层 − 1）：刷怪时间线从 timeOffset 秒起（后面的层开局就有后期的怪种、刷得更快），小怪生命 × hpMul，

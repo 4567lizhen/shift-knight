@@ -9,6 +9,7 @@ import { Corrosion, acidAt, acidSpans, layoutAcid, maskAt, maskInset, maskSpans,
 import { clampToCircle, edgeSpawnPoint } from '../../rules/arena';
 import { Drivetrain } from '../../rules/drivetrain';
 import { MAP } from '../../data/map';
+import { advance } from '../runState';
 import { TUTORIAL } from '../../data/tutorial';
 import { Village } from '../village';
 import { hash } from '../../rules/pixelNoise';
@@ -1599,7 +1600,7 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  /** 练完：记下来（下次 START 直接进地图），回地图选第一层 */
+  /** 练完：记下来（下次 START 直接进第一层），直接进第一层 */
   private finishTutorial(): void {
     this.tut = null;
     try {
@@ -1610,7 +1611,7 @@ export class GameScene extends Phaser.Scene {
     this.events.emit('tutorial', null);
     this.announce('READY!', COLORS.heat0, 48);
     this.sfxOr('sfx_tut_done', 'sfx_stage_clear');
-    this.time.delayedCall(1200, () => this.leaveToMap());
+    this.time.delayedCall(1200, () => this.nextStage());
   }
 
   private tutGround: Phaser.GameObjects.Graphics | null = null;
@@ -1972,14 +1973,24 @@ export class GameScene extends Phaser.Scene {
       this.openLevelUp();
       return;
     }
-    if (C.t >= MAP.clearSec && this.pendingLevels <= 0) this.leaveToMap();
+    if (C.t >= MAP.clearSec && this.pendingLevels <= 0) this.nextStage();
   }
 
   /** 已经切去世界地图（这个场景睡着），醒来前不再开循环音 */
   private away = false;
 
-  private leaveToMap(): void {
-    this.away = true;
+  /** 正在黑屏切到下一层（这段时间不刷怪） */
+  private leaving = false;
+
+  /**
+   * 打完一层（或村庄教学关）直接进下一层（2026-11-27 Jacky：「我们这个游戏取消地图」）：停掉循环音和音乐、黑一下屏，
+   * 场地清空、骑士回中间、播开场（startStage）。世界地图场景（MapScene）留着不删，只是不再进去；网址带 ?map 还能看
+   */
+  private nextStage(): void {
+    if (this.leaving) return;
+    const next = advance();
+    if (!next) return;
+    this.leaving = true;
     this.clearing = null;
     this.iframes = 0;
     this.controls.cancelHold();
@@ -1987,10 +1998,14 @@ export class GameScene extends Phaser.Scene {
     this.music.stop(MUSIC_FADE.end);
     // 村庄的曲子是单轨放的，不在分层引擎里，单独停
     if (this.villageAudioOn) this.audio.stopMusic();
-    this.scene.sleep('hud');
-    this.scene.launch('map');
-    this.scene.sleep();
+    const cam = this.cameras.main;
+    cam.fadeOut(260, 0, 0, 0);
+    cam.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => {
+      this.leaving = false;
+      this.startStage(next, false);
+    });
   }
+
 
   // ———————————————————————————— 机械改造 ————————————————————————————
 
@@ -2840,7 +2855,7 @@ export class GameScene extends Phaser.Scene {
       this.flash(160, 255, 255, 255);
       this.audio.sfx('sfx_boss_down');
       if (this.stage && !this.stage.last) {
-        // 这一层打赢了：清场、回地图进下一层
+        // 这一层打赢了：清场、直接进下一层（2026-11-27 取消了世界地图）
         this.time.delayedCall(900, () => this.stageClear());
         return;
       }
@@ -3453,7 +3468,7 @@ export class GameScene extends Phaser.Scene {
   // ———————————————————————————— 刷怪与 BOSS ————————————————————————————
 
   private updateSpawning(dt: number): void {
-    if (this.intro || this.clearing || this.tut) return;
+    if (this.intro || this.clearing || this.tut || this.leaving) return;
     if (!this.bossSpawned && this.elapsed >= (this.stage ? MAP.floorSec : BOSS.appearAt)) {
       this.bossSpawned = true;
       this.announce('BOSS INCOMING!', COLORS.danger, 52);

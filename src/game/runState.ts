@@ -30,6 +30,18 @@ export function currentNode(): MapNode | undefined {
   return nodeById(RUN.nodes, RUN.at);
 }
 
+/**
+ * 往下走一关（2026-11-27 Jacky：「我们这个游戏取消地图」——不再在地图上选，按顺序一层层打下去）：
+ * 走到下一步的第一个节点（精英关已经关掉，每步两个都是普通关），记成「现在在这」，返回它；已经是最后一层就返回 undefined
+ */
+export function advance(): MapNode | undefined {
+  const next = reachable()[0];
+  if (!next) return undefined;
+  RUN.at = next.id;
+  RUN.visited.add(next.id);
+  return next;
+}
+
 /** 从现在的位置能去哪几个 */
 export function reachable(): MapNode[] {
   const cur = currentNode();

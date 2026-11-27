@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { TUTORIAL_UI } from '../data/tutorial';
 import { PxText } from './pixelFont';
+import { SpriteOutline } from './spriteOutline';
 import { ART, displayScale, originOf } from './assets';
 
 const g2 = (v: number): number => Math.round(v / 2) * 2;
@@ -51,6 +52,8 @@ export class TutorialBoard {
         stamp: mk('ui_tut_stamp').setDepth(32),
       };
     }
+    // 木牌、键帽、鼠标、印章的图描边不黑（深棕 / 没有），垫一圈纯黑（UI 统一黑边，2026-11-27）
+    if (this.art) for (const o of [this.art.board, this.art.shift, this.art.mouse, ...this.art.keys, this.art.stamp]) this.edges.push(new SpriteOutline(scene, o));
     this.g = scene.add.graphics().setDepth(31);
     this.label = new PxText(scene, 0, 0, '', { size: 2, color: TUTORIAL_UI.text, origin: [0, 0.5], shadow: true, font: 'title' });
     this.keyText = new PxText(scene, 0, 0, '', { color: 0x2a1a10, origin: [0.5, 0.5] });
@@ -68,6 +71,7 @@ export class TutorialBoard {
       A.board.setVisible(v);
       for (const o of [A.shift, A.mouse, ...A.keys, A.stamp]) o.setVisible(false);
     }
+    for (const e of this.edges) e.sync();
   }
 
   show(st: BoardStep): void {
@@ -96,7 +100,14 @@ export class TutorialBoard {
 
   private holdFrac = 0;
 
+  private readonly edges: SpriteOutline[] = [];
+
   update(dt: number, held: boolean, hold: number): void {
+    this.updateBoard(dt, held, hold);
+    for (const e of this.edges) e.sync();
+  }
+
+  private updateBoard(dt: number, held: boolean, hold: number): void {
     this.t += dt;
     this.holdFrac = hold;
     const st = this.step;
@@ -330,6 +341,7 @@ export class TutorialBoard {
 
   destroy(): void {
     if (this.art) for (const o of [this.art.board, this.art.shift, this.art.mouse, ...this.art.keys, this.art.stamp]) o.destroy();
+    for (const e of this.edges) e.destroy();
     this.g.destroy();
     this.label.obj.destroy();
     this.keyText.obj.destroy();

@@ -3789,7 +3789,9 @@ export class GameScene extends Phaser.Scene {
       const frac = Phaser.Math.Clamp(this.hp / this.stats.maxHp, 0, 1);
       const bx = snap(this.kx - HB.width / 2);
       const by = snap(this.ky + shadowY + HB.below);
-      g.fillStyle(UI.track, 0.75).fillRect(bx - 2, by - 2, HB.width + 4, HB.height + 4);
+      // 外面一圈纯黑（UI 统一黑边，2026-11-27）
+      g.fillStyle(0x000000, 1).fillRect(bx - 4, by - 4, HB.width + 8, HB.height + 8);
+      g.fillStyle(UI.track, 1).fillRect(bx - 2, by - 2, HB.width + 4, HB.height + 4);
       g.fillStyle(frac < HB.low ? HB.lowColor : HB.color, 1).fillRect(bx, by, snap(HB.width * frac), HB.height);
     }
 

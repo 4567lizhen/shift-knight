@@ -1,5 +1,4 @@
 import Phaser from 'phaser';
-import { COLORS } from '../data/placeholders';
 import { UI } from '../data/hud';
 import { PxText } from './pixelFont';
 import { SETTING_ROWS, settings, updateSettings, type Settings } from './settings';
@@ -22,14 +21,15 @@ export class SettingsPanel {
     const rowH = 54;
     // 边框用一块大一圈的实心底板（描边的转角会落在半个美术像素上）
     const h = SETTING_ROWS.length * rowH + 30;
-    const border = scene.add.rectangle(0, -2, w + 4, h + 4, COLORS.outline).setOrigin(0.5, 0);
+    // 面板边框：纯黑（UI 统一黑边，2026-11-27；原来是 COLORS.outline 深紫）
+    const border = scene.add.rectangle(0, -2, w + 4, h + 4, 0x000000).setOrigin(0.5, 0);
     const bg = scene.add.rectangle(0, 0, w, h, 0x241f2a).setOrigin(0.5, 0);
     this.container.add([border, bg]);
     SETTING_ROWS.forEach((row, i) => {
       const ry = 22 + i * rowH;
-      const label = new PxText(scene, -w / 2 + 24, ry + 14, row.label, { color: 0xffffff, origin: [0, 0.5] });
+      const label = new PxText(scene, -w / 2 + 24, ry + 14, row.label, { color: 0xffffff, origin: [0, 0.5], edge: true });
       const bar = scene.add.graphics();
-      const value = new PxText(scene, w / 2 - 24, ry + 14, '', { color: UI.accent, origin: [1, 0.5] });
+      const value = new PxText(scene, w / 2 - 24, ry + 14, '', { color: UI.accent, origin: [1, 0.5], edge: true });
       const hit = scene.add.rectangle(0, ry + 14, w - 20, rowH - 6, 0xffffff, 0.001).setInteractive({ cursor: hoverCursor() });
       hit.on('pointerover', () => { this.cursor = i; this.render(); });
       hit.on('pointerdown', (p: Phaser.Input.Pointer) => {
@@ -94,6 +94,7 @@ export class SettingsPanel {
         const v = s[row.key] as number;
         // 完美像素：条的位置和大小都取偶数（1 个美术像素 = 2 屏幕像素）
         const by = Math.round((ry - 8) / 2) * 2;
+        r.bar.fillStyle(0x000000, 1).fillRect(-52, by - 2, 224, 20);
         r.bar.fillStyle(0x1a1420, 1).fillRect(-50, by, 220, 16);
         r.bar.fillStyle(sel ? UI.accent : 0x9aa3ae, 1).fillRect(-50, by, Math.round((220 * v) / 2) * 2, 16);
         r.value.set(`${Math.round(v * 100)}%`);

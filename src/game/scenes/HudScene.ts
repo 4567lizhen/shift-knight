@@ -186,8 +186,11 @@ export class HudScene extends Phaser.Scene {
   }
 
   private bar(g: Phaser.GameObjects.Graphics, x: number, y: number, w: number, h: number, frac: number, color: number, frame = true): void {
+    // 外面一圈纯黑（UI 统一黑边，2026-11-27），1 个美术像素
+    const e = frame ? 5 : 2;
+    g.fillStyle(0x000000, 1).fillRect(x - e, y - e, w + e * 2, h + e * 2);
     if (frame) g.fillStyle(UI.track, 0.85).fillRect(x - 3, y - 3, w + 6, h + 6);
-    else g.fillStyle(UI.track, 0.6).fillRect(x, y, w, h);
+    else g.fillStyle(UI.track, 1).fillRect(x, y, w, h);
     g.fillStyle(color, 1).fillRect(x, y, w * Phaser.Math.Clamp(frac, 0, 1), h);
   }
 
@@ -241,17 +244,24 @@ export class HudScene extends Phaser.Scene {
       const y = mod ? 140 : 210;
       // 边框用一块大一圈的实心底板（描边的转角会落在半个美术像素上）
       const border = this.add.rectangle(-2, -2, cw + 4, ch + 4, COLORS.outline).setOrigin(0);
+      // 最外面一圈纯黑（UI 统一黑边，2026-11-27）；选中时上面那圈边换成金色，外面还是黑的
+      const edge = this.add.rectangle(-4, -4, cw + 8, ch + 8, 0x000000).setOrigin(0);
       const bg = this.add.rectangle(0, 0, cw, ch, 0x241f2a).setOrigin(0);
       const band = this.add.rectangle(0, 0, cw, 40, ROUTE_COLOR[c.route]).setOrigin(0);
       const route = new PxText(this, 14, 20, `${ROUTE_LABEL[c.route]}${c.route === 'base' ? '' : `  LV ${c.nextLevel}`}`, { color: 0x1a1420, origin: [0, 0.5] }).obj;
       const icon = `ui_mod_${c.id}_${c.nextLevel}`;
       const hasIcon = mod && this.textures.exists(icon);
-      const name = new PxText(this, cw / 2, hasIcon ? 200 : 100, c.title, { size: 2, color: 0xffffff, origin: [0.5, 0.5], maxWidth: cw - 30, align: 1 }).obj;
-      const desc = new PxText(this, cw / 2, hasIcon ? 250 : 190, c.desc, { color: 0xe8e2d6, origin: [0.5, hasIcon ? 0 : 0.5], maxWidth: hasIcon ? (cw - 40) * 2.2 : cw - 40, align: 1 }).obj;
-      const key = new PxText(this, cw / 2, ch - 30, `[${i + 1}]`, { color: 0x9aa3ae, origin: [0.5, 0.5] }).obj;
-      const parts: Phaser.GameObjects.GameObject[] = [border, bg, band, route, name, desc, key];
-      // 机械改造的卡面图标（美术到了就有）
-      if (hasIcon) parts.push(this.add.image(cw / 2, 112, icon).setScale(PIXEL_SCALE * 2));
+      const name = new PxText(this, cw / 2, hasIcon ? 200 : 100, c.title, { size: 2, color: 0xffffff, origin: [0.5, 0.5], maxWidth: cw - 30, align: 1, edge: true }).obj;
+      const desc = new PxText(this, cw / 2, hasIcon ? 250 : 190, c.desc, { color: 0xe8e2d6, origin: [0.5, hasIcon ? 0 : 0.5], maxWidth: hasIcon ? (cw - 40) * 2.2 : cw - 40, align: 1, edge: true }).obj;
+      const key = new PxText(this, cw / 2, ch - 30, `[${i + 1}]`, { color: 0x9aa3ae, origin: [0.5, 0.5], edge: true }).obj;
+      // 黑边在最底下，上面是（选中时变金的）边框，再上面是卡面
+      const parts: Phaser.GameObjects.GameObject[] = [edge, border, bg, band, route, name, desc, key];
+      // 机械改造的卡面图标（美术到了就有）：图标下面垫一圈黑（几份整块染黑、往四周错开 1 个图标像素的副本，一起放进卡片里）
+      if (hasIcon) {
+        const sc = PIXEL_SCALE * 2;
+        for (const [dx, dy] of [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]]) parts.push(this.add.image(cw / 2 + dx * sc, 112 + dy * sc, icon).setScale(sc).setTintFill(0x000000));
+        parts.push(this.add.image(cw / 2, 112, icon).setScale(sc));
+      }
       const card = this.add.container(x, y, parts);
       card.setSize(cw, ch);
       bg.setInteractive({ cursor: hoverCursor() })
@@ -265,7 +275,7 @@ export class HudScene extends Phaser.Scene {
   private highlight(): void {
     this.cards.slice(1).forEach((card, i) => {
       // 完美像素：选中只换边框颜色，不放大
-      const border = card.list[0] as Phaser.GameObjects.Rectangle;
+      const border = card.list[1] as Phaser.GameObjects.Rectangle;
       border.setFillStyle(i === this.cursor ? UI.accent : COLORS.outline);
     });
   }

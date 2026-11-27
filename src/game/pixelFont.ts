@@ -233,6 +233,76 @@ export function ensureTtfFont(scene: Phaser.Scene, kind: TtfKind): boolean {
   return true;
 }
 
+/**
+ * 带黑边的字体（2026-11-27 Jacky：「所有的……游戏的 UI……都要加一个黑边儿」）：从已经注册的位图字体复制一份，
+ * 每个字形外面一圈（四周、四角）描成纯黑，格子各边多 1 个点，字距不变（xOffset / yOffset 往回挪 1）。
+ * 字形是白的、边是黑的，着色（setTint）以后边还是黑的。和 PxText 的 outline（垫几份染黑的字）不同，这是一个对象，
+ * 放进 Container 里也跟着走，所以卡片、面板里的字也能用。返回新字体的编号；原字体不存在时原样返回
+ */
+function ensureEdgeFont(scene: Phaser.Scene, key: string): string {
+  const ek = `${key}_edge`;
+  if (scene.cache.bitmapFont.exists(ek)) return ek;
+  const src = scene.cache.bitmapFont.get(key) as { data: { chars: Record<number, Record<string, unknown>> } & Record<string, unknown>; texture: string } | undefined;
+  if (!src || !scene.textures.exists(src.texture)) return key;
+  const img = scene.textures.get(src.texture).getSourceImage() as HTMLImageElement | HTMLCanvasElement;
+  const sc = document.createElement('canvas');
+  sc.width = img.width;
+  sc.height = img.height;
+  const sctx = sc.getContext('2d', { willReadFrequently: true });
+  if (!sctx) return key;
+  sctx.drawImage(img, 0, 0);
+  const sd = sctx.getImageData(0, 0, sc.width, sc.height).data;
+  const codes = Object.keys(src.data.chars).map(Number);
+  const num = (g: Record<string, unknown>, f: string): number => Number(g[f] ?? 0);
+  const cw = Math.max(...codes.map((c) => num(src.data.chars[c], 'width'))) + 2;
+  const ch = Math.max(...codes.map((c) => num(src.data.chars[c], 'height'))) + 2;
+  const per = 16;
+  const W = per * cw;
+  const H = Math.ceil(codes.length / per) * ch;
+  const out = document.createElement('canvas');
+  out.width = W;
+  out.height = H;
+  const octx = out.getContext('2d');
+  if (!octx) return key;
+  const od = octx.createImageData(W, H);
+  const chars: Record<number, unknown> = {};
+  codes.forEach((code, i) => {
+    const g = src.data.chars[code];
+    const gx = num(g, 'x');
+    const gy = num(g, 'y');
+    const gw = num(g, 'width');
+    const gh = num(g, 'height');
+    const cx = (i % per) * cw;
+    const cy = Math.floor(i / per) * ch;
+    const on = (x: number, y: number): boolean => x >= 0 && y >= 0 && x < gw && y < gh && sd[((gy + y) * sc.width + gx + x) * 4 + 3] >= 128;
+    for (let y = -1; y <= gh; y++) {
+      for (let x = -1; x <= gw; x++) {
+        const k = ((cy + y + 1) * W + cx + x + 1) * 4;
+        if (on(x, y)) {
+          od.data[k] = od.data[k + 1] = od.data[k + 2] = 255;
+          od.data[k + 3] = 255;
+        } else {
+          let edge = false;
+          for (let dy = -1; dy <= 1 && !edge; dy++) for (let dx = -1; dx <= 1 && !edge; dx++) if (on(x + dx, y + dy)) edge = true;
+          if (edge) od.data[k + 3] = 255;
+        }
+      }
+    }
+    chars[code] = {
+      ...g,
+      x: cx, y: cy, width: gw + 2, height: gh + 2,
+      centerX: Math.floor((gw + 2) / 2), centerY: Math.floor((gh + 2) / 2),
+      xOffset: num(g, 'xOffset') - 1, yOffset: num(g, 'yOffset') - 1,
+      u0: cx / W, v0: cy / H, u1: (cx + gw + 2) / W, v1: (cy + gh + 2) / H,
+    };
+  });
+  octx.putImageData(od, 0, 0);
+  const tex = scene.textures.exists(ek) ? null : scene.textures.addCanvas(ek, out);
+  tex?.setFilter(Phaser.Textures.FilterMode.NEAREST);
+  scene.cache.bitmapFont.add(ek, { data: { ...src.data, font: ek, chars }, texture: ek, frame: null });
+  return ek;
+}
+
 /** 第三方字体里没有的字换成 ASCII */
 function ttfText(text: string): string {
   return text
@@ -254,8 +324,12 @@ export interface PxOpts {
   maxWidth?: number;
   /** 多行时的对齐：0 左、1 中、2 右 */
   align?: 0 | 1 | 2;
-  /** 右下 1 个点的黑影，压在亮处也看得清 */
+  /**
+   * 原来是「右下 1 个点的黑影」。2026-11-27 起统一成黑边（Jacky：UI 都要黑边）：shadow: true 等于 edge: true
+   */
   shadow?: boolean;
+  /** 字外面一圈黑边（烤进字形里，一个对象，放进 Container 也跟着走；见 ensureEdgeFont）。深色的字别用 */
+  edge?: boolean;
   /**
    * 一圈描边的颜色（四周、四角各多 1 个美术像素，画在字下面）。字压在火、光上也看得清（2026-11-26 Jacky：连杀数字「给数字包一下边」）。
    * 有描边时显示 / 层级用 PxText.setVisible / setDepth，别直接改 obj，不然描边不跟着
@@ -302,6 +376,8 @@ export class PxText {
       k = PIXEL.scale * Math.max(1, Math.round((FONT_AUTO.oldCap * size) / cap));
     }
     this.px = key === PX_FONT;
+    // 黑边：换成同一种字带黑边的那份（字距不变）
+    if (o.edge ?? o.shadow) key = ensureEdgeFont(scene, key);
     this.ax = x;
     this.ay = y;
     [this.ox, this.oy] = o.origin ?? [0, 0];
@@ -309,7 +385,6 @@ export class PxText {
     if (o.color !== undefined) this.obj.setTint(o.color);
     if (o.maxWidth) this.obj.setMaxWidth(o.maxWidth / k);
     if (o.align !== undefined) this.obj.align = o.align;
-    if (o.shadow) this.obj.setDropShadow(1, 1, 0x000000, 1);
     const ow = Math.max(1, Math.round(o.outlineWidth ?? 1));
     const dirs: [number, number][] = [];
     if (ow > 1) {

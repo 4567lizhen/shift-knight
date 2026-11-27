@@ -3,6 +3,7 @@ import { UI } from '../data/hud';
 import { PIXEL } from '../data/pixel';
 import { digitFrame, gearBars, chargeHeight, heatLevel } from '../rules/gauge';
 import { FireSmoke } from './fireSmoke';
+import { SpriteOutline } from './spriteOutline';
 import type { GaugeState } from './shiftGauge';
 
 /**
@@ -19,6 +20,8 @@ export class BoilerGauge {
   private readonly x0: number;
   private readonly y0: number;
   private readonly blade: Phaser.GameObjects.Image;
+  /** 剑身的图描边是深灰棕（只有四成是黑的），垫一圈纯黑（UI 统一黑边，2026-11-27） */
+  private readonly bladeEdge: SpriteOutline;
   private readonly glint: Phaser.GameObjects.Image;
   private readonly boiler: Phaser.GameObjects.Image;
   /** 烧红那段：压暗红的本体、叠加发光、最上沿的亮线、快过热时整台闪的那层 */
@@ -83,6 +86,7 @@ export class BoilerGauge {
     this.gSmoke = scene.add.graphics();
     // ① 剑、挥剑亮光（同一帧剑身整块染成亮色，只露一条窄带扫过去）、光点
     this.blade = img(B.bladeId, at(...B.blade));
+    this.bladeEdge = new SpriteOutline(scene, this.blade);
     this.glint = img(B.bladeId, at(...B.blade)).setTintFill(B.glint.color).setAlpha(B.glint.alpha).setVisible(false);
     this.lights = scene.add.graphics();
     const muzzleId = `${G.id}_muzzle`;
@@ -189,6 +193,7 @@ export class BoilerGauge {
     const kick = this.recoilT > 0 ? G.weapon.recoilPx * PIXEL.scale : 0;
     this.blade.setX(this.x0 + B.blade[0] * PIXEL.scale - kick);
     this.updateGlint(dt);
+    this.bladeEdge.sync();
 
     const flash = st.warn && Math.floor(this.clock * G.warnBlinkHz * 2) % 2 === 0;
     const lockBlink = st.locked && Math.floor(this.clock * G.lockBlinkHz * 2) % 2 === 0;

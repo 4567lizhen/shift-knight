@@ -205,7 +205,7 @@ export class MenuScene extends Phaser.Scene {
     this.bus.stopMusic();
     const { width, height } = this.scale;
     const dim = this.add.rectangle(0, 0, width, height, 0x000000, 1).setOrigin(0);
-    const t = new PxText(this, width / 2, height / 2, MENU.quitText, { size: 3, color: 0xb8b0a2, origin: [0.5, 0.5] });
+    const t = new PxText(this, width / 2, height / 2, MENU.quitText, { size: 3, color: 0xb8b0a2, origin: [0.5, 0.5], edge: true });
     this.overlay = this.add.container(0, 0, [dim, t.obj]).setDepth(60);
     dim.setInteractive().on('pointerdown', () => this.closeOverlay());
     this.refresh(false);

@@ -150,6 +150,11 @@ export class BoilerGauge {
   }
 
   /** 每帧调用。dt 用真实时间（升级弹窗、暂停时传 0） */
+  /** 四件一起闪（HudPulse）用的主图：锅炉 + 剑 */
+  get pulseTargets(): Phaser.GameObjects.Image[] {
+    return [this.boiler, this.blade];
+  }
+
   update(dt: number, st: GaugeState): void {
     const B = UI.boiler;
     const G = UI.gauge;

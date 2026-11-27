@@ -101,6 +101,54 @@ export const MENU_BACKDROP = {
     /** 深色底、亮边（朝夕阳那一侧）、快散时的颜色（从原画烟层里取的） */
     colors: { dark: 0x221c20, lit: 0x6f5247, fade: 0x423839 },
   },
+  /**
+   * 农庄房子三根烟囱冒的烟（2026-11-27 Jacky：「房子上的烟囱……需要有……动效」）：NoiseSmoke 一缕缕往上滚（不是圆烟团，见 rules/noiseSmoke.ts），
+   * 每秒 stepsPerSec 步、一格格变。每根：烟囱口 (x, y)（美术像素，场景层坐标）、烟柱格子 w × h、到顶往右偏 windDx、底 / 顶半宽 w0 / w1、浓淡 strength。
+   * 浓度到 visible 才画；画的格子按「浓度 + 受光 × lightMul」过了 levels 的哪一档用 tones 的哪个色（背光暗 → 中 → 迎光亮，
+   * 颜色从原画中间那根烟囱上的那缕静态烟里取的，暗档压暗一点）。数是假设
+   */
+  houseSmoke: {
+    stepsPerSec: 10,
+    visible: 0.18,
+    lightMul: 0.35,
+    levels: [0.38, 0.62] as readonly number[],
+    tones: [0x7e7270, 0xb9a796, 0xe8d6c4] as readonly number[],
+    chimneys: [
+      { x: 423.5, y: 212, w: 44, h: 52, windDx: 20, w0: 2.5, w1: 12, strength: 1 },
+      { x: 396, y: 217, w: 32, h: 38, windDx: 14, w0: 2, w1: 8, strength: 0.85 },
+      { x: 447.5, y: 210, w: 32, h: 40, windDx: 15, w0: 2, w1: 8, strength: 0.8 },
+    ],
+  },
+  /**
+   * 麦浪（2026-11-27 Jacky：「麦田需要有麦浪、风吹麦浪的效果」）：只动麦子的格子——场景层里 field 这个多边形里、颜色是金黄的（色相 hue、饱和 satMin、亮度 valMin 以上），
+   * 去掉草垛（bales：圆心 x, y, 半径）和骑士（knight 这个框里亮度低于 knightValMax 的暗棕色格子是骑士，不算麦子）。
+   * 一阵阵风从左往右吹（和烟往右飘一个方向）：亮带按 speed（美术像素 / 秒）扫过去，带子斜着（slope），宽窄按 wavelength，
+   * 再叠一层慢的噪声让风一阵强一阵弱；浪头的格子往 hi 色拉 hiMix，浪谷往 lo 色拉 loMix。每秒 fps 步、一格格变（不是整块挪）。数是假设
+   */
+  wheat: {
+    fps: 12,
+    field: [[262, 272], [330, 262], [420, 258], [500, 255], [640, 248], [640, 300], [600, 312], [500, 315], [440, 312], [380, 318], [300, 310], [262, 300]] as readonly (readonly [number, number])[],
+    bales: [[360, 288, 12], [475, 273, 9], [328, 285, 6]] as readonly (readonly [number, number, number])[],
+    knight: [498, 100, 101, 220] as readonly number[],
+    knightValMax: 0.62,
+    hue: [0.05, 0.16] as readonly number[],
+    satMin: 0.35,
+    valMin: 0.35,
+    speed: 26,
+    wavelength: 70,
+    slope: 0.6,
+    crest: 0.72,
+    trough: -0.78,
+    hi: 0xfff0b8,
+    hiMix: 0.38,
+    lo: 0x6a4010,
+    loMix: 0.22,
+  },
+  /**
+   * 骑士的头发被风吹（2026-11-27 Jacky：「主角的头发需要有被风吹动的效果」）：美术帧条 menu_hair（16 帧，0 原样 → 15 吹到最远）。
+   * 一阵风：先停在原样 restSec 秒（随机），按 fpsOut 帧 / 秒吹开，在最开处那几帧（flutter 往回 flutterBack 帧）抖 flutterTimes 下，再按 fpsBack 落回来。数是假设
+   */
+  hair: { id: 'menu_hair', restSec: [0.6, 2.2] as [number, number], fpsOut: 14, fpsBack: 9, flutterBack: 3, flutterTimes: 2 },
   gears: ['menu_gear_big', 'menu_gear_small'] as readonly string[],
   /** 齿轮转不转。2026-11-25 Jacky：「像齿轮那种就一定要就是避免，这做的实在是太差了」，停在第 0 帧 */
   gearsTurn: false,

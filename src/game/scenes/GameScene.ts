@@ -1190,6 +1190,8 @@ export class GameScene extends Phaser.Scene {
     const shifted = this.drive.shiftUp();
     if (first) this.startChain(first);
     if (!shifted) return;
+    // 四个角的 HUD 一起闪一道光（HudScene 的 HudPulse）
+    this.events.emit('hudpulse', 'up', this.drive.gear);
     this.boostT = SHIFT.upshiftBoostSec;
     this.audio.sfx('sfx_upshift', { detune: (this.drive.gear - 2) * 120 });
     // 换挡的招牌节拍：世界顿 2 帧 + 镜头往后推（像被推了一下）+ 光圈撑大再回落 + 一圈雾被吹开 + 尾部喷火花 + 冲击环。档位越高越猛
@@ -1331,6 +1333,7 @@ export class GameScene extends Phaser.Scene {
   /** 过热爆炸。导弹冲刺引爆时 radiusMul / damageMul 更大（MISSILE） */
   private overheat(gear: number, radiusMul = 1, damageMul = 1): void {
     this.overheats++;
+    this.events.emit('hudpulse', 'heat', gear);
     if (this.tut) this.tutorialOverheat();
     this.overheatFlashT = LIGHTING.overheat.sec;
     const radius = OVERHEAT.radius * this.stats.blastRadiusMul * radiusMul;
@@ -2515,6 +2518,7 @@ export class GameScene extends Phaser.Scene {
   private damageKnight(amount: number): void {
     if (this.iframes > 0 || this.missileT > 0 || this.ended || this.dying || this.winning || DEBUG.god) return;
     this.hp -= amount;
+    this.events.emit('hudpulse', 'hurt', 0);
     // 挨打：连击清零（2026-11-25 Jacky：「玩家受到伤害之后连击数清零」；过热炸到自己不算）
     this.combo.reset();
     this.iframes = PLAYER.iframesSec;

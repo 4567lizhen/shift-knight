@@ -21,6 +21,7 @@ import { PauseMenu, pauseArtReady } from '../pauseMenu';
 import { EndScreen, endArtReady } from '../endScreen';
 import { HpBar, hpArtReady } from '../hpBar';
 import { XpTube, xpArtReady } from '../xpTube';
+import { HudPulse, type PulseKind } from '../hudPulse';
 
 const ROUTE_COLOR: Record<string, number> = { gearbox: 0xe8a93a, cooler: 0x5fb8ff, blast: 0xff4a1c, base: 0x9aa3ae, mod: 0x7cff4f };
 const ROUTE_LABEL: Record<string, string> = { gearbox: 'GEARBOX', cooler: 'COOLER', blast: 'BLAST', base: 'CORE', mod: 'MECH MOD' };
@@ -57,6 +58,8 @@ export class HudScene extends Phaser.Scene {
   /** 左上角血条、右下角经验罐（图到了才有；经验罐没图时退回原来左上角的细能量条） */
   private hpBar: HpBar | null = null;
   private xpTube: XpTube | null = null;
+  /** 四个角一起动（方案 C） */
+  private hudPulse: HudPulse | null = null;
   private endShown = false;
   private padPrev = { left: false, right: false, up: false, down: false, a: false, start: false };
 
@@ -123,6 +126,21 @@ export class HudScene extends Phaser.Scene {
     ev.on('strike', onStrike);
     this.events.once('shutdown', () => ev.off('strike', onStrike));
     ev.on('levelup', onLevel);
+    // 四个角一起闪：顺序是左下档位、左上血条、右上连击、右下经验
+    this.hudPulse = new HudPulse(this, () => [
+      'pulseTargets' in this.gauge ? this.gauge.pulseTargets : [],
+      this.hpBar?.pulseTargets ?? [],
+      this.comboMeter.pulseTargets,
+      this.xpTube?.pulseTargets ?? [],
+    ]);
+    const onPulse = (kind: PulseKind, gear: number) => this.hudPulse?.pulse(kind, gear);
+    ev.on('hudpulse', onPulse);
+    this.events.once('shutdown', () => {
+      ev.off('hudpulse', onPulse);
+      this.hudPulse?.destroy();
+      this.hudPulse = null;
+    });
+    if (this.xpTube) this.xpTube.onLevel = () => this.hudPulse?.pulse('level');
     // 捡到零件：经验罐里掉一个同样的
     const onPart = (key: string) => this.xpTube?.addPart(key);
     ev.on('part', onPart);
@@ -196,6 +214,7 @@ export class HudScene extends Phaser.Scene {
     this.hpBar?.update(uiDt, gm.hp, gm.stats.maxHp);
     this.xpTube?.setVisible(!this.tutActive);
     this.xpTube?.update(uiDt, gm.progression.frac, gm.progression.level);
+    this.hudPulse?.update(uiDt);
     this.drawTutorialKey();
 
     // 计时

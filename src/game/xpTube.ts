@@ -65,6 +65,14 @@ export class XpTube {
     this.drawGlint();
   }
 
+  /** 升级（罐子倒空）那一下调一次（HudScene 用来让四件一起闪金光） */
+  onLevel: (() => void) | null = null;
+
+  /** 四件一起闪（HudPulse）用的主图 */
+  get pulseTargets(): Phaser.GameObjects.Image[] {
+    return [this.frame];
+  }
+
   /** 堆里能放几个 */
   get capacity(): number {
     return this.slots.length;
@@ -92,6 +100,7 @@ export class XpTube {
     if (level > this.level) {
       // 升级：整罐倒空，再按新进度攒
       this.level = level;
+      this.onLevel?.();
       this.flushT = X.flushSec;
       for (const p of this.parts) {
         p.landed = false;

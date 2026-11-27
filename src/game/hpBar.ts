@@ -40,6 +40,11 @@ export class HpBar {
     this.specks = Array.from({ length: H.specks.count }, (_, i) => (i + 0.5) / H.specks.count);
   }
 
+  /** 四件一起闪（HudPulse）用的主图 */
+  get pulseTargets(): Phaser.GameObjects.Image[] {
+    return [this.frame];
+  }
+
   setVisible(v: boolean): void {
     this.frame.setVisible(v);
     this.g.setVisible(v);

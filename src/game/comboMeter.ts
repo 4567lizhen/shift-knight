@@ -148,6 +148,11 @@ export class ComboMeter {
   }
 
   /** dt：真实时间（暂停、升级卡时传 0）。count：现在的连击数 */
+  /** 四件一起闪（HudPulse）用的主图（舷窗框；没有美术图时空） */
+  get pulseTargets(): Phaser.GameObjects.Image[] {
+    return this.frameImg && this.frameImg.visible ? [this.frameImg] : [];
+  }
+
   update(dt: number, count: number): void {
     const C = UI.combo;
     const s = PIXEL.scale;

@@ -1,0 +1,7 @@
+HUD concept mockup for "Shift Knight", a 2D top-down pixel-art steampunk-medieval action game. Landscape 16:9, same framing as attached image 1 (the current game screen). Crisp pixel art with hard pixel edges, limited palette, no blur. Every UI piece has a pure black 1-pixel outline. Keep the game scene in the middle exactly as in image 1. Image 1 has four HUD pieces, one in each corner: top-left a health bar (heart valve + brass pipe with red liquid), top-right a round combo porthole with curly ornaments and a crown, bottom-left a gear gauge (a small round boiler with a sword), bottom-right a tall glass jar collecting mechanical parts. Right now they look like four unrelated objects. REDRAW THE FOUR PIECES SO THEY CLEARLY BELONG TO ONE SET:
+- the same distance from the screen edges for all four;
+- balanced sizes: the bottom-left gear gauge noticeably BIGGER than now, the top-left health bar a bit SMALLER and shorter than now, so all four have similar visual weight;
+- one shared palette: dark rust-copper bodies with brass trim and small amber lamps (no bright yellow brass on one piece only);
+- one shared ornament language on all four: the same curly brass scroll ornaments, the same little brass crown, the same rivet style and the same small amber lamp on each piece.
+Keep what each piece shows: health (red liquid), combo number in the porthole, gear number in the gauge, parts piling in the jar. No other text.
+VERSION A: only the unified look above; the corners stay separate pieces with dark game scene between them.

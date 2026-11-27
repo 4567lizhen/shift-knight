@@ -534,6 +534,17 @@ export const UI = {
     flushSec: 0.5,
     glint: 0.22,
   },
+  /**
+   * 四个角的 HUD 一起动（2026-11-27 Jacky 选的方案 C，画在 src/game/hudPulse.ts）：step 一件接一件闪的间隔（秒）。
+   * 每种事：闪的颜色 color、亮度 alpha（升档按 1–5 档取）、多久 sec、闪几下 blinks；抖多少格 shake（美术像素）、抖多久 shakeSec。数是假设
+   */
+  pulse: {
+    step: 0.06,
+    up: { color: 0xffe6a0, alpha: [0.22, 0.28, 0.36, 0.44, 0.55] as readonly number[], sec: 0.32 },
+    hurt: { color: 0xff2a2a, alpha: 0.55, sec: 0.3, shake: 1, shakeSec: 0.16 },
+    heat: { color: 0xff7020, alpha: 0.7, sec: 0.6, blinks: 2, shake: 2, shakeSec: 0.35 },
+    level: { color: 0xfff0b0, alpha: 0.6, sec: 0.45 },
+  },
   /** 脚下血条（世界坐标，跟着骑士）：宽、高、离脚底多远；低于 low 变红 */
   hpBar: { width: 48, height: 4, below: 18, color: 0x6fd85a, lowColor: 0xff4a1c, low: 0.3 },
   // 开局底部那行操作提示（HOLD SHIFT: GEAR UP · TAP SHIFT: GEAR DOWN）2026-11-24 Jacky：「操作提示不保留」，已删。

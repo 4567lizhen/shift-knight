@@ -249,6 +249,12 @@ export const PLAYER = {
   // 拾取范围（原来固定 70）：2026-11-27 Jacky「人物的基础拾取范围应该和这个鼠标的那个光圈一样大」→ 等于方向圈的半径（这一档的普攻距离，
   // 零档开火时是射程），见 GameScene.ringTarget；拾取升级是在这上面再乘（PlayerStats.pickupMul）
   orbMagnetSpeed: 560,
+  /**
+   * 零件进了拾取范围先「蹦起来顿一下」再被吸走（2026-11-27 Jacky：直接吸太快，「玩家还没来得及反应，这个东西就已经飞到玩家身上了」）：
+   * 进圈那一下整颗闪白 flashSec 秒，同时往上飘 lift（世界像素，2 = 1 美术像素），riseSec 秒飘到顶（先快后慢），在空中停 hangSec 秒，然后才开始飞向骑士。
+   * 飘着的时候骑士碰到也不收，等它飞过来。数是假设
+   */
+  orbPop: { lift: 18, riseSec: 0.12, hangSec: 0.16, flashSec: 0.05 },
   /** 连击断开时间 s */
   /** 连击多久没杀到就断；null = 不会自己断，只有挨打才清零（2026-11-25 Jacky：「玩家受到伤害之后连击数清零」） */
   comboWindowSec: null as number | null,

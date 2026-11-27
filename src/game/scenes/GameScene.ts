@@ -156,6 +156,10 @@ interface Orb {
   /** 磁力炸弹：还要等几秒才飞回来（-1 = 普通零件）；捡到回血 */
   homing: number;
   heal: boolean;
+  /** 进圈后蹦起来顿一下（PLAYER.orbPop）：已经蹦了几秒（-1 = 还没进圈）；蹦之前在地上的 y；平时的染色（闪白完了换回来） */
+  pop: number;
+  y0: number;
+  tint: number;
 }
 
 interface BossBrain {
@@ -3422,7 +3426,7 @@ export class GameScene extends Phaser.Scene {
       // 2026-11-24「光」：能量球不再画在光照上面（怪堆里最亮的 0.5% 像素有八九成是能量球，调研 10），改到站立物体下面、只吃主光照：
       // 暗处约半亮，灯下全亮，比骑士和怪暗一档
       const orbDepth = !this.lighting ? 3 : OLD_LIGHT ? LIGHTING.depth + 1 : DEPTH.actors - 0.005;
-      o = { sprite: this.add.sprite(x, y, 'orb').setDepth(orbDepth), x, y, value, active: true, magnet: false, speed: 0, homing: -1, heal: false };
+      o = { sprite: this.add.sprite(x, y, 'orb').setDepth(orbDepth), x, y, value, active: true, magnet: false, speed: 0, homing: -1, heal: false, pop: -1, y0: y, tint: 0xffffff };
       this.orbs.push(o);
     }
     o.x = x;
@@ -3433,6 +3437,8 @@ export class GameScene extends Phaser.Scene {
     o.speed = 0;
     o.homing = this.magnetDrops ? MODS.rocket.magnet.delaySec : -1;
     o.heal = this.magnetDrops;
+    o.pop = -1;
+    o.y0 = y;
     // 大球：有原生大图 orb_big 就换图（完美像素，不放大）；没有才退回放大小球
     const big = value >= ORB_SPRITE.bigValue;
     // 机械零件（PICKUPS）：小的几种轮着用，大的单独一张；哪张图还没有就退回原来的能量球
@@ -3442,7 +3448,8 @@ export class GameScene extends Phaser.Scene {
     const tex = part ?? (big && this.textures.exists(ORB_SPRITE.bigId) ? ORB_SPRITE.bigId : 'orb');
     const scale = displayScale(this, tex) * (big && tex === 'orb' ? ORB_SPRITE.bigScale : 1);
     // 锚点按整格取（小球是 11×11，锚点 0.5 会落在半个美术像素上，整颗错开 1 个屏幕像素；2026-11-24 实测 842 颗全偏）
-    o.sprite.setPosition(snap(x), snap(y)).setVisible(true).setScale(scale).setOrigin(...originOf(tex)).setTint(OLD_LIGHT || part ? 0xffffff : ORB_SPRITE.tint);
+    o.tint = OLD_LIGHT || part ? 0xffffff : ORB_SPRITE.tint;
+    o.sprite.setPosition(snap(x), snap(y)).setVisible(true).setScale(scale).setOrigin(...originOf(tex)).setTint(o.tint);
     const key = `${tex}:loop`;
     if (o.sprite.texture.key !== tex || !o.sprite.anims.isPlaying) {
       o.sprite.setTexture(tex);
@@ -3457,16 +3464,27 @@ export class GameScene extends Phaser.Scene {
     }
     // 拾取范围 = 方向圈有多大（2026-11-27 Jacky），拾取升级再往上乘
     const pr = this.ringTarget() * this.stats.pickupMul;
+    const P = PLAYER.orbPop;
     for (const o of this.orbs) {
       if (!o.active) continue;
       const dx = this.kx - o.x;
       const dy = this.ky - o.y;
       const d = Math.hypot(dx, dy);
       if (o.homing >= 0) {
-        // 磁力炸弹：炸完等一下，然后不管多远都飞回来
+        // 磁力炸弹：炸完等一下，然后不管多远都飞回来（也先蹦一下）
         o.homing -= dt;
-        if (o.homing < 0) o.magnet = true;
-      } else if (!o.magnet && d < pr) o.magnet = true;
+        if (o.homing < 0) this.popOrb(o);
+      } else if (o.pop < 0 && !o.magnet && d < pr) this.popOrb(o);
+      // 进圈了：先闪白、往上飘，在空中顿一下，再飞过来（飘着的时候碰到也不收）
+      if (o.pop >= 0 && !o.magnet) {
+        o.pop += dt;
+        const u = Math.min(1, o.pop / P.riseSec);
+        o.y = o.y0 - P.lift * (1 - (1 - u) ** 3);
+        o.sprite.setPosition(snap(o.x), snap(o.y));
+        if (o.pop >= P.flashSec) o.sprite.setTint(o.tint);
+        if (o.pop >= P.riseSec + P.hangSec) o.magnet = true;
+        continue;
+      }
       if (o.magnet) {
         o.speed = o.heal ? MODS.rocket.magnet.speed : Math.min(PLAYER.orbMagnetSpeed + 400, o.speed + 2400 * dt);
         const step = Math.min(d, (o.speed + gearSpec(this.drive.gear).speed) * dt);
@@ -3493,6 +3511,13 @@ export class GameScene extends Phaser.Scene {
         }
       }
     }
+  }
+
+  /** 零件进圈那一下：整颗闪白，开始往上飘（PLAYER.orbPop） */
+  private popOrb(o: Orb): void {
+    o.pop = 0;
+    o.y0 = o.y;
+    o.sprite.setTintFill(0xffffff);
   }
 
   // ———————————————————————————— 升级 ————————————————————————————

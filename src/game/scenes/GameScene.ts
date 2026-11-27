@@ -3405,7 +3405,8 @@ export class GameScene extends Phaser.Scene {
       this.orbStreakT -= dt;
       if (this.orbStreakT <= 0) this.orbStreak = 0;
     }
-    const pr = this.stats.pickupRadius;
+    // 拾取范围 = 方向圈有多大（2026-11-27 Jacky），拾取升级再往上乘
+    const pr = this.ringTarget() * this.stats.pickupMul;
     for (const o of this.orbs) {
       if (!o.active) continue;
       const dx = this.kx - o.x;

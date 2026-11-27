@@ -238,7 +238,8 @@ export const PLAYER = {
   maxHp: 100,
   iframesSec: 0.6,
   radius: 22,
-  pickupRadius: 70,
+  // 拾取范围（原来固定 70）：2026-11-27 Jacky「人物的基础拾取范围应该和这个鼠标的那个光圈一样大」→ 等于方向圈的半径（这一档的普攻距离，
+  // 零档开火时是射程），见 GameScene.ringTarget；拾取升级是在这上面再乘（PlayerStats.pickupMul）
   orbMagnetSpeed: 560,
   /** 连击断开时间 s */
   /** 连击多久没杀到就断；null = 不会自己断，只有挨打才清零（2026-11-25 Jacky：「玩家受到伤害之后连击数清零」） */

@@ -5,7 +5,8 @@ export interface PlayerStats {
   damageMul: number;
   rangeMul: number;
   maxHp: number;
-  pickupRadius: number;
+  /** 拾取范围 = 方向圈半径 × pickupMul（2026-11-27 起；原来是固定的 pickupRadius） */
+  pickupMul: number;
   regenPerSec: number;
   maxGear: number;
   holdThresholdSec: number;
@@ -28,7 +29,7 @@ export function baseStats(): PlayerStats {
     damageMul: 1,
     rangeMul: 1,
     maxHp: PLAYER.maxHp,
-    pickupRadius: PLAYER.pickupRadius,
+    pickupMul: 1,
     regenPerSec: 0,
     maxGear: BASE_MAX_GEAR,
     holdThresholdSec: SHIFT.holdThresholdSec,

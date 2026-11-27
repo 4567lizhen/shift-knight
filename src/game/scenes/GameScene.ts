@@ -5198,6 +5198,9 @@ export class GameScene extends Phaser.Scene {
       if (this.hitEnemy(e, 1e9, Math.atan2(e.y - hy, e.x - hx), 0)) n++;
     }
     this.feel.massKill('blast', n);
+    // 这一帧震死的小怪不放击杀声：破土那一声已经是最响的（音频会话 2026-11-27 提醒）
+    this.frameKills.n = 0;
+    this.frameKills.big = false;
     this.feel.bigTrauma(FEEL.trauma.overheat);
     this.feel.burst(hx, hy, 40, [0x5a4a3a, 0x8a7a5a, COLORS.toxic]);
     this.atmosphere.blow(hx, hy, 700, 1, 1.5);

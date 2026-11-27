@@ -183,12 +183,17 @@ def ledger_total() -> int:
 BUDGET = None
 
 
+_LEFT: dict = {}
+
+
 def guard(expected: int) -> None:
-    """账户剩余额度不够这一次就停（查订阅接口，不扣积分）。"""
-    s = get("/v1/user/subscription")
-    left = int(s["character_limit"]) - int(s["character_count"])
+    """账户剩余额度不够这一次就停。订阅接口每个进程只查一次（查太勤会被限流 429），之后按账本里新花的扣。"""
+    if not _LEFT:
+        s = get("/v1/user/subscription")
+        _LEFT.update(left=int(s["character_limit"]) - int(s["character_count"]), ledger=ledger_total())
+    left = _LEFT["left"] - (ledger_total() - _LEFT["ledger"])
     if expected > left:
-        raise SystemExit(f"额度不够：账户还剩 {left}，这次预计 {expected}。告诉 Jacky 去充值")
+        raise SystemExit(f"额度不够：账户还剩约 {left}，这次预计 {expected}。告诉 Jacky 去充值")
 
 
 if __name__ == "__main__":

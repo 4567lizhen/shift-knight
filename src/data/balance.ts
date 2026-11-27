@@ -394,7 +394,8 @@ export const SERPENT = {
   lunge: { everySec: 6, finalEverySec: 3, aimSec: 0.8, aimSpeedMul: 0.25, dashSpeed: 560, dashSec: 0.7, damage: 22 },
   spit: { everySec: 7, aimSec: 0.5, count: 3, countP2: 5, spread: 140, flightSec: 1.0, radius: 60, damage: 12, puddleR: 52, puddleSec: 4, puddleDps: 10 },
   coil: { everySec: 12, sec: 4.5, r0: 300, r1: 150, angSpeed: 1.6, turnMul: 2.5 },
-  pustule: { everySec: 3, warnSec: 0.7, radius: 75, damage: 10 },
+  /** 鼓包预警 0.88 秒：鼓包音效 sfx_serpent_pustule 正好在第 0.88 秒爆开，预警一开始就放，声音和画面一起炸 */
+  pustule: { everySec: 3, warnSec: 0.88, radius: 75, damage: 10 },
 };
 
 export const CHARGER = { triggerRange: 380, aimSec: 0.6, chargeSpeed: 420, chargeSec: 0.9, recoverSec: 0.6 };

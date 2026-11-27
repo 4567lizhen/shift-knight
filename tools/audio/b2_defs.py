@@ -1217,6 +1217,158 @@ SFX = [
      "layers": [{"raw": "score_new_2", "head_db": -30, "gain_db": -5, "hp_hz": 1200}],
      "text": "A medieval herald's horn plays a short rising call that ends on a bright held note, while a few small bells ring upward on top, about one second, clean ending. Proud and rewarding, not epic. No vocals, no drums."},
 
+    # ---- 2026-11-27 第十一批：第一关 BOSS「污泥巨蛇」SLUDGE SERPENT（下水道里被辐射泡变异的巨蛇，身体是一节节长在腐肉上的
+    # 锈铁管环，缝里透出毒绿光；10 分钟到了从地底钻出来，一吼震死全场小怪；骑士一节节打爆身体，最后打蛇头）。
+    # 查到的成熟做法：怪物的声音靠「分层 + 降调」——单一动物降调还是那个动物，叠几层才藏得住来源；大的吼叫可以叠十几层；
+    # 动物叫声和机械声叠在一起是「机械生物」的常用做法；蛇的危险感常用蛇嘶声垫在别的叫声下面；同一个声音反复触发一定要有变体。
+    # 这条蛇的三样材质：锈铁管环（金属）、腐肉（湿、黏）、毒液（滋滋）。每个声音都从这三样里取。
+    {"file": "serpent_rumble_1", "id": "sfx_serpent_rumble", "group": "BOSS 污泥巨蛇", "what": "备选，没进游戏 · 地底轰隆（74% 在 1–4 kHz，不是轰隆，像碎玻璃）",
+     "seconds": 2.2, "batch": 11, "hold": True, "head_db": -30, "hp_hz": 35,
+     "text": "Something enormous moving deep under a stone sewer floor: a deep, growing underground rumble that builds for two seconds, the ground shaking, gravel and small stones rattling and trickling down, old pipes creaking. Menacing build-up, no explosion at the end. No voice, no music, no reverb tail."},
+    {"file": "serpent_rumble_2", "id": "sfx_serpent_rumble", "group": "BOSS 污泥巨蛇", "what": "进场前 · 地底轰隆越来越响，碎石和铁管哗哗响，2 秒",
+     # 这条是对的材质（49% 在 150 Hz 以下的轰、44% 在 150 Hz–1 kHz 的碎石和铁管），但它是一上来最响、2 秒里往下掉 27 dB。
+     # 进场前要的是越来越近：0.4 秒以后整体按 dB 一路抬到 +28 dB，再整体从 −12 dB 鼓到 0，变成从小到大一路涨上去，
+     # 最响的地方正好是 2 秒末、接蛇头破土。150 Hz–1 kHz 的碎石让小音箱上也听得见。
+     "seconds": 2.2, "batch": 11, "head_db": -30, "hp_hz": 35, "max_ms": 2000, "hold_ms": 1900, "fade_out_ms": 60,
+     "tail_lift": {"from_ms": 400, "db": 28, "ramp_ms": 1600}, "swell_db": -12,
+     "text": "An earthquake-like tremor rising under a flooded underground tunnel: a heavy low rumble swelling over two seconds, loose bricks and rubble shaking and falling, iron pipes rattling and groaning. Builds steadily, ends at its loudest, no explosion. No voice, no music, no reverb tail."},
+    {"file": "serpent_emerge_1", "id": "sfx_serpent_emerge", "group": "BOSS 污泥巨蛇", "what": "破土而出 · 地面炸开 + 石头铁管砸下来 + 带金属尖啸的嘶吼",
+     # 三层（成熟做法：大的吼叫靠叠，单一素材藏不住来源）：
+     # ① 主体 serpent_emerge_1：0–0.8 秒是很重的一下破土和碎石（39% 在 150 Hz 以下），0.8 秒处一声高频的尖啸；
+     # ② serpent_burst：地面炸开那一下的中频「咔」（83% 在 150 Hz–1 kHz），低 4 dB，和主体同时——补主体缺的那一下脆的裂；
+     # ③ serpent_roar_2：嘶吼（低、中、高三段都有，0.4–1 秒最响），0.3 秒后进来、低 3 dB：先炸开，紧跟着吼。
+     "seconds": 3.0, "batch": 11, "head_db": -30, "hp_hz": 35, "max_ms": 2800, "hold_ms": 2100, "fade_out_ms": 300,
+     "layers": [{"raw": "serpent_burst", "head_db": -30, "gain_db": -4},
+                {"raw": "serpent_roar_2", "head_db": -30, "gain_db": -3, "delay_ms": 300}],
+     "text": "A gigantic mutated serpent bursting up through a stone sewer floor: a violent crack and explosion of shattering stone and dirt, chunks of rock and broken iron pipes crashing down, immediately followed by a monstrous roaring hiss with a grinding, screeching metallic edge, like steam forced through rusted iron. Huge and terrifying. No voice, no music, no reverb tail."},
+    {"file": "serpent_emerge_2", "id": "sfx_serpent_emerge", "group": "BOSS 污泥巨蛇", "what": "备选，没进游戏 · 破土 + 吼（吼一直很满，但破土那一下不够重：150 Hz 以下只有 13%）",
+     "seconds": 3.0, "batch": 11, "hold": True, "head_db": -30, "hp_hz": 35,
+     "text": "A colossal armored snake monster erupting out of the ground: the floor bursts apart with a deep boom and flying debris, then the beast lets out a huge, guttural, rattling roar layered with a metallic screech and a blast of hissing steam. Massive, aggressive, cinematic. No voice, no music, no reverb tail."},
+    {"file": "serpent_roar_1", "id": "sfx_serpent_emerge", "group": "BOSS 污泥巨蛇", "what": "（没用上）巨蛇的吼：低沉的喉音（87% 在 150 Hz–1 kHz，偏闷）",
+     "seconds": 2.5, "batch": 11, "hold": True, "layer_only": True,
+     "text": "A huge monster serpent's roar: a deep, guttural, wet growl that rises into a rattling, hissing scream with a screeching metallic edge like grinding iron, lasting about two seconds. Terrifying, enormous. No voice, no music, no reverb tail."},
+    {"file": "serpent_roar_2", "id": "sfx_serpent_emerge", "group": "BOSS 污泥巨蛇", "what": "（只当垫层用）巨蛇的嘶吼，低中高都有",
+     "seconds": 2.5, "batch": 11, "layer_only": True,
+     "text": "A gigantic mutated snake rearing up and roaring: a long, powerful hissing roar mixed with a low reptile growl and steam blasting from cracked pipes, metallic and wet, about two seconds. No voice, no music, no reverb tail."},
+    {"file": "serpent_burst", "id": "sfx_serpent_emerge", "group": "BOSS 污泥巨蛇", "what": "（只当垫层用）石头地面炸开那一下的裂",
+     "seconds": 2.0, "batch": 11, "layer_only": True,
+     "text": "A thick stone floor violently bursting upward from below: a sharp crack, a deep boom, and a shower of rubble, broken bricks and iron pipe pieces crashing down, about one and a half seconds. No voice, no music, no reverb tail."},
+    {"file": "serpent_hiss_1", "id": "sfx_serpent_hiss", "group": "BOSS 污泥巨蛇", "what": "扑咬预警 · 带蒸汽的嘶（第二个变体）",
+     # 更亮（63% 在 4 kHz 以上）、更平，0.5 秒一直满。两个变体轮着，每次扑咬前不像复读。
+     "seconds": 0.8, "batch": 11, "gain_db": -1.9, "head_db": -30, "max_ms": 650, "hold_ms": 480, "hp_hz": 150,
+     "text": "A giant snake rearing back to strike: one sharp, menacing hiss, wet and rattling, with a hint of steam escaping from metal, about half a second, starting instantly. No voice, no music, no reverb tail."},
+    {"file": "serpent_hiss_2", "id": "sfx_serpent_hiss", "group": "BOSS 污泥巨蛇", "what": "备选，没进游戏 · 带铁皮抖的嘶（一冲就掉，后半段在 10 kHz，太细）",
+     "seconds": 0.8, "batch": 11, "hold": True, "head_db": -30, "max_ms": 650, "hold_ms": 450, "hp_hz": 150,
+     "text": "A huge armored serpent coiling to attack: a short, threatening hiss with a metallic rattle of loose iron plates, about half a second, starting instantly. No voice, no music, no reverb tail."},
+    {"file": "serpent_hiss_3", "id": "sfx_serpent_hiss", "group": "BOSS 污泥巨蛇", "what": "扑咬预警 · 喉咙里的嘶，往上扬",
+     # 38% 在 1–4 kHz、19% 在 150 Hz–1 kHz：有喉音的分量，0.25 秒最响、往上扬，约 0.37 秒掉 20 dB。
+     "seconds": 0.8, "batch": 11, "head_db": -30, "max_ms": 650, "hold_ms": 480, "hp_hz": 150,
+     "text": "A monstrous snake drawing back its head: a deep, throaty hiss that rises sharply, sinister and wet, about half a second, starting instantly. No voice, no music, no reverb tail."},
+    {"file": "serpent_lunge_1", "id": "sfx_serpent_lunge", "group": "BOSS 污泥巨蛇", "what": "猛冲 · 带一点呜鸣的破风 + 铁管刮擦（第二个变体）",
+     # 88% 在 150 Hz–1 kHz、带 380 Hz 的呜鸣，像一大截东西擦过去。同样叠刮擦。
+     "seconds": 0.8, "batch": 11, "gain_db": -3.0, "head_db": -30, "max_ms": 650, "hold_ms": 420, "hp_hz": 60,
+     "layers": [{"raw": "serpent_lunge_3", "head_db": -30, "skip_ms": 150, "gain_db": -6, "hp_hz": 2000}],
+     "text": "A huge armored serpent lunging forward at high speed: a heavy, fast rushing whoosh with the grinding scrape of iron plates against each other, under a second, starting instantly. No voice, no music, no reverb tail."},
+    {"file": "serpent_lunge_2", "id": "sfx_serpent_lunge", "group": "BOSS 污泥巨蛇", "what": "猛冲 · 呼地冲出去 + 铁管刮擦的尖声",
+     # 主体很重的一下破风（34% 在 150 Hz 以下，150–250 ms 最响），约 0.36 秒掉 20 dB。
+     # 上面叠 serpent_lunge_3 的金属刮擦（只留 2 kHz 以上，低 6 dB，跳过它开头 150 ms 的小声，让它最尖的那一下和破风最响处对齐）。
+     # 第一版是让刮擦那层提前 150 ms，结果整条往后挪了 150 ms，一半响度要等 0.29 秒才到——冲出去的声音不能晚。
+     "seconds": 0.8, "batch": 11, "head_db": -30, "max_ms": 650, "hold_ms": 420, "hp_hz": 60,
+     "layers": [{"raw": "serpent_lunge_3", "head_db": -30, "skip_ms": 150, "gain_db": -6, "hp_hz": 2000}],
+     "text": "A giant snake striking: a sudden powerful swoosh of a massive body cutting the air, with a screeching metal scrape and clatter of rusted pipe segments, under a second, starting instantly. No voice, no music, no reverb tail."},
+    {"file": "serpent_lunge_3", "id": "sfx_serpent_lunge", "group": "BOSS 污泥巨蛇", "what": "（只当垫层用）铁链一样甩出去的金属刮擦",
+     "seconds": 0.8, "batch": 11, "layer_only": True,
+     "text": "A heavy iron chain-like creature whipping forward: a deep, fast whoosh and a long grinding metallic rasp, under a second, starting instantly. No voice, no music, no reverb tail."},
+    {"file": "serpent_spit_1", "id": "sfx_serpent_spit", "group": "BOSS 污泥巨蛇", "what": "吐酸 · 湿黏的一口「噗」",
+     # 四个频段差不多一样多，一上来就到顶，约 0.16 秒掉 20 dB。
+     "seconds": 0.5, "batch": 11, "gain_db": -3.4, "head_db": -30, "max_ms": 400, "hold_ms": 220, "hp_hz": 90,
+     "text": "A giant creature spitting a big gob of thick acid: one wet, slimy, forceful spit, a gooey splutter, short, starting instantly. No voice, no music, no reverb tail."},
+    {"file": "serpent_spit_2", "id": "sfx_serpent_spit", "group": "BOSS 污泥巨蛇", "what": "吐酸 · 咕噜一下吐出来（第二个变体）",
+     # 前 25 ms 是小声，head_db −12 卡掉；50 ms 处还有一下，是「咕噜—噗」。
+     "seconds": 0.5, "batch": 11, "head_db": -12, "max_ms": 400, "hold_ms": 220, "hp_hz": 90,
+     "text": "A monster hocking up and spitting a ball of slime: a short, gurgly, wet ptoo with a sticky splatter at the end, starting instantly. No voice, no music, no reverb tail."},
+    {"file": "serpent_spit_3", "id": "sfx_serpent_spit", "group": "BOSS 污泥巨蛇", "what": "备选，没进游戏 · 吐毒液（41% 在 4 kHz 以上，太亮，不像黏的）",
+     "seconds": 0.5, "batch": 11, "hold": True, "head_db": -30, "max_ms": 400, "hold_ms": 220, "hp_hz": 90,
+     "text": "A large snake spitting venom: a quick, thick, wet splurt forced out under pressure, short and juicy, starting instantly. No voice, no music, no reverb tail."},
+    {"file": "serpent_splat_1", "id": "sfx_serpent_splat", "group": "BOSS 污泥巨蛇", "what": "酸团落地 · 啪地溅开 + 滋滋",
+     # 主体一声湿的「啪」（51% 在 150 Hz–1 kHz），后面有一点滋滋但比「啪」低 24 dB 以上：80 ms 后抬 6 dB，
+     # 再叠 serpent_splat_3 的噼啪滋滋（只留 2.5 kHz 以上，低 8 dB）。
+     "seconds": 1.0, "batch": 11, "head_db": -30, "max_ms": 800, "hold_ms": 450, "hp_hz": 90,
+     "tail_lift": {"from_ms": 80, "db": 6, "ramp_ms": 60},
+     "layers": [{"raw": "serpent_splat_3", "head_db": -30, "gain_db": -8, "hp_hz": 2500, "delay_ms": 40}],
+     "text": "A glob of thick green acid splattering on a stone floor: a wet splash and splatter, then a short angry sizzle and fizz as it eats into the stone, under a second, starting instantly. No voice, no music, no reverb tail."},
+    {"file": "serpent_splat_2", "id": "sfx_serpent_splat", "group": "BOSS 污泥巨蛇", "what": "酸团落地 · 重的一团砸开 + 滋滋（第二个变体）",
+     # 更重（49% 在 150 Hz 以下），自己没有滋滋，同样叠 serpent_splat_3 的滋滋。
+     "seconds": 1.0, "batch": 11, "gain_db": -2.1, "head_db": -30, "max_ms": 800, "hold_ms": 450, "hp_hz": 90,
+     "layers": [{"raw": "serpent_splat_3", "head_db": -30, "gain_db": -8, "hp_hz": 2500, "delay_ms": 40}],
+     "text": "A ball of toxic sludge hitting the ground: a heavy, gooey splat that bursts outward, followed by bubbling and hissing corrosion, under a second, starting instantly. No voice, no music, no reverb tail."},
+    {"file": "serpent_splat_3", "id": "sfx_serpent_splat", "group": "BOSS 污泥巨蛇", "what": "（只当垫层用）酸液溅在铁和石头上的噼啪滋滋",
+     "seconds": 1.0, "batch": 11, "layer_only": True,
+     "text": "Corrosive acid splashing onto metal and stone: a sharp wet slap and spray, then crackling, fizzing sizzle fading quickly, under a second, starting instantly. No voice, no music, no reverb tail."},
+    {"file": "serpent_seg_1", "id": "sfx_serpent_seg_break", "group": "BOSS 污泥巨蛇", "what": "打爆一节 · 铁环「铮」地崩开 + 湿的爆（第三个变体）",
+     # 主体是铁环崩开的亮音（70% 在 1–4 kHz，3.7 kHz 的余响），没有肉：叠一声湿的爆（低 2 dB）和小怪倒地那条的闷响当身子（低 4 dB）。
+     "seconds": 0.8, "batch": 11, "gain_db": -1.9, "head_db": -30, "max_ms": 550, "hold_ms": 300, "hp_hz": 70,
+     "layers": [{"raw": "serpent_wetpop_2", "head_db": -30, "gain_db": -2, "hp_hz": 200},
+                {"raw": "fall_small_6", "head_db": -30, "gain_db": -4}],
+     "text": "A rusted iron pipe ring bursting apart on a living monster's body: a sharp metallic crack and clang of breaking iron combined with a wet, meaty, squelching pop. Short and satisfying, starting instantly. No voice, no music, no reverb tail."},
+    {"file": "serpent_seg_2", "id": "sfx_serpent_seg_break", "group": "BOSS 污泥巨蛇", "what": "打爆一节 · 肉团爆开 + 铁环崩开的余响",
+     # 主体偏肉（53% 在 150 Hz–1 kHz），叠 serpent_pipecrack_2 的铁环崩开（只留 800 Hz 以上，低 5 dB）。
+     "seconds": 0.8, "batch": 11, "gain_db": -3.2, "head_db": -30, "max_ms": 550, "hold_ms": 300, "hp_hz": 70,
+     "layers": [{"raw": "serpent_pipecrack_2", "head_db": -30, "gain_db": -5, "hp_hz": 800}],
+     "text": "A segment of a giant armored worm exploding: iron plates snapping and clattering apart and a juicy, gooey burst of flesh and slime. Short, punchy and satisfying, starting instantly. No voice, no music, no reverb tail."},
+    {"file": "serpent_seg_3", "id": "sfx_serpent_seg_break", "group": "BOSS 污泥巨蛇", "what": "打爆一节 · 很重的一下 + 铁管咔地断 + 湿的啵（第二个变体）",
+     # 主体很重（32% 在 150 Hz 以下）但只有 0.11 秒，叠一声铁管断（低 3 dB）和一声湿的啵（低 6 dB）。
+     "seconds": 0.8, "batch": 11, "head_db": -30, "max_ms": 550, "hold_ms": 300, "hp_hz": 70,
+     "layers": [{"raw": "serpent_pipecrack_1", "head_db": -30, "gain_db": -3},
+                {"raw": "serpent_wetpop_1", "head_db": -30, "gain_db": -6}],
+     "text": "A thick metal band around a fleshy creature cracking open: a hard metallic snap and ring, then a wet splat and a short hiss of escaping gas. Short and satisfying, starting instantly. No voice, no music, no reverb tail."},
+    {"file": "serpent_wetpop_1", "id": "sfx_serpent_seg_break", "group": "BOSS 污泥巨蛇", "what": "（只当垫层用）湿的爆开 1",
+     "seconds": 0.5, "batch": 11, "layer_only": True,
+     "text": "A big wet, juicy, fleshy pop and squelch, like a swollen sack of slime bursting, short, starting instantly. No voice, no music, no reverb tail."},
+    {"file": "serpent_wetpop_2", "id": "sfx_serpent_seg_break", "group": "BOSS 污泥巨蛇", "what": "（只当垫层用）湿的爆开 2",
+     "seconds": 0.5, "batch": 11, "layer_only": True,
+     "text": "A thick, gooey splurt and squish of something soft and wet bursting, short and meaty, starting instantly. No voice, no music, no reverb tail."},
+    {"file": "serpent_pipecrack_1", "id": "sfx_serpent_seg_break", "group": "BOSS 污泥巨蛇", "what": "（只当垫层用）锈铁管崩开 1",
+     "seconds": 0.5, "batch": 11, "layer_only": True,
+     "text": "A thick rusted iron pipe cracking and bursting apart under a heavy blow: a sharp metallic crack and a short ringing clang, starting instantly. No voice, no music, no reverb tail."},
+    {"file": "serpent_pipecrack_2", "id": "sfx_serpent_seg_break", "group": "BOSS 污泥巨蛇", "what": "（只当垫层用）锈铁管崩开 2",
+     "seconds": 0.5, "batch": 11, "layer_only": True,
+     "text": "A heavy cast-iron ring snapping in two: a hard, crunchy metal break with a brief clatter of pieces, starting instantly. No voice, no music, no reverb tail."},
+    {"file": "serpent_clang_1", "id": "sfx_serpent_clang", "group": "BOSS 污泥巨蛇", "what": "刀枪不入 · 硬的一声「当」+ 弹开（第二个变体）",
+     # 很硬很亮（72% 在 4 kHz 以上），下面垫第 2 条（低 6 dB），两个变体是同一块铁。
+     "seconds": 0.5, "batch": 11, "head_db": -30, "max_ms": 400, "hold_ms": 200, "hp_hz": 120,
+     "layers": [{"raw": "serpent_clang_2", "head_db": -30, "gain_db": -6}],
+     "text": "A sword striking a thick armored iron helmet with no effect: one hard, ringing metallic clang and a short glancing ricochet, starting instantly. One hit only. No voice, no music, no reverb tail."},
+    {"file": "serpent_clang_2", "id": "sfx_serpent_clang", "group": "BOSS 污泥巨蛇", "what": "刀枪不入 · 先闷后响的「当」",
+     # 78% 在 1–4 kHz，先是闷的一下、再带一点铁的余响，约 0.2 秒掉 20 dB：是「砍上去被弹开」，不是「砍中了」。
+     "seconds": 0.5, "batch": 11, "gain_db": -0.9, "head_db": -30, "max_ms": 400, "hold_ms": 200, "hp_hz": 120,
+     "text": "A blade bouncing off a massive iron plate: a solid, dull-then-ringing metal clank, deflected and useless, starting instantly. One hit only. No voice, no music, no reverb tail."},
+    {"file": "serpent_clang_3", "id": "sfx_serpent_clang", "group": "BOSS 污泥巨蛇", "what": "备选，没进游戏 · 铁钟一样的「叮」（4.4 kHz 的纯音，清晰度 0.89，反复砍会很刺耳）",
+     "seconds": 0.5, "batch": 11, "hold": True, "head_db": -30, "max_ms": 420, "hold_ms": 200, "hp_hz": 120,
+     "text": "A hammer hitting a huge iron bell-shaped helmet: one heavy, hard metallic tang with a short ring, starting instantly. One hit only. No voice, no music, no reverb tail."},
+    {"file": "serpent_pustule_1", "id": "sfx_serpent_pustule", "group": "BOSS 污泥巨蛇", "what": "鼓包 · 咕噜咕噜鼓起来，第 0.88 秒啪地爆开",
+     # 主体 0.1–0.9 秒一直在咕噜、越来越满，0.9 秒左右最响，1.1 秒就收了（83% 在 150 Hz–1 kHz）。
+     # 但爆开那一下不够脆（2 kHz 以上比它低 22 dB），在 0.88 秒处叠一声湿的啵（低 2 dB）。
+     "seconds": 1.5, "batch": 11, "head_db": -30, "hp_hz": 60, "max_ms": 1300, "hold_ms": 1150, "fade_out_ms": 80,
+     "layers": [{"raw": "serpent_wetpop_1", "head_db": -30, "gain_db": -2, "delay_ms": 880}],
+     "text": "A swollen glowing boil on a monster's body bubbling and swelling with a thick gurgling, growing tighter, then bursting with a loud wet pop and a spray of slime, about one and a half seconds. No voice, no music, no reverb tail."},
+    {"file": "serpent_pustule_2", "id": "sfx_serpent_pustule", "group": "BOSS 污泥巨蛇", "what": "备选，没进游戏 · 鼓包（一上来最响，没有「鼓起来」）",
+     "seconds": 1.5, "batch": 11, "hold": True, "head_db": -30, "hp_hz": 60,
+     "text": "A pulsing blister of toxic sludge inflating with bubbling, squelching sounds, then popping violently with a gooey splatter and fizz, about one and a half seconds. No voice, no music, no reverb tail."},
+    {"file": "serpent_pustule_3", "id": "sfx_serpent_pustule", "group": "BOSS 污泥巨蛇", "what": "备选，没进游戏 · 鼓包（一上来最响，0.5 秒以后才往下）",
+     "seconds": 1.5, "batch": 11, "hold": True, "head_db": -30, "hp_hz": 60,
+     "text": "Thick sludge bubbling and swelling inside a fleshy sack that stretches and creaks, then bursts with a sharp wet crack and a splash, about one and a half seconds. No voice, no music, no reverb tail."},
+    {"file": "serpent_death_1", "id": "sfx_serpent_death", "group": "BOSS 污泥巨蛇", "what": "死了 · 长的哀嚎，0.8 秒起身体砸下来、铁管哗啦、漏气",
+     # 主体是 3.5 秒长的哀嚎（71% 在 150 Hz–1 kHz，有音高、慢慢弱下去），但 300 Hz 以下比它低 27 dB，没有「塌下来」的分量。
+     # 0.8 秒后叠第 2 条（低 2 dB）：它前 1.6 秒是重的砸地（300 Hz 以下 −3 到 −11 dB），后面是铁管哗啦和漏气，
+     # 自己也带一声吼，两声叠起来更大。哀嚎先起，叫到一半身体砸下来。
+     "seconds": 5.0, "batch": 11, "head_db": -40, "hp_hz": 35, "max_ms": 5400, "hold_ms": 4500, "fade_out_ms": 400,
+     "layers": [{"raw": "serpent_death_2", "head_db": -40, "gain_db": -2, "delay_ms": 800}],
+     "text": "A colossal mutated serpent dying: a long, agonized, wailing screech with a grinding metallic edge that slowly weakens into a wet, choking gurgle, while its huge iron-plated body collapses and crashes onto stone, rusted pipes clattering and steam hissing out. Tragic and enormous, about five seconds. No voice, no music, no reverb tail."},
+    {"file": "serpent_death_2", "id": "sfx_serpent_death", "group": "BOSS 污泥巨蛇", "what": "（只当垫层用）哀嚎 + 几下砸地 + 漏气",
+     "seconds": 5.0, "batch": 11, "layer_only": True,
+     "text": "A giant snake monster's death: a huge, mournful roaring wail that cracks and fades, a heavy body slamming down in several crashes of metal and stone, and a long final hiss of escaping gas. About five seconds. No voice, no music, no reverb tail."},
+
     # ---- BOSS
     {"file": "boss_intro", "id": "sfx_boss_intro", "group": "BOSS", "what": "登场", "seconds": 3.5,
      "text": "A giant war machine powering up and stepping into an arena: a massive boiler igniting, a deep metallic groan, a heavy footstep slam and a menacing blast from a steam horn. Epic, ominous, cinematic game boss entrance sound, no voice."},
@@ -1290,6 +1442,18 @@ SFX_VOLUME = {
     "sfx_ui_locked": 0.5,      # −28.2：和点小方块差不多，不比它响（「这里锁着」，不是报错）
     "sfx_comic_page": 0.5,     # −27.3：两个变体拉平到同一声级
     "sfx_score_new": 0.6,      # −19.5；按响度 −19.1 LUFS，和过关、教学完成一样响
+    # 第十一批（BOSS 污泥巨蛇，2026-11-27）：同样按 b5_levels.py 的声级找起点，括号里是「声级 × 音量」，全是假设。
+    # 对照：机械狂人登场 −16.4、召唤 −15.3、倒下 −18.5，过热爆炸 −18.0，大怪击杀 −18.7，受击 −21.7，炮弹落地 −20.8，野猪冲锋 −24.7。
+    "sfx_serpent_rumble": 1.0,     # −20.5（按响度 −19 LUFS）：一路涨上去，最响处在 1.8 秒
+    "sfx_serpent_emerge": 1.0,     # −17.2（−16.2 LUFS）：这一批最响的一声；同一刻全场小怪被震死，击杀声会一起响
+    "sfx_serpent_hiss": 0.5,       # −21.0：预警，要听得见但不吓人
+    "sfx_serpent_lunge": 0.9,      # −20.9
+    "sfx_serpent_spit": 0.7,       # −23.0
+    "sfx_serpent_splat": 0.8,      # −23.1
+    "sfx_serpent_seg_break": 1.0,  # −21.3：打掉一节的奖励感，比受击略轻（会响 14 次）
+    "sfx_serpent_clang": 0.5,      # −22.5：比受击轻，砍了没用，不能比砍中还响
+    "sfx_serpent_pustule": 0.7,    # −22.0
+    "sfx_serpent_death": 0.6,      # −17.8（−20.5 LUFS）：和机械狂人倒下差不多
     "sfx_gear_clank": 0.6,  # 贴脸时峰值和横扫挥砍相当、整体响度低约 6 dB，比 1 档引擎声高约 1 dB；代码还会按距离乘 0.2–1
     "sfx_acid_sizzle": 0.5,  # 按响度算：成品 −18.2 LUFS，冷却声 −11.5 LUFS；0.5 时在游戏里比冷却声（0.4）低约 5 dB
     "sfx_ui_move": 0.4, "sfx_ui_confirm": 0.5,

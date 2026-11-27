@@ -50,6 +50,29 @@
       "note": "A 方向（交响摇滚 + 铜管），第一版，Jacky 还没听。结构和 music_main 完全一样：32 小节、同 BPM、三条分轨。"
     },
     {
+      "id": "music_boss_serpent",
+      "type": "music",
+      "files": [
+        "audio/music/boss_serpent.ogg",
+        "audio/music/boss_serpent.m4a"
+      ],
+      "bpm": 140,
+      "firstBeatMs": 4,
+      "loopStartMs": 0,
+      "loopEndMs": 54857,
+      "bars": 32,
+      "beatsPerBar": 4,
+      "loopSamples": 2419200,
+      "sampleRate": 44100,
+      "stems": {
+        "drums": "audio/music/boss_serpent_drums",
+        "other": "audio/music/boss_serpent_other"
+      },
+      "volume": 0.7,
+      "status": "sample",
+      "note": "2026-11-27 新增（第十一批）：第一关 BOSS 污泥巨蛇的战斗曲。现在登记的是 A「管道工业」：C 小调（带降 II 级），铁管 / 铁砧 / 大鼓的工业打击，嘶嘶的蛇形合成器旋律，低音铜管重音，水滴回声。另一版在试听页里，Jacky 还没挑。结构和 music_boss 一样：140 BPM（半拍感，军鼓在第 3 拍）、32 小节 = 54.857 秒。分轨只有鼓和其余：六轨分离把贝斯全分进了鼓里（贝斯那一轨比整曲低 40 dB 以上，等于没声音），所以清单里不列贝斯，1 档 = 只有鼓（再加低通），过热锁档 = 只有鼓。Jacky 还没听。"
+    },
+    {
       "id": "music_village",
       "type": "music",
       "files": [
@@ -868,6 +891,113 @@
       "volume": 0.6,
       "status": "sample",
       "note": "2026-11-27 新增（第十批）：刷新最高分，1.3 秒：号角 A → D 上扬到长音，上面一层铜管和钟琴的亮音，D 大调（和通关尾声同调）。对过调，最好加进 SFX_EXACT 不加随机音高。Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_serpent_rumble",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/serpent_rumble_2"
+      ],
+      "volume": 1.0,
+      "status": "sample",
+      "note": "2026-11-27 新增（第十一批，BOSS 污泥巨蛇）：进场前地面震动，2.0 秒，从小到大一路涨上去，最响在第 1.78 秒，接破土。Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_serpent_emerge",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/serpent_emerge_1"
+      ],
+      "volume": 1.0,
+      "status": "sample",
+      "note": "2026-11-27 新增（第十一批，BOSS 污泥巨蛇）：蛇头破土而出 + 吼，2.5 秒：0 秒地面炸开、石头铁管砸下来，0.3 秒起带金属尖啸的嘶吼。这一批最响的一声。Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_serpent_hiss",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/serpent_hiss_1",
+        "audio/sfx/serpent_hiss_3"
+      ],
+      "volume": 0.5,
+      "status": "sample",
+      "note": "2026-11-27 新增（第十一批，BOSS 污泥巨蛇）：扑咬预警，0.65 秒，两个变体（喉音的嘶、带蒸汽的嘶），已拉平响度。Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_serpent_lunge",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/serpent_lunge_1",
+        "audio/sfx/serpent_lunge_2"
+      ],
+      "volume": 0.9,
+      "status": "sample",
+      "note": "2026-11-27 新增（第十一批，BOSS 污泥巨蛇）：猛冲，0.65 秒，两个变体：破风 + 铁管刮擦，最响在 0.15–0.35 秒。已拉平响度。Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_serpent_spit",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/serpent_spit_1",
+        "audio/sfx/serpent_spit_2"
+      ],
+      "volume": 0.7,
+      "status": "sample",
+      "note": "2026-11-27 新增（第十一批，BOSS 污泥巨蛇）：吐酸，0.39–0.40 秒，两个变体，湿黏的「噗」。已拉平响度。Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_serpent_splat",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/serpent_splat_1",
+        "audio/sfx/serpent_splat_2"
+      ],
+      "volume": 0.8,
+      "status": "sample",
+      "note": "2026-11-27 新增（第十一批，BOSS 污泥巨蛇）：酸团落地，0.8 秒，两个变体：啪地溅开 + 滋滋。已拉平响度。Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_serpent_seg_break",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/serpent_seg_1",
+        "audio/sfx/serpent_seg_2",
+        "audio/sfx/serpent_seg_3"
+      ],
+      "volume": 1.0,
+      "status": "sample",
+      "note": "2026-11-27 新增（第十一批，BOSS 污泥巨蛇）：打爆一节身体，0.47–0.55 秒，三个变体（肉多、重、铁环亮），都是金属崩 + 湿的爆。已拉平响度。Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_serpent_clang",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/serpent_clang_1",
+        "audio/sfx/serpent_clang_2"
+      ],
+      "volume": 0.5,
+      "status": "sample",
+      "note": "2026-11-27 新增（第十一批，BOSS 污泥巨蛇）：打蛇头没伤害，0.4 秒，两个变体：被弹开的「当」，比受击声轻。Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_serpent_pustule",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/serpent_pustule_1"
+      ],
+      "volume": 0.7,
+      "status": "sample",
+      "note": "2026-11-27 新增（第十一批，BOSS 污泥巨蛇）：身上鼓包，1.3 秒：咕噜咕噜鼓起来，第 0.88 秒啪地爆开。代码要让「爆开」和画面对上，就在爆开前 0.88 秒放。Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_serpent_death",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/serpent_death_1"
+      ],
+      "volume": 0.6,
+      "status": "sample",
+      "note": "2026-11-27 新增（第十一批，BOSS 污泥巨蛇）：蛇头被打死，5.0 秒：长的哀嚎，0.8 秒起身体砸下来、铁管哗啦、漏气。Jacky 还没听。音量是假设。"
     },
     {
       "id": "sfx_boss_intro",

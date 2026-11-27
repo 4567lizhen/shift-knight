@@ -44,6 +44,7 @@ def main() -> None:
     boss_full = load("boss_full.json")
     menu = load("loop_menu.json")
     village = load("loop_village.json")
+    serpents = [x for x in (load("loop_boss_serpent.json"), load("loop_boss_serpent_b.json")) if x]
     stingers = load("stingers.json") or []
     main_loop = load("loop.json", REVIEW / "data")
 
@@ -70,6 +71,11 @@ def main() -> None:
         embed["stems"]["boss"] = {k: small_ogg(w / f"boss_{k}_loop.wav", f"boss_{k}") for k in ("drums", "bass", "other")}
         tracks["boss"] = {"title": "BOSS（A 交响摇滚）", "bpm": boss["bpm"], "bars": boss["bars"],
                           "firstBeatMs": boss["beat"]["first_beat_ms"]}
+    for sp in serpents:
+        pre = next(k for k in sp["files"] if not k.endswith(("_drums", "_bass", "_other")))  # boss_serpent / boss_serpent_b
+        w = P.WORK / "b2" / "music"
+        embed["stems"][pre] = {k: small_ogg(w / f"{pre}_{k}_loop.wav", f"{pre}_{k}") for k in ("drums", "bass", "other")}
+        tracks[pre] = {"title": "巨蛇 " + sp["title"], "bpm": sp["bpm"], "bars": sp["bars"], "firstBeatMs": sp["beat"]["first_beat_ms"]}
     if menu:
         embed["loops"]["menu"] = small_ogg(P.WORK / "b2" / "music" / "menu_loop.wav", "menu", q=4)
     if village:
@@ -80,7 +86,8 @@ def main() -> None:
     DATA.mkdir(parents=True, exist_ok=True)
     (DATA / "embed.js").write_text("window.SK_EMBED = " + json.dumps(embed) + ";\n", encoding="utf-8")
 
-    page = {"vo": vo, "sfx": sfx, "boss": boss, "boss_full": boss_full, "menu": menu, "village": village, "stingers": stingers,
+    page = {"vo": vo, "sfx": sfx, "boss": boss, "boss_full": boss_full, "menu": menu, "village": village, "serpents": serpents,
+            "stingers": stingers,
             "tracks": tracks, "cost": cost, "sfx_volume": D.SFX_VOLUME,
             "voice": D.VOICE["name"], "vo_model": D.VO_MODEL}
     html = TEMPLATE.replace("/*__DATA__*/", "window.SK = " + json.dumps(page, ensure_ascii=False) + ";")
@@ -190,6 +197,11 @@ TEMPLATE = r"""<!doctype html>
       <h3>主菜单循环 <span class="tag new">新</span></h3>
       <div class="row"><button class="play" id="menuLoop">▶</button><span class="small">无缝循环播放</span></div>
       <table id="menuFacts"></table>
+    </div>
+    <div class="card">
+      <h3>第一关 BOSS 污泥巨蛇：两版战斗曲，挑一版 <span class="tag new">新</span></h3>
+      <div class="small">上面「档位试听台」的曲子里多了这两版，可以切档位、过热听。这里是接缝试听和量出来的数。</div>
+      <div id="serpentCards"></div>
     </div>
     <div class="card">
       <h3>村庄音乐（新手教学关）<span class="tag new">新</span></h3>
@@ -436,6 +448,23 @@ TEMPLATE = r"""<!doctype html>
       <tr><th>接缝</th><td class="num">起音强度 ${f1(s.onset_at_seam)}（曲内小节线 ${f1(s.onset_at_inner_barlines.min)}–${f1(s.onset_at_inner_barlines.max)}）· 接缝前电平 ${f1(s.level_30ms_before_seam_db)} dB（其他 ${f1(s.level_30ms_before_inner_barlines_db.min)} 到 ${f1(s.level_30ms_before_inner_barlines_db.max)}）</td></tr>
       <tr><th>响度 / 积分</th><td class="num">${f1(M.files.menu.loudness.lufs)} LUFS · ${M.credits.music} 积分</td></tr>`;
   }
+  for (const S of SK.serpents || []) {
+    const pre = Object.keys(S.files).find(k => !/_(drums|bass|other)$/.test(k));
+    const box = el('div', {class: 'item'});
+    const st = S.six_stems || {}, s = S.seam;
+    box.innerHTML = `<div class="what"><div><b>${S.title}</b> <code>${pre === 'boss_serpent' ? 'A 版' : 'B 版'}</code></div>
+      <div class="small">接缝试听：最后 4 小节接回开头 4 小节，接缝在 ${f1(S.seam_preview.seam_at_s, 2)} 秒处</div>
+      <audio controls preload="none"></audio>
+      <table>
+        <tr><th>节拍</th><td class="num">${f1(S.beat.bpm, 2)} BPM · 第一拍 ${f1(S.beat.first_beat_ms)} ms · 相位最大偏 ${f1(S.beat.max_phase_dev_ms)} ms · ${S.beat.stable ? '稳' : '检测不稳（见记录）'}</td></tr>
+        <tr><th>循环</th><td class="num">${S.bars} 小节 = ${f1(S.loop_ms, 3)} ms</td></tr>
+        <tr><th>接缝</th><td class="num">起音强度 ${f1(s.onset_at_seam)}（曲内小节线 ${f1(s.onset_at_inner_barlines.min)}–${f1(s.onset_at_inner_barlines.max)}）· 接缝前电平 ${f1(s.level_30ms_before_seam_db)} dB（其他 ${f1(s.level_30ms_before_inner_barlines_db.min)} 到 ${f1(s.level_30ms_before_inner_barlines_db.max)}）</td></tr>
+        <tr><th>分轨</th><td class="num">鼓 ${f1(st.drums)} · 贝斯 ${f1(st.bass)} · 吉他 ${f1(st.guitar)} · 其他 ${f1(st.other)} dB（相对整曲）；六轨相加和原曲差 ${f1(S.six_stems_residual_db)} dB</td></tr>
+        <tr><th>响度 / 积分</th><td class="num">${f1(S.files[pre].loudness.lufs)} LUFS · 生成 ${S.credits.music} · 分轨 ${S.credits.stems}</td></tr>
+      </table></div>`;
+    setSrc($('audio', box), `b2/music/${pre}_loop_seam_preview`);
+    $('#serpentCards').append(box);
+  }
   const V = SK.village;
   if (V) {
     $('#villageLoop').onclick = () => loopToggle($('#villageLoop'), 'loops/village', EMB.loops.village, MUSIC_GAIN * MASTER * 1.6);
@@ -582,6 +611,18 @@ TEMPLATE = r"""<!doctype html>
         [0, 300, 500].forEach((d, i) => shot('sfx_tut_flag', t0 + i * 0.9, d, 1, true)); shot('sfx_tut_step', t0 + 3 * 0.9, 0, 1, true); });
       seq('最后一步 → 教学完成', ['sfx_tut_step', 'sfx_tut_done'], t0 => {
         shot('sfx_tut_step', t0, 0, 1, true); shot('sfx_tut_done', t0 + 0.8, 0, 1, true); }); }
+    if (items.some(s => s.id === 'sfx_serpent_rumble')) {
+      seq('登场：地面震动 2 秒 → 破土而出 + 吼（同时全场小怪被震死）', ['sfx_serpent_rumble', 'sfx_serpent_emerge', 'sfx_kill_big', 'sfx_kill_small'], t0 => {
+        shot('sfx_serpent_rumble', t0); shot('sfx_serpent_emerge', t0 + 2.0);
+        shot('sfx_kill_big', t0 + 2.1, 0, 1.15); shot('sfx_kill_small', t0 + 2.1, -1200, 0.8); });
+      seq('扑咬：嘶（往后缩）→ 0.7 秒后猛冲', ['sfx_serpent_hiss', 'sfx_serpent_lunge'], t0 => {
+        shot('sfx_serpent_hiss', t0); shot('sfx_serpent_lunge', t0 + 0.7); });
+      seq('吐酸 → 0.6 秒后落地炸开（三口）', ['sfx_serpent_spit', 'sfx_serpent_splat'], t0 => {
+        for (let i = 0; i < 3; i++) { shot('sfx_serpent_spit', t0 + i * 0.5); shot('sfx_serpent_splat', t0 + i * 0.5 + 0.6); } });
+      seq('连着打爆 5 节身体', ['sfx_serpent_seg_break'], t0 => { for (let i = 0; i < 5; i++) shot('sfx_serpent_seg_break', t0 + i * 0.55); });
+      seq('砍蛇头没用（4 下）→ 鼓包鼓起来爆开', ['sfx_serpent_clang', 'sfx_serpent_pustule'], t0 => {
+        for (let i = 0; i < 4; i++) shot('sfx_serpent_clang', t0 + i * 0.4); shot('sfx_serpent_pustule', t0 + 1.8); });
+      seq('打死', ['sfx_serpent_death'], t0 => shot('sfx_serpent_death', t0)); }
     if (items.some(s => s.id === 'sfx_zero_cool'))
       seq('切进零档：挂零档 + 降档 + 冷却 + 蓄力一起（和游戏里一样）', ['sfx_gear_zero', 'sfx_downshift', 'sfx_zero_cool', 'sfx_zero_charge'], t0 => {
         shot('sfx_gear_zero', t0); shot('sfx_downshift', t0); shot('sfx_zero_cool', t0); shot('sfx_zero_charge', t0, 0, 0.8, true); });
@@ -625,6 +666,7 @@ TEMPLATE = r"""<!doctype html>
     <li>音效和音乐的音量平衡没在游戏里听过。</li>
     <li>循环音（引擎、冷却）游戏代码还没接；过热警报代码现在是一次性播放，所以我做成了一次性的。</li>
     <li>档位表的嘎哒声要一直当背景响：连着听 15 秒烦不烦、叠在音乐上（先点上面的主战斗曲再点嘎哒的按钮）抢不抢戏，要你听。点火声很低调，和升档声叠在一起还听不听得出来，也要你听。</li>
+    <li>第一关 BOSS 污泥巨蛇（2026-11-27 第十一批）：两版战斗曲和 10 个音效都没人听过。两版曲子的节拍、接缝、分轨我量过（见卡片），哪一版更像「下水道里的巨蛇」要你挑；挑完告诉我，我把它定成 music_boss_serpent。音效的「连起来听」按钮里先后顺序和间隔是我假设的，代码还没接。</li>
     <li>第十批（2026-11-27：零档冷却、关卡选择卷轴、图鉴、漫画、最高分，9 个编号）：一条都没人听过。我量了起音、长度、频段、响度，最高分那条量了音高走向（A → D，D 大调）。零档那组照游戏里同时放的几声一起放了一个按钮，冷却声和挂零档声挤不挤要你听。</li>
     <li>村庄新手教学关（2026-11-25 第九批）：音乐、环境、7 个音效都没人听过。我量了音乐的节拍（112 BPM，相位偏差不到 1 ms）、接缝、响度；音效的起音、频段、音高（「完成一步」D6 → G6、小旗 B4、教学完成的号角落在 G5，都在村庄音乐的调里）；环境里每个点缀在自己的频段里比底高多少。「音乐 + 村庄环境一起」那个按钮是照清单音量放的，两者的比例要你听。</li>
     <li>第八批（2026-11-25：玩家死亡、开场站起、连击升档、三种改造技能、世界地图，21 个编号）：一条都没人听过，游戏代码也还没接。我量了每条的起音、长度、音高走向（蓄力一路升、挂零档和进子弹时间一路降、退出一路升）、响度，和会连放的几个（枪声、连锁斩、回血）叠起来的样子。每组下面「连起来听」的按钮里，先后顺序和间隔是我假设的。地图氛围是三层拼的 12 秒循环，耳机里够不够「远」、小音箱上听不听得见，要你听。</li>

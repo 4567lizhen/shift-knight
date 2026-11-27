@@ -21,8 +21,21 @@ PUBLIC = el.ROOT / "public" / "assets"
 STAGED = el.ROOT / "tools" / "audio" / "manifest.staged.json"
 
 
+# 第一关 BOSS 污泥巨蛇的战斗曲现在登记哪一版（boss_serpent = A「管道工业」，boss_serpent_b = B「毒雾低吟」），等 Jacky 挑
+SERPENT_PICK = "boss_serpent"
+
 # 个别编号单独写说明
 NOTES = {
+    "sfx_serpent_rumble": "2026-11-27 新增（第十一批，BOSS 污泥巨蛇）：进场前地面震动，2.0 秒，从小到大一路涨上去，最响在第 1.78 秒，接破土。Jacky 还没听。音量是假设。",
+    "sfx_serpent_emerge": "2026-11-27 新增（第十一批，BOSS 污泥巨蛇）：蛇头破土而出 + 吼，2.5 秒：0 秒地面炸开、石头铁管砸下来，0.3 秒起带金属尖啸的嘶吼。这一批最响的一声。Jacky 还没听。音量是假设。",
+    "sfx_serpent_hiss": "2026-11-27 新增（第十一批，BOSS 污泥巨蛇）：扑咬预警，0.65 秒，两个变体（喉音的嘶、带蒸汽的嘶），已拉平响度。Jacky 还没听。音量是假设。",
+    "sfx_serpent_lunge": "2026-11-27 新增（第十一批，BOSS 污泥巨蛇）：猛冲，0.65 秒，两个变体：破风 + 铁管刮擦，最响在 0.15–0.35 秒。已拉平响度。Jacky 还没听。音量是假设。",
+    "sfx_serpent_spit": "2026-11-27 新增（第十一批，BOSS 污泥巨蛇）：吐酸，0.39–0.40 秒，两个变体，湿黏的「噗」。已拉平响度。Jacky 还没听。音量是假设。",
+    "sfx_serpent_splat": "2026-11-27 新增（第十一批，BOSS 污泥巨蛇）：酸团落地，0.8 秒，两个变体：啪地溅开 + 滋滋。已拉平响度。Jacky 还没听。音量是假设。",
+    "sfx_serpent_seg_break": "2026-11-27 新增（第十一批，BOSS 污泥巨蛇）：打爆一节身体，0.47–0.55 秒，三个变体（肉多、重、铁环亮），都是金属崩 + 湿的爆。已拉平响度。Jacky 还没听。音量是假设。",
+    "sfx_serpent_clang": "2026-11-27 新增（第十一批，BOSS 污泥巨蛇）：打蛇头没伤害，0.4 秒，两个变体：被弹开的「当」，比受击声轻。Jacky 还没听。音量是假设。",
+    "sfx_serpent_pustule": "2026-11-27 新增（第十一批，BOSS 污泥巨蛇）：身上鼓包，1.3 秒：咕噜咕噜鼓起来，第 0.88 秒啪地爆开。代码要让「爆开」和画面对上，就在爆开前 0.88 秒放。Jacky 还没听。音量是假设。",
+    "sfx_serpent_death": "2026-11-27 新增（第十一批，BOSS 污泥巨蛇）：蛇头被打死，5.0 秒：长的哀嚎，0.8 秒起身体砸下来、铁管哗啦、漏气。Jacky 还没听。音量是假设。",
     "sfx_scroll_open": "2026-11-27 新增（第十批）：关卡选择的卷轴展开，0.62 秒：开头一声干脆的纸响，一路「唰——」展开，0.3 秒处木轴磕一下。Jacky 还没听。音量是假设。",
     "sfx_scroll_close": "2026-11-27 新增（第十批）：卷轴收起，0.34 秒：展开用的那声纸响倒过来放、加快一点，越卷越紧，停在最响的那一下（第 0.26 秒）。Jacky 还没听。音量是假设。",
     "sfx_ui_tile": "2026-11-27 新增（第十批）：点图鉴里的敌人小方块，0.11 秒：黄铜小开关「嗒」，带一点很短的音。Jacky 还没听。音量是假设。",
@@ -126,6 +139,29 @@ def build() -> list:
     if boss:
         assets.append(loop_entry("music_boss", "boss", boss, True,
                                  "A 方向（交响摇滚 + 铜管），第一版，Jacky 还没听。结构和 music_main 完全一样：32 小节、同 BPM、三条分轨。"))
+    # 第十一批：第一关 BOSS 污泥巨蛇的战斗曲，出了两版等 Jacky 挑。游戏开局会把清单里的音乐全部下载下来，
+    # 两版都登记的话多下载约 7 MB，所以清单里只登记现在选中的那一版（SERPENT_PICK），另一版只在试听页里。
+    # Jacky 挑了另一版：把 SERPENT_PICK 改成它、重跑 python b2_manifest.py --register（不花积分，文件都在 raw/audio/processed 里）。
+    # 结构和 music_boss 一样：140 BPM、32 小节，走分层引擎。
+    SERPENT = {
+        "boss_serpent": "A「管道工业」：C 小调（带降 II 级），铁管 / 铁砧 / 大鼓的工业打击，嘶嘶的蛇形合成器旋律，低音铜管重音，水滴回声",
+        "boss_serpent_b": "B「毒雾低吟」：E 弗里吉亚（和主战斗曲同一个主音、更暗），低音太鼓、低音弦乐跳弓、低音铜管、带滑音的蛇形合成器旋律",
+    }
+    L = load(DATA2 / f"loop_{SERPENT_PICK}.json")
+    if L:
+        e = loop_entry("music_boss_serpent", SERPENT_PICK, L, True,
+                       f"2026-11-27 新增（第十一批）：第一关 BOSS 污泥巨蛇的战斗曲。现在登记的是 {SERPENT[SERPENT_PICK]}。"
+                       "另一版在试听页里，Jacky 还没挑。结构和 music_boss 一样：140 BPM（半拍感，军鼓在第 3 拍）、32 小节 = 54.857 秒。"
+                       "分轨只有鼓和其余：六轨分离把贝斯全分进了鼓里（贝斯那一轨比整曲低 40 dB 以上，等于没声音），所以清单里不列贝斯，"
+                       "1 档 = 只有鼓（再加低通），过热锁档 = 只有鼓。Jacky 还没听。")
+        if L["files"][f"{SERPENT_PICK}_bass"]["level_vs_mix_db"] < -30:
+            e["stems"].pop("bass", None)
+        lufs = L["files"][SERPENT_PICK]["loudness"]["lufs"]
+        if lufs < -16.5:
+            # 峰值太尖，对到 −16 LUFS 之前就顶到真峰值上限了：用清单音量补回来，和别的曲子一样响
+            e["volume"] = round(0.7 * 10 ** ((-16.0 - lufs) / 20), 2)
+            e["note"] += f"成品只到 {lufs} LUFS（峰值先顶到上限），清单音量从 0.7 提到 {e['volume']} 补齐。"
+        assets.append(e)
     village = load(DATA2 / "loop_village.json")
     if village:
         e = loop_entry("music_village", "village", village, False,

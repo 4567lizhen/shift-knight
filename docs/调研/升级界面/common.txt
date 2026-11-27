@@ -1,0 +1,12 @@
+Concept sheet for the in-game LEVEL-UP screen of "Shift Knight", a 2D pixel-art steampunk-medieval action game. Landscape 16:9. Crisp native pixel art with hard pixel edges, limited palette, no blur, no smooth gradients. Unified art standard: EVERY object and UI piece has a pure black 1-pixel outline.
+Attached image 1 is the knight seen from behind: his mechanical backpack is a round copper boiler tank with two exhaust stacks on top, brass rivets, small porthole gauges and side pipes. Attached image 2 shows our existing HUD pieces (the combo porthole and the boiler gear gauge): match their pixel style, brass / copper / dark iron palette and level of detail.
+Show THREE upgrade cards side by side in the center of a dark, dimmed game background. All three cards use the SAME card frame (described below). Each card, from top to bottom:
+- a small nameplate at the top of the frame with one colored gem (the category color) and three small round level lamps (the first one lit);
+- a large icon window in the upper half showing a CUTAWAY SCHEMATIC of the knight's backpack from attached image 1, always the same drawing and the same size: the whole backpack is a dark near-black silhouette with only faint dark-grey outlines of its internal parts, and ONLY the parts that belong to this card's upgrade are lit up in bright color;
+- below the icon window an empty text area: one title line and two description lines drawn as blank light bars (no letters).
+Card 1 = COOLER upgrade: inside the backpack the radiator fins and coolant pipes are lit icy cyan-blue; nameplate gem blue.
+Card 2 = BLAST upgrade: the pressure valve on top and the two exhaust stacks are lit fiery orange-red with a few tiny sparks; nameplate gem red.
+Card 3 = CORE stat upgrade: the glowing heart core in the middle of the backpack is lit warm amber, and a small sword badge sits in the lower-right corner of the icon window; nameplate gem steel-grey.
+The middle card is SELECTED: its frame has a bright gold highlight.
+FRAME: VARIANT_HERE
+No text, no letters, no numbers anywhere. No characters.

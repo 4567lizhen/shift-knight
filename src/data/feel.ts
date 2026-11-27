@@ -1,7 +1,23 @@
+import type { SlashLook } from '../rules/slashRaster';
+import type { SpinParticleSpec, SpinScatter, SpinStreaks } from '../rules/spinRaster';
 // 打击感参数。依据：docs/调研/打击感.md（Eiserloh GDC 2016、Vlambeer、格斗游戏卡帧统计、樱井政博）。
 // 标了「惯例」的是行业常见值，不是查到的数据；全部要靠试玩调。帧数按 60fps 换算成秒。
 
 const F = 1 / 60;
+
+/** 旋风斩第二版的一档（FEEL.spin.variants） */
+export interface SpinVariant {
+  blades: number;
+  halfDeg: number;
+  widthMul: number;
+  rMin: number;
+  rotDeg: readonly number[];
+  look: Partial<SlashLook>;
+  scatter: SpinScatter;
+  palette: readonly number[];
+  streaks: SpinStreaks;
+  particles: SpinParticleSpec;
+}
 
 export const FEEL = {
   shake: {
@@ -431,6 +447,56 @@ export const FEEL = {
       [0xff7448, 0xe8301e, 0xb01810, 0x700c08, 0x3a0404],
       [0xd82a1e, 0x8c0c0c, 0x520606, 0x2a0303, 0x120101],
     ] as readonly (readonly number[])[],
+    /**
+     * 第二版（2026-11-27 Jacky：「不够细节有几个原因，一个就是没有细碎的这种特效，粒子特效……第二点……太粗了。
+     * 第三点……颜色分的还是太简单……加入更多的颜色，然后更杂乱一点」，先改一档看）。按升到的档位各一套，有的档用新画法
+     * （刀：rules/spinRaster.ts；粒子：game/spinFx.ts），没有的档还用上面的老画法。先做了 3 档。
+     * - blades 几道细月牙，每道半张角 halfDeg、粗细 = 半径 × widthMul，半径从 rMin × R 到 R 一道道错开（漩涡）；
+     *   每帧整体转 rotDeg[帧]（累计度数）；look 是刀的逐帧画法（同普通刀光那套字段，没写的用普通刀光的）；
+     * - palette 色板从最亮到最暗，级数 = 4 × scatter.split + 1；scatter：每个格子在相邻两级之间按噪声抖开，jitter 的格子再跳一级，sparkle 的格子变成闪点；
+     * - streaks 风线：每帧几条 1 像素细弧，半径占比、长度（弧度）、用色板第几到第几级；
+     * - particles 粒子（见 game/spinFx.ts 的 SpinParticleSpec）。数都是假设
+     */
+    variants: {
+      3: {
+        blades: 3,
+        halfDeg: 62,
+        widthMul: 0.11,
+        rMin: 0.6,
+        rotDeg: [0, 40, 80, 120, 160, 200, 240, 285, 330, 360, 385],
+        look: {
+          frames: [
+            { hold: 2, u0: 0, u1: 0.7, w: 0.8, cool: -0.3, erode: 0 },
+            { hold: 2, u0: 0, u1: 1, w: 1, cool: -0.3, erode: 0 },
+            { hold: 2, u0: 0, u1: 1, w: 1, cool: -0.16, erode: 0 },
+            { hold: 2, u0: 0, u1: 1, w: 1, cool: -0.06, erode: 0 },
+            { hold: 2, u0: 0.05, u1: 1, w: 0.96, cool: 0.04, erode: 0.12 },
+            { hold: 2, u0: 0.14, u1: 1, w: 0.92, cool: 0.12, erode: 0.28 },
+            { hold: 2, u0: 0.28, u1: 1, w: 0.86, cool: 0.2, erode: 0.44 },
+            { hold: 2, u0: 0.42, u1: 1, w: 0.8, cool: 0.28, erode: 0.58 },
+            { hold: 3, u0: 0.58, u1: 1, w: 0.7, cool: 0.36, erode: 0.7 },
+          ],
+          peakAt: 0.72,
+          teeth: 14,
+          teethDepth: 0.3,
+          minHot: 1,
+        },
+        scatter: { split: 2, jitter: 0.16, sparkle: 0.025 },
+        palette: [0xffffff, 0xfff2c4, 0xffd878, 0xffb040, 0xff8a26, 0xf0601c, 0xc83c16, 0x8a2410, 0x4a1208] as readonly number[],
+        streaks: { perFrame: 7, rMin: 0.35, rMax: 1.04, span: [0.25, 0.7] as [number, number], tone: [2, 6] as [number, number] },
+        particles: {
+          perFrame: 1.4,
+          speed: [30, 95] as [number, number],
+          outward: 0.35,
+          drag: 3,
+          life: [0.18, 0.5] as [number, number],
+          startTone: [0, 3] as [number, number],
+          twinkles: 0.8,
+          twinkleLife: 0.08,
+          twinkleTone: [1, 3] as [number, number],
+        },
+      },
+    } as Record<number, SpinVariant>,
     /** 圈上一圈火花：几颗、往外飞；往外崩的火星：几颗（+ 每档几颗） */
     ringSparks: 28,
     burst: 26,

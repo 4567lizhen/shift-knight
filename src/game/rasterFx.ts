@@ -25,6 +25,8 @@ export interface RasterFxSpec {
   delay?: number;
   /** 按真实时间播（不跟卡帧、慢动作一起停 / 变慢）。过热爆炸的火球用：卡帧会让第一帧的白色实心圆停太久 */
   realtime?: boolean;
+  /** 跟着谁走：每帧取一次中心（旋风斩跟着骑士转，不留在原地） */
+  follow?: () => { x: number; y: number };
 }
 
 interface Item extends RasterFxSpec {
@@ -53,6 +55,11 @@ export class RasterFx {
   update(dt: number, realDt: number = dt): void {
     for (let i = this.items.length - 1; i >= 0; i--) {
       const it = this.items[i];
+      if (it.follow) {
+        const p = it.follow();
+        it.x = p.x;
+        it.y = p.y;
+      }
       it.t += (it.realtime ? realDt : dt) * 60;
       const local = it.t - (it.delay ?? 0);
       if (local < 0) continue;

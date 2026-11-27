@@ -3,6 +3,7 @@ import { ACID, ARENA, ENEMIES, GEARS, HEAT, SPAWN } from '../src/data/balance';
 import { clampToCircle, edgeSpawnPoint, gateSpawnPoint, makeGates, pickGate } from '../src/rules/arena';
 import { Hitstop, PunchCam, SlowMo, TraumaShake, massKillTier, smoothNoise } from '../src/rules/feel';
 import { FEEL } from '../src/data/feel';
+import { scatterRuns, spinPaletteSize, spinRuns } from '../src/rules/spinRaster';
 import { Drivetrain } from '../src/rules/drivetrain';
 import { ShiftInput } from '../src/rules/shiftInput';
 import { baseStats, type PlayerStats } from '../src/rules/stats';
@@ -803,6 +804,35 @@ describe('刀光的像素画法', () => {
     const n = spinLook.frames.map((_, f) => count(slashRuns(spin, f, spinLook)));
     expect(n[full]).toBeGreaterThan(n[0] * 2);
     expect(n[n.length - 1]).toBeLessThan(n[full] * 0.4);
+  });
+
+  it('旋风斩第二版：几道细刀错开半径围着转，色阶打散到更细的色板（比 5 级多），同一帧算出来一样', () => {
+    const V = FEEL.spin.variants[3];
+    const look = { ...FEEL.slash.look, ...V.look } as SlashLook;
+    expect(V.palette.length).toBe(spinPaletteSize(look, V.scatter));
+    const spec = { blades: V.blades, half: V.halfDeg * DEG, width: 12, rMin: 60, rMax: 100, dir: 0.2, side: 1 as const, rot: V.rotDeg.map((d) => d * DEG), seed: 21 };
+    const runs = spinRuns(spec, 2, look, V.scatter, V.streaks);
+    expect(count(runs)).toBeGreaterThan(400);
+    const tones = new Set(runs.map((r) => r.tone));
+    expect(tones.size).toBeGreaterThan(5);
+    for (const r of runs) {
+      expect(r.tone).toBeGreaterThanOrEqual(0);
+      expect(r.tone).toBeLessThan(V.palette.length);
+      expect(Math.hypot(r.x + 0.5, r.y + 0.5)).toBeLessThanOrEqual(spec.rMax * V.streaks.rMax + 2);
+    }
+    // 几道刀分布在一圈上：四个方向都有
+    const quad = new Set(runs.map((r) => (r.x >= 0 ? 1 : 0) + (r.y >= 0 ? 2 : 0)));
+    expect(quad.size).toBe(4);
+    expect(spinRuns(spec, 2, look, V.scatter, V.streaks)).toEqual(runs);
+    // 转起来：后一帧和前一帧不一样
+    expect(spinRuns(spec, 3, look, V.scatter, V.streaks)).not.toEqual(runs);
+  });
+
+  it('色阶打散：每格只在原来那级附近，像素总数不变', () => {
+    const runs = [{ x: -5, y: 2, len: 10, tone: 2 }, { x: 0, y: 3, len: 4, tone: 4 }];
+    const out = scatterRuns(runs, { split: 2, jitter: 0.2, sparkle: 0 }, 8, 3);
+    expect(count(out)).toBe(14);
+    for (const r of out) expect(r.y === 2 ? Math.abs(r.tone - 4.5) <= 1.5 : r.tone >= 7).toBe(true);
   });
 
   it('突刺：沿朝向从起点到矛尖，宽度不超过给的最宽处', () => {

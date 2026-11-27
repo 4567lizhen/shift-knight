@@ -10,6 +10,8 @@ import { clampToCircle, edgeSpawnPoint } from '../../rules/arena';
 import { Drivetrain } from '../../rules/drivetrain';
 import { MAP } from '../../data/map';
 import { advance } from '../runState';
+import { SpinFx } from '../spinFx';
+import { spinRuns } from '../../rules/spinRaster';
 import { pointerLock } from '../pointerLock';
 import { TUTORIAL } from '../../data/tutorial';
 import { Village } from '../village';
@@ -310,6 +312,8 @@ export class GameScene extends Phaser.Scene {
   private trailFx!: SkateTrailFx;
   /** 按像素算的升档 / 爆炸 / 焦痕 / 烧地特效，和它们自己的两层（骑士正下面、角色下面） */
   private rasterFx = new RasterFx();
+  /** 旋风斩第二版的细碎粒子 */
+  private readonly spinFx = new SpinFx();
   /** 敌人倒下的动画；deathWave = 正在结算的爆炸中心（这一刻炸死的按离它的远近依次倒） */
   private deaths!: DeathFx;
   private deathWave: { x: number; y: number; r: number; power: number; ringDelay: number } | null = null;
@@ -1843,6 +1847,7 @@ export class GameScene extends Phaser.Scene {
       this.hazards = [];
       this.deaths.clear();
       this.rasterFx.clear();
+      this.spinFx.clear();
       this.fx = [];
       this.tracers = [];
       this.recalls = [];
@@ -2254,28 +2259,47 @@ export class GameScene extends Phaser.Scene {
       else this.shoveEnemy(e);
     });
     this.deathWave = null;
-    // 刀光：外圈一道、里圈反着转一道，每次换一边转；颜色按升到的档位（FEEL.spin.tones：1 档白 → 5 档红到发黑）
     const px = PIXEL.scale;
-    const look = { ...FEEL.slash.look, ...SP.look };
-    const tones = SP.tones[Phaser.Math.Clamp(g - 1, 0, SP.tones.length - 1)];
     this.spinSide = this.spinSide === 1 ? -1 : 1;
     const cy = ky - FEEL.slash.liftPx;
-    const rings: [number, number, 1 | -1][] = [[1, 1, this.spinSide], [SP.innerR, SP.innerW, this.spinSide === 1 ? -1 : 1]];
-    for (const [rMul, wMul, side] of rings) {
-      const seed = ++this.fxSeed;
-      const spec = { kind: 'arc' as const, dir: this.heading, r: (R * rMul) / px, half: Math.PI, side, width: (R * SP.widthMul * wMul) / px, start: 0, seed };
-      this.rasterFx.add({ x: kx, y: cy, layer: 'fx', holds: look.frames, tones, realtime: true, build: (f) => slashRuns(spec, f, look) });
+    const V = SP.variants[g];
+    let tones: readonly number[];
+    if (V) {
+      // 第二版（FEEL.spin.variants）：几道细月牙错开半径围着转、色阶打散到更细的色板、刀后面带风线，刀头喷细碎火星
+      const look = { ...FEEL.slash.look, ...V.look } as typeof FEEL.slash.look;
+      const spec = {
+        blades: V.blades, half: V.halfDeg * DEG, width: (R * V.widthMul) / px, rMin: (R * V.rMin) / px, rMax: R / px,
+        dir: this.heading, side: this.spinSide, rot: V.rotDeg.map((d) => d * DEG), seed: ++this.fxSeed,
+      };
+      // 跟着骑士转（刀光放慢以后，骑士跑出去一截，旋风还留在原地）
+      const follow = (): { x: number; y: number } => ({ x: this.kx, y: this.ky - FEEL.slash.liftPx });
+      this.rasterFx.add({ x: kx, y: cy, layer: 'fx', holds: look.frames, tones: V.palette, realtime: true, follow, build: (f) => spinRuns(spec, f, look, V.scatter, V.streaks) });
+      this.spinFx.add(kx, cy, spec, look.frames, V.palette, V.particles, follow);
+      tones = [0, 2, 4, 6, 8].map((i) => V.palette[Math.min(V.palette.length - 1, i)]);
+    } else {
+      // 老画法：外圈一道、里圈反着转一道，每次换一边转；颜色按升到的档位（FEEL.spin.tones：1 档白 → 5 档红到发黑）
+      const look = { ...FEEL.slash.look, ...SP.look };
+      tones = SP.tones[Phaser.Math.Clamp(g - 1, 0, SP.tones.length - 1)];
+      const rings: [number, number, 1 | -1][] = [[1, 1, this.spinSide], [SP.innerR, SP.innerW, this.spinSide === 1 ? -1 : 1]];
+      for (const [rMul, wMul, side] of rings) {
+        const seed = ++this.fxSeed;
+        const spec = { kind: 'arc' as const, dir: this.heading, r: (R * rMul) / px, half: Math.PI, side, width: (R * SP.widthMul * wMul) / px, start: 0, seed };
+        this.rasterFx.add({ x: kx, y: cy, layer: 'fx', holds: look.frames, tones, realtime: true, build: (f) => slashRuns(spec, f, look) });
+      }
     }
     // 冲击环（和过热爆炸同一种按像素算的环）
     const RL = FEEL.overheatFx.ring;
     const ringSeed = ++this.fxSeed;
     this.rasterFx.add({ x: kx, y: ky, layer: 'fx', holds: RL.look.frames, tones, realtime: true, build: (f) => ringRuns({ r: R / px, seed: ringSeed }, f, RL.look) });
-    // 火星：圈上一圈往外飞，再从身上往四面崩一把
-    for (let i = 0; i < SP.ringSparks; i++) {
-      const a = (i / SP.ringSparks) * Math.PI * 2 + this.rng.range(-0.1, 0.1);
-      this.feel.embers(kx + Math.cos(a) * R * 0.92, cy + Math.sin(a) * R * 0.92, a, 1);
+    // 火星：圈上一圈往外飞，再从身上往四面崩一把。第二版的刀自己一路喷细碎火星（spinFx），
+    // 这圈白火星就不要了（截图里一圈白点像下雪），身上那把也减到三成
+    if (!V) {
+      for (let i = 0; i < SP.ringSparks; i++) {
+        const a = (i / SP.ringSparks) * Math.PI * 2 + this.rng.range(-0.1, 0.1);
+        this.feel.embers(kx + Math.cos(a) * R * 0.92, cy + Math.sin(a) * R * 0.92, a, 1);
+      }
     }
-    const n = SP.burst + SP.burstPerGear * g;
+    const n = Math.round((SP.burst + SP.burstPerGear * g) * (V ? 0.3 : 1));
     for (let i = 0; i < n; i++) this.feel.embers(kx, cy, this.rng.range(0, Math.PI * 2), 1);
     // 震屏、吹开雾、一亮、声音、慢一下（整屏白闪试过：前两帧整个画面发白，刀光的形状反而看不见，去掉了）
     this.feel.bigTrauma(FEEL.trauma.eliteKill);
@@ -3689,6 +3713,8 @@ export class GameScene extends Phaser.Scene {
     this.drawTutorial(g);
     this.rasterFx.update(dt, this.realDt);
     this.rasterFx.draw({ fx: g, under: this.underG, floor: this.floorG, ground: gg });
+    this.spinFx.update(this.realDt);
+    this.spinFx.draw(g);
 
     // 腐蚀液冒泡：一圈慢慢胀大、变淡
     for (const b of this.bubbles) {

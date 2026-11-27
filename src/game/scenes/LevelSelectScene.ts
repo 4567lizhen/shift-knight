@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { PIXEL } from '../../data/pixel';
 import { UI } from '../../data/hud';
 import { MAP } from '../../data/map';
-import { BOSS, ENEMIES, SHIFT } from '../../data/balance';
+import { BOSS, ENEMIES, SERPENT, SHIFT } from '../../data/balance';
 import { BESTIARY, LEVELS, LEVEL_UI, type LevelDef } from '../../data/levels';
 import { endlessUnlocked, enemyKnown, levelEnemies, levelKnown, levelPlayable } from '../../rules/levels';
 import { progress } from '../progress';
@@ -241,7 +241,7 @@ export class LevelSelectScene extends Phaser.Scene {
       const by = ty + 12 + Math.ceil(kinds.length / perRow) * (T.size + T.gap) + 8;
       text(rx, by, 'BOSS', { color: UI.accent });
       const B = LEVEL_UI.bossTile;
-      parts.push(...this.enemyTile('boss', rx, by + 12, B.size, B.inner, enemyKnown('boss', p), lv));
+      parts.push(...this.enemyTile(lv.boss, rx, by + 12, B.size, B.inner, enemyKnown(lv.boss, p), lv));
       // 最高分
       const bn = p.best[`${lv.id}:normal`] ?? 0;
       const be = p.best[`${lv.id}:endless`] ?? 0;
@@ -324,7 +324,7 @@ export class LevelSelectScene extends Phaser.Scene {
   private enemyTile(kind: string, x: number, y: number, size: number, inner: number, known: boolean, lv: LevelDef): Phaser.GameObjects.GameObject[] {
     const s = PIXEL.scale;
     const out: Phaser.GameObjects.GameObject[] = [];
-    const boss = kind === 'boss';
+    const boss = kind === 'boss' || kind === 'serpent';
     const frameId = boss ? LEVEL_UI.bossTile.id : LEVEL_UI.tile.id;
     const bg = this.add.graphics();
     out.push(bg);
@@ -419,10 +419,11 @@ export class LevelSelectScene extends Phaser.Scene {
     const tw = C.w - (pic + 24);
     parts.push(new PxText(this, tx * s, (y + 24) * s, info.blurb, { font: 'body', color: ink, origin: [0, 0], maxWidth: tw * s, lineSpacing: 1 }).obj);
     const diff = lv.tutorial ? null : MAP.difficulty[lv.floor - 1];
-    const spec = kind === 'boss' ? null : ENEMIES[kind as keyof typeof ENEMIES];
-    const hp = Math.round(spec ? spec.hp * (diff?.hpMul ?? 1) : BOSS.hp * (diff?.bossHpMul ?? 1));
-    const speed = spec ? spec.speed : BOSS.speed;
-    const dmg = spec ? spec.contactDamage : BOSS.contactDamage;
+    const spec = kind === 'boss' || kind === 'serpent' ? null : ENEMIES[kind as keyof typeof ENEMIES];
+    const serp = kind === 'serpent';
+    const hp = Math.round(spec ? spec.hp * (diff?.hpMul ?? 1) : serp ? (SERPENT.segs * SERPENT.segHp + SERPENT.headHp) * (diff?.hpMul ?? 1) : BOSS.hp * (diff?.bossHpMul ?? 1));
+    const speed = spec ? spec.speed : serp ? SERPENT.speed : BOSS.speed;
+    const dmg = spec ? spec.contactDamage : serp ? SERPENT.contactHead : BOSS.contactDamage;
     const killed = progress().kills[kind] ?? 0;
     const stats = [`HP ${hp}`, `SPEED ${speed}`, `DAMAGE ${dmg}`, `DEFEATED ${killed}`];
     parts.push(new PxText(this, tx * s, (y + C.h - 48) * s, stats.join('\n'), { font: 'body', color: LEVEL_UI.dimInk, origin: [0, 0], lineSpacing: 1 }).obj);

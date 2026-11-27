@@ -16,6 +16,8 @@ export const PLACEHOLDERS: Record<string, PlaceholderSpec> = {
   enemy_iron_boar: { shape: 'rect', color: 0x5a6170, size: 64 },
   enemy_mortar_beetle: { shape: 'circle', color: 0x4d5562, size: 66 },
   boss_malvex: { shape: 'circle', color: 0x3a3f4a, size: 180 },
+  serpent_head: { shape: 'diamond', color: 0x5a6a2a, size: 76 },
+  serpent_seg: { shape: 'circle', color: 0x4a5426, size: 52 },
   orb: { shape: 'diamond', color: 0x2ef2d0, size: 14 },
   tile_ground_stone: { shape: 'rect', color: 0x4a4535, size: 128 },
 };

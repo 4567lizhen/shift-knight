@@ -16,6 +16,8 @@ export interface LevelDef {
   coverId: string;
   terrainId: string;
   comicAfter: number | null;
+  /** 这一关的 BOSS（图鉴编号；村庄没有） */
+  boss: string;
 }
 
 export const LEVELS: readonly LevelDef[] = [
@@ -27,6 +29,7 @@ export const LEVELS: readonly LevelDef[] = [
   ...l,
   name: MAP.floors[l.floor].name,
   color: MAP.floors[l.floor].color,
+  boss: ['', 'serpent', 'boss', 'boss'][l.id],
   coverId: `ui_lvl_cover_${l.id}`,
   terrainId: `ui_lvl_terrain_${l.id}`,
 }));
@@ -51,6 +54,7 @@ export const BESTIARY: Record<string, { name: string; blurb: string }> = {
   iron_boar: { name: 'Iron Boar', blurb: 'Stops, aims, then charges in a straight line. Step aside.' },
   mortar_beetle: { name: 'Mortar Beetle', blurb: 'Keeps its distance and lobs shells. Watch the ground for the warning ring.' },
   boss: { name: 'Malvex', blurb: 'The mad tinkerer who rebuilt the beasts. Flame cones, summons, and a brutal charge.' },
+  serpent: { name: 'Sludge Serpent', blurb: 'A sewer snake mutated by radiation. Break its body ring by ring, then strike the head.' },
 };
 
 /**
@@ -71,7 +75,7 @@ export const LEVEL_UI = {
   lock: { id: 'ui_lvl_lock', fallbackId: 'hud_px_gauge_digit', fallbackFrame: 9 },
   button: { id: 'ui_menu_button', gap: 10 },
   /** 敌人图鉴用哪张图（默认 enemy_<种类>） */
-  enemyTex: { dummy: 'enemy_px_dummy', boss: 'boss_malvex' } as Record<string, string>,
+  enemyTex: { dummy: 'enemy_px_dummy', boss: 'boss_malvex', serpent: 'serpent_head' } as Record<string, string>,
   /** 占位配色 */
   wood: 0x6a4020, brass: 0xc8913a, parchment: 0x2a1e1a, ink: 0xf0e2c0, dimInk: 0x8a7a68,
 };

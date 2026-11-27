@@ -21,6 +21,10 @@ export const MAP = {
     { timeOffset: 180, hpMul: 1.8, bossHpMul: 0.8 },
     { timeOffset: 300, hpMul: 3, bossHpMul: 1.2 },
   ] as readonly { timeOffset: number; hpMul: number; bossHpMul: number }[],
+  /**
+   * 每层的 BOSS（下标 = 第几层，0 是村庄没有）：2026-11-27 Jacky 定第一关是污泥巨蛇（SERPENT），第二、三关还没设计，先照旧是机械狂人
+   */
+  bosses: ['', 'serpent', 'malvex', 'malvex'] as readonly string[],
   /** 精英关：刷出来的怪每只有 eliteRate 的概率变精英；打完多升一级 */
   elite: { eliteRate: 0.06, bonusLevels: 1 },
   /** 每层的名字和代表色（地图上画分区、关卡开头报幕用） */

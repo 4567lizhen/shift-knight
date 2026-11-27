@@ -40,6 +40,11 @@ export class BootScene extends Phaser.Scene {
     setCursorMode(this, 'menu');
     const p = new URLSearchParams(window.location.search);
     const debug = ['t', 'stress', 'god', 'gear5', 'seed', 'play', 'view'].some((k) => p.has(k));
+    // ?level=1（可加 &endless）：直接开关卡选择里的第几关（跳过主菜单）；配 ?boss 一开打就到 BOSS
+    if (p.has('level')) {
+      this.scene.start('game', { level: Number(p.get('level')) || 0, mode: p.has('endless') ? 'endless' : 'normal' });
+      return;
+    }
     // ?map：直接开一局走地图的（跳过主菜单）
     if (p.has('map')) {
       newRun(Number(p.get('map')) || Date.now());

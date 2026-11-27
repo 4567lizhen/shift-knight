@@ -6,7 +6,7 @@ import type { EndlessRules, ScoreRules } from '../rules/score';
  * comboAt / comboMul：连击够到这些门槛（和右上角连击框的档位一样）时每只再乘几；clear：普通模式打赢 BOSS 的通关奖励。数都是假设，没试玩
  */
 export const SCORE: ScoreRules = {
-  kill: { cog_rat: 10, goblin_wild: 15, rivet_goblin: 25, steel_bat: 15, iron_boar: 60, mortar_beetle: 80, dummy: 0 },
+  kill: { cog_rat: 10, goblin_wild: 15, rivet_goblin: 25, steel_bat: 15, iron_boar: 60, mortar_beetle: 80, dummy: 0, serpent_seg: 150, serpent: 5000 },
   eliteMul: 5,
   boss: 5000,
   comboAt: [25, 50, 100, 200, 500],

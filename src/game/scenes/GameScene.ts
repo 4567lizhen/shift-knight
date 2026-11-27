@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import {
   BREAK, MISSILE, MODS, gearSpec,
-  ACID, ARENA, BOSS, CHARGER, ELITE, ENEMIES, HEAT, OVERHEAT, PLAYER, RANGED, SHIFT, SHOVE, SPAWN, WORLD,
+  ACID, ARENA, BOSS, CHARGER, ELITE, ENEMIES, HEAT, OVERHEAT, PLAYER, RANGED, SERPENT, SHIFT, SHOVE, SPAWN, WORLD,
   type AttackSpec, type EnemyId, type EnemySpec,
 } from '../../data/balance';
 import { COLORS, ENEMY_TEXTURE } from '../../data/placeholders';
@@ -17,6 +17,7 @@ import { TUTORIAL } from '../../data/tutorial';
 import { LEVELS } from '../../data/levels';
 import { SCORE, ENDLESS } from '../../data/score';
 import { ScoreKeeper, endlessScale } from '../../rules/score';
+import { Serpent } from '../../rules/serpent';
 import { recordBest } from '../../rules/levels';
 import { updateProgress } from '../progress';
 import { Village } from '../village';
@@ -95,6 +96,10 @@ interface Enemy {
   squashT: number;
   /** 这只怪的走路图编号（同一种怪可能有几个外观） */
   baseTex: string;
+  /** 打不动（巨蛇的头在身体打爆之前）：打上去冒火星、当一声 */
+  invuln?: boolean;
+  /** 记分、记图鉴按这个种类算（巨蛇的一节身体 = 'serpent_seg'，蛇头 = 'serpent'）；没有就按 kind */
+  scoreKind?: string;
   /** 发光件（<图编号>_glow），没有发光图的怪是 null */
   glow: Phaser.GameObjects.Image | null;
   /** 冲锋烟尘的累计（每秒 n 团 → 每帧整数团） */
@@ -141,7 +146,11 @@ function mixColor(a: number, b: number, k: number): number {
 const TURN_IDLE: TurnSnapshot = { kind: 'none', side: 0, lead: 0, entered: false, t: 0, fromHeading: 0, exited: false, recover: 0, recoverSide: 0 };
 
 interface Hazard {
-  kind: 'shell' | 'burn';
+  /** shell 迫击炮弹；burn 烧地；spit 巨蛇吐的酸团（从 ox, oy 飞过来，落地炸开留一滩 puddle）；puddle 酸滩（骑士站进去每 0.5 秒掉一次血） */
+  kind: 'shell' | 'burn' | 'spit' | 'puddle';
+  ox?: number;
+  oy?: number;
+  tick?: number;
   x: number;
   y: number;
   r: number;
@@ -211,6 +220,8 @@ const DEBUG = {
   gear5: params.has('gear5'),
   /** ?view：静态地图观察器（开发者视角看整个场地：不刷怪、不打光、骑士藏起来；滚轮缩放、拖拽 / WASD 平移、R 复位、G 网格） */
   view: params.has('view'),
+  /** ?boss：每一层一开打就快到 BOSS（离 BOSS 进场还有 3 秒） */
+  boss: params.has('boss'),
 };
 
 const MAX_ENEMY_R = BOSS.radius;
@@ -367,6 +378,13 @@ export class GameScene extends Phaser.Scene {
   private endlessHpMul = 1;
   /** 这一局杀了哪些怪（结束时并进图鉴存档，src/game/progress.ts） */
   private killKinds: Record<string, number> = {};
+  /** 第一关 BOSS 污泥巨蛇（src/rules/serpent.ts）：规则、蛇头和每一节的敌人对象；钻出来之前地面震动的那几秒（洞的位置） */
+  private serpent: Serpent | null = null;
+  private serpentHead: Enemy | null = null;
+  private serpentSegs: Enemy[] = [];
+  private serpentRumble: { t: number; x: number; y: number; dustT: number } | null = null;
+  /** 打蛇头「当」一声的节流（秒，真实时间） */
+  private clangAt = -1;
   /** 这一层的难度（MAP.difficulty）；null = 调试直接开局的老规矩 */
   private floorDiff: { timeOffset: number; hpMul: number; bossHpMul: number } | null = null;
   private clearing: { t: number; rewarded: boolean } | null = null;
@@ -479,6 +497,10 @@ export class GameScene extends Phaser.Scene {
     this.killKinds = {};
     this.endlessAt = 0;
     this.endlessHpMul = 1;
+    this.serpent = null;
+    this.serpentHead = null;
+    this.serpentSegs = [];
+    this.serpentRumble = null;
     this.markEntered();
     this.clearing = null;
     this.intro = null;
@@ -722,6 +744,7 @@ export class GameScene extends Phaser.Scene {
     this.rebuildGrid();
     this.updateEnemies(dt);
     if (this.boss) this.updateBoss(dt);
+    if (this.serpent || this.serpentRumble) this.updateSerpent(dt);
     if (!this.dying) this.updateAttack(dt);
     this.breakProps.update(dt, this.elapsed, this.kx, this.ky);
     this.updateHazards(dt);
@@ -1962,7 +1985,7 @@ export class GameScene extends Phaser.Scene {
     }
     // 每层从 0 计时，10:00 这一层的 BOSS 进场；刷怪时间线从这一层的 timeOffset 起
     this.floorDiff = MAP.difficulty[Math.max(0, Math.min(MAP.difficulty.length - 1, node.floor - 1))];
-    this.elapsed = 0;
+    this.elapsed = DEBUG.boss && node.kind !== 'start' ? MAP.floorSec - 3 : 0;
     // 计时归零了：按 elapsed 记时间的东西一起清掉（不然旧时间戳比现在大，滑轮火带一直是刚喷出来的白芯、
     // 还会从上一层最后的位置连一条线拉到这一层的起点；擦痕同理。2026-11-25 Jacky 试玩：出村进第一层「屏幕上巨大的白色条痕迹」）
     this.trailFx.reset();
@@ -2943,6 +2966,16 @@ export class GameScene extends Phaser.Scene {
   /** bright：这只闪纯白剪影（每刀离骑士最近的几只）；否则闪半亮的剪影。设置里关掉闪烁时一律半亮 */
   private hitEnemy(e: Enemy, dmg: number, dir: number, knock: number = FEEL.target.knockback, bright = true): boolean {
     if (!e.active) return false;
+    if (e.invuln) {
+      // 巨蛇的头（身体还没打完）：打不动，冒火星、当一声
+      this.feel.hitSparks(e.x - Math.cos(dir) * e.r * 0.6, e.y - e.r * 0.4 - Math.sin(dir) * e.r * 0.6, dir + Math.PI, false);
+      const now = this.time.now / 1000;
+      if (now - this.clangAt > 0.15) {
+        this.clangAt = now;
+        this.sfxOr('sfx_serpent_clang', 'sfx_prop_hit', { volume: 0.6 });
+      }
+      return false;
+    }
     e.hp -= dmg;
     e.flashT = FEEL.target.flash;
     e.squashT = FEEL.target.squashSec;
@@ -3021,9 +3054,10 @@ export class GameScene extends Phaser.Scene {
     e.sprite.setVisible(false).setActive(false).stop();
     e.glow?.setVisible(false);
     this.kills++;
-    this.killKinds[e.kind] = (this.killKinds[e.kind] ?? 0) + 1;
+    const sk = e.scoreKind ?? e.kind;
+    this.killKinds[sk] = (this.killKinds[sk] ?? 0) + 1;
     const milestone = this.combo.kill();
-    this.score.kill(e.kind, e.elite, this.combo.count);
+    this.score.kill(sk, e.elite, this.combo.count);
     if (milestone) {
       this.announce(`${milestone} COMBO!`, COLORS.comicYellow, 44);
       this.audio.voice(VO.combo(milestone), VO_PRIORITY.mid);
@@ -3031,6 +3065,8 @@ export class GameScene extends Phaser.Scene {
     // 击杀声不在这里放：这一帧死的攒起来，帧末按只数放一声（flushKillSfx）
     this.frameKills.n++;
     if (e.r > 28) this.frameKills.big = true;
+    // 巨蛇的一节身体：断开、补位、掉零件（蛇头死了照下面 BOSS 的死法走）
+    if (this.serpent && this.serpentPartKilled(e, dir)) return;
     if (e.kind === 'boss') {
       this.feel.burst(e.x, e.y, 120, [0xffffff, COLORS.heat0, COLORS.toxic]);
       this.feel.death(e.x, e.y, e.r, dir, true);
@@ -3304,6 +3340,21 @@ export class GameScene extends Phaser.Scene {
         if (Math.hypot(this.kx - h.x, this.ky - h.y) < h.r + PLAYER.radius) this.damageKnight(h.damage);
         this.addFx({ kind: 'ring', x: h.x, y: h.y, r: h.r, life: 0.25, color: COLORS.danger });
         this.audio.sfx('sfx_mortar_land');
+      } else if (h.kind === 'spit' && h.t <= 0) {
+        // 巨蛇的酸团落地：炸开，留一滩酸
+        const P = SERPENT.spit;
+        if (Math.hypot(this.kx - h.x, this.ky - h.y) < h.r + PLAYER.radius) this.damageKnight(h.damage);
+        this.addFx({ kind: 'ring', x: h.x, y: h.y, r: h.r, life: 0.25, color: COLORS.toxic });
+        this.feel.burst(h.x, h.y, 10, [COLORS.toxic, 0x3a8a1a, 0xc8ff9a]);
+        this.sfxOr('sfx_serpent_splat', 'sfx_mortar_land', { volume: 0.8 });
+        this.hazards.push({ kind: 'puddle', x: h.x, y: h.y, r: P.puddleR, t: P.puddleSec, life: P.puddleSec, damage: P.puddleDps, tick: 0 });
+      } else if (h.kind === 'puddle') {
+        // 酸滩：站在里面每 0.5 秒掉一次血（damage 是每秒）
+        h.tick = (h.tick ?? 0) - dt;
+        if (h.tick <= 0 && Math.hypot(this.kx - h.x, this.ky - h.y) < h.r + PLAYER.radius * 0.4) {
+          h.tick = 0.5;
+          this.damageKnight(h.damage * 0.5);
+        }
       } else if (h.kind === 'burn') {
         this.grid.forEachNear(h.x, h.y, h.r + MAX_ENEMY_R, (e) => {
           if (e.active && Math.hypot(e.x - h.x, e.y - h.y) < h.r + e.r) {
@@ -3702,7 +3753,9 @@ export class GameScene extends Phaser.Scene {
       this.announce('BOSS INCOMING!', COLORS.danger, 52);
       this.audio.sfx('sfx_boss_intro');
       this.audio.voice(VO.bossIncoming, VO_PRIORITY.high);
-      this.spawnAtEdge('boss', false);
+      // 第一关是污泥巨蛇（MAP.bosses），其余照旧是机械狂人
+      if (this.floorBoss() === 'serpent') this.startSerpent();
+      else this.spawnAtEdge('boss', false);
     }
     if (!this.bossSpawned) {
       const orders = this.director.update(this.elapsed + (this.floorDiff?.timeOffset ?? 0), dt, this.active.length, this.rng);
@@ -3964,6 +4017,24 @@ export class GameScene extends Phaser.Scene {
         // A3：虚线圈 + 里面一圈细实线随时间长大
         this.dashedCircle(gg, h.x, h.y, h.r, COLORS.danger, (0.55 + 0.45 * p) * TG);
         gg.lineStyle(2, COLORS.danger, 0.7 * TG).strokeCircle(h.x, h.y, Math.max(2, h.r * p));
+      } else if (h.kind === 'spit') {
+        // 巨蛇的酸团：落点预警（敌人攻击用洋红）+ 一团绿酸沿抛物线飞过去
+        const p = 1 - h.t / h.life;
+        this.dashedCircle(gg, h.x, h.y, h.r, COLORS.danger, (0.55 + 0.45 * p) * TG);
+        gg.lineStyle(2, COLORS.danger, 0.7 * TG).strokeCircle(h.x, h.y, Math.max(2, h.r * p));
+        const ox = h.ox ?? h.x;
+        const oy = h.oy ?? h.y;
+        const gx = ox + (h.x - ox) * p;
+        const gy = oy + (h.y - oy) * p - 160 * 4 * p * (1 - p);
+        g.fillStyle(0x000000, 1).fillCircle(snap(gx), snap(gy), 11);
+        g.fillStyle(0x3a8a1a, 1).fillCircle(snap(gx), snap(gy), 9);
+        g.fillStyle(COLORS.toxic, 1).fillCircle(snap(gx - 2), snap(gy - 2), 5);
+      } else if (h.kind === 'puddle') {
+        // 酸滩：快干的时候一格格变淡
+        const a = Math.min(1, h.t / 0.8);
+        gg.fillStyle(0x000000, 0.5 * a).fillEllipse(snap(h.x), snap(h.y), snap(h.r * 2 + 4), snap(h.r * 1.2 + 4));
+        gg.fillStyle(0x2e6e14, 0.75 * a).fillEllipse(snap(h.x), snap(h.y), snap(h.r * 2), snap(h.r * 1.2));
+        gg.fillStyle(COLORS.toxic, 0.45 * a).fillEllipse(snap(h.x - h.r * 0.2), snap(h.y - h.r * 0.1), snap(h.r * 1.1), snap(h.r * 0.55));
       }
       // 烧地的火由 rasterFx 画（addBurn）
     }
@@ -3975,6 +4046,15 @@ export class GameScene extends Phaser.Scene {
         this.dashedArrow(gg, e.x, e.y, e.dir, len, COLORS.danger, 0.9 * TG);
       }
       // 精英怪脚下不画圈（2026-11-24 Jacky：「精英怪不放特殊提示」），只靠体型和大图认
+    }
+    // 巨蛇：扑咬预警（往后缩时沿冲的方向一道虚线箭头）、钻出来之前洞口的预警圈
+    const sp = this.serpent;
+    if (sp && sp.mode === 'aimLunge') this.dashedArrow(gg, sp.x, sp.y, sp.heading, SERPENT.lunge.dashSpeed * SERPENT.lunge.dashSec, COLORS.danger, 0.9 * TG, 2);
+    const rb = this.serpentRumble;
+    if (rb) {
+      const p = 1 - rb.t / SERPENT.rumbleSec;
+      this.dashedCircle(gg, rb.x, rb.y, 120, COLORS.danger, (0.5 + 0.5 * p) * TG);
+      gg.lineStyle(2, COLORS.danger, 0.7 * TG).strokeCircle(rb.x, rb.y, Math.max(2, 120 * p));
     }
     const b = this.boss;
     if (b && b.e.active) {
@@ -5044,7 +5124,195 @@ export class GameScene extends Phaser.Scene {
   }
 
   get bossFrac(): number | null {
+    if (this.serpent && this.serpentHead) {
+      const parts = [this.serpentHead, ...this.serpentSegs];
+      const max = parts.reduce((n, e) => n + e.maxHp, 0);
+      const hp = parts.reduce((n, e) => n + (e.active ? Math.max(0, e.hp) : 0), 0);
+      return max > 0 ? hp / max : 0;
+    }
     return this.boss && this.boss.e.active ? Math.max(0, this.boss.e.hp / this.boss.e.maxHp) : null;
+  }
+
+  /** BOSS 血条：名字；巨蛇还给每一节一格（true = 还在），最后一格是蛇头（头能打了才算亮） */
+  get bossInfo(): { name: string; cells: { alive: boolean; head: boolean; open: boolean }[] | null } | null {
+    if (this.serpent && this.serpentHead) {
+      const cells = this.serpentSegs.map((e) => ({ alive: e.active, head: false, open: true }));
+      cells.push({ alive: this.serpentHead.active, head: true, open: !this.serpentHead.invuln });
+      return { name: 'SLUDGE SERPENT', cells };
+    }
+    if (this.boss && this.boss.e.active) return { name: 'MALVEX', cells: null };
+    return null;
+  }
+
+  // ———————————————————————————— 第一关 BOSS：污泥巨蛇 ————————————————————————————
+
+  /** 这一层的 BOSS 是哪个（MAP.bosses；调试开的局没有层 = 机械狂人） */
+  private floorBoss(): string {
+    const f = this.stage?.floor;
+    return f !== undefined ? MAP.bosses[f] ?? 'malvex' : 'malvex';
+  }
+
+  /** 时间到：地面先震 SERPENT.rumbleSec 秒（洞口预警圈），再钻出来。洞在骑士前面 holeDy 处（不在脚下），夹在场地里 */
+  private startSerpent(): void {
+    const S = SERPENT;
+    let hx = this.kx + Math.cos(this.heading) * S.holeDy;
+    let hy = this.ky + Math.sin(this.heading) * S.holeDy;
+    const c = clampToCircle(hx, hy, 400, WORLD.cx, WORLD.cy, ARENA.radius);
+    hx = c.x;
+    hy = c.y;
+    this.serpentRumble = { t: S.rumbleSec, x: hx, y: hy, dustT: 0 };
+    this.sfxOr('sfx_serpent_rumble', 'sfx_boss_intro', { volume: 0.9 });
+  }
+
+  /** 钻出来：建规则和一个个敌人对象（蛇头 + 每一节），吼一声把场上的小怪全震死，换 BOSS 曲 */
+  private emergeSerpent(hx: number, hy: number): void {
+    const S = SERPENT;
+    const toK = Math.atan2(this.ky - hy, this.kx - hx);
+    this.serpent = new Serpent(S, { x: hx, y: hy }, toK, { cx: WORLD.cx, cy: WORLD.cy, r: ARENA.radius - 60 });
+    const hpMul = this.floorDiff?.hpMul ?? 1;
+    const make = (tex: string, r: number, hp: number, contact: number, kind: string): Enemy => {
+      const e = this.spawnEnemy('boss', false, hx, hy);
+      const t = this.textures.exists(tex) ? tex : 'boss_malvex';
+      e.sprite.anims.stop();
+      e.sprite.setTexture(t).setOrigin(...originOf(t)).setVisible(false);
+      e.baseTex = t;
+      e.baseScale = displayScale(this, t);
+      e.sprite.setScale(e.baseScale);
+      e.r = r;
+      e.maxHp = e.hp = hp;
+      e.contact = contact;
+      e.energy = 0;
+      e.entering = true;
+      e.scoreKind = kind;
+      e.invuln = false;
+      if (this.anims.exists(`${t}:loop`)) e.sprite.play(`${t}:loop`);
+      return e;
+    };
+    this.serpentHead = make('serpent_head', S.headR, S.headHp * hpMul, S.contactHead, 'serpent');
+    this.serpentHead.invuln = true;
+    this.serpentSegs = Array.from({ length: S.segs }, () => make('serpent_seg', S.segR, S.segHp * hpMul, S.contactSeg, 'serpent_seg'));
+    // 吼一声：场上的小怪全震死（Jacky：「其他的小怪就不再生成了，或者直接被 boss 打死就可以了」）
+    let n = 0;
+    for (const e of [...this.active]) {
+      if (!e.active || e.kind === 'boss') continue;
+      if (this.hitEnemy(e, 1e9, Math.atan2(e.y - hy, e.x - hx), 0)) n++;
+    }
+    this.feel.massKill('blast', n);
+    this.feel.bigTrauma(FEEL.trauma.overheat);
+    this.feel.burst(hx, hy, 40, [0x5a4a3a, 0x8a7a5a, COLORS.toxic]);
+    this.atmosphere.blow(hx, hy, 700, 1, 1.5);
+    this.flash(120, 124, 255, 79);
+    this.sfxOr('sfx_serpent_emerge', 'sfx_boss_intro');
+    this.announce('SLUDGE SERPENT', COLORS.toxic, 48);
+    const music = AUDIO.has('music_boss_serpent') ? 'music_boss_serpent' : AUDIO.has('music_boss') ? 'music_boss' : null;
+    if (music) {
+      this.music.stop(MUSIC_FADE.toBoss);
+      if (!this.music.start(music)) this.audio.playMusic(music);
+    }
+    this.events.emit('boss', this.serpentHead);
+  }
+
+  private updateSerpent(dt: number): void {
+    const R = this.serpentRumble;
+    if (R) {
+      // 地面震：一阵阵小震屏、洞口冒碎石
+      R.t -= dt;
+      R.dustT -= dt;
+      if (R.dustT <= 0) {
+        R.dustT = 0.25;
+        this.feel.bigTrauma(FEEL.trauma.playerHurt * 0.35);
+        const a = this.rng.range(0, Math.PI * 2);
+        this.feel.burst(R.x + Math.cos(a) * 60, R.y + Math.sin(a) * 40, 5, [0x5a4a3a, 0x8a7a5a, 0x3a3028]);
+      }
+      if (R.t <= 0) {
+        this.serpentRumble = null;
+        this.emergeSerpent(R.x, R.y);
+      }
+      return;
+    }
+    const sp = this.serpent!;
+    const head = this.serpentHead!;
+    const P = SERPENT;
+    for (const ev of sp.update(dt, this.kx, this.ky, () => this.rng.next())) {
+      switch (ev.type) {
+        case 'phase2':
+          this.announce('THE SERPENT IS ENRAGED!', COLORS.danger, 40);
+          this.sfxOr('sfx_serpent_hiss', 'sfx_boss_summon');
+          break;
+        case 'final':
+          head.invuln = false;
+          this.announce('STRIKE THE HEAD!', COLORS.heat0, 40);
+          this.sfxOr('sfx_serpent_hiss', 'sfx_boss_summon');
+          break;
+        case 'aimLunge':
+        case 'coil':
+          this.sfxOr('sfx_serpent_hiss', 'sfx_boss_summon', { volume: 0.8 });
+          break;
+        case 'lunge':
+          this.sfxOr('sfx_serpent_lunge', 'sfx_upshift');
+          break;
+        case 'spit':
+          this.sfxOr('sfx_serpent_spit', 'sfx_mortar_fire');
+          for (const t of ev.targets) {
+            this.hazards.push({ kind: 'spit', x: t.x, y: t.y, r: P.spit.radius, t: P.spit.flightSec, life: P.spit.flightSec, damage: P.spit.damage, ox: ev.from.x, oy: ev.from.y });
+          }
+          break;
+        case 'pustuleWarn':
+          this.sfxOr('sfx_serpent_pustule', 'sfx_heat_warning', { volume: 0.6 });
+          break;
+        case 'pustuleBurst': {
+          const seg = this.serpentSegs[ev.seg];
+          if (!seg?.active) break;
+          if (Math.hypot(this.kx - ev.x, this.ky - ev.y) < P.pustule.radius + PLAYER.radius) this.damageKnight(P.pustule.damage);
+          this.addFx({ kind: 'ring', x: ev.x, y: ev.y, r: P.pustule.radius, life: 0.3, color: COLORS.toxic });
+          this.feel.burst(ev.x, ev.y, 14, [COLORS.toxic, 0xc8ff9a, 0x3a8a1a]);
+          break;
+        }
+        default:
+          break;
+      }
+    }
+    // 蛇头：朝向只左右翻（还没有八方向的图）；冲出去时撞到伤害更高
+    head.x = sp.x;
+    head.y = sp.y;
+    head.entering = false;
+    head.contact = sp.mode === 'lunge' ? P.lunge.damage : P.contactHead;
+    head.sprite.setVisible(head.active).setPosition(snap(head.x), snap(head.y)).setDepth(ysort(head.y) + 0.0005).setFlipX(Math.cos(sp.heading) < 0);
+    sp.segs.forEach((s, i) => {
+      const e = this.serpentSegs[i];
+      if (!e || !e.active) return;
+      e.x = s.x;
+      e.y = s.y;
+      e.entering = s.submerged;
+      e.sprite.setVisible(!s.submerged).setPosition(snap(e.x), snap(e.y)).setDepth(ysort(e.y));
+      // 鼓包：快炸的那一节一闪一闪发绿光（挨打的白闪优先）
+      if (s.warnT > 0 && e.flashT <= 0) {
+        if (Math.floor(s.warnT * 12) % 2 === 0) e.sprite.setTintFill(0xc8ff9a);
+        else e.sprite.clearTint();
+      }
+    });
+  }
+
+  /** 巨蛇的一个部件死了：一节身体 → 断开补位、掉零件，返回 true（不走普通 BOSS 的死法）；蛇头 → 收拾干净，返回 false（照 BOSS 死法通关） */
+  private serpentPartKilled(e: Enemy, dir: number): boolean {
+    const i = this.serpentSegs.indexOf(e);
+    if (i >= 0) {
+      this.serpent!.killSeg(i);
+      this.feel.burst(e.x, e.y, 24, [0xffffff, COLORS.toxic, 0x5a4a3a, 0x8a5a30]);
+      this.feel.death(e.x, e.y, e.r, dir, false);
+      this.feel.bigTrauma(FEEL.trauma.eliteKill * 0.6);
+      this.addFx({ kind: 'ring', x: e.x, y: e.y, r: e.r * 2.2, life: 0.25, color: COLORS.toxic });
+      this.sfxOr('sfx_serpent_seg_break', 'sfx_boss_down', { volume: 0.8 });
+      for (let k = 0; k < 3; k++) this.dropOrb(e.x + this.rng.range(-20, 20), e.y + this.rng.range(-20, 20), k === 0 ? ORB_SPRITE.bigValue : 1);
+      return true;
+    }
+    if (e === this.serpentHead) {
+      this.sfxOr('sfx_serpent_death', 'sfx_boss_down');
+      this.serpent = null;
+      this.serpentHead = null;
+      this.serpentSegs = [];
+    }
+    return false;
   }
 
   get enemyCount(): number {

@@ -1762,3 +1762,62 @@ describe('关卡解锁和图鉴', () => {
     expect(levelEnemies(400, 600, E)).toEqual(['a', 'c']);
   });
 });
+
+import { Serpent, Trail } from '../src/rules/serpent';
+import { SERPENT } from '../src/data/balance';
+
+describe('污泥巨蛇', () => {
+  const arena = { cx: 0, cy: 0, r: 2800 };
+  const rnd = () => 0.3;
+
+  it('路：按走过的距离取点，路不够长算在洞里', () => {
+    const t = new Trail({ x: 0, y: 0 }, 3, 1000);
+    for (let x = 1; x <= 100; x++) t.push({ x, y: 0 });
+    expect(t.total).toBeCloseTo(100, 5);
+    const p = t.at(30);
+    expect(p.x).toBeCloseTo(70, 5);
+    expect(p.over).toBe(false);
+    expect(t.at(150).over).toBe(true);
+  });
+
+  it('从洞里一节节游出来，整条出来才开始打', () => {
+    const s = new Serpent(SERPENT, { x: 0, y: 0 }, 0, arena);
+    expect(s.segs.every((g) => g.submerged)).toBe(true);
+    let emerged = false;
+    for (let i = 0; i < 600 && !emerged; i++) emerged = s.update(1 / 60, 1500, 0, rnd).some((e) => e.type === 'emerged');
+    expect(emerged).toBe(true);
+    expect(s.segs.every((g) => !g.submerged)).toBe(true);
+    // 相邻两节距离接近 spacing（身体是沿着路排的）
+    const d = Math.hypot(s.segs[3].x - s.segs[4].x, s.segs[3].y - s.segs[4].y);
+    expect(d).toBeGreaterThan(SERPENT.spacing * 0.6);
+    expect(d).toBeLessThan(SERPENT.spacing * 1.05);
+  });
+
+  it('打爆一半变狂暴，全打爆进 final；后面的往前补位', () => {
+    const s = new Serpent(SERPENT, { x: 0, y: 0 }, 0, arena);
+    for (let i = 0; i < 600; i++) s.update(1 / 60, 1500, 0, rnd);
+    const before = s.segs[13].d;
+    for (let i = 0; i < 7; i++) s.killSeg(i);
+    for (let i = 0; i < 120; i++) s.update(1 / 60, 1500, 0, rnd);
+    expect(s.phase2).toBe(true);
+    expect(s.segs[13].d).toBeLessThan(before - SERPENT.spacing * 5);
+    let fin = false;
+    for (let i = 7; i < 14; i++) s.killSeg(i);
+    for (let i = 0; i < 3 && !fin; i++) fin = s.update(1 / 60, 1500, 0, rnd).some((e) => e.type === 'final');
+    expect(fin).toBe(true);
+    expect(s.speed()).toBeGreaterThan(SERPENT.finalSpeed);
+  });
+
+  it('扑咬：先预警，再沿直线冲；一直待在场地里', () => {
+    const s = new Serpent(SERPENT, { x: 0, y: 0 }, 0, arena);
+    const seen: string[] = [];
+    for (let i = 0; i < 60 * 40; i++) {
+      for (const e of s.update(1 / 60, 600, 200, rnd)) seen.push(e.type);
+      expect(Math.hypot(s.x, s.y)).toBeLessThanOrEqual(arena.r + 1e-6);
+    }
+    const a = seen.indexOf('aimLunge');
+    expect(a).toBeGreaterThanOrEqual(0);
+    expect(seen.indexOf('lunge', a)).toBeGreaterThan(a);
+    expect(seen).toContain('spit');
+  });
+});

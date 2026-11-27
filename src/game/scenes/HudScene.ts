@@ -240,17 +240,38 @@ export class HudScene extends Phaser.Scene {
     if (gm.levelId !== null) this.scoreText.set(String(gm.score.total));
     this.timerText.set(`${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`);
 
-    // BOSS 血条
+    // BOSS 血条：巨蛇是一排格子（每节身体一格 + 蛇头一格，打爆一节灭一格），下面一条细的总血量；机械狂人照旧一条
     const bf = gm.bossFrac;
+    const bi = gm.bossInfo;
     const B = UI.boss;
-    if (bf !== null) {
-      this.bar(g, width / 2 - B.width / 2, this.scale.height - B.bottom, B.width, B.height, bf, COLORS.danger, false);
-      this.bossLabel.set('MALVEX');
+    if (bf !== null && bi) {
+      const y = this.scale.height - B.bottom;
+      if (bi.cells) this.bossCells(g, width / 2 - B.width / 2, y - B.cellH - 4, B.width, B.cellH, bi.cells);
+      this.bar(g, width / 2 - B.width / 2, y, B.width, B.height, bf, COLORS.danger, false);
+      this.bossLabel.set(bi.name);
+      this.bossLabel.obj.setY(y - (bi.cells ? B.cellH + 4 : 0) - B.labelGap);
     } else {
       this.bossLabel.set('');
     }
 
     this.debugText?.setText(`FPS ${this.game.loop.actualFps.toFixed(0)} · enemies ${gm.enemyCount} · gear ${gm.drive.gear} · heat ${gm.drive.heat.toFixed(0)} · hp ${gm.hp.toFixed(0)} · kills ${gm.kills}`);
+  }
+
+  /** 巨蛇血条的一排格子：每格黑边 + 填色（还在 = 毒绿、打掉 = 暗），最后一格是蛇头（打不动时金边暗芯、能打了变红） */
+  private bossCells(g: Phaser.GameObjects.Graphics, x: number, y: number, w: number, h: number, cells: { alive: boolean; head: boolean; open: boolean }[]): void {
+    const gap = 4;
+    const n = cells.length;
+    const headW = h * 2.2;
+    const cw = (w - headW - gap * (n - 1)) / Math.max(1, n - 1);
+    let cx = x;
+    for (const c of cells) {
+      const cwid = c.head ? headW : cw;
+      g.fillStyle(0x000000, 1).fillRect(Math.round(cx), y, Math.round(cwid), h);
+      const fill = !c.alive ? 0x2a2420 : c.head ? (c.open ? COLORS.danger : 0x6a5a30) : COLORS.toxic;
+      g.fillStyle(fill, 1).fillRect(Math.round(cx) + 2, y + 2, Math.round(cwid) - 4, h - 4);
+      if (c.head && c.alive && !c.open) g.lineStyle(2, UI.accent, 1).strokeRect(Math.round(cx) + 1, y + 1, Math.round(cwid) - 2, h - 2);
+      cx += cwid + gap;
+    }
   }
 
   private bar(g: Phaser.GameObjects.Graphics, x: number, y: number, w: number, h: number, frac: number, color: number, frame = true): void {

@@ -355,6 +355,48 @@ export const ENEMIES: Record<EnemyId, EnemySpec> = {
   mortar_beetle: { hp: 90, speed: 50, radius: 32, contactDamage: 6, move: 'ranged', energy: 6, appearAt: 360, weight: 1.5 },
 };
 
+/**
+ * 第一关 BOSS「污泥巨蛇」SLUDGE SERPENT（2026-11-27 Jacky：「一直盘踞在这个山洞中的蛇，它通过下水道中的这个辐射变异了之后，成为了第一关的 BOSS」，
+ * 机制、数值、美术让主线定）。规则在 src/rules/serpent.ts，接进游戏在 GameScene「巨蛇」那一节。都是世界像素 / 秒；数都是假设，没试玩。
+ * segs 节身体，每节 segHp 血（× 这一层的 hpMul），蛇头 headHp（节全打爆前刀枪不入）；加起来约等于原来第一关 BOSS（3000 × 0.5）。
+ * spacing 相邻两节距离、headGap 蛇头到第一节；closeRate 打爆一节后后面的每秒往前补多少（比例）。
+ * speed / phase2Speed / finalSpeed：平时 / 剩一半以后 / 只剩蛇头；lostSpeedMul 每少一节快多少。turnDeg 每秒最多转几度；wiggle 左右扭。
+ * orbitNear 以内偏 orbitBias 弧度绕着走（biasFlipSec 秒换一边）；edgeMargin 离场地边多近往回拐；emergeSpeed 钻出来时的速度。
+ * contactHead / contactSeg 撞到蛇头 / 身体掉多少血；rumbleSec 钻出来前地面震多久；holeDy 从骑士往前多远钻出来（不在骑士脚下，免得一出来就撞）。
+ * 招式：lunge 扑咬（aimSec 往后缩预警，dashSpeed × dashSec 冲出去，伤害 damage）；spit 吐酸（落点预警 flightSec 秒，炸开 radius / damage，留一滩 puddleR 的酸 puddleSec 秒、每秒 puddleDps）；
+ * coil 盘绕（狂暴后，sec 秒内绕着骑士半径 r0 → r1）；pustule 鼓包（狂暴后，warnSec 秒预警，炸开 radius / damage）
+ */
+export const SERPENT = {
+  segs: 14,
+  segHp: 90,
+  headHp: 300,
+  headR: 34,
+  segR: 24,
+  spacing: 34,
+  headGap: 42,
+  closeRate: 4,
+  speed: 150,
+  phase2Speed: 190,
+  finalSpeed: 250,
+  lostSpeedMul: 0.02,
+  turnDeg: 120,
+  wiggleDeg: 26,
+  wiggleHz: 1.3,
+  orbitNear: 260,
+  orbitBias: 0.7,
+  biasFlipSec: 4,
+  edgeMargin: 300,
+  emergeSpeed: 130,
+  contactHead: 20,
+  contactSeg: 8,
+  rumbleSec: 2,
+  holeDy: 320,
+  lunge: { everySec: 6, finalEverySec: 3, aimSec: 0.8, aimSpeedMul: 0.25, dashSpeed: 560, dashSec: 0.7, damage: 22 },
+  spit: { everySec: 7, aimSec: 0.5, count: 3, countP2: 5, spread: 140, flightSec: 1.0, radius: 60, damage: 12, puddleR: 52, puddleSec: 4, puddleDps: 10 },
+  coil: { everySec: 12, sec: 4.5, r0: 300, r1: 150, angSpeed: 1.6, turnMul: 2.5 },
+  pustule: { everySec: 3, warnSec: 0.7, radius: 75, damage: 10 },
+};
+
 export const CHARGER = { triggerRange: 380, aimSec: 0.6, chargeSpeed: 420, chargeSec: 0.9, recoverSec: 0.6 };
 export const RANGED = { keepDistance: 320, fireEverySec: 3, telegraphSec: 1.0, blastRadius: 60, blastDamage: 12 };
 

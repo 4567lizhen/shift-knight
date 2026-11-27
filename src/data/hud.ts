@@ -331,6 +331,42 @@ export const UI = {
      * 第 k 段（k → k+1 档）在过渡图里是从第 k·perStep 帧起的那几帧；升档正着放、降档倒着放；哪层没有过渡图就直接换
      */
     transition: { boilerId: 'hud_boiler_shift', bladeId: 'hud_boiler_blade_shift', perStep: 2, fps: 18 },
+    /**
+     * 抖（2026-11-27 Jacky：核心「应该稍微加上一些抖动……档位越高，抖动越厉害」）：锅炉连同烧红层、数字、蒸汽整体按美术像素整格跳，
+     * 每秒换 hz 次位置；每次有 chance[档] 的概率偏开，偏多少格在 ±amp[档] 里随机（0–5 档）；快过热再多 warnAmp 格、每次都偏；
+     * 升档那一下额外猛抖 kickSec 秒、多 kickAmp 格。剑和光点不抖（光点要读得清）；锁死时不抖（卡死了）。数是假设
+     */
+    shake: {
+      hz: 24,
+      amp: [0, 1, 1, 1, 2, 2] as readonly number[],
+      chance: [0, 0.12, 0.3, 0.55, 0.75, 0.95] as readonly number[],
+      warnAmp: 1,
+      kickSec: 0.18,
+      kickAmp: 2,
+    },
+    /**
+     * 火星（2026-11-27 Jacky：「粒子特效……档位越高……出现的越多」）：从这一帧锅炉上发热的像素（炉门、裂缝、活塞口——按颜色 hot 认，
+     * 剑柄头那几列 heat.left 以左不算）和 3 档起的烟囱口（chimneyShare 的比例）喷出来，每秒 perSec[档] 颗；
+     * 往上飞 rise、左右散 spread、往下拽 gravity（美术像素 / 秒），活 life 秒，颜色按寿命一档档变暗（colors）。
+     * 升档那一下多喷 burst + burstPerGear × 档位 颗；同时最多 max 颗。画在锅炉上面、数字下面（不挡数字）。
+     * 第一版（每秒 0/1.5/4/8/14/24 颗、全是 1 格）在游戏里几乎看不见，调多、飞高、加大颗。数是假设
+     */
+    sparks: {
+      perSec: [0, 2, 6, 12, 22, 36] as readonly number[],
+      /** 大颗（2×2 的火团，前 bigLife 那段寿命是大的，之后缩成 1 格）的比例，按档位 */
+      big: [0, 0, 0.1, 0.2, 0.3, 0.4] as readonly number[],
+      bigLife: 0.4,
+      chimneyShare: 0.35,
+      rise: [24, 62] as [number, number],
+      spread: 14,
+      gravity: 38,
+      life: [0.35, 0.85] as [number, number],
+      colors: [0xffffff, 0xffe08a, 0xffa040, 0xe8502a, 0x8a2a1a] as readonly number[],
+      burst: 6,
+      burstPerGear: 3,
+      hot: { minR: 220, maxB: 80, minG: 60, maxG: 200 },
+      max: 160,
+    },
   },
   /** 脚下血条（世界坐标，跟着骑士）：宽、高、离脚底多远；低于 low 变红 */
   hpBar: { width: 48, height: 4, below: 18, color: 0x6fd85a, lowColor: 0xff4a1c, low: 0.3 },

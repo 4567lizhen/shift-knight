@@ -13,6 +13,7 @@ import type { GaugeState } from './shiftGauge';
  * ③ 热量：同一帧锅炉压暗红 + 叠加发光，从下往上烧，红到哪里热量就到哪里，最上沿一条铁水亮线；快过热整台闪红、喷蒸汽；
  * ④ 数字窗里的大数字 = 档位（借圆表那套数字图）；过热锁死时数字换成红锁，铁链缠住露出来的剑身。
  * 挥剑：剑身扫过一道亮光；开炮：炮口冒火、剑往后一坐。所有东西都落在美术像素格上，不缩放、不旋转。
+ * 档位越高锅炉抖得越凶、喷的火星越多（UI.boiler.shake / sparks），升档那一下猛抖一下、多喷一把。
  */
 export class BoilerGauge {
   private readonly x0: number;
@@ -48,6 +49,18 @@ export class BoilerGauge {
   /** 锅炉、剑身现在显示的是哪张图的哪一帧（变了才换） */
   private boilerKey = '';
   private bladeKey = '';
+  /** 抖：跟着抖的东西和它们的原位、现在偏了几格、换位置的节拍、升档猛抖还剩几秒 */
+  private readonly shakers: { o: Phaser.GameObjects.Components.Transform; x: number; y: number }[] = [];
+  private shakeX = 0;
+  private shakeY = 0;
+  private shakeAcc = 0;
+  private kickT = 0;
+  /** 火星：每帧锅炉上发热的像素（美术像素，相对锅炉帧左上角）、飞着的火星、喷的节拍 */
+  private readonly hotPx: [number, number][][] = [];
+  private sparks: { x: number; y: number; vx: number; vy: number; t: number; life: number; big: boolean }[] = [];
+  private sparkAcc = 0;
+  private readonly gSparks: Phaser.GameObjects.Graphics;
+  private seed = 9277;
 
   constructor(
     private readonly scene: Phaser.Scene,
@@ -90,9 +103,46 @@ export class BoilerGauge {
     this.hotEdge = img(B.id, at(0, 0)).setTintFill(B.heat.edge).setVisible(false);
     this.warnImg = img(B.id, at(0, 0)).setTint(B.heat.warn).setBlendMode(Phaser.BlendModes.ADD).setAlpha(B.heat.warnAlpha).setVisible(false);
     this.warnImg.setCrop(B.heat.left, 0, this.warnImg.frame.width - B.heat.left, this.warnImg.frame.height);
+    // 火星：画在锅炉上面、数字下面
+    this.gSparks = scene.add.graphics();
+    this.findHotPixels();
     // ④ 数字
     this.digit = has(`${G.id}_digit`) ? img(`${G.id}_digit`, at(...B.digit)) : null;
     this.steamSpr = has(`${G.id}_steam`) ? spr(`${G.id}_steam`, at(...B.steam)).setVisible(false) : null;
+    for (const o of [this.boiler, this.hotBody, this.hotGlow, this.hotEdge, this.warnImg, this.digit, this.steamSpr]) {
+      if (o) this.shakers.push({ o, x: o.x, y: o.y });
+    }
+  }
+
+  private rand(): number {
+    this.seed = (Math.imul(this.seed, 1103515245) + 12345) | 0;
+    return (this.seed >>> 0) / 4294967296;
+  }
+
+  /** 每一帧锅炉上发热的像素（按颜色认：亮橙黄），给火星当喷口。读一次图 */
+  private findHotPixels(): void {
+    const B = UI.boiler;
+    const H = B.sparks.hot;
+    const img = this.scene.textures.get(B.id).getSourceImage() as HTMLImageElement | HTMLCanvasElement;
+    const fw = this.boiler.frame.width;
+    const fh = this.boiler.frame.height;
+    const c = document.createElement('canvas');
+    c.width = img.width;
+    c.height = img.height;
+    const ctx = c.getContext('2d');
+    if (!ctx) return;
+    ctx.drawImage(img, 0, 0);
+    const d = ctx.getImageData(0, 0, c.width, c.height).data;
+    for (let f = 0; f < this.frames; f++) {
+      const list: [number, number][] = [];
+      for (let y = 0; y < fh; y++) {
+        for (let x = B.heat.left; x < fw; x++) {
+          const i = (y * c.width + f * fw + x) * 4;
+          if (d[i + 3] >= 128 && d[i] >= H.minR && d[i + 2] <= H.maxB && d[i + 1] >= H.minG && d[i + 1] <= H.maxG) list.push([x, y]);
+        }
+      }
+      this.hotPx.push(list);
+    }
   }
 
   /** 每帧调用。dt 用真实时间（升级弹窗、暂停时传 0） */
@@ -112,6 +162,12 @@ export class BoilerGauge {
         this.rollT = this.trans ? Math.max(G.rollSec, T.perStep / T.fps) : G.rollSec;
         // 炉门打开、见火的那一下
         if (prev < B.igniteAt && gear >= B.igniteAt && !st.locked) this.on.ignite?.();
+        // 升档：猛抖一下、多喷一把火星
+        if (gear > prev && !st.locked) {
+          this.kickT = B.shake.kickSec;
+          const n = B.sparks.burst + B.sparks.burstPerGear * gear;
+          for (let i = 0; i < n; i++) this.emitSpark(gear);
+        }
       }
     }
     this.applyFrames(dt);
@@ -141,6 +197,92 @@ export class BoilerGauge {
     this.updateDigit(st, lockBlink);
     this.drawLights(st);
     this.updateSmoke(dt, st);
+    this.updateShake(dt, st);
+    this.updateSparks(dt, st);
+  }
+
+  /** 抖：按节拍换位置，整格跳；档位越高越常偏、偏得越远；快过热、刚升档更凶；锁死不抖 */
+  private updateShake(dt: number, st: GaugeState): void {
+    const S = UI.boiler.shake;
+    const g = Math.max(0, Math.min(S.amp.length - 1, this.shownGear));
+    this.kickT = Math.max(0, this.kickT - dt);
+    this.shakeAcc += dt * S.hz;
+    if (this.shakeAcc >= 1) {
+      this.shakeAcc %= 1;
+      const kick = this.kickT > 0;
+      const amp = st.locked ? 0 : S.amp[g] + (st.warn ? S.warnAmp : 0) + (kick ? S.kickAmp : 0);
+      const chance = st.warn || kick ? 1 : S.chance[g];
+      const off = (): number => Math.round((this.rand() * 2 - 1) * amp);
+      if (amp > 0 && this.rand() < chance) {
+        this.shakeX = off();
+        this.shakeY = off();
+      } else {
+        this.shakeX = 0;
+        this.shakeY = 0;
+      }
+    }
+    const s = PIXEL.scale;
+    for (const k of this.shakers) k.o.setPosition(k.x + this.shakeX * s, k.y + this.shakeY * s);
+  }
+
+  /** 喷一颗火星：3 档起按比例从烟囱口，其余从这一帧锅炉上随机一个发热的像素 */
+  private emitSpark(gear: number): void {
+    const P = UI.boiler.sparks;
+    if (this.sparks.length >= P.max) return;
+    let x: number;
+    let y: number;
+    if (gear >= 3 && this.rand() < P.chimneyShare) {
+      const c = UI.boiler.chimneys[Math.floor(this.rand() * UI.boiler.chimneys.length)];
+      x = c[0] + Math.round((this.rand() - 0.5) * 3);
+      y = c[1];
+    } else {
+      const list = this.hotPx[Math.max(0, Math.min(this.hotPx.length - 1, gear))];
+      if (!list || list.length === 0) return;
+      [x, y] = list[Math.floor(this.rand() * list.length)];
+    }
+    this.sparks.push({
+      x: x + this.shakeX,
+      y: y + this.shakeY,
+      vx: (this.rand() * 2 - 1) * P.spread,
+      vy: -(P.rise[0] + this.rand() * (P.rise[1] - P.rise[0])),
+      t: 0,
+      life: P.life[0] + this.rand() * (P.life[1] - P.life[0]),
+      big: this.rand() < P.big[Math.max(0, Math.min(P.big.length - 1, gear))],
+    });
+  }
+
+  /** 火星：按档位每秒喷几颗（锁死不喷），往上飞、往下拽、按寿命一档档变暗；飞得快的拖一格尾巴 */
+  private updateSparks(dt: number, st: GaugeState): void {
+    const P = UI.boiler.sparks;
+    const g = Math.max(0, Math.min(P.perSec.length - 1, this.shownGear));
+    this.sparkAcc += dt * (st.locked ? 0 : P.perSec[g]);
+    while (this.sparkAcc >= 1) {
+      this.sparkAcc -= 1;
+      this.emitSpark(g);
+    }
+    for (let i = this.sparks.length - 1; i >= 0; i--) {
+      const p = this.sparks[i];
+      p.t += dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vy += P.gravity * dt;
+      if (p.t >= p.life) this.sparks.splice(i, 1);
+    }
+    const gr = this.gSparks;
+    gr.clear();
+    const C = P.colors;
+    for (const p of this.sparks) {
+      const u = p.t / p.life;
+      const k = Math.min(C.length - 1, Math.floor(u * C.length));
+      if (p.big && u < P.bigLife) {
+        // 大颗：2×2，亮芯偏上一格
+        this.box(gr, p.x, p.y, 2, 2, C[Math.min(C.length - 1, k + 1)]);
+        this.box(gr, p.x, p.y, 1, 1, C[k]);
+        continue;
+      }
+      this.box(gr, p.x, p.y, 1, 1, C[k]);
+      if (p.vy < -24) this.box(gr, p.x, p.y + 1, 1, 1, C[Math.min(C.length - 1, k + 1)]);
+    }
   }
 
   /**

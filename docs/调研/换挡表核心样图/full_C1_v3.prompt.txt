@@ -1,0 +1,23 @@
+Concept sheet for the gear UI of "Shift Knight", a 2D pixel-art steampunk survivor game. This UI sits in a screen corner during gameplay, so it must stay SMALL and must not cover much of the screen. Match the pixel-art style, palette (brass, bronze, dark iron, warm orange glow) and pixel size of the attached images exactly.
+Attached image 1 is the CURRENT gear UI (gears 1 and 4): a round dial sits in front of a horizontal sword, covering the sword's guard and the inner part of the blade, while the pommel pokes out on the left and the blade with its row of glowing gear lights sticks out on the right. KEEP THIS EXACT ARRANGEMENT and roughly this overall size, but replace the round dial with the boiler heart.
+Attached image 2 is the chosen boiler-heart design. Keep its look (riveted brass-and-iron boiler, fire door grille, pipes) but make it MUCH SMALLER and more compact: the boiler is about the same size as the round dial in image 1, and it must not grow into a giant machine.
+Layout: ONE image, a 3x2 grid of six equal panels on a near-black background. Top row: gear 0, gear 1, gear 2. Bottom row: gear 3, gear 4, gear 5. Every panel shows the same object at the same scale and the same position (the boiler stays at exactly the same spot), so the six panels could be flipped through like animation frames. The object is small inside each panel, with lots of empty dark space around it.
+Two layers per panel, back to front:
+1) THE SWORD (back layer): one horizontal sword pointing to the right, lying BEHIND the boiler. The boiler covers the sword's guard and the inner half of the blade. Only the pommel peeks out on the left of the boiler; the outer half of the blade sticks out on the right. On that visible right half there is a row of FIVE small round gear lights set into the blade, and they are NEVER covered by the boiler, steam, smoke or flames. Gear N lights up N of them (gear 0: all five dark; gear 5: all five glowing). All sword transformations happen ONLY on the visible right part; the hidden part behind the boiler never changes:
+gear 0: short blade (still long enough to hold the five dark lights);
+gear 1: short sword;
+gear 2: long sword;
+gear 3: big greatsword;
+gear 4: the greatsword's visible part splits open and a cannon barrel extends forward to the right (the lights stay visible on the center spine);
+gear 5: a glowing twin cannon (the lights stay visible).
+2) THE BOILER HEART (front layer, on top of the sword): it TRANSFORMS rather than grows. Each gear is a change of shape and state at nearly the same size: plates shifting, vents opening, small parts sliding out and retracting. Effects (steam puffs, smoke, flames, sparks) are small and tight, close to the boiler, mostly going upward, never a big cloud.
+gear 0: compact, closed riveted boiler, valves shut, fire door closed, cold and dark.
+gear 1: warming up: the fire door grille glows orange.
+gear 2: two small pressure valves on top hiss tiny puffs of steam, seams glow faintly.
+gear 3: two SHORT chimney stubs slide up from the top and two small pistons slide out of the sides (only a few pixels, staying close to the body).
+gear 4: the small pistons pump, the stubs puff short smoke, the fire door opens showing flames.
+gear 5: overdrive: the boiler plates crack open showing molten orange glow, the chimney stubs spit short flames, a few sparks.
+At gear 5 the whole object is at most slightly larger than at gear 0, not much.
+Rules: crisp pixel art only, hard pixel edges, no smooth gradients, no blur, no UI boxes or frames around the panels (just thin dark gaps), same lighting direction in all panels.
+GEAR NUMBER: on the front of the boiler, just above the fire door, a small built-in brass number window (part of the boiler, not a separate dial) shows the gear number as a bright pixel digit: 0, 1, 2, 3, 4, 5. Keep it small but readable. No other text.
+

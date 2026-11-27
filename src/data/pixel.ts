@@ -467,7 +467,11 @@ export const LIGHTING = {
    * 场地边缘的暗光：东、西、南几面矮墙在暗处几乎看不见，看不出场地是圆的，沿边缘每隔 everyDeg 放一盏很暗的冷光
    * （北边高墙范围内不放）。假设
    */
-  rim: { everyDeg: 9, inset: 40, radius: 280, intensity: 0.32, color: 0x8a9ab4 },
+  /**
+   * 2026-11-27 关掉（enabled: false）。Jacky：「地图上这些灰蓝色的小方块……还有一些好像是水体一样的东西，也是这个颜色，看着很不自然，把它们去掉」——
+   * 灰蓝小方块就是这圈冷光的抖点台阶，「水体」是被它染成灰蓝的雾团（雾按光晕图染色，见 ATMOSPHERE.fog.lit）。
+   */
+  rim: { enabled: false, everyDeg: 9, inset: 40, radius: 280, intensity: 0.32, color: 0x8a9ab4 },
   /** 离镜头中心超过这么远的光源不画 */
   cullDistance: 1100,
   /**

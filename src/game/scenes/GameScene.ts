@@ -4502,6 +4502,7 @@ export class GameScene extends Phaser.Scene {
   private placeRimLights(): void {
     this.rimLights = [];
     const R = LIGHTING.rim;
+    if (!R.enabled) return;
     const span = this.hasHighWall() ? HIGH_WALL.spanDeg * DEG : -1;
     for (let deg = 0; deg < 360; deg += R.everyDeg) {
       const a = deg * DEG;

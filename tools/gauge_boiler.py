@@ -351,18 +351,42 @@ ACTION = {
     'boiler': 'the steampunk boiler mechanically transforms: plates slide, parts extend or retract, glow changes; it stays in place at the same size',
     'blade': 'the sword blade mechanically transforms: it extends, splits open and a cannon barrel slides out; the hilt on the left stays fixed',
 }
+# 每一段换挡具体在变什么（照定稿概念图）；没写的用上面那句通用的
+STEP = {
+    'boiler': {
+        (0, 1): 'the cold boiler warms up: the fire door grille starts glowing orange',
+        (1, 2): 'two small pressure valves pop up on top of the boiler and its seams start to glow',
+        (2, 3): 'two short chimney stubs slide up out of the top and two small pistons slide out of the sides',
+        (4, 5): 'overdrive: the boiler plates crack open revealing molten orange glow; no flying sparks, nothing outside the boiler outline',
+    },
+    'blade': {
+        (0, 1): 'the short blade slides outward and grows a little longer to the right',
+        (1, 2): 'the sword blade slides outward and grows longer to the right',
+        (2, 3): 'the long sword grows into a wider, longer greatsword, the tip moving to the right',
+        (3, 4): 'the front half of the greatsword splits open into upper and lower jaws and a brass cannon barrel slides out forward between them',
+        (4, 5): 'the single cannon barrel splits into two stacked cannon barrels, a twin cannon',
+    },
+}
 
 
-def interp(layer: str, a: int, b: int, seed: int = 9100):
-    """PixelLab interpolation-v2：游戏里那张精灵表的第 a、b 帧当首尾关键帧，出中间的过渡帧（>64 格只给 2 张，10 点一次）"""
+def interp(layer: str, a: int, b: int, seed: int = 9100, pad: int = 0):
+    """PixelLab interpolation-v2：游戏里那张精灵表的第 a、b 帧当首尾关键帧，出中间的过渡帧（>64 格只给 2 张，10 点一次）。
+    pad：关键帧上下补透明补到这么高再送（剑身 96×32 太扁，2026-11-27 第一次 3→4 出来是几根断线）；回来再裁回原高"""
     import pixellab as P
     TRANS.mkdir(parents=True, exist_ok=True)
     name, (fw, fh) = SHEETS[layer]
     sheet = Image.open(PUB / name).convert('RGBA')
-    key = lambda i: sheet.crop((i * fw, 0, (i + 1) * fw, fh))
-    kf = lambda im: {'image': {'type': 'base64', 'base64': b64(im), 'format': 'png'}, 'size': {'width': fw, 'height': fh}}
-    body = {'start_image': kf(key(a)), 'end_image': kf(key(b)), 'action': ACTION[layer],
-            'image_size': {'width': fw, 'height': fh}, 'no_background': True, 'seed': seed}
+    ph = max(fh, pad)
+    top = (ph - fh) // 2
+
+    def key(i):
+        im = Image.new('RGBA', (fw, ph), (0, 0, 0, 0))
+        im.alpha_composite(sheet.crop((i * fw, 0, (i + 1) * fw, fh)), (0, top))
+        return im
+    kf = lambda im: {'image': {'type': 'base64', 'base64': b64(im), 'format': 'png'}, 'size': {'width': fw, 'height': ph}}
+    action = STEP[layer].get((a, b), ACTION[layer])
+    body = {'start_image': kf(key(a)), 'end_image': kf(key(b)), 'action': action,
+            'image_size': {'width': fw, 'height': ph}, 'no_background': True, 'seed': seed}
     before = P.balance()['subscription']['generations']
     r = P.call('POST', '/interpolation-v2', body, timeout=300)
     P.log_usage('/interpolation-v2', {k: v for k, v in body.items() if k not in ('start_image', 'end_image')}, r, f'gauge {layer} {a}->{b}')
@@ -372,17 +396,54 @@ def interp(layer: str, a: int, b: int, seed: int = 9100):
         raise SystemExit(f'没出成：{json.dumps(res, ensure_ascii=False)[:800]}')
     imgs = (res.get('last_response') or {}).get('images') or []
     files = []
+    tag = f'_p{pad}' if pad else ''
     for k, it in enumerate(imgs):
         data = it.get('base64') if isinstance(it, dict) else it
         if isinstance(data, str) and data.startswith('data:'):
             data = data.split(',', 1)[1]
         got = Image.open(io.BytesIO(base64.b64decode(data))).convert('RGBA')
-        f = TRANS / f'{layer}_{a}_{b}_{k}.png'
+        if pad and got.size == (fw, ph):
+            got = got.crop((0, top, fw, top + fh))
+        f = TRANS / f'{layer}_{a}_{b}{tag}_{k}.png'
         got.save(f)
         files.append(f)
     after = P.balance()['subscription']['generations']
-    print(f'{layer} {a}→{b}：出了 {len(imgs)} 张 {[Image.open(f).size for f in files]}，扣 {before - after} 次，剩 {after}')
+    print(f'{layer} {a}→{b}{tag}：出了 {len(imgs)} 张 {[Image.open(f).size for f in files]}，扣 {before - after} 次，剩 {after}')
     return files
+
+
+def pack_trans(boiler: dict, blade: dict, per: int = 2):
+    """过渡帧拼成两张精灵表：第 k 段（k → k+1 档）占第 k·per 起的 per 帧。
+    boiler / blade：{k: 文件名标签}，比如 {3: ''} 用 transition/boiler_3_4_0.png、_1.png；{3: '_p96'} 用 blade_3_4_p96_*.png。
+    没给的段用首尾两张关键帧顶（等于半路直接换，不新画）。剑身按第一个光点座对齐（只挪位置）"""
+    out = {}
+    for layer, picks, name in (('boiler', boiler, 'hud_boiler_shift.png'), ('blade', blade, 'hud_boiler_blade_shift.png')):
+        src_name, (fw, fh) = SHEETS[layer]
+        sheet = Image.open(PUB / src_name).convert('RGBA')
+        key = lambda i: sheet.crop((i * fw, 0, (i + 1) * fw, fh))
+        S = Image.new('RGBA', (fw * per * 5, fh), (0, 0, 0, 0))
+        ref = sockets(key(0))[1][0] if layer == 'blade' else None
+        for k in range(5):
+            for j in range(per):
+                if k in picks:
+                    im = Image.open(TRANS / f'{layer}_{k}_{k + 1}{picks[k]}_{j}.png').convert('RGBA')
+                else:
+                    im = key(k if j < per / 2 else k + 1)
+                if layer == 'blade' and k in picks:
+                    cy, so = sockets(im)
+                    # 只在认全 5 个座时才对齐（中间帧有时把座画成灰的 / 白的，认不出来就原样放，代码会在座上画深色十字）
+                    if len(so) == 5:
+                        dx, dy = ref[0] - so[0][0], ref[1] - so[0][1]
+                        if dx or dy:
+                            fr = Image.new('RGBA', (fw, fh), (0, 0, 0, 0))
+                            fr.paste(im, (dx, dy), im)
+                            im = fr
+                            print(f'{layer} {k}→{k + 1} 第 {j} 张挪了 ({dx}, {dy})')
+                S.alpha_composite(im, ((k * per + j) * fw, 0))
+        S.save(PUB / name)
+        out[layer] = PUB / name
+        print(PUB / name, S.size)
+    return out
 
 
 def bf(layer: str, frame: int, rnd: str, style_from: str, strengths: list[int], per: int = 3, seed: int = 8100):
@@ -437,6 +498,12 @@ if __name__ == '__main__':
         # python tools/gauge_boiler.py px boiler 0,1,2,3,4,5 r1 [edit_with_reference|edit_with_text] [seed]
         # 可选第 6 个参数：画布收窄到多宽
         px(a[1], [int(v) for v in a[2].split(',')], a[3], *(a[4:5] or []), *(int(v) for v in a[5:7]))
+    elif a[0] == 'pack_trans':
+        # python tools/gauge_boiler.py pack_trans 0,1,2,3,4 3:_p96  （锅炉哪几段用新出的；剑身 段:标签）
+        bo = {int(v): '' for v in a[1].split(',') if v}
+        bl = dict((int(v.split(':')[0]), v.split(':')[1] if ':' in v else '') for v in (a[2].split(',') if len(a) > 2 and a[2] else []))
+        pack_trans(bo, bl)
     elif a[0] == 'interp':
         # python tools/gauge_boiler.py interp boiler 3 4 [seed]：出 3→4 档的过渡帧
-        interp(a[1], int(a[2]), int(a[3]), *(int(v) for v in a[4:5]))
+        # 可选：seed、补高到多少（剑身用 96 补成方的）
+        interp(a[1], int(a[2]), int(a[3]), *(int(v) for v in a[4:6]))

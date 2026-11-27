@@ -286,6 +286,11 @@ export const UI = {
     /** 光点颜色：第 1–5 颗琥珀 → 红；当前档那颗顶上一条白 */
     lit: [0xffc858, 0xffb040, 0xff9830, 0xff7828, 0xff5820] as readonly number[],
     current: 0xffffff,
+    /**
+     * 没亮的光点座也由代码画一个深色十字（颜色取自剑身图里光点座本来的颜色）：换挡过渡的中间帧（PixelLab 补间）有时把座画成灰的、白的、空心圈，
+     * 盖上这一层，过渡时光点座就和关键帧一样
+     */
+    socket: 0x271816,
     /** 没解锁的那几颗：铁盖铆死（盖子、高光、中间的铆钉） */
     sealed: { cap: 0x4e444a, hi: 0x857a80, rivet: 0x1c1618 },
     /**
@@ -321,6 +326,11 @@ export const UI = {
     smokePerSec: [0, 0, 0, 1.2, 2.5, 4] as readonly number[],
     /** 升到这一档时「轰」一声（UI.gauge.sfxIgnite）：炉门打开见火 */
     igniteAt: 4,
+    /**
+     * 换挡过渡（PixelLab interpolation-v2 在相邻两档之间出的中间帧，tools/gauge_boiler.py）：每段几帧、每秒放几帧。
+     * 第 k 段（k → k+1 档）在过渡图里是从第 k·perStep 帧起的那几帧；升档正着放、降档倒着放；哪层没有过渡图就直接换
+     */
+    transition: { boilerId: 'hud_boiler_shift', bladeId: 'hud_boiler_blade_shift', perStep: 2, fps: 18 },
   },
   /** 脚下血条（世界坐标，跟着骑士）：宽、高、离脚底多远；低于 low 变红 */
   hpBar: { width: 48, height: 4, below: 18, color: 0x6fd85a, lowColor: 0xff4a1c, low: 0.3 },

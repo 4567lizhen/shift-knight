@@ -43,6 +43,11 @@ export class BoilerGauge {
   private recoilT = 0;
   private heatRows = -1;
   private glowLv = -1;
+  /** 正在播的换挡过渡（相邻两档之间）：从几档到几档、播了多久 */
+  private trans: { from: number; to: number; t: number } | null = null;
+  /** 锅炉、剑身现在显示的是哪张图的哪一帧（变了才换） */
+  private boilerKey = '';
+  private bladeKey = '';
 
   constructor(
     private readonly scene: Phaser.Scene,
@@ -97,18 +102,19 @@ export class BoilerGauge {
     this.clock += dt;
     const gear = Math.max(0, Math.min(this.frames - 1, st.gear));
     if (gear !== this.shownGear) {
-      if (this.shownGear >= 0) {
-        this.rollFrom = this.shownGear;
-        this.rollT = G.rollSec;
-        // 炉门打开、见火的那一下
-        if (this.shownGear < B.igniteAt && gear >= B.igniteAt && !st.locked) this.on.ignite?.();
-      }
+      const prev = this.shownGear;
       this.shownGear = gear;
-      for (const o of [this.boiler, this.hotBody, this.hotGlow, this.hotEdge, this.warnImg]) o.setFrame(gear);
-      this.blade.setFrame(gear);
-      this.glint.setFrame(gear);
-      this.heatRows = -1;
+      // 相邻两档之间播过渡（升档正着放、降档倒着放）；跳好几档（过热锁死掉回 1 档）直接换
+      const T = B.transition;
+      this.trans = prev >= 0 && Math.abs(gear - prev) === 1 ? { from: prev, to: gear, t: 0 } : null;
+      if (prev >= 0) {
+        this.rollFrom = prev;
+        this.rollT = this.trans ? Math.max(G.rollSec, T.perStep / T.fps) : G.rollSec;
+        // 炉门打开、见火的那一下
+        if (prev < B.igniteAt && gear >= B.igniteAt && !st.locked) this.on.ignite?.();
+      }
     }
+    this.applyFrames(dt);
     this.rollT = Math.max(0, this.rollT - dt);
     this.updateLock(st);
 
@@ -135,6 +141,49 @@ export class BoilerGauge {
     this.updateDigit(st, lockBlink);
     this.drawLights(st);
     this.updateSmoke(dt, st);
+  }
+
+  /**
+   * 锅炉、剑身这一帧显示哪张图：平时是这一档那一帧；换挡过渡中是过渡图里的中间帧
+   * （第 k 段 = k → k+1 档，在过渡图里从第 k·perStep 帧起；没有过渡图的那一层直接显示新档）
+   */
+  private applyFrames(dt: number): void {
+    const B = UI.boiler;
+    const T = B.transition;
+    let bTex: string = B.id;
+    let bFrame = this.shownGear;
+    let sTex: string = B.bladeId;
+    let sFrame = this.shownGear;
+    if (this.trans) {
+      this.trans.t += dt;
+      const k = Math.floor(this.trans.t * T.fps);
+      if (k >= T.perStep) this.trans = null;
+      else {
+        const lo = Math.min(this.trans.from, this.trans.to);
+        const idx = lo * T.perStep + (this.trans.to > this.trans.from ? k : T.perStep - 1 - k);
+        const has = (id: string): boolean => this.scene.textures.exists(id) && this.scene.textures.get(id).frameTotal - 1 > idx;
+        if (has(T.boilerId)) {
+          bTex = T.boilerId;
+          bFrame = idx;
+        }
+        if (has(T.bladeId)) {
+          sTex = T.bladeId;
+          sFrame = idx;
+        }
+      }
+    }
+    const bk = `${bTex}:${bFrame}`;
+    if (bk !== this.boilerKey) {
+      this.boilerKey = bk;
+      for (const o of [this.boiler, this.hotBody, this.hotGlow, this.hotEdge, this.warnImg]) o.setTexture(bTex, bFrame);
+      this.heatRows = -1;
+    }
+    const sk = `${sTex}:${sFrame}`;
+    if (sk !== this.bladeKey) {
+      this.bladeKey = sk;
+      this.blade.setTexture(sTex, sFrame);
+      this.glint.setTexture(sTex, sFrame);
+    }
   }
 
   /** 骑士挥了一刀（剑：剑身扫过一道亮光）或开了一炮（炮：炮口冒火、往后一坐） */
@@ -216,7 +265,7 @@ export class BoilerGauge {
     d.setFrame(zero ? zeroFrame : digitFrame(this.shownGear, base, { locked: st.locked, blink: lockBlink, rolling: this.rollT > 0 && this.rollFrom > 0, from: this.rollFrom }));
   }
 
-  /** 剑身上的 5 颗光点：几档亮几颗（当前档那颗顶上一条白）、蓄力往上涨、没解锁的铁盖铆死 */
+  /** 剑身上的 5 颗光点：几档亮几颗（当前档那颗顶上一条白）、没亮的画回深色座、蓄力往上涨、没解锁的铁盖铆死 */
   private drawLights(st: GaugeState): void {
     const B = UI.boiler;
     const g = this.lights;
@@ -236,7 +285,7 @@ export class BoilerGauge {
       if (b.state === 'lit') {
         this.plus(g, x, y, 0, 4, B.lit[Math.min(B.lit.length - 1, i)]);
         if (b.current) this.box(g, x + 1, y, 2, 1, B.current);
-      }
+      } else this.plus(g, x, y, 0, 4, B.socket);
       if (b.charge > 0) {
         const fill = chargeHeight(b.charge, 4);
         this.plus(g, x, y, 4 - fill, 4, UI.gauge.chargeColor);

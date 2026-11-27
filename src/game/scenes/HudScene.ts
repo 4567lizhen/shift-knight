@@ -1,6 +1,7 @@
 import { PIXEL } from '../../data/pixel';
 const PIXEL_SCALE = PIXEL.scale;
 import { RUN, advance, newRun } from '../runState';
+import { pointerLock } from '../pointerLock';
 import Phaser from 'phaser';
 import { COLORS } from '../../data/placeholders';
 import { HEAT, gearSpec } from '../../data/balance';
@@ -113,7 +114,16 @@ export class HudScene extends Phaser.Scene {
     });
 
     const kb = this.input.keyboard!;
-    kb.on('keydown-ESC', () => this.togglePause());
+    // 鼠标锁在画面里时按 Esc：浏览器先把锁解了，我们在解锁那一下已经暂停了（见下），这一下 Esc 就别再把暂停切回去
+    kb.on('keydown-ESC', () => {
+      if (performance.now() - pointerLock.lostAt < 500) return;
+      this.togglePause();
+    });
+    // 游戏进行中被浏览器强制解锁（Esc、切出窗口）：自动暂停，不然鼠标又能跑出画面、转向乱掉
+    pointerLock.onLost = () => {
+      if (!this.paused && !this.endShown && this.choices.length === 0 && this.scene.isActive('game')) this.togglePause();
+    };
+    this.events.once('shutdown', () => { pointerLock.onLost = null; });
     kb.on('keydown-P', () => this.togglePause());
     kb.on('keydown-R', () => { if (this.endShown || this.paused) this.restart(); });
     kb.on('keydown-M', () => { if (this.endShown || this.paused) this.toMenu(); });

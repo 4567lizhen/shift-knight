@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { ShiftInput, type ShiftCommand } from '../rules/shiftInput';
+import { pointerLock } from './pointerLock';
 
 type Source = 'mouse' | 'keys' | 'pad';
 
@@ -28,6 +29,8 @@ export class Controls {
     kb.on('keydown-SHIFT', (e: KeyboardEvent) => { if (!e.repeat) this.press(); });
     kb.on('keyup-SHIFT', () => this.release());
     scene.input.on('pointermove', () => { this.source = 'mouse'; });
+    // 鼠标被锁在画面里时（pointerLock.ts）系统鼠标不动，按虚拟指针的移动算
+    pointerLock.onMove = () => { this.source = 'mouse'; };
     scene.input.gamepad?.on('down', (_pad: Phaser.Input.Gamepad.Gamepad, button: Phaser.Input.Gamepad.Button) => {
       if (PAD_SHIFT_BUTTONS.has(button.index)) this.press();
     });
@@ -110,7 +113,7 @@ export class Controls {
       return kx !== 0 || ky !== 0 ? Math.atan2(ky, kx) : null;
     }
     if (this.source === 'mouse') {
-      const p = this.scene.input.activePointer;
+      const p = pointerLock.locked ? pointerLock : this.scene.input.activePointer;
       const wp = this.scene.cameras.main.getWorldPoint(p.x, p.y);
       const dx = wp.x - knightX;
       const dy = wp.y - knightY;

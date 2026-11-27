@@ -10,6 +10,7 @@ import { clampToCircle, edgeSpawnPoint } from '../../rules/arena';
 import { Drivetrain } from '../../rules/drivetrain';
 import { MAP } from '../../data/map';
 import { advance } from '../runState';
+import { pointerLock } from '../pointerLock';
 import { TUTORIAL } from '../../data/tutorial';
 import { Village } from '../village';
 import { hash } from '../../rules/pixelNoise';
@@ -605,6 +606,7 @@ export class GameScene extends Phaser.Scene {
       this.events.off('resume', toGame);
       this.events.off('wake', toGame);
       setCursorMode(this, 'menu');
+      pointerLock.setWanted(false);
     });
     this.cursorMode = null;
     this.lastShiftVoiceAt = -999;
@@ -4007,6 +4009,10 @@ export class GameScene extends Phaser.Scene {
     if (this.cursorMode === mode) return;
     this.cursorMode = mode;
     setCursorMode(this, mode);
+    // 游戏进行中把鼠标关在画面里（pointerLock.ts）；要点按钮的时候放开。虚拟指针从系统鼠标现在的位置接着走
+    pointerLock.attach(this.game);
+    const p = this.input.activePointer;
+    pointerLock.setWanted(mode === 'game', { x: p.x, y: p.y });
   }
 
   /** 方向圈该有多大：零档蓄力 / 扫射时 = 射程，其余 = 这一档的普攻距离（0 档按 1 档算） */

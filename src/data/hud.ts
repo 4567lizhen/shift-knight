@@ -497,6 +497,38 @@ export const UI = {
     /** 胜利时玻璃上的火：NoiseFire 的旺度 source、底宽（× 洞半径）width、高低 decay（越小越高）、收尖 taper */
     fire: { levels: [0.2, 0.36, 0.5, 0.66, 0.82, 0.95] as readonly number[], tones: [0xfff4c8, 0xffe08a, 0xffb040, 0xf0601e, 0xa82814, 0x4a1a10] as readonly number[], stepsPerSec: 18, source: 0.95, width: 1.7, decay: 0.011, taper: 0.3 },
   },
+  /**
+   * 左上角血条（2026-11-27 Jacky：「左上角放血条……血条的表现形式的话，你可以自由发挥」，选样图 A：心形阀门 + 铜管里的红液）。画在 src/game/hpBar.ts。
+   * left / top：框离屏幕左上角（美术像素）。liquid：红液每行的颜色（高光 / 本体 / 暗部 / 液面那一列）；ghost：掉血时先留一截浅色，delay 秒后按每秒 drainPerSec（满血的比例）退掉；
+   * low：低于这个比例红液一闪一闪（每秒 lowHz 次）；specks：红液里往右流的亮点个数和速度。数是假设
+   */
+  hp: {
+    frameId: 'hud_hp_frame',
+    left: 6,
+    top: 4,
+    liquid: { hi: 0xff7a64, body: 0xd8202a, lo: 0x8a1018, edge: 0xffb0a0, low: 0xff3a3a },
+    ghost: { color: 0xf0e2c0, delay: 0.3, drainPerSec: 0.6 },
+    low: 0.3,
+    lowHz: 2.5,
+    specks: { count: 4, speed: 7, color: 0xff9a8a },
+  },
+  /**
+   * 右下角经验罐（2026-11-27 Jacky：「右下角放经验条……一个竖条……每当玩家吸到这些机械零部件的时候，就……一个零件从顶上掉下去，然后积累在底下……条变满的话，玩家就可以升级」；
+   * 选样图 A 的玻璃罐，要小一点）。画在 src/game/xpTube.ts。right / bottom：罐子离屏幕右下角（美术像素）。
+   * 零件 11×11：pitchX / pitchY 堆放的横、竖间距（比零件小，叠着堆）；gravity 下落加速度（美术像素 / 秒²）；spawnGap 两个零件最短间隔（秒）；
+   * flushSec：升级时整罐往下倒空用多久；glint：玻璃上的竖反光（透明度）。数是假设
+   */
+  xp: {
+    frameId: 'hud_xp_tube',
+    right: 6,
+    bottom: 4,
+    pitchX: 7,
+    pitchY: 6,
+    gravity: 420,
+    spawnGap: 0.05,
+    flushSec: 0.5,
+    glint: 0.22,
+  },
   /** 脚下血条（世界坐标，跟着骑士）：宽、高、离脚底多远；低于 low 变红 */
   hpBar: { width: 48, height: 4, below: 18, color: 0x6fd85a, lowColor: 0xff4a1c, low: 0.3 },
   // 开局底部那行操作提示（HOLD SHIFT: GEAR UP · TAP SHIFT: GEAR DOWN）2026-11-24 Jacky：「操作提示不保留」，已删。

@@ -19,6 +19,8 @@ import { hoverCursor } from '../cursor';
 import { UpgradeCard, cardArtReady, cardArtSize } from '../upgradeCard';
 import { PauseMenu, pauseArtReady } from '../pauseMenu';
 import { EndScreen, endArtReady } from '../endScreen';
+import { HpBar, hpArtReady } from '../hpBar';
+import { XpTube, xpArtReady } from '../xpTube';
 
 const ROUTE_COLOR: Record<string, number> = { gearbox: 0xe8a93a, cooler: 0x5fb8ff, blast: 0xff4a1c, base: 0x9aa3ae, mod: 0x7cff4f };
 const ROUTE_LABEL: Record<string, string> = { gearbox: 'GEARBOX', cooler: 'COOLER', blast: 'BLAST', base: 'CORE', mod: 'MECH MOD' };
@@ -52,6 +54,9 @@ export class HudScene extends Phaser.Scene {
   /** 美术版暂停 / 结算（素材齐了才用；否则还是 overlay + panel 那套文字版） */
   private pauseMenu: PauseMenu | null = null;
   private endScreen: EndScreen | null = null;
+  /** 左上角血条、右下角经验罐（图到了才有；经验罐没图时退回原来左上角的细能量条） */
+  private hpBar: HpBar | null = null;
+  private xpTube: XpTube | null = null;
   private endShown = false;
   private padPrev = { left: false, right: false, up: false, down: false, a: false, start: false };
 
@@ -69,6 +74,8 @@ export class HudScene extends Phaser.Scene {
     this.panel = null;
     this.pauseMenu = null;
     this.endScreen = null;
+    this.hpBar = hpArtReady(this) ? new HpBar(this) : null;
+    this.xpTube = xpArtReady(this) ? new XpTube(this) : null;
     this.endShown = false;
     this.g = this.add.graphics();
     // 左下角的档位 + 热量表：先建，升级卡、暂停面板都盖在它上面
@@ -116,6 +123,10 @@ export class HudScene extends Phaser.Scene {
     ev.on('strike', onStrike);
     this.events.once('shutdown', () => ev.off('strike', onStrike));
     ev.on('levelup', onLevel);
+    // 捡到零件：经验罐里掉一个同样的
+    const onPart = (key: string) => this.xpTube?.addPart(key);
+    ev.on('part', onPart);
+    this.events.once('shutdown', () => ev.off('part', onPart));
     ev.on('announce', onAnnounce);
     ev.on('end', onEnd);
     this.events.once('shutdown', () => {
@@ -158,9 +169,9 @@ export class HudScene extends Phaser.Scene {
     g.clear();
     const { width } = this.scale;
 
-    // 能量条（左上细条，青色）
+    // 能量条：有经验罐的图就画右下角的经验罐（2026-11-27 Jacky），没有退回左上角的细青条
     const E = UI.energy;
-    if (!this.tutActive) this.bar(g, E.x, E.y, width * E.widthFrac, E.height, gm.progression.frac, COLORS.energy, false);
+    if (!this.xpTube && !this.tutActive) this.bar(g, E.x, E.y, width * E.widthFrac, E.height, gm.progression.frac, COLORS.energy, false);
 
     // 档位 + 热量表（游戏停在升级卡、暂停时表也停）
     const live = this.scene.isActive('game');
@@ -181,6 +192,10 @@ export class HudScene extends Phaser.Scene {
     for (const v of this.cardViews) v.update(uiDt);
     this.pauseMenu?.update(uiDt);
     this.endScreen?.update(uiDt);
+    // 左上角血条、右下角经验罐（教学关不攒经验，经验罐收起来）
+    this.hpBar?.update(uiDt, gm.hp, gm.stats.maxHp);
+    this.xpTube?.setVisible(!this.tutActive);
+    this.xpTube?.update(uiDt, gm.progression.frac, gm.progression.level);
     this.drawTutorialKey();
 
     // 计时

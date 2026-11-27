@@ -3476,6 +3476,8 @@ export class GameScene extends Phaser.Scene {
           this.hp = Math.min(this.stats.maxHp, this.hp + o.value * MODS.rocket.magnet.healPerEnergy);
           if (this.audio.has('sfx_heal_tick')) this.audio.sfx('sfx_heal_tick', { volume: 0.5, detune: this.orbStreak * 40 });
         }
+        // 右下角的经验罐：同一种零件从漏斗掉进去（HudScene 的 XpTube）
+        this.events.emit('part', o.sprite.texture.key, o.value);
         const gained = this.progression.add(o.value);
         if (gained > 0) {
           this.pendingLevels += gained;

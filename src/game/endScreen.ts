@@ -9,6 +9,9 @@ import { dot, needle } from './pixelDraw';
 import { FireSmoke } from './fireSmoke';
 import { NoiseFire } from '../rules/noiseFire';
 import { fireTone } from '../rules/pixelFire';
+import { leaderboardUrl, openBoard, submitScore, type ScoreEntry } from './leaderboard';
+import { progress, updateProgress } from './progress';
+import { cleanName } from '../rules/levels';
 
 type Box = [number, number, number, number];
 
@@ -72,6 +75,11 @@ export class EndScreen {
   private readonly windows: Box[];
   private readonly buttons: { img: Phaser.GameObjects.Image; text: PxText; act: 'restart' | 'menu' | 'endless' }[] = [];
   /** 右边的分数面板：分数从 0 滚上去、表针按「这一局 / 最高分」摆、破纪录一闪一闪 */
+  /**
+   * 面板下半格的排行榜（2026-11-27 Jacky：玩家自愿上传）：名字框（点一下打字，回车交、Esc 停）、SUBMIT、名次 / 出错提示、VIEW ONLINE。
+   * 排行榜没上线（data/leaderboard.ts 的 url 空）就整格不显示
+   */
+  private board: { nameText: PxText; status: PxText; btn: Phaser.GameObjects.Image; btnText: PxText; field: Phaser.GameObjects.Graphics; editing: boolean; name: string; sent: boolean; busy: boolean; entry: Omit<ScoreEntry, 'name'> } | null = null;
   private scorePanel: { text: PxText; target: number; best: number; newBest: PxText | null; gauge: [number, number, number]; g: Phaser.GameObjects.Graphics; shown: number; angle: number } | null = null;
   private cursor = 0;
   private t = 0;
@@ -193,12 +201,61 @@ export class EndScreen {
       parts.push(gg);
       const gauge = slot<[number, number, number]>(P.panelId, 'gauge', [74, 32, 14]);
       this.scorePanel = { text, target: sum.score, best, newBest: nb, gauge: [px + gauge[0], py + gauge[1], gauge[2]], g: gg, shown: -1, angle: P.needleFrom };
+      // 下半格：排行榜（关卡 1–3、排行榜上线了才有）
+      if (leaderboardUrl() && sum.levelId !== undefined && sum.levelId !== null && sum.levelId >= 1) {
+        const [lx, ly, lw] = slot<Box>(P.panelId, 'lower', [15, 179, 120, 104]);
+        const x0 = px + lx;
+        const y0 = py + ly;
+        const B = UI.end.board;
+        const head = new PxText(scene, (x0 + lw / 2) * s, (y0 + B.headY) * s, 'LEADERBOARD', { font: 'title', color: UI.accent, origin: [0.5, 0.5], edge: true, capCenter: true });
+        parts.push(head.obj);
+        // 名字框
+        const fw = lw - 12;
+        const fx = x0 + 6;
+        const fy = y0 + B.fieldY;
+        const field = scene.add.graphics();
+        parts.push(field);
+        const nameText = new PxText(scene, (fx + fw / 2) * s, (fy + B.fieldH / 2) * s, '', { font: 'body', color: 0xf0e2c0, origin: [0.5, 0.5], capCenter: true });
+        parts.push(nameText.obj);
+        const fieldHit = scene.add.rectangle(fx * s, fy * s, fw * s, B.fieldH * s, 0xffffff, 0.001).setOrigin(0).setInteractive({ cursor: hoverCursor() });
+        fieldHit.on('pointerdown', () => this.startNaming());
+        parts.push(fieldHit);
+        // SUBMIT
+        const bx = Math.round(x0 + (lw - bt.width) / 2);
+        const byy = y0 + B.btnY;
+        const btn = img(bx, byy, E.buttonId, 0);
+        const btnText = new PxText(scene, (bx + bt.width / 2) * s, (byy + bt.height / 2) * s, 'SUBMIT', { font: 'title', color: UI.pause.textColor, origin: [0.5, 0.5], capCenter: true });
+        parts.push(btnText.obj);
+        btn.setInteractive({ cursor: hoverCursor() })
+          .on('pointerover', () => { if (!this.board?.sent && !this.board?.busy) { btn.setFrame(1); btnText.color(UI.pause.textSel); } })
+          .on('pointerout', () => { btn.setFrame(0); btnText.color(this.board?.sent ? 0x8a7a68 : UI.pause.textColor); })
+          .on('pointerdown', () => this.submit());
+        const status = new PxText(scene, (x0 + lw / 2) * s, (y0 + B.statusY) * s, '', { font: 'body', color: B.statusColor, origin: [0.5, 0.5], edge: true, capCenter: true });
+        parts.push(status.obj);
+        const link = new PxText(scene, (x0 + lw / 2) * s, (y0 + B.linkY) * s, 'VIEW ONLINE', { font: 'body', color: 0x8a7a68, origin: [0.5, 0.5], edge: true, capCenter: true });
+        link.obj.setInteractive({ cursor: hoverCursor() })
+          .on('pointerover', () => link.color(UI.accent))
+          .on('pointerout', () => link.color(0x8a7a68))
+          .on('pointerdown', () => openBoard(sum.levelId as number, sum.mode ?? 'normal'));
+        parts.push(link.obj);
+        this.board = {
+          nameText, status, btn, btnText, field, editing: false, name: progress().name, sent: false, busy: false,
+          entry: { score: sum.score, level: sum.levelId, mode: sum.mode ?? 'normal', time: sum.time, kills: sum.kills },
+        };
+        this.drawField(fx, fy, fw, B.fieldH);
+        (this.board as { fieldBox?: number[] }).fieldBox = [fx, fy, fw, B.fieldH];
+      }
     }
 
     parts.push(this.tip.obj);
     this.root = scene.add.container(0, 0, parts).setDepth(200);
     this.keyHandler = (e: KeyboardEvent) => {
       const k = e.key;
+      // 正在打名字：键都给名字框
+      if (this.board?.editing) {
+        this.typeKey(e);
+        return;
+      }
       if (k === 'ArrowLeft' || k === 'a' || k === 'A') this.move(-1);
       else if (k === 'ArrowRight' || k === 'd' || k === 'D') this.move(1);
       else if (k === 'Enter' || k === ' ') this.activate(this.cursor);
@@ -232,6 +289,9 @@ export class EndScreen {
       }
       this.drawCounter(g, r, c);
     });
+    // 名字框的光标闪
+    if (this.board?.editing) this.refreshName();
+    else if (this.board && this.t < 0.05) this.refreshName();
     // 分数：最后一行滚完再滚（滚的时候也响）；表针跟着摆
     const sp = this.scorePanel;
     if (sp) {
@@ -297,6 +357,98 @@ export class EndScreen {
   destroy(): void {
     this.scene.input.keyboard?.off('keydown', this.keyHandler);
     this.root.destroy();
+  }
+
+  /** 正在往名字框里打字（HudScene 这时不处理 R / M 这些快捷键） */
+  get typing(): boolean {
+    return !!this.board?.editing;
+  }
+
+  // ———————————————————————————— 排行榜 ————————————————————————————
+
+  private startNaming(): void {
+    const b = this.board;
+    if (!b || b.sent || b.busy) return;
+    b.editing = true;
+    this.refreshName();
+    this.act.tick(0.6);
+  }
+
+  private typeKey(e: KeyboardEvent): void {
+    const b = this.board!;
+    const k = e.key;
+    if (k === 'Enter') {
+      b.editing = false;
+      this.submit();
+      return;
+    }
+    if (k === 'Escape') {
+      b.editing = false;
+      this.refreshName();
+      return;
+    }
+    if (k === 'Backspace') b.name = b.name.slice(0, -1);
+    else if (k.length === 1 && /[a-zA-Z0-9 _-]/.test(k)) b.name = (b.name + k.toUpperCase()).replace(/^\s+/, '').slice(0, 12);
+    else return;
+    this.refreshName();
+  }
+
+  /** 名字框里的字：打字时末尾有闪的下划线；没名字时写 YOUR NAME（暗色） */
+  private refreshName(): void {
+    const b = this.board;
+    if (!b) return;
+    const caret = b.editing && Math.floor(this.t * 2.5) % 2 === 0 ? '_' : ' ';
+    if (!b.name && !b.editing) {
+      b.nameText.set('YOUR NAME').color(0x8a7a68);
+    } else {
+      b.nameText.set(b.editing ? `${b.name}${caret}` : b.name).color(0xf0e2c0);
+    }
+    const fb = (b as { fieldBox?: number[] }).fieldBox;
+    if (fb) this.drawField(fb[0], fb[1], fb[2], fb[3]);
+  }
+
+  private drawField(x: number, y: number, w: number, h: number): void {
+    const b = this.board;
+    if (!b) return;
+    const s = PIXEL.scale;
+    const g = b.field.clear();
+    g.fillStyle(0x000000, 1).fillRect((x - 1) * s, (y - 1) * s, (w + 2) * s, (h + 2) * s);
+    g.fillStyle(b.editing ? UI.accent : 0x8a5a30, 1).fillRect(x * s, y * s, w * s, h * s);
+    g.fillStyle(0x140e0c, 1).fillRect((x + 1) * s, (y + 1) * s, (w - 2) * s, (h - 2) * s);
+  }
+
+  /** 交分数：没名字先让玩家打名字；交过了就不再交 */
+  private submit(): void {
+    const b = this.board;
+    if (!b || b.sent || b.busy) return;
+    const name = cleanName(b.name);
+    if (!name) {
+      this.startNaming();
+      return;
+    }
+    b.name = name;
+    b.editing = false;
+    b.busy = true;
+    this.refreshName();
+    updateProgress((p) => {
+      p.name = name;
+    });
+    b.status.set('SENDING...').color(UI.end.board.statusColor);
+    b.btnText.color(0x8a7a68);
+    this.act.tick(1);
+    void submitScore({ ...b.entry, name }).then((r) => {
+      if (!this.board) return;
+      b.busy = false;
+      if (r.ok) {
+        b.sent = true;
+        b.btnText.set('SENT').color(0x8a7a68);
+        b.status.set(`RANK #${r.rank} OF ${r.total}`).color(UI.accent);
+      } else {
+        const why: Record<string, string> = { 'too many': 'TRY AGAIN LATER', offline: 'OFFLINE', implausible: 'SCORE REJECTED' };
+        b.status.set(why[r.error] ?? 'COULD NOT SEND').color(0xff6a2a);
+        b.btnText.color(UI.pause.textColor);
+      }
+    });
   }
 
   // ————————————————————————————————————————————————

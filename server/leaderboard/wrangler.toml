@@ -1,0 +1,10 @@
+# Shift Knight 排行榜 Worker。部署步骤见 README.md。
+# database_id 是 `npx wrangler d1 create shift-knight-scores` 打印出来的那串，部署前填进来（它不是密钥，但别把 account ID、token 写进来）。
+name = "shift-knight-leaderboard"
+main = "src/index.ts"
+compatibility_date = "2025-06-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "shift-knight-scores"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"

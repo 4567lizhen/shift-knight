@@ -174,8 +174,9 @@ export class HudScene extends Phaser.Scene {
     };
     this.events.once('shutdown', () => { pointerLock.onLost = null; });
     kb.on('keydown-P', () => this.togglePause());
-    kb.on('keydown-R', () => { if (this.endShown || this.paused) this.restart(); });
-    kb.on('keydown-M', () => { if (this.endShown || this.paused) this.toMenu(); });
+    // 结算界面上正在打排行榜名字时，R / M 是字母，不是快捷键
+    kb.on('keydown-R', () => { if (this.endScreen?.typing) return; if (this.endShown || this.paused) this.restart(); });
+    kb.on('keydown-M', () => { if (this.endScreen?.typing) return; if (this.endShown || this.paused) this.toMenu(); });
     kb.on('keydown-ONE', () => this.pick(0));
     kb.on('keydown-TWO', () => this.pick(1));
     kb.on('keydown-THREE', () => this.pick(2));

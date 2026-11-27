@@ -18,10 +18,11 @@ export const UPGRADES: readonly UpgradeDef[] = [
   {
     id: 'gearbox',
     route: 'gearbox',
+    // 2026-11-27 Jacky：「改成变速箱第一级就解锁五档」（原来五档是第 3 级，要连拿三次变速箱，经常整局都拿不到）
     levels: [
+      { title: 'Fifth Gear', desc: 'Unlocks gear 5: fastest, with a forward shockwave', apply: (s) => { s.maxGear = 5; } },
       { title: 'Quick Clutch', desc: 'Upshift hold time -40%', apply: (s) => { s.holdThresholdSec *= 0.6; } },
       { title: 'Rev Buffer', desc: 'Downshift overheat protection lasts twice as long', apply: (s) => { s.graceMul = 2; } },
-      { title: 'Fifth Gear', desc: 'Unlocks gear 5: fastest, with a forward shockwave', apply: (s) => { s.maxGear = 5; } },
     ],
   },
   {

@@ -294,8 +294,10 @@ describe('UpgradeBook', () => {
     const book = new UpgradeBook();
     const stats = baseStats();
     const rng = new Rng(1);
-    for (let i = 0; i < 3; i++) book.take('gearbox', stats);
+    book.take('gearbox', stats);
+    // 变速箱第 1 级就解锁五档（2026-11-27）
     expect(stats.maxGear).toBe(5);
+    for (let i = 0; i < 2; i++) book.take('gearbox', stats);
     expect(stats.graceMul).toBe(2);
     for (let i = 0; i < 50; i++) {
       const picks = book.roll(rng);

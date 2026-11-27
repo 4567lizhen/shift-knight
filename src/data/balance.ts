@@ -49,7 +49,7 @@ export const BASE_MAX_GEAR = 4;
 
 /**
  * 零档（零档射击改造才有，2026-11-25 Jacky：「解锁此技能后玩家可以手动切换至一档之下的零档，在此挡位下人物会逐渐停止移动，停留在原地」）：
- * 不出刀（要出就蓄力扫射），散热比 1 档快一点。速度由 MODS.zero.decel 慢慢降到 0
+ * 不出刀（要出就蓄力扫射），散热比 1 档快一点。速度在 MODS.zero.slideSec 秒里滑到 0（2026-11-27 改成 1.5 秒）
  */
 export const GEAR0: GearSpec = { speed: 0, turnDegPerSec: 360, heatPerSec: -22, attack: { kind: 'slash', radius: 0, arcDeg: 0, damage: 0, interval: 0.5, hits: 1, wave: false } };
 
@@ -75,11 +75,18 @@ export const MODS = {
     recall: { expandMul: 1.35, expandSec: 0.16, holdSec: 0.22, returnSec: 0.3, damageMul: 0.5, pullPx: 70, lockGear: 3 },
   },
   zero: {
-    /** 降到 0 档后每秒减速多少（像素 / 秒²），速度 < stopSpeed 算停稳 */
-    decel: 520,
+    /**
+     * 降到 0 档后往前滑 slideSec 秒，速度从降档那一刻的速度按 (1 − t / slideSec)^slideEase 降到 0（越大越早慢下来）；速度 < stopSpeed 算停稳（换刹停姿势）。
+     * 2026-11-27 Jacky：「玩家切到零档之后，有一点五秒的时间向前滑行，速度逐渐放缓」（原来每秒减速 520，1 档的 150 不到 0.3 秒就停）。slideEase 是假设
+     */
+    slideSec: 1.5,
+    slideEase: 1.5,
     stopSpeed: 4,
-    /** ①停稳后按住 Shift 多久开火（从按下算）；最多扫多久；每秒几发；每发伤害按 4 档；射程；每发加多少热；每发把怪推多远 */
-    chargeSec: 2.5,
+    /**
+     * ①一切到 0 档就开始蓄力（2026-11-27 Jacky：「只要当玩家切到零档的时候，射击倒计时就开始」，原来要等停稳），chargeSec 秒后开火（2.5 → 2）；
+     * 最多扫多久；每秒几发；每发伤害按 4 档；射程；每发加多少热；每发把怪推多远
+     */
+    chargeSec: 2,
     fireSec: 3,
     /** 2026-11-25 Jacky：射速「再翻三倍」（原来 8）；每发画成 4 档那种粗的突刺光，热量按发数摊薄 */
     shotsPerSec: 24,

@@ -348,6 +348,9 @@ export class GameScene extends Phaser.Scene {
   private hiddenForVillage: Phaser.GameObjects.GameObject[] = [];
   /** 零档（零档射击改造）：现在的速度（降到 0 档后慢慢停）；按住 Shift 多久了、扫射了多久（-1 = 没在扫，真实秒）；子弹时间开着没 */
   private zeroV = 0;
+  /** 降到 0 档那一刻的速度、降档后滑了多久（MODS.zero.slideSec） */
+  private zeroV0 = 0;
+  private zeroSlideT = 0;
   private zeroHoldT = 0;
   private zeroFireT = -1;
   private zeroShotAcc = 0;
@@ -450,6 +453,8 @@ export class GameScene extends Phaser.Scene {
     this.ended = false;
     this.dying = null;
     this.zeroV = 0;
+    this.zeroV0 = 0;
+    this.zeroSlideT = 0;
     this.zeroHoldT = 0;
     this.zeroFireT = -1;
     this.bulletTime = false;
@@ -793,15 +798,22 @@ export class GameScene extends Phaser.Scene {
       speed *= 1 + SHIFT.dashBoost;
     }
     if (this.missileT > 0) speed = MISSILE.speed;
-    // 零档：从刚才的速度慢慢停下来
+    // 零档：从降档那一刻的速度往前滑 slideSec 秒、越滑越慢。滑行按真实时间走（3 级子弹时间只慢别人，不然会滑 5 倍那么久）
+    let moveDt = dt;
     if (this.drive.gear === 0) {
-      this.zeroV = Math.max(0, this.zeroV - MODS.zero.decel * dt);
+      const Z = MODS.zero;
+      if (this.bulletTime) moveDt = this.realDt;
+      this.zeroSlideT += moveDt;
+      const k = Math.min(1, this.zeroSlideT / Z.slideSec);
+      this.zeroV = this.zeroV0 * Math.pow(1 - k, Z.slideEase);
       speed = this.zeroV;
     } else {
       this.zeroV = speed;
+      this.zeroV0 = speed;
+      this.zeroSlideT = 0;
     }
-    const nx = this.kx + Math.cos(this.heading) * speed * dt;
-    const ny = this.ky + Math.sin(this.heading) * speed * dt;
+    const nx = this.kx + Math.cos(this.heading) * speed * moveDt;
+    const ny = this.ky + Math.sin(this.heading) * speed * moveDt;
     const c = clampToCircle(nx, ny, PLAYER.radius, WORLD.cx, WORLD.cy, ARENA.radius);
     this.kx = c.x;
     this.ky = c.y;
@@ -2024,9 +2036,9 @@ export class GameScene extends Phaser.Scene {
     this.rasterFx.add({ x, y, layer: 'fx', holds: SL.look.frames, tones, realtime: true, build: (f) => slashRuns(spec, f, SL.look) });
   }
 
-  /** 零档停稳了、改造也有：自动蓄力开火 */
+  /** 在零档、改造也有：一切到零档就开始蓄力（滑行时也算，2026-11-27 Jacky），到时间开火 */
   private zeroArmed(): boolean {
-    return this.drive.gear === 0 && this.stats.zeroLv >= 1 && this.zeroV <= MODS.zero.stopSpeed && !this.drive.locked;
+    return this.drive.gear === 0 && this.stats.zeroLv >= 1 && !this.drive.locked;
   }
 
   /** 零档停稳了（有没有改造都算）：骑士换成刹停的静止姿势，不再原地踏步 */
@@ -2035,7 +2047,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   /**
-   * 零档射击（MODS.zero）：停稳后自动蓄力 chargeSec 秒开火，每秒 shotsPerSec 发打身边的怪，扫 fireSec 秒后自动挂 afterGear 档冲出去。
+   * 零档射击（MODS.zero）：一切到零档就自动蓄力（一边往前滑 slideSec 秒一边蓄），chargeSec 秒开火，每秒 shotsPerSec 发打身边的怪，扫 fireSec 秒后自动挂 afterGear 档冲出去。
+   * 2026-11-27 Jacky：原来要停稳才开始蓄力、蓄 2.5 秒 → 切到零档就开始、蓄 2 秒，滑行加长到 1.5 秒。
    * 2026-11-26 Jacky：原来是「停稳后按住 Shift 蓄力」，和长按 Shift 升档冲突（不想射击的人没法正常升档）→ 改成停稳就自动打，
    * Shift 在零档里照常是升降档：长按 / 短按都挂回 1 档，蓄力、扫射跟着取消。
    * 2 级射程越扫越远；3 级蓄力和扫射期间一直是子弹时间（骑士以外慢到 1/5）。全部按真实时间算。
@@ -2043,7 +2056,7 @@ export class GameScene extends Phaser.Scene {
   private updateZero(rdt: number): void {
     const Z = MODS.zero;
     const armed = this.zeroArmed();
-    // 子弹时间：停稳就开，扫完或离开零档就关
+    // 子弹时间：一进零档就开（3 级），扫完或离开零档就关
     const fireDone = this.zeroFireT >= Z.fireSec;
     this.setBulletTime(this.stats.zeroLv >= 3 && armed && !fireDone);
     if (!armed) {

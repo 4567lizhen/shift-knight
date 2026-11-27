@@ -3785,15 +3785,8 @@ export class GameScene extends Phaser.Scene {
       );
     }
 
-    // 背包核心（像素骑士）：颜色跟热量；快过热时闪白；锁档时暗红慢闪。画在光照图上面，自己发光
-    const cp = this.corePos();
-    if (this.knightFacing !== null && cp.visible && !this.ended) {
-      const C = FEEL.body.core;
-      const warn = !this.drive.locked && heat >= HEAT.warnAt / HEAT.max;
-      let col = this.drive.locked ? (Math.floor(this.elapsed * 3) % 2 === 0 ? 0x7a2a1a : 0x3a1a14) : coreColor;
-      if (warn && Math.floor(this.elapsed * FEEL.body.warn.blinkHz * 2) % 2 === 0) col = 0xffffff;
-      g.fillStyle(col, 1).fillRect(snap(cp.x - C.size / 2), snap(cp.y - C.size / 2), C.size, C.size);
-    }
+    // 背包上原来有一颗跟热量变色的核心小方块（黄 → 红，快过热闪白，锁档暗红慢闪）。2026-11-27 Jacky：「人物身上一直会有一个黄色的点儿跟着……
+    // 不好看，把它去掉」——热量已经由左下角的锅炉表显示，删了。背包的蒸汽、过热前的火花还从 corePos() 冒
 
     // 脚下细血条（2026-11-24 按目标画面 A：生命不再放屏幕角上）
     if (!this.ended) {

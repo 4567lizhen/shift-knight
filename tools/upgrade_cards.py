@@ -6,12 +6,18 @@ PixelLab edit-images-v2 按参考图重画成原生像素画 → 挑好的拼进
     python tools/upgrade_cards.py prep                  Codex 那三张图 → 起始帧/
     python tools/upgrade_cards.py px frame [seed] [参考图]   PixelLab 重画（frame / backpack / glyphs），出到 pixellab/<层>_<seed>[_参考图]/；参考图默认 hud_combo.png
     python tools/upgrade_cards.py pack <frame目录> <backpack目录> <glyphs目录>    拼进 public/assets/art/ui/px/
+    （下面三条 2026-11-27 试过后叫停，没接进游戏：Jacky 改成代码把图标外面垫的黑边从 2 格减到 1 格。试的结果：最近邻放大的起始帧 PixelLab 照着 2×2 方块描，
+      描边还是 2 格多；平滑放大的描边细了但整张发虚；再清理一遍描边又变回 2 格多。共扣 30 次）
+    python tools/upgrade_cards.py prep_mods             机械改造图标 32 格原图放大成 64 格起始帧（2026-11-27 Jacky：卡上图标「描边太厚」——放大 2 倍描边也变 2 格）
+    python tools/upgrade_cards.py px mods [seed]        PixelLab 按原图重画成原生 64 格、1 格纯黑描边
+    python tools/upgrade_cards.py pack_mods <mods目录>   拼成 ui_card_mods.png（9 帧：rocket 1-3、zero 1-3、slash 1-3）
 
 PixelLab 的钥匙只从环境变量读（tools/art/pixellab.py），不打印。
 """
 import base64
 import io
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -34,6 +40,10 @@ GLYPH = 32
 # 背包五格的顺序（和 Codex 那张图从左到右一致）
 BACKPACK_PARTS = ['dark', 'gearbox', 'cooler', 'blast', 'core']
 GLYPHS = ['damage', 'range', 'maxhp', 'pickup', 'regen']
+# 机械改造图标：卡上用原生 64 格（原图 ui_mod_<id>_<级>.png 是 32 格，美术会话的，不动）
+MODS = ['rocket', 'zero', 'slash']
+MOD = 64
+MOD_NAMES = [f'mod_{m}_{lv}' for m in MODS for lv in (1, 2, 3)]
 
 DESC = {
     # 2026-11-27 第一版（seed 7300）铜色发闷、铭牌的黄铜边和表盘红区都丢了：写明亮黄铜和红区；表针由代码画，起始帧已经把表针抹了
@@ -46,6 +56,14 @@ DESC = {
                  'silhouette with thin dark-grey inner lines; only the brightly colored part is lit. Keep every shape, the lit part, its color and position '
                  'exactly as in the input image; only clean it up: hard pixel edges, pure black 1-pixel outline, no blur, no stray pixels, no holes. '
                  'Transparent background. No text.'),
+    'mods': ('Crisp native pixel art 64x64 game icon. Keep the object, its pose, colors and position exactly as in the input image, but redraw it '
+             'at full 64x64 resolution with finer detail: every stroke one pixel wide where the input has blocky 2x2 pixels, a THIN pure black outline '
+             'exactly 1 pixel wide around the whole icon (not 2 pixels), clear shading, hard pixel edges, no blur, no stray pixels, no holes. '
+             'Transparent background. No text.'),
+    # 第二遍：起始帧是上一遍的输出（描边已经细了但发虚），只做清理
+    'mods_clean': ('Clean up this 64x64 game icon into crisp native pixel art: remove all blur, soft gradients and anti-aliasing, merge near colors '
+                   'into a small palette with clear light and shadow, hard pixel edges. Keep the thin pure black 1-pixel outline around the whole icon. '
+                   'Keep every shape, part, color and position exactly as in the input image. Transparent background. No text.'),
     'glyphs': ('Crisp native pixel art small round brass badge with one bold cream-white symbol on a dark iron disc. Keep the symbol and shape exactly as in '
                'the input image; only clean it up: hard pixel edges, pure black 1-pixel outline, readable at small size, no blur, no stray pixels. '
                'Transparent background. No text.'),
@@ -131,6 +149,27 @@ def prep():
     print('glyphs', len(parts))
 
 
+def prep_mods():
+    """9 张 32 格改造图标 → 64 格起始帧（最近邻放大）；再把 9 张原图拼一张 3×3 当 PixelLab 的风格参考"""
+    INIT.mkdir(parents=True, exist_ok=True)
+    ref = Image.new('RGBA', (32 * 3, 32 * 3), (0, 0, 0, 0))
+    for i, n in enumerate(MOD_NAMES):
+        src = Image.open(PUB / f'ui_{n}.png').convert('RGBA')
+        # 平滑放大（2026-11-27 seed 7400 用最近邻放大，PixelLab 照着 2×2 的方块描，描边还是 2 格粗；平滑的起始帧没有方块可抄，只能按 64 格重画）
+        src.resize((MOD, MOD), Image.LANCZOS).save(INIT / f'{n}.png')
+        ref.alpha_composite(src, ((i % 3) * 32, (i // 3) * 32))
+    ref.save(INIT / 'mods_ref.png')
+    print('mods', len(MOD_NAMES))
+
+
+def pack_mods(mods_dir: str):
+    S = Image.new('RGBA', (MOD * len(MOD_NAMES), MOD), (0, 0, 0, 0))
+    for i, n in enumerate(MOD_NAMES):
+        S.alpha_composite(Image.open(DIR / 'pixellab' / mods_dir / f'{n}.png').convert('RGBA'), (i * MOD, 0))
+    S.save(PUB / 'ui_card_mods.png')
+    print(PUB / 'ui_card_mods.png', S.size)
+
+
 def b64(im: Image.Image) -> str:
     buf = io.BytesIO()
     im.save(buf, 'PNG')
@@ -140,10 +179,13 @@ def b64(im: Image.Image) -> str:
 def px(layer: str, seed: int = 7300, ref_name: str = ''):
     """PixelLab edit-images-v2（按参考图）：一批起始帧一起重画"""
     import pixellab as P
-    names = {'frame': ['frame'], 'backpack': [f'backpack_{n}' for n in BACKPACK_PARTS], 'glyphs': [f'glyph_{n}' for n in GLYPHS]}[layer]
-    ims = [Image.open(INIT / f'{n}.png').convert('RGBA') for n in names]
+    names = {'frame': ['frame'], 'backpack': [f'backpack_{n}' for n in BACKPACK_PARTS], 'glyphs': [f'glyph_{n}' for n in GLYPHS],
+             'mods': MOD_NAMES, 'mods_clean': MOD_NAMES}[layer]
+    # mods_clean：起始帧拿上一遍 PixelLab 的输出（环境变量 FROM = pixellab/ 下的目录名）
+    src_dir = DIR / 'pixellab' / os.environ['FROM'] if layer == 'mods_clean' else INIT
+    ims = [Image.open(src_dir / f'{n}.png').convert('RGBA') for n in names]
     w, h = ims[0].size
-    ref = Image.open(PUB / ref_name if ref_name else STYLE_REF).convert('RGBA')
+    ref = Image.open(PUB / ref_name if ref_name else (INIT / 'mods_ref.png' if layer.startswith('mods') else STYLE_REF)).convert('RGBA')
     body = {
         'method': 'edit_with_reference',
         'edit_images': [{'image': {'type': 'base64', 'base64': b64(im), 'format': 'png'}, 'width': w, 'height': h} for im in ims],
@@ -196,3 +238,7 @@ if __name__ == '__main__':
         px(a[1], *(int(v) for v in a[2:3]), *a[3:4])
     elif a[0] == 'pack':
         pack(a[1], a[2], a[3])
+    elif a[0] == 'prep_mods':
+        prep_mods()
+    elif a[0] == 'pack_mods':
+        pack_mods(a[1])

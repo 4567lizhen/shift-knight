@@ -753,8 +753,11 @@ export const FEEL = {
    * 距离单位是屏幕像素。
    */
   body: {
-    /** 背包核心：离脚底往上多高、往身后多远、边长。往下跑（面朝镜头）时背包在身后被挡住，sin(朝向) 超过 hideFacingDown 就不画 */
-    core: { lift: -50, back: 9, size: 6, hideFacingDown: 0.45 },
+    /**
+     * 背包核心的位置（蒸汽、火花从这里冒）：离脚底往上多高、往身后多远。往下跑（面朝镜头）时背包在身后被挡住，sin(朝向) 超过 hideFacingDown 算看不见。
+     * 原来这里还画一颗跟热量变色的小方块，2026-11-27 Jacky 嫌不好看，删了
+     */
+    core: { lift: -50, back: 9, hideFacingDown: 0.45 },
     /** 热量到 fromHeat 开始从背包冒蒸汽，每秒团数随热量从 perSecMin 涨到 perSecMax；锁档时每秒 lockedPerSec 团 */
     steam: { fromHeat: 0.55, perSecMin: 3, perSecMax: 14, lockedPerSec: 18 },
     /** 过热预警（热量 ≥ HEAT.warnAt）：核心闪白、背包往外崩火花 */

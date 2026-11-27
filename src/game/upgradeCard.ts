@@ -120,8 +120,9 @@ export class UpgradeCard {
     const iconCy = wy + wh / 2 + C.iconDy;
     if (choice.route === 'mod' && scene.textures.exists(modIcon)) {
       const k = s * C.modIconScale;
+      // 黑边只错开 1 个美术像素（2026-11-27 Jacky「icon 的描边太厚」：原来错开 1 个图标像素 = 2 格，加上图标自带、放大后也是 2 格的深色边，快 4 格粗）
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-        if (dx || dy) parts.push(scene.add.image(wcx * s + dx * k, iconCy * s + dy * k, modIcon).setScale(k).setTintFill(0x000000));
+        if (dx || dy) parts.push(scene.add.image((wcx + dx) * s, (iconCy + dy) * s, modIcon).setScale(k).setTintFill(0x000000));
       }
       parts.push(scene.add.image(wcx * s, iconCy * s, modIcon).setScale(k));
     } else {
@@ -132,9 +133,7 @@ export class UpgradeCard {
       if (g !== undefined) {
         const gx = wx + ww - C.glyphInset;
         const gy = wy + wh - C.glyphInset;
-        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-          if (dx || dy) parts.push(scene.add.image((gx + dx) * s, (gy + dy) * s, C.glyphId, g).setOrigin(1).setScale(s).setTintFill(0x000000));
-        }
+        // 徽章自带 1 格纯黑描边，代码不再垫（2026-11-27 Jacky「icon 的描边太厚」）
         parts.push(scene.add.image(gx * s, gy * s, C.glyphId, g).setOrigin(1).setScale(s));
       }
     }

@@ -1,0 +1,10 @@
+﻿id,frames,bad_frames,small_holes,holes,max_holes,strays,parts,no_outline_pct_max,cuts,semi
+mod_rocket_1,1,0,0,0,0,0,0,0.0,0,0
+mod_rocket_2,1,1,7,7,7,0,5,34.6,0,0
+mod_rocket_3,1,0,0,368,368,0,0,0.6,0,0
+mod_slash_1,1,1,0,0,0,0,1,11.8,0,0
+mod_slash_2,1,1,4,4,4,0,0,4.5,0,0
+mod_slash_3,1,0,0,0,0,0,0,1.6,0,0
+mod_zero_1,1,0,0,0,0,0,0,24.3,0,0
+mod_zero_2,1,0,0,0,0,0,0,5.0,0,0
+mod_zero_3,1,0,0,0,0,0,0,2.1,0,0

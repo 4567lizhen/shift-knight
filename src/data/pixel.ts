@@ -458,7 +458,24 @@ export const LIGHTING = {
   /** offsetY：光心离骑士脚底多高（屏幕像素，负数朝上） */
   /** 2026-11-24 按目标画面 A：骑士的光更暖、更弱（原来 300 / 0xffe2b0 / 0.9，看着像打了一盏白灯）。环境光再压暗后半径放回 300、亮度 0.7，骑士身边还看得清 */
   /** 2026-11-24 第二次（Jacky：「光源稍微有点弱……可见度有点不太够」）：250/0.9 → 330/1 */
-  knight: { radius: 330, color: 0xff9440, intensity: 1, offsetY: -30 },
+  knight: {
+    radius: 330,
+    color: 0xff9440,
+    intensity: 1,
+    offsetY: -30,
+    /**
+     * 跟着朝向（2026-11-27 Jacky：「人物朝向哪里，哪里就照得更亮一点，然后人物身后就适当的压暗」）：
+     * 蛋形，朝向那边照到 front 倍半径、正后方 back 倍、两侧居中（rules/lightBands.ts eggReach）；朝向取整到 dirs 个方向，一格一格转。假设
+     */
+    dir: { front: 1.4, back: 0.6, dirs: 16 },
+    /**
+     * 火把式一明一暗（2026-11-27 Jacky：光「不会动……还是一张贴图贴在上面……做点一明一暗的那种效果，不然的话就是感觉很假」）：
+     * 每秒 hz 步，亮度在 1 − amount 到 1 之间跳（灯亮度封顶 1，只能往暗里闪）；随机值过了 ±rStepAt 光圈扩 / 缩一档（LIGHTING.pixel.stepArt，
+     * 亮时大、暗时小）；dipChance 的概率猛暗 dip 并缩一档；jitterChance 的概率光心挪一个美术像素（抖点花纹跟着动）。
+     * rules/lightBands.ts torchFlicker。第一版 amount 0.1 + 只扩不缩，实测亮度只在 0.97–1 之间，看不出来闪。假设，要试玩看
+     */
+    flicker: { hz: 9, amount: 0.22, dipChance: 0.08, dip: 0.15, rStepAt: 0.35, jitterChance: 0.35 },
+  },
   /** 骑士身上的热量光：半径和亮度随热量变大，颜色跟热量色 */
   heat: { radiusMin: 90, radiusMax: 220, intensityMin: 0.25, intensityMax: 0.9, offsetY: -44 },
   gate: { radius: 380, intensity: 1 },

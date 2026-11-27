@@ -16,6 +16,7 @@ import { VillageFx } from '../villageFx';
 import type { MapNode } from '../../rules/runMap';
 import { attackIntervalMul, chainNext, inChainZone, recallAt, zeroRange } from '../../rules/mods';
 import { DEG, TAU, facingSector, inSector, steer, wrapAngle } from '../../rules/geometry';
+import { lightDirIndex, torchFlicker } from '../../rules/lightBands';
 import { Combo, Progression } from '../../rules/progression';
 import { Rng } from '../../rules/rng';
 import { slashFrameAt, slashRuns, slashTotalFrames, type SlashRun, type SlashSpec } from '../../rules/slashRaster';
@@ -537,6 +538,9 @@ export class GameScene extends Phaser.Scene {
     this.fxG = this.add.graphics().setDepth(20);
     this.fxLayer = new PixelLayer(this, this.fxG, 20);
     this.lighting = LIGHTING.enabled && !DEBUG.view ? new Lighting(this) : null;
+    // 骑士的灯（蛋形、会扩缩一档）几种半径 × 各个朝向的图先画好，免得第一次转身时卡一下
+    const KS = LIGHTING.pixel.stepArt * PIXEL.scale;
+    this.lighting?.prewarmDir([-1, 0, 1].map((k) => LIGHTING.knight.radius + k * KS));
     // 会动的影子：站立物体下面、地面那张光照图下面一点（影子也被地面光照压暗）
     this.castShadows = this.lighting && !OLD_LIGHT ? new CastShadows(this, DEPTH.actors - 0.02) : null;
     this.flames = new Flames(this, LIGHTING.depth + 1);
@@ -4086,7 +4090,10 @@ export class GameScene extends Phaser.Scene {
     const SB = FEEL.shiftBeat;
     this.shiftDipT = Math.max(0, this.shiftDipT - realDt);
     const dip = 1 - SB.dip.amount * (this.shiftDipT / SB.dip.sec);
-    L.add(this.kx, this.ky + K.offsetY, K.radius, K.color, K.intensity * dip);
+    // 骑士的灯：蛋形跟着朝向（前亮后暗），火把式一明一暗、偶尔扩一档、光心抖一格（LIGHTING.knight.dir / flicker）
+    const fl = torchFlicker(this.elapsed, K.flicker);
+    const s = PIXEL.scale;
+    L.add(this.kx + fl.jx * s, this.ky + K.offsetY + fl.jy * s, K.radius + fl.rStep * LIGHTING.pixel.stepArt * s, K.color, K.intensity * dip * fl.k, lightDirIndex(this.heading, K.dir.dirs));
     // 升档：多一盏热量色的灯，瞬间撑大再回落（档位越高越大）
     if (this.shiftPulseT > 0) {
       this.shiftPulseT = Math.max(0, this.shiftPulseT - realDt);

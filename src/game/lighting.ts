@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { DEPTH, LIGHTING, PIXEL } from '../data/pixel';
 import { WORLD } from '../data/balance';
 import { even } from './pixelLayer';
-import { lightFalloff, quantizeLight } from '../rules/lightBands';
+import { eggReach, lightDirAngle, lightFalloff, quantizeLight } from '../rules/lightBands';
 
 /** 网址带 ?oldlight：用 2026-11-24 改版前的单层光照，只给前后对比用 */
 export const OLD_LIGHT = typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('oldlight');
@@ -10,7 +10,8 @@ export const OLD_LIGHT = typeof window !== 'undefined' && new URLSearchParams(wi
 export const SMOOTH_LIGHT = typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('smoothlight');
 
 
-interface Light { x: number; y: number; r: number; color: number; a: number }
+/** dir：朝向光（骑士的灯）朝第几个方向（LIGHTING.knight.dir.dirs 个里的一个）；没有 = 正圆 */
+interface Light { x: number; y: number; r: number; color: number; a: number; dir?: number }
 
 /** 把颜色往白色拉 k（0 = 原色，1 = 纯白）：乘法用淡的灯色，不把别的颜色乘掉 */
 function pale(color: number, k: number): number {
@@ -69,10 +70,10 @@ export class Lighting {
     return this.last;
   }
 
-  /** 这一帧加一个光源（世界坐标，半径是屏幕像素） */
-  add(x: number, y: number, radius: number, color: number, intensity = 1): void {
+  /** 这一帧加一个光源（世界坐标，半径是屏幕像素）。dir：朝向光的方向序号（见 LIGHTING.knight.dir），不给就是正圆 */
+  add(x: number, y: number, radius: number, color: number, intensity = 1, dir?: number): void {
     if (intensity <= 0 || radius <= 0) return;
-    this.queue.push({ x, y, r: radius, color, a: Math.min(1, intensity) });
+    this.queue.push({ x, y, r: radius, color, a: Math.min(1, intensity), dir });
   }
 
   /** 每帧镜头定下来之后调用一次 */
@@ -115,9 +116,15 @@ export class Lighting {
       const P = LIGHTING.pixel;
       const order = lights.map((l) => ({ l, R: Math.max(2, Math.round(l.r / s / P.stepArt) * P.stepArt) })).sort((a, b) => a.R - b.R);
       for (const { l, R } of order) {
-        this.lamp.setTexture(this.pixelLamp(R)).setTint(colorOf(l.color)).setAlpha(l.a * gain);
+        if (l.dir === undefined) this.lamp.setTexture(this.pixelLamp(R)).setOrigin(0.5);
+        else {
+          const d = this.pixelLampDir(R, l.dir);
+          this.lamp.setTexture(d.key).setOrigin(d.ox, d.oy);
+        }
+        this.lamp.setTint(colorOf(l.color)).setAlpha(l.a * gain);
         rt.batchDraw(this.lamp, Math.round((l.x - cam.scrollX) / s), Math.round((l.y - cam.scrollY) / s));
       }
+      this.lamp.setOrigin(0.5);
     }
     if (clip && this.drawClip()) rt.batchDraw(this.clip, 0, 0);
     rt.endDraw(false);
@@ -145,6 +152,78 @@ export class Lighting {
     tex.refresh();
     tex.setFilter(Phaser.Textures.FilterMode.NEAREST);
     return key;
+  }
+
+  /**
+   * 骑士的灯会用到的朝向光图先画好（每张十几毫秒，边玩边画会在第一次转到那个方向时卡一下）：
+   * radii 是屏幕像素半径（闪烁时会用到的几种），按 paint 里同样的取整算成美术像素
+   */
+  prewarmDir(radii: readonly number[]): void {
+    if (SMOOTH_LIGHT || OLD_LIGHT) return;
+    const s = PIXEL.scale;
+    const P = LIGHTING.pixel;
+    for (const r of radii) {
+      const R = Math.max(2, Math.round(r / s / P.stepArt) * P.stepArt);
+      for (let d = 0; d < LIGHTING.knight.dir.dirs; d++) this.pixelLampDir(R, d);
+    }
+  }
+
+  /** 朝向光的图：key → 光心在图里的位置（按图宽高的比例，给 setOrigin） */
+  private readonly dirLamps = new Map<string, { key: string; ox: number; oy: number }>();
+
+  /**
+   * 半径 R 个美术像素、朝第 dir 个方向的蛋形台阶光（LIGHTING.knight.dir：前方照 front 倍、身后 back 倍）。
+   * 先在一张能装下最远那头的方图里按格子算（抖点的格子相对光心和正圆的一样），再裁掉四周全透明的部分；第一次用到时画
+   */
+  private pixelLampDir(R: number, dir: number): { key: string; ox: number; oy: number } {
+    const D = LIGHTING.knight.dir;
+    const key = `light_px_${R}_d${dir}`;
+    const hit = this.dirLamps.get(key);
+    if (hit) return hit;
+    const P = LIGHTING.pixel;
+    const ang = lightDirAngle(dir, D.dirs);
+    const c = Math.ceil(R * Math.max(D.front, D.back));
+    const n = c * 2;
+    const alpha = new Uint8ClampedArray(n * n);
+    let x0 = n;
+    let y0 = n;
+    let x1 = -1;
+    let y1 = -1;
+    for (let y = 0; y < n; y++) {
+      for (let x = 0; x < n; x++) {
+        const dx = x + 0.5 - c;
+        const dy = y + 0.5 - c;
+        const reach = R * eggReach(Math.atan2(dy, dx), ang, D.front, D.back);
+        const a = quantizeLight(lightFalloff(Math.hypot(dx, dy) / reach), P.bands, P.dither, x, y);
+        if (a <= 0) continue;
+        alpha[y * n + x] = Math.round(a * 255);
+        x0 = Math.min(x0, x);
+        y0 = Math.min(y0, y);
+        x1 = Math.max(x1, x);
+        y1 = Math.max(y1, y);
+      }
+    }
+    const fallback = { key: this.pixelLamp(R), ox: 0.5, oy: 0.5 };
+    if (x1 < 0) return fallback;
+    const w = x1 - x0 + 1;
+    const h = y1 - y0 + 1;
+    const tex = this.scene.textures.createCanvas(key, w, h);
+    if (!tex) return fallback;
+    const ctx = tex.getContext();
+    const img = ctx.createImageData(w, h);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
+        img.data[i + 3] = alpha[(y + y0) * n + (x + x0)];
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    tex.refresh();
+    tex.setFilter(Phaser.Textures.FilterMode.NEAREST);
+    const out = { key, ox: (c - x0) / w, oy: (c - y0) / h };
+    this.dirLamps.set(key, out);
+    return out;
   }
 
   /** 场地圆以外涂黑（只在镜头靠近边缘时画）。返回这一帧要不要画 */

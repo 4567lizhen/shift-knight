@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ACID, ARENA, ENEMIES, GEARS, HEAT, SPAWN } from '../src/data/balance';
-import { clampToCircle, gateSpawnPoint, makeGates, pickGate } from '../src/rules/arena';
+import { clampToCircle, edgeSpawnPoint, gateSpawnPoint, makeGates, pickGate } from '../src/rules/arena';
 import { Hitstop, PunchCam, SlowMo, TraumaShake, massKillTier, smoothNoise } from '../src/rules/feel';
 import { Drivetrain } from '../src/rules/drivetrain';
 import { ShiftInput } from '../src/rules/shiftInput';
@@ -361,6 +361,27 @@ describe('arena：圆形场地与出入口', () => {
     const g = makeGates(0, 0)[2];
     const p = gateSpawnPoint(g, 0, 0, 0);
     expect(Math.hypot(p.x, p.y)).toBeGreaterThan(ARENA.radius + ARENA.wallThickness);
+  });
+
+  it('边缘出生点：在墙内侧那一圈上，各个方向都有，不贴着玩家', () => {
+    const rng = new Rng(5);
+    const r = ARENA.radius - ARENA.edgeInset;
+    const px = 0;
+    const py = -(ARENA.radius - 100);
+    const quadrants = new Set<number>();
+    for (let i = 0; i < 400; i++) {
+      const p = edgeSpawnPoint(0, 0, px, py, rng);
+      expect(Math.hypot(p.x, p.y)).toBeCloseTo(r);
+      expect(Math.hypot(p.x - px, p.y - py)).toBeGreaterThanOrEqual(ARENA.avoidNearPlayer);
+      quadrants.add((p.x >= 0 ? 1 : 0) + (p.y >= 0 ? 2 : 0));
+    }
+    expect(quadrants.size).toBe(4);
+  });
+
+  it('边缘出生点：随机都太近时取玩家正对面', () => {
+    const p = edgeSpawnPoint(0, 0, 0, -500, new Rng(1), 1000, 5000, 3);
+    expect(p.x).toBeCloseTo(0);
+    expect(p.y).toBeCloseTo(1000);
   });
 });
 

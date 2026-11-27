@@ -47,3 +47,20 @@ export function gateSpawnPoint(g: Gate, cx: number, cy: number, jitter: number):
     y: cy + Math.sin(g.angle) * r + Math.sin(side) * jitter,
   };
 }
+
+/**
+ * 怪物出生点（2026-11-27 Jacky：「去掉游戏中目前所有的刷怪的点位……我不希望怪物从一个特定的位置直接刷出来。怪物是应该从在这个地图的边缘慢慢出现的」）：
+ * 场地边缘那一圈（墙内侧往里 inset）上随机一点。离玩家 avoid 以内的不用（免得贴脸冒出来）：随机试 tries 次，
+ * 都太近（玩家贴着墙）就取玩家正对面那一点。angle = 这一点相对圆心的方向（朝外）。
+ */
+export function edgeSpawnPoint(
+  cx: number, cy: number, px: number, py: number, rng: Rng,
+  r = ARENA.radius - ARENA.edgeInset, avoid = ARENA.avoidNearPlayer, tries = 8,
+): { x: number; y: number; angle: number } {
+  const at = (angle: number) => ({ x: cx + Math.cos(angle) * r, y: cy + Math.sin(angle) * r, angle });
+  for (let i = 0; i < tries; i++) {
+    const p = at(rng.range(-Math.PI, Math.PI));
+    if (Math.hypot(p.x - px, p.y - py) >= avoid) return p;
+  }
+  return at(Math.atan2(py - cy, px - cx) + Math.PI);
+}

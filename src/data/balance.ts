@@ -242,7 +242,10 @@ export const PLAYER = {
   comboWindowSec: null as number | null,
 };
 
-/** 圆形竞技场：怪物只能从出入口进来（假设） */
+/**
+ * 圆形竞技场。2026-11-27 去掉了所有出入口（下水道），怪从场地边缘冒出来（rules/arena.ts edgeSpawnPoint、SPAWN.appear）；
+ * gates / gateWidth / spawnOutside / gateReleaseSec / gateWarnSec 只剩规则层的老函数和测试在用
+ */
 export const ARENA = {
   /** 场地内圈半径 px（墙的内侧）。2026-11-24 Jacky：「场地要增大一些，现在场地完全不够」，选了 2 倍：1400 → 2800 */
   radius: 2800,
@@ -258,8 +261,10 @@ export const ARENA = {
   gateReleaseSec: 0.12,
   /** 出入口亮起预警多久后开始放怪 s */
   gateWarnSec: 0.6,
-  /** 离玩家这么近的出入口尽量不用 */
+  /** 离玩家这么近的地方不刷怪 */
   avoidNearPlayer: 380,
+  /** 怪在墙内侧往里多远的那一圈冒出来（px） */
+  edgeInset: 60,
 };
 
 const WORLD_SIZE = (ARENA.radius + ARENA.wallThickness + ARENA.spawnOutside + 200) * 2;
@@ -331,6 +336,11 @@ export const SPAWN = {
   maxRate: 32,
   /** 刷在镜头外这么远的一圈 */
   ringPadding: 80,
+  /**
+   * 怪在场地边缘「慢慢出现」（2026-11-27 Jacky）：sec 秒内一格格显形（steps 档不透明度，像素画不做平滑淡入），
+   * 同时以自己速度的 speedMul 倍往场内走；显形完之前碰不到骑士、也打不到它。BOSS 用 bossSec。数是假设，没试玩
+   */
+  appear: { sec: 0.9, bossSec: 1.6, steps: 4, speedMul: 0.5 },
 };
 
 /**

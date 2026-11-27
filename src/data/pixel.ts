@@ -28,7 +28,7 @@ export const WALL = {
   footFrac: 0.35,
   /** 墙画在站立物体下面一点（矮墙，不挡人） */
   depthBelowActors: 0.5,
-  /** 每个出入口摆一座拱门（有 gateId 的图才摆） */
+  /** 每个出入口摆一座拱门（有 gateId 的图才摆）。2026-11-27 出入口去掉了，不再用 */
   gateArches: true,
 } as const;
 
@@ -73,7 +73,10 @@ export const HIGH_WALL = {
   frameWeights: [2, 1, 1] as readonly number[],
   /** 相邻两段最多往下错开多少屏幕像素；太陡的地方段距自动变窄，段和段叠一点 */
   maxStep: 40,
-  /** 墙上的下水道出口：有新版（砌进墙的拱石 + 原来的铆钉铜环 + 涌出的毒液，8 帧动画）就用新版 */
+  /**
+   * 墙上的下水道出口：有新版（砌进墙的拱石 + 原来的铆钉铜环 + 涌出的毒液，8 帧动画）就用新版。
+   * 2026-11-27 下水道（墙上的出口、地上的口子）全部去掉，下面这几项不再用（Jacky：「下水道在游戏中融合的极其的差劲」）
+   */
   outletIds: ['gate_px_sewer_wall2', 'gate_px_sewer_wall'] as readonly string[],
   outletId: 'gate_px_sewer_wall',
   holeId: 'gate_px_sewer_floor',

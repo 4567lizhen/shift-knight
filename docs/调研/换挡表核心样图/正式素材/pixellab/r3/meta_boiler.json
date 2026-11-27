@@ -1,0 +1,22 @@
+{
+ "endpoint": "/edit-images-v2",
+ "method": "edit_with_reference",
+ "layer": "boiler",
+ "frames": [
+  0,
+  1,
+  2,
+  3,
+  4,
+  5
+ ],
+ "size": [
+  76,
+  80
+ ],
+ "seed": 7100,
+ "count": 6,
+ "spent": 10.0,
+ "balance_after": 1327.0,
+ "desc": "Crisp native pixel art of a small riveted steampunk boiler (brass, bronze and dark iron, warm orange glow), with a large EMPTY dark number window in the upper half of its front and a fire door below it; a brass sword pommel knob peeks out from behind its left side. Keep every shape, part and position exactly as in the input image; only clean it up: hard pixel edges, a dark 1-pixel outline around the whole object, clear shading, no blur, no stray pixels, no holes. Transparent background. No text, no digits."
+}

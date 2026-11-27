@@ -1,0 +1,12 @@
+Pixel-art production sheet for the gear UI of "Shift Knight": SIX horizontal swords stacked in SIX ROWS, one sword per row, on a perfectly flat solid pure green #00FF00 background (no gradient, no glow, no vignette, no shadow, no texture). Thin black lines separate the six rows. Row 1 (top) = gear 0, row 2 = gear 1, row 3 = gear 2, row 4 = gear 3, row 5 = gear 4, row 6 (bottom) = gear 5.
+Look: exactly the sword of attached image 2 (brass pommel knob, dark leather-wrapped grip, brass cross-guard with rivets, warm grey steel blade with brass edges), crisp pixel art, hard pixel edges, a dark outline around the sword, same pixel size. Attached image 1 shows how the swords grow per gear.
+STRICT ALIGNMENT: every sword points to the right. The pommel, grip and cross-guard are IDENTICAL in all six rows and sit at exactly the same x position in every row (left-aligned, as if traced). The sword's centre line is at the vertical middle of each row.
+Right after the cross-guard, the blade has a plain section, then a row of exactly FIVE small round dark light sockets, evenly spaced, at exactly the same x positions in all six rows. Count them: one, two, three, four, five. Never four, never six. All five are DARK and unlit.
+Only what comes AFTER the five sockets changes per gear:
+gear 0: the blade ends in a short pointed tip right after the fifth socket.
+gear 1: the blade goes a little further, then a pointed tip.
+gear 2: a long blade, clearly longer, pointed tip.
+gear 3: a big greatsword: the blade after the sockets is wider and longest, pointed tip.
+gear 4: after the sockets the blade splits into an upper and a lower jaw that open apart, and a single brass-ringed cannon barrel extends to the right between them.
+gear 5: same opened jaws, with TWO stacked cannon barrels, bigger and brass-ringed.
+No muzzle flash, no glow, no sparks, no text.

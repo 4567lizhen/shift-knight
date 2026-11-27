@@ -1,0 +1,7 @@
+Pixel-art production layer sheet for the gear UI of "Shift Knight". Attached image 1 is the APPROVED concept sheet: a 3x2 grid of six panels, gears 0 to 5 (top row 0, 1, 2; bottom row 3, 4, 5), a compact riveted steampunk boiler in front of a horizontal sword pointing right.
+Redraw the SAME sheet as a LAYER containing ONLY THE SWORD. Remove the boiler completely (no boiler, no pipes, no pistons, no chimneys, no number window).
+Keep the sword exactly where it is in image 1, at the same position, size and shape per gear. Where the boiler used to cover the sword, draw the hidden middle part simply: a brass cross-guard and the plain base of the blade.
+The pommel and grip on the left are IDENTICAL in all six panels (a brass pommel knob, never a pipe). Only the right part of the blade transforms, exactly as in image 1: gear 0 short blade; gear 1 short sword; gear 2 long sword; gear 3 big greatsword; gear 4 the blade splits open and a cannon barrel extends to the right; gear 5 a twin cannon.
+On the blade, to the right of where the boiler's right edge was, there is a row of exactly FIVE small round light sockets in every panel, at the same spots in every panel. All five sockets are DARK and unlit in every panel (the game lights them). No muzzle flash, no glow effects, no sparks.
+Background: perfectly flat solid pure green #00FF00 everywhere around the sword, no gradient, no texture, no shadow; panels separated by thin black lines.
+Crisp pixel art, hard pixel edges, a dark outline around the sword, same palette and pixel size as image 1. No text.

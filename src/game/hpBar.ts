@@ -3,6 +3,7 @@ import { PIXEL } from '../data/pixel';
 import { UI } from '../data/hud';
 import { ART } from './assets';
 import { dot } from './pixelDraw';
+import { artBox } from './hudLayout';
 
 type Box = [number, number, number, number];
 
@@ -31,11 +32,13 @@ export class HpBar {
   constructor(scene: Phaser.Scene) {
     const H = UI.hp;
     const s = PIXEL.scale;
-    this.x = H.left;
-    this.y = H.top;
+    // 看得见的轮廓贴左上角，留 UI.inset（原来按 H.left / H.top 摆画布）
+    const box = artBox(scene, H.frameId);
+    this.x = UI.inset - box[0];
+    this.y = UI.inset - box[1];
     this.frame = scene.add.image(this.x * s, this.y * s, H.frameId).setOrigin(0).setScale(s);
     this.g = scene.add.graphics();
-    const w = (ART.get(H.frameId) as unknown as { window?: Box } | undefined)?.window ?? [61, 25, 111, 13];
+    const w = (ART.get(H.frameId) as unknown as { window?: Box } | undefined)?.window ?? [52, 22, 85, 10];
     this.win = [this.x + w[0], this.y + w[1], w[2], w[3]];
     this.specks = Array.from({ length: H.specks.count }, (_, i) => (i + 0.5) / H.specks.count);
   }

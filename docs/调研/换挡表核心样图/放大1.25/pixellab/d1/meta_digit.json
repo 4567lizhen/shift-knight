@@ -1,0 +1,24 @@
+{
+ "endpoint": "/edit-images-v2",
+ "method": "edit_with_reference",
+ "layer": "digit",
+ "frames": [
+  0,
+  2,
+  4,
+  6,
+  8,
+  9,
+  10,
+  11
+ ],
+ "size": [
+  32,
+  32
+ ],
+ "seed": 7304,
+ "count": 8,
+ "spent": 10.0,
+ "balance_after": 666.0,
+ "desc": "Crisp native pixel art of one big chunky cream-yellow number glyph (or a small padlock icon) with a dark brown 1-pixel outline and a darker shadow edge, exactly the same shape, style and colors as the input image, just cleaner. Hard pixel edges, no blur, no stray pixels. Transparent background."
+}

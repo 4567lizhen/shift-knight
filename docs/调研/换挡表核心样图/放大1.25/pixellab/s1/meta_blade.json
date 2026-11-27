@@ -1,0 +1,19 @@
+{
+ "endpoint": "/edit-images-v2",
+ "method": "edit_with_reference",
+ "layer": "blade",
+ "frames": [
+  0,
+  1,
+  2
+ ],
+ "size": [
+  128,
+  48
+ ],
+ "seed": 7302,
+ "count": 3,
+ "spent": 10.0,
+ "balance_after": 686.0,
+ "desc": "Crisp native pixel art of the right half of a steampunk sword pointing right (warm grey steel blade with brass edges), with exactly five small round dark empty light sockets in a row near its left end and NO other sockets anywhere. Keep every shape and position exactly as in the input image; only clean it up: hard pixel edges, a dark 1-pixel outline, clear shading, no blur, no stray pixels, no holes. Transparent background. No glow, no text."
+}

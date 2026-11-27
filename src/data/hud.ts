@@ -12,6 +12,11 @@ export const UI = {
   track: 0x0e0c12,
   /** 顶上能量条：从左上角起，占屏宽的比例 */
   energy: { x: 18, y: 14, widthFrac: 0.45, height: 6 },
+  /**
+   * 四个角的 HUD（左上血条、右上连击、左下档位、右下经验罐）看得见的轮廓离屏幕边都留这么多（美术像素）；上面两件顶边对齐、下面两件底边对齐。
+   * 2026-11-27 Jacky：「先调整一下现在四个 UI 的位置和大小」，选了预览 docs/调研/界面协调/布局_调整后.png（原来四个角各留 4–20 格不等）
+   */
+  inset: 8,
   timer: { y: 18 },
   /**
    * BOSS 血条：屏幕底部正中，名字在条的正上方（2026-11-24 调研：原来在顶上，BOSS 名和计时器上下咬在一起；
@@ -109,6 +114,8 @@ export const UI = {
      */
     artRight: 16,
     artTop: 10,
+    /** 用 UI.inset 统一摆（2026-11-27 起）；false = 还用上面 artRight / artTop */
+    useInset: true,
     /**
      * 舷窗里的炉火（2026-11-25 Jacky：「随着击杀数上涨，里面会有火焰燃烧……现在只有数字在变，没有其他任何的这个东西在交互或者在变」）。
      * levels：第 1 下、到每个门槛时的旺度（comboHeat）；r：火画在舷窗里多大的圆里（美术像素，比 manifest window 半径小一圈，不压铆钉环）；
@@ -293,12 +300,16 @@ export const UI = {
     bladeId: 'hud_boiler_blade',
     /** 离屏幕左边、下边多远 */
     margin: 4,
-    /** 剑身那一帧（96×32）的左上角 */
-    blade: [65, 39] as [number, number],
-    /** 档位数字（借圆表那套数字图 hud_px_gauge_digit，13×17）的左上角：正好落在数字窗里 */
-    digit: [37, 35] as [number, number],
-    /** 5 颗光点座的左上角（剑身帧里，每档都一样）：4×4 去掉四角的十字 */
-    sockets: [[7, 14], [13, 14], [19, 14], [25, 14], [31, 14]] as [number, number][],
+    /**
+     * 2026-11-27 布局调整：整套放大 1.25 倍重画（tools/gauge_big.py）——锅炉帧 103×88、剑身帧 128×48、数字 16×21，下面的坐标都按新图量的。
+     * 剑身那一帧的左上角（锅炉帧坐标）
+     */
+    blade: [81, 29] as [number, number],
+    /** 档位数字（hud_px_gauge_digit，16×21）的左上角：数字窗正中偏上一点 */
+    digit: [51, 27] as [number, number],
+    /** 5 颗光点座的左上角（剑身帧里，每档都一样，素材按座对齐过）：socketSize × socketSize 去掉四角 */
+    sockets: [[13, 21], [20, 21], [28, 21], [35, 21], [43, 21]] as [number, number][],
+    socketSize: 5,
     /** 光点颜色：第 1–5 颗琥珀 → 红；当前档那颗顶上一条白 */
     lit: [0xffc858, 0xffb040, 0xff9830, 0xff7828, 0xff5820] as readonly number[],
     current: 0xffffff,
@@ -315,10 +326,10 @@ export const UI = {
      * 红的最上沿一条亮线 edge（按 edgeHz 一闪一闪，像铁水的液面）；快过热时整台锅炉按 UI.gauge.warnBlinkHz 闪 warn
      */
     heat: {
-      top: 21,
-      bottom: 80,
+      top: 10,
+      bottom: 84,
       /** 从这一列往右才烧（左边是露出来的剑柄头，不跟着锅炉红） */
-      left: 16,
+      left: 24,
       bodyTint: 0xff9474,
       glow: 0xff4a1a,
       thresholds: [0.35, 0.6, 0.85] as readonly number[],
@@ -330,15 +341,15 @@ export const UI = {
       warnAlpha: 0.55,
     },
     /** 挥剑时剑身上扫过去的一道亮光：从剑身哪一格扫到剑尖、扫多久、光带几格宽、颜色、不透明度 */
-    glint: { from: 6, sec: 0.12, width: 4, color: 0xfff2c8, alpha: 0.85 },
+    glint: { from: 12, sec: 0.12, width: 5, color: 0xfff2c8, alpha: 0.85 },
     /** 开炮的火光（借圆表那套 hud_px_gauge_muzzle，26×22）摆在哪：按剑身那一帧的档位，每根炮管一朵 */
-    muzzle: { 4: [[146, 44]], 5: [[147, 39], [147, 48]] } as Record<number, [number, number][]>,
+    muzzle: { 4: [[186, 42]], 5: [[187, 36], [187, 47]] } as Record<number, [number, number][]>,
     /** 过热锁死的铁链（借圆表那套 hud_px_gauge_lock，100×64）：左上角摆在哪；只露出锅炉右边那截（铁链本地 x 从 cropX 起） */
-    lock: { at: [16, 14] as [number, number], cropX: 54 },
+    lock: { at: [37, 10] as [number, number], cropX: 55 },
     /** 快过热 / 锁死时喷的蒸汽（借 hud_px_gauge_steam，72×26）摆在哪 */
-    steam: [8, 6] as [number, number],
+    steam: [14, -8] as [number, number],
     /** 烟囱口（3–5 档的锅炉帧里两根短烟囱的顶）：按档位每秒冒几团烟 */
-    chimneys: [[36, 21], [50, 21]] as [number, number][],
+    chimneys: [[49, 10], [66, 10]] as [number, number][],
     smokePerSec: [0, 0, 0, 1.2, 2.5, 4] as readonly number[],
     /** 升到这一档时「轰」一声（UI.gauge.sfxIgnite）：炉门打开见火 */
     igniteAt: 4,

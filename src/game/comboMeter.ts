@@ -5,6 +5,7 @@ import { PIXEL } from '../data/pixel';
 import { ART } from './assets';
 import { PxText } from './pixelFont';
 import { SpriteOutline } from './spriteOutline';
+import { artBox } from './hudLayout';
 import { fireTone } from '../rules/pixelFire';
 import { NoiseFire } from '../rules/noiseFire';
 import { FireSmoke } from './fireSmoke';
@@ -286,10 +287,13 @@ export class ComboMeter {
     const s = PIXEL.scale;
     const art = ART.get(C.id)!;
     const fw = this.frameImg!.width;
-    const left = W - C.artRight - fw;
-    const top = C.artTop;
-    this.frameImg!.setVisible(visible).setPosition((W - C.artRight) * s, top * s);
-    this.tierImg?.setVisible(visible && tier > 0).setPosition((W - C.artRight) * s, top * s).setFrame(Math.max(0, tier - 1));
+    // 看得见的轮廓（连代码画的 1 格黑边）贴右上角，留 UI.inset
+    const box = artBox(this.scene, C.id, 1);
+    const artRight = C.useInset ? UI.inset + box[2] - fw : C.artRight;
+    const top = C.useInset ? UI.inset - box[1] : C.artTop;
+    const left = W - artRight - fw;
+    this.frameImg!.setVisible(visible).setPosition((W - artRight) * s, top * s);
+    this.tierImg?.setVisible(visible && tier > 0).setPosition((W - artRight) * s, top * s).setFrame(Math.max(0, tier - 1));
     this.label.setVisible(false);
     this.cogImg?.setVisible(false);
     const [dx, dy, dw, dh] = (art as unknown as { digits?: [number, number, number, number] }).digits ?? [fw / 2 - 16, 40, 32, 16];

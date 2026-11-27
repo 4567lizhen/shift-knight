@@ -4,6 +4,7 @@ import { PIXEL } from '../data/pixel';
 import { digitFrame, gearBars, chargeHeight, heatLevel } from '../rules/gauge';
 import { FireSmoke } from './fireSmoke';
 import { SpriteOutline } from './spriteOutline';
+import { artBox } from './hudLayout';
 import type { GaugeState } from './shiftGauge';
 
 /**
@@ -72,11 +73,11 @@ export class BoilerGauge {
     const B = UI.boiler;
     const G = UI.gauge;
     const s = PIXEL.scale;
-    const src = scene.textures.get(B.id).getSourceImage();
     this.frames = Math.max(1, scene.textures.get(B.id).frameTotal - 1);
-    const h = (src.height as number) || 80;
-    this.x0 = B.margin * s;
-    this.y0 = scene.scale.height - (B.margin + h) * s;
+    // 锅炉所有帧看得见的轮廓贴左下角，留 UI.inset（原来按 B.margin 摆画布）
+    const box = artBox(scene, B.id);
+    this.x0 = (UI.inset - box[0]) * s;
+    this.y0 = scene.scale.height - (UI.inset + box[3]) * s;
     const at = (x: number, y: number): [number, number] => [this.x0 + x * s, this.y0 + y * s];
     const img = (id: string, p: [number, number]): Phaser.GameObjects.Image => scene.add.image(p[0], p[1], id).setOrigin(0, 0).setScale(s);
     const spr = (id: string, p: [number, number]): Phaser.GameObjects.Sprite => scene.add.sprite(p[0], p[1], id).setOrigin(0, 0).setScale(s);
@@ -428,28 +429,31 @@ export class BoilerGauge {
       const b = bars[i];
       const x = B.blade[0] + B.sockets[i][0] - kick;
       const y = B.blade[1] + B.sockets[i][1];
+      const n = B.socketSize;
+      const mid = Math.floor(n / 2);
       if (b.state === 'sealed') {
-        this.plus(g, x, y, 0, 4, B.sealed.cap);
-        this.box(g, x + 1, y, 2, 1, B.sealed.hi);
-        this.box(g, x + 1, y + 2, 1, 1, B.sealed.rivet);
+        this.plus(g, x, y, 0, n, B.sealed.cap);
+        this.box(g, x + 1, y, n - 2, 1, B.sealed.hi);
+        this.box(g, x + mid, y + mid, 1, 1, B.sealed.rivet);
         continue;
       }
       if (b.state === 'lit') {
-        this.plus(g, x, y, 0, 4, B.lit[Math.min(B.lit.length - 1, i)]);
-        if (b.current) this.box(g, x + 1, y, 2, 1, B.current);
-      } else this.plus(g, x, y, 0, 4, B.socket);
+        this.plus(g, x, y, 0, n, B.lit[Math.min(B.lit.length - 1, i)]);
+        if (b.current) this.box(g, x + 1, y, n - 2, 1, B.current);
+      } else this.plus(g, x, y, 0, n, B.socket);
       if (b.charge > 0) {
-        const fill = chargeHeight(b.charge, 4);
-        this.plus(g, x, y, 4 - fill, 4, UI.gauge.chargeColor);
+        const fill = chargeHeight(b.charge, n);
+        this.plus(g, x, y, n - fill, n, UI.gauge.chargeColor);
       }
     }
   }
 
-  /** 光点座的形状：4×4 去掉四角；只画第 from 到 to 行（蓄力从下往上涨用） */
+  /** 光点座的形状：n×n（UI.boiler.socketSize）去掉四角；只画第 from 到 to 行（蓄力从下往上涨用） */
   private plus(g: Phaser.GameObjects.Graphics, x: number, y: number, from: number, to: number, color: number): void {
+    const n = UI.boiler.socketSize;
     for (let r = from; r < to; r++) {
-      const edge = r === 0 || r === 3;
-      this.box(g, edge ? x + 1 : x, y + r, edge ? 2 : 4, 1, color);
+      const edge = r === 0 || r === n - 1;
+      this.box(g, edge ? x + 1 : x, y + r, edge ? n - 2 : n, 1, color);
     }
   }
 

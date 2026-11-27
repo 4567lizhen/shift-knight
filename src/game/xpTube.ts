@@ -3,6 +3,7 @@ import { PIXEL } from '../data/pixel';
 import { UI } from '../data/hud';
 import { PICKUPS } from '../data/sprites';
 import { ART } from './assets';
+import { artBox } from './hudLayout';
 
 type Box = [number, number, number, number];
 
@@ -46,11 +47,12 @@ export class XpTube {
   constructor(private readonly scene: Phaser.Scene) {
     const X = UI.xp;
     const s = PIXEL.scale;
-    const tex = scene.textures.get(X.frameId).get();
     const W = scene.scale.width / s;
     const H = scene.scale.height / s;
-    const fx = W - X.right - tex.width;
-    const fy = H - X.bottom - tex.height;
+    // 看得见的轮廓贴右下角，留 UI.inset（原来按 X.right / X.bottom 摆画布）
+    const box = artBox(scene, X.frameId);
+    const fx = W - UI.inset - box[2];
+    const fy = H - UI.inset - box[3];
     this.frame = scene.add.image(fx * s, fy * s, X.frameId).setOrigin(0).setScale(s);
     const meta = ART.get(X.frameId) as unknown as { glass?: Box; mouth?: [number, number] } | undefined;
     const gl = meta?.glass ?? [16, 22, 25, 63];

@@ -177,6 +177,12 @@ export class HudScene extends Phaser.Scene {
     kb.on('keydown-ENTER', () => this.pick(this.cursor));
     kb.on('keydown-SPACE', () => this.pick(this.cursor));
 
+    // ?shot=hud / ?shot=world：截图拼界面预览用（无头浏览器截全分辨率）。hud = 只画界面、底色洋红（好抠）；world = 只画场景
+    const shot = new URLSearchParams(window.location.search).get('shot');
+    if (shot === 'hud') {
+      this.game_.cameras.main.setVisible(false);
+      this.cameras.main.setBackgroundColor(0xff00ff);
+    } else if (shot === 'world') this.cameras.main.setVisible(false);
   }
 
   override update(_time: number, delta: number): void {

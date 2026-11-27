@@ -47,11 +47,15 @@ export const HOWTO = {
   /** 每格骑士站的位置（相对格子左上角）、标题字的位置 */
   knight: { x: 150, y: 150 },
   caption: { x: 300, y: 64, size: 2 },
-  key: { x: 300, y: 128 },
+  /**
+   * 键位（2026-11-27 换成教学关那套美术键帽）：键帽中心相对格子左上角；howDx 键帽右边写「按住 / 点按」的字离键帽中心多远；
+   * 第 3 格鼠标在键位中心左边 mouseDx、WASD 倒 T 字的中间那列在右边 wasdDx
+   */
+  key: { x: 280, y: 138, howDx: 50, mouseDx: 70, wasdDx: 30 },
   /** 第 1 格：每隔 stepSec 升一档，1 → 5 档后从头来 */
-  gearUp: { stepSec: 0.6, text: 'Gear Up', key: 'HOLD SHIFT' },
+  gearUp: { stepSec: 0.6, text: 'Gear Up', key: 'HOLD SHIFT', how: 'HOLD' },
   /** 第 2 格：每隔 stepSec 短按一下降一档，5 → 1 */
-  gearDown: { stepSec: 0.7, text: 'Gear Down', key: 'TAP SHIFT' },
+  gearDown: { stepSec: 0.7, text: 'Gear Down', key: 'TAP SHIFT', how: 'TAP' },
   /** 第 3 格：骑士每隔 stepSec 转一个方向 */
   steer: { stepSec: 0.4, text: 'Steer', key: 'MOUSE / WASD' },
   /** 第 4 格：热量 heatSec 秒涨满、闪 blinkSec 秒、炸 boomSec 秒 */

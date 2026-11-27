@@ -12,6 +12,7 @@ import { AudioBus } from '../audioBus';
 import { applyAudioSettings } from '../audioSettings';
 import { settings } from '../settings';
 import { SettingsPanel } from '../settingsPanel';
+import { MenuSettings, menuSettingsArtReady } from '../menuSettings';
 import { displayScale } from '../assets';
 import { HowToPage } from '../howToPage';
 import { MenuBackdrop } from '../menuBackdrop';
@@ -30,7 +31,8 @@ export class MenuScene extends Phaser.Scene {
   private items: PxText[] = [];
   private marker!: Phaser.GameObjects.Graphics;
   private markerLayer!: PixelLayer;
-  private panel: SettingsPanel | null = null;
+  /** 设置：美术版（MenuSettings，图齐了才用）或原来代码画的 SettingsPanel */
+  private panel: SettingsPanel | MenuSettings | null = null;
   private overlay: Phaser.GameObjects.Container | null = null;
   private howTo: HowToPage | null = null;
   private backdrop: MenuBackdrop | null = null;
@@ -180,11 +182,12 @@ export class MenuScene extends Phaser.Scene {
   private openSettings(): void {
     this.mode = 'settings';
     if (!this.panel) {
-      this.panel = new SettingsPanel(this, this.scale.width / 2, 260, () => {
+      const changed = (): void => {
         applyAudioSettings(this.game);
         this.bus.applySettings();
         this.bus.sfx('sfx_ui_move');
-      });
+      };
+      this.panel = menuSettingsArtReady(this) ? new MenuSettings(this, changed, () => this.back()) : new SettingsPanel(this, this.scale.width / 2, 260, changed);
     } else {
       this.panel.setVisible(true);
     }

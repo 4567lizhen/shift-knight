@@ -466,6 +466,11 @@ export const UI = {
     needle: { rest: 205, kick: 300, tremble: 1.5, trembleHz: 6, stiffness: 120, damping: 9, color: 0x15100f, tip: 0xc81e1e, cap: 0xd8a24a },
   },
   /**
+   * 主菜单的设置（2026-11-27 Jacky：「主菜单的设置界面也稍微做一下美术化调整」，和暂停界面同一套美术，画在 src/game/menuSettings.ts）：
+   * dim 压暗；rowPitch 每行多高；pad 字和百分比离框内腔左右边多远；valueW 百分比那列多宽；backGap BACK 按钮离框底多远。单位：美术像素
+   */
+  menuSettings: { dim: 0.5, rowPitch: 30, pad: 14, valueW: 30, backGap: 4 },
+  /**
    * 结算界面（2026-11-27 Jacky 选 A 版「炉门」，画在 src/game/endScreen.ts）：炉门圈里五行战绩（铜牌图标 + 机械计数轮，数字像里程表一样滚上去），
    * 失败 = 裂开的冷玻璃、王冠炉口冒冷烟；胜利 = 完好玻璃后面烧着火。门下面两个按钮。素材缺一张就退回原来的文字结算。单位：美术像素。数是假设
    * top：炉门顶边离屏幕顶；btnDy：按钮离炉门底多远；rowPitch：战绩每行多高；roll：第一行等 delay 秒开始滚，每行晚 stagger 秒，滚 sec 秒；

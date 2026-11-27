@@ -7,6 +7,7 @@ import { UPGRADES, type UpgradeBook } from '../rules/upgrades';
 import { SETTING_ROWS, settings, updateSettings, type Settings } from './settings';
 import { hoverCursor } from './cursor';
 import { dot, lamp, line, needle } from './pixelDraw';
+import { Tooltip } from './tooltip';
 
 type Box = [number, number, number, number];
 
@@ -71,6 +72,17 @@ export class PauseMenu {
   private vel = 0;
   private drawnAngle = NaN;
   private dragRow = -1;
+  /** 技能条：可见范围、能滚多远、现在滚到哪、正在拖 */
+  private stripView: Box = [0, 0, 0, 0];
+  private stripMax = 0;
+  private scrollX = 0;
+  private stripDrag: { x: number; scroll: number } | null = null;
+  private stripC!: Phaser.GameObjects.Container;
+  private maskG!: Phaser.GameObjects.Graphics;
+  private gArrows!: Phaser.GameObjects.Graphics;
+  private tip!: Tooltip;
+  private readonly downHandler: (p: Phaser.Input.Pointer) => void;
+  private readonly wheelHandler: (p: Phaser.Input.Pointer, o: unknown, dx: number, dy: number) => void;
   private readonly gauge: [number, number, number];
   private readonly keyHandler: (e: KeyboardEvent) => void;
   private readonly moveHandler: (p: Phaser.Input.Pointer) => void;
@@ -112,10 +124,10 @@ export class PauseMenu {
 
     // ———— 标题牌：PAUSED ————
     const [tx, ty, tw, th] = slot<Box>(P.showcaseId, 'title', [113, 50, 138, 20]);
-    parts.push(new PxText(scene, (sx + tx + tw / 2) * s, (sy + ty + th / 2) * s, 'PAUSED', { font: 'title', color: P.titleColor, origin: [0.5, 0.5], edge: true }).obj);
+    parts.push(new PxText(scene, (sx + tx + tw / 2) * s, (sy + ty + th / 2) * s, 'PAUSED', { font: 'title', color: P.titleColor, origin: [0.5, 0.5], edge: true, capCenter: true }).obj);
 
     // ———— 构筑展示：背包 + 点亮的部件 ————
-    const [ix, iy, iw, ih] = slot<Box>(P.showcaseId, 'inner', [34, 74, 291, 196]);
+    const [ix, iy, iw, ih] = slot<Box>(P.showcaseId, 'inner', [34, 79, 291, 180]);
     const pk = scene.textures.get(P.packId).get();
     const packX = sx + ix + Math.round((iw - pk.width) / 2);
     const packY = sy + iy + P.packDy;
@@ -165,37 +177,73 @@ export class PauseMenu {
       parts.push(icon);
       const color = UI.card.color[q.key === 'core' ? 'base' : q.key] ?? 0xffffff;
       if (q.key === 'core') {
-        parts.push(new PxText(scene, (q.x + pix + 4) * s, (q.y + piy + pih / 2) * s, `LV ${q.level}`, { font: 'body', color: q.level > 0 ? color : 0x8a8078, origin: [0, 0.5], edge: true }).obj);
+        parts.push(new PxText(scene, (q.x + pix + 4) * s, (q.y + piy + pih / 2) * s, `LV ${q.level}`, { font: 'body', color: q.level > 0 ? color : 0x8a8078, origin: [0, 0.5], edge: true, capCenter: true }).obj);
       } else {
         // 等级灯：一排 max 颗，已经有的亮
         for (let i = 0; i < q.max; i++) lamp(gPlates, q.x + pix + 8 + i * 10, q.y + piy + pih / 2, 3, i < q.level ? color : 0x2a2228, i < q.level);
       }
     }
     parts.push(gPlates);
+    // 铭牌悬停：写这是哪个部件、几级
+    this.tip = new Tooltip(scene, 0);
+    for (const q of plates) {
+      const name = UI.card.label[q.key === 'core' ? 'base' : q.key] ?? q.key.toUpperCase();
+      const label = q.key === 'core' ? `${name}  LV ${q.level}` : `${name}  ${q.level}/${q.max}`;
+      parts.push(scene.add.rectangle(q.x * s, q.y * s, pl.width * s, pl.height * s, 0xffffff, 0.001).setOrigin(0).setInteractive()
+        .on('pointerover', () => this.tip.show(label, q.x + pl.width / 2, q.y))
+        .on('pointerout', () => this.tip.hide()));
+    }
 
     // ———— 底下一排：五个核心属性徽章 + 三个机械改造图标，拿过的亮，下面一排小灯是等级 ————
-    const strip: { key: string; frame?: number; level: number; max: number; color: number }[] = [];
+    // 2026-11-27 Jacky：小灯跑到框外、图标压在框上；以后技能多了要能横着滚。所以这一排装在一个裁到框内腔的条里，
+    // 放不下时滚轮 / 拖动横着滚，滚出去的部分被裁掉（看着就是滑进框下面）；鼠标停上去冒名牌
+    const strip: { key: string; frame?: number; level: number; max: number; color: number; name: string }[] = [];
     UPGRADES.filter((u) => u.route === 'base').forEach((u) => {
       const f = UI.card.glyphFrame[u.id as keyof typeof UI.card.glyphFrame];
-      if (f !== undefined) strip.push({ key: UI.card.glyphId, frame: f, level: lv(u.id), max: u.levels.length, color: UI.card.color.base });
+      if (f !== undefined) strip.push({ key: UI.card.glyphId, frame: f, level: lv(u.id), max: u.levels.length, color: UI.card.color.base, name: u.levels[0].title });
     });
-    UPGRADES.filter((u) => u.route === 'mod').forEach((u) => strip.push({ key: `ui_mod_${u.id}_${Math.max(1, lv(u.id))}`, level: lv(u.id), max: u.levels.length, color: UI.card.color.mod }));
+    UPGRADES.filter((u) => u.route === 'mod').forEach((u) => strip.push({
+      key: `ui_mod_${u.id}_${Math.max(1, lv(u.id))}`, level: lv(u.id), max: u.levels.length, color: UI.card.color.mod,
+      name: u.levels[Math.max(0, lv(u.id) - 1)].title,
+    }));
     const cell = 32;
+    const lampH = 7;
+    const pad = 3;
+    const view: Box = [sx + ix + pad, sy + iy + ih - pad - cell - lampH - 2, iw - pad * 2, cell + lampH + 2];
+    this.stripView = view;
     const stripW = strip.length * cell + (strip.length - 1) * P.stripGap;
-    const stripX = sx + ix + Math.round((iw - stripW) / 2);
-    const stripY = sy + iy + ih - cell - 7;
+    this.stripMax = Math.max(0, stripW - view[2]);
+    const stripX = this.stripMax > 0 ? view[0] : view[0] + Math.round((view[2] - stripW) / 2);
+    const stripY = view[1] + 1;
+    const sparts: Phaser.GameObjects.GameObject[] = [];
     const gStrip = scene.add.graphics();
     strip.forEach((e, i) => {
       const x = stripX + i * (cell + P.stripGap);
       if (!scene.textures.exists(e.key)) return;
-      const o = img(x, stripY, e.key, e.frame);
+      const o = scene.add.image(x * s, stripY * s, e.key, e.frame).setOrigin(0).setScale(s);
       if (e.level === 0) o.setTint(0x3a3230).setAlpha(0.8);
+      sparts.push(o);
       const r = 1.5;
       const pitch = 5;
       const lx = x + cell / 2 - ((e.max - 1) * pitch) / 2;
       for (let k = 0; k < e.max; k++) lamp(gStrip, lx + k * pitch, stripY + cell + 3.5, r, k < e.level ? e.color : 0x2a2228, k < e.level);
+      const label = `${e.name}  ${e.level}/${e.max}`;
+      sparts.push(scene.add.rectangle(x * s, stripY * s, cell * s, (cell + lampH) * s, 0xffffff, 0.001).setOrigin(0).setInteractive()
+        .on('pointerover', (p: Phaser.Input.Pointer) => {
+          if (this.inView(p)) this.tip.show(label, x + cell / 2 - this.scrollX, stripY);
+        })
+        .on('pointerout', () => this.tip.hide()));
     });
-    parts.push(gStrip);
+    sparts.push(gStrip);
+    this.stripC = scene.add.container(0, 0, sparts);
+    const maskG = scene.make.graphics({}, false);
+    maskG.fillStyle(0xffffff, 1).fillRect(view[0] * s, view[1] * s, view[2] * s, view[3] * s);
+    this.stripC.setMask(maskG.createGeometryMask());
+    this.maskG = maskG;
+    parts.push(this.stripC);
+    // 能滚时两头各一个小箭头（滚到头的那边暗）
+    this.gArrows = scene.add.graphics();
+    parts.push(this.gArrows);
 
     // ———— 右边铁板：压力表、三个按钮、设置 ————
     this.gauge = slot<[number, number, number]>(P.panelId, 'gauge', [74, 32, 14]);
@@ -209,7 +257,7 @@ export class PauseMenu {
       const bx = px + ux + Math.round((uw - bt.width) / 2);
       const by = py + uy + Math.round((uh - btnTotal) / 2) + i * (bt.height + P.btnGap);
       const b = img(bx, by, P.buttonId, 0);
-      const text = new PxText(scene, (bx + bt.width / 2) * s, (by + bt.height / 2) * s, label, { font: 'title', color: P.textColor, origin: [0.5, 0.5] });
+      const text = new PxText(scene, (bx + bt.width / 2) * s, (by + bt.height / 2) * s, label, { font: 'title', color: P.textColor, origin: [0.5, 0.5], capCenter: true });
       parts.push(text.obj);
       const index = this.items.length;
       b.setInteractive({ cursor: hoverCursor() })
@@ -228,7 +276,7 @@ export class PauseMenu {
     SETTING_ROWS.forEach((row, i) => {
       const ry = py + ly + 4 + i * P.rowPitch;
       const cy = ry + Math.floor(tk.height / 2);
-      const label = new PxText(scene, (px + lx + 3) * s, cy * s, P.labels[row.key] ?? row.label, { font: 'body', color: P.labelColor, origin: [0, 0.5], edge: true });
+      const label = new PxText(scene, (px + lx + 3) * s, cy * s, P.labels[row.key] ?? row.label, { font: 'body', color: P.labelColor, origin: [0, 0.5], edge: true, capCenter: true });
       parts.push(label.obj);
       const index = this.items.length;
       const item: Item = { kind: row.kind === 'toggle' ? 'toggle' : 'slider', index: i, label };
@@ -259,6 +307,7 @@ export class PauseMenu {
     });
     parts.push(this.gFill);
     for (const it of this.items) if (it.knob) parts.push(it.knob);
+    parts.push(this.tip.obj);
 
     this.root = scene.add.container(0, 0, parts).setDepth(200);
 
@@ -272,8 +321,21 @@ export class PauseMenu {
     };
     this.moveHandler = (p: Phaser.Input.Pointer) => {
       if (this.dragRow >= 0 && p.isDown) this.setFromPointer(this.items[this.dragRow], p);
+      // 在技能条上按住拖：横着滚
+      if (this.stripDrag && p.isDown) this.scrollTo(this.stripDrag.scroll - (p.x - this.stripDrag.x) / PIXEL.scale);
     };
-    this.upHandler = () => { this.dragRow = -1; };
+    this.upHandler = () => {
+      this.dragRow = -1;
+      this.stripDrag = null;
+    };
+    this.downHandler = (p: Phaser.Input.Pointer) => {
+      if (this.stripMax > 0 && this.inView(p)) this.stripDrag = { x: p.x, scroll: this.scrollX };
+    };
+    this.wheelHandler = (p: Phaser.Input.Pointer, _o: unknown, dx: number, dy: number) => {
+      if (this.stripMax > 0 && this.inView(p)) this.scrollTo(this.scrollX + (Math.abs(dx) > Math.abs(dy) ? dx : dy) * 0.25);
+    };
+    scene.input.on('pointerdown', this.downHandler);
+    scene.input.on('wheel', this.wheelHandler);
     scene.input.keyboard?.on('keydown', this.keyHandler);
     scene.input.on('pointermove', this.moveHandler);
     scene.input.on('pointerup', this.upHandler);
@@ -282,8 +344,11 @@ export class PauseMenu {
       scene.input.keyboard?.off('keydown', this.keyHandler);
       scene.input.off('pointermove', this.moveHandler);
       scene.input.off('pointerup', this.upHandler);
+      scene.input.off('pointerdown', this.downHandler);
+      scene.input.off('wheel', this.wheelHandler);
     });
     this.render();
+    this.scrollTo(0);
     this.update(0);
   }
 
@@ -320,7 +385,35 @@ export class PauseMenu {
     this.scene.input.keyboard?.off('keydown', this.keyHandler);
     this.scene.input.off('pointermove', this.moveHandler);
     this.scene.input.off('pointerup', this.upHandler);
+    this.scene.input.off('pointerdown', this.downHandler);
+    this.scene.input.off('wheel', this.wheelHandler);
     this.root.destroy();
+    this.maskG.destroy();
+  }
+
+  /** 鼠标在技能条的可见范围里 */
+  private inView(p: Phaser.Input.Pointer): boolean {
+    const s = PIXEL.scale;
+    const [x, y, w, h] = this.stripView;
+    return p.x >= x * s && p.x < (x + w) * s && p.y >= y * s && p.y < (y + h) * s;
+  }
+
+  /** 技能条横着滚到 v（美术像素，0 = 最左）；按格子取整 */
+  private scrollTo(v: number): void {
+    this.scrollX = Math.round(Phaser.Math.Clamp(v, 0, this.stripMax));
+    this.stripC.x = -this.scrollX * PIXEL.scale;
+    this.tip.hide();
+    // 两头的小箭头：还能往那边滚就亮
+    const g = this.gArrows.clear();
+    if (this.stripMax <= 0) return;
+    const [x, y, w, h] = this.stripView;
+    const cy = y + Math.floor(h / 2) - 4;
+    const arrow = (ax: number, dir: number, on: boolean) => {
+      const c = on ? UI.pause.line : UI.pause.lineDim;
+      for (let i = 0; i < 4; i++) for (let j = -i; j <= i; j++) dot(g, ax + dir * (3 - i), cy + j, i === 3 || Math.abs(j) === i ? 0x000000 : c);
+    };
+    arrow(x + 1, -1, this.scrollX > 0);
+    arrow(x + w - 2, 1, this.scrollX < this.stripMax);
   }
 
   // ————————————————————————————————————————————————

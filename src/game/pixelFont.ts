@@ -131,6 +131,8 @@ export function ensurePixelFont(scene: Phaser.Scene): void {
 const TTF_CHARS = Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i)).join('');
 /** 每种字体量出来的大写字母高度（点数），给老字号换算用 */
 const TTF_CAP: Partial<Record<TtfKind, number>> = {};
+/** 大写字母顶边离字形格子顶边几个点（格子上面给重音、括号留了空） */
+const TTF_CAP_OFF: Partial<Record<TtfKind, number>> = {};
 let ttfLoad: Promise<void> | null = null;
 
 /** 读进两个 TTF（开局时调一次，等它读完再进菜单）。读不到就算了，PxText 会退回 5×7 字 */
@@ -212,6 +214,7 @@ export function ensureTtfFont(scene: Phaser.Scene, kind: TtfKind): boolean {
     }
   }
   TTF_CAP[kind] = Math.max(1, capBottom - capTop + 1);
+  TTF_CAP_OFF[kind] = Math.max(0, capTop - top);
   const tex = scene.textures.exists(f.key) ? null : scene.textures.addCanvas(f.key, c);
   tex?.setFilter(Phaser.Textures.FilterMode.NEAREST);
   const glyphH = bottom - top + 1;
@@ -328,6 +331,11 @@ export interface PxOpts {
   /** 行距加减几个美术像素（负数 = 收紧）。升级卡说明面板放 5 行用 -1 */
   lineSpacing?: number;
   /**
+   * 竖直方向按大写字母本身居中（单行用）：给的 y 是大写字母的中线。2026-11-27 Jacky：暂停菜单「很多文字它不在边框的正中心」——
+   * 原来按整格字高居中，格子上面给重音留了空、下面给下伸笔画留了空，全大写的字看着就偏了
+   */
+  capCenter?: boolean;
+  /**
    * 原来是「右下 1 个点的黑影」。2026-11-27 起统一成黑边（Jacky：UI 都要黑边）：shadow: true 等于 edge: true
    */
   shadow?: boolean;
@@ -360,6 +368,8 @@ export class PxText {
 
   /** 用的是自己画的 5×7（要转大写）还是第三方字体 */
   private readonly px: boolean;
+  /** capCenter：大写字母在格子里从第几个点开始、多高（字的点数，乘 k 才是屏幕像素） */
+  private readonly capCenter: { off: number; h: number; k: number } | null;
   /** 描边：同一行字的 8 个深色副本，各往一个方向挪 1 个美术像素 */
   private readonly rim: Phaser.GameObjects.BitmapText[] = [];
   private static readonly RIM_DIRS: readonly (readonly [number, number])[] = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]];
@@ -379,6 +389,11 @@ export class PxText {
       k = PIXEL.scale * Math.max(1, Math.round((FONT_AUTO.oldCap * size) / cap));
     }
     this.px = key === PX_FONT;
+    this.capCenter = o.capCenter
+      ? this.px
+        ? { off: 0, h: FONT_AUTO.oldCap, k }
+        : { off: TTF_CAP_OFF[kind as TtfKind] ?? 0, h: TTF_CAP[kind as TtfKind] ?? FONT_AUTO.oldCap, k }
+      : null;
     // 黑边：换成同一种字带黑边的那份（字距不变）
     if (o.edge ?? o.shadow) key = ensureEdgeFont(scene, key);
     this.ax = x;
@@ -460,8 +475,47 @@ export class PxText {
   private place(): void {
     const s = PIXEL.scale;
     const left = Math.round((this.ax - this.obj.width * this.ox) / s) * s;
-    const top = Math.round((this.ay - this.obj.height * this.oy) / s) * s;
+    const cc = this.capCenter;
+    const top = cc ? Math.round((this.ay - (cc.off + cc.h / 2) * cc.k) / s) * s : Math.round((this.ay - this.obj.height * this.oy) / s) * s;
     this.obj.setPosition(left, top);
     this.rim.forEach((r, i) => r.setPosition(left + this.rimDirs[i][0] * s, top + this.rimDirs[i][1] * s));
   }
+}
+
+const DOTS = new Map<string, string[]>();
+
+/**
+ * 一个字在某种字体里的点阵（只取大写字母那几行：顶 = 大写字母顶，高 = 大写字母高；左右裁到有点的列）。
+ * 结算的计数轮自己一格格画数字、还要上下滚，用它（2026-11-27 Jacky：计数轮数字「太小了……根本看不清」，换成 Alagard 的数字）。
+ * 字体没读到就退回 5×7。返回每行一个字符串，# 是点
+ */
+export function glyphDots(scene: Phaser.Scene, kind: TtfKind, ch: string): string[] {
+  const id = `${kind}:${ch}`;
+  const hit = DOTS.get(id);
+  if (hit) return hit;
+  const fallback = (GLYPHS[ch] ?? GLYPHS[' ']).split('|');
+  if (!ensureTtfFont(scene, kind)) return fallback;
+  const f = FONTS[kind];
+  const data = scene.cache.bitmapFont.get(f.key)?.data as { chars: Record<number, { x: number; y: number; width: number; height: number }> } | undefined;
+  const c = data?.chars[ch.charCodeAt(0)];
+  const src = scene.textures.get(f.key).getSourceImage() as HTMLCanvasElement;
+  const ctx = src.getContext?.('2d');
+  if (!c || !ctx) return fallback;
+  const off = TTF_CAP_OFF[kind] ?? 0;
+  const capH = TTF_CAP[kind] ?? FONT_AUTO.oldCap;
+  const img = ctx.getImageData(c.x, c.y + off, c.width, capH).data;
+  let rows: string[] = [];
+  for (let y = 0; y < capH; y++) {
+    let line = '';
+    for (let x = 0; x < c.width; x++) line += img[(y * c.width + x) * 4 + 3] >= 128 ? '#' : '.';
+    rows.push(line);
+  }
+  // 左右裁掉空列
+  let l = 0;
+  let r = c.width - 1;
+  while (l < r && rows.every((row) => row[l] === '.')) l++;
+  while (r > l && rows.every((row) => row[r] === '.')) r--;
+  rows = rows.map((row) => row.slice(l, r + 1));
+  DOTS.set(id, rows);
+  return rows;
 }

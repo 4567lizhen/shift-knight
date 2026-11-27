@@ -2,7 +2,8 @@ import Phaser from 'phaser';
 import { PIXEL } from '../data/pixel';
 import { UI } from '../data/hud';
 import { ART } from './assets';
-import { GLYPHS, PxText } from './pixelFont';
+import { glyphDots, PxText } from './pixelFont';
+import { Tooltip } from './tooltip';
 import { hoverCursor } from './cursor';
 import { dot } from './pixelDraw';
 import { FireSmoke } from './fireSmoke';
@@ -70,6 +71,7 @@ export class EndScreen {
   private readonly hole: [number, number, number];
   private readonly vent: [number, number];
   private readonly keyHandler: (e: KeyboardEvent) => void;
+  private readonly tip: Tooltip;
 
   constructor(
     private readonly scene: Phaser.Scene,
@@ -102,29 +104,33 @@ export class EndScreen {
     this.fire = sum.victory ? new NoiseFire(Math.round(hr * 2), Math.round(hr * 2), 71) : null;
     this.gFx = scene.add.graphics();
     parts.push(this.gFx);
-    // 门 + 外面一圈纯黑
-    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (dx || dy) img(dx0 + dx, dy0 + dy, E.doorId).setTintFill(0x000000);
+    // 门（图自带一圈黑描边；原来代码在外面又垫了一圈黑，2026-11-27 Jacky：结算界面「黑边有点太粗」，去掉）
     img(dx0, dy0, E.doorId);
 
     // 标题牌
     const [tx, ty, tw, th] = slot<Box>(E.doorId, 'title', [126, 56, 130, 16]);
     parts.push(new PxText(scene, (dx0 + tx + tw / 2) * s, (dy0 + ty + th / 2) * s, sum.victory ? E.titleWin : E.titleDefeat, {
-      font: 'title', color: sum.victory ? E.colorWin : E.colorDefeat, origin: [0.5, 0.5], edge: true,
+      font: 'title', color: sum.victory ? E.colorWin : E.colorDefeat, origin: [0.5, 0.5], edge: true, capCenter: true,
     }).obj);
 
     // 五行战绩：铜牌 + 计数轮，摆在炉圈正中
     const st = scene.textures.get(E.statsId).get();
     const ct = scene.textures.get(E.counterId).get();
     this.windows = slot<Box[]>(E.counterId, 'windows', [[13, 5, 5, 9], [21, 5, 5, 9], [29, 5, 6, 9], [38, 5, 5, 9], [46, 5, 5, 9]]);
+    this.tip = new Tooltip(scene, 0);
     const rowW = st.width + 4 + ct.width;
     const n = 5;
     const blockH = (n - 1) * E.rowPitch + Math.max(st.height, ct.height);
     const rx = Math.round(this.hole[0] - rowW / 2);
-    const ry0 = Math.round(this.hole[1] - blockH / 2) + 4;
+    // 洞顶上被标题牌压住一截，整块往下挪 1 格（再多下面那行的角就压到炉圈上了）
+    const ry0 = Math.round(this.hole[1] - blockH / 2) + 1;
     const values = [sum.time, sum.kills, sum.level, sum.maxCombo, sum.overheats];
     values.forEach((val, i) => {
       const y = ry0 + i * E.rowPitch;
-      img(rx, y, E.statsId, i);
+      // 铜牌悬停：写这一行是什么
+      img(rx, y, E.statsId, i).setInteractive()
+        .on('pointerover', () => this.tip.show(E.statNames[i], rx + st.width / 2, y))
+        .on('pointerout', () => this.tip.hide());
       const cx = rx + st.width + 4;
       const cy = y + Math.round((st.height - ct.height) / 2);
       img(cx, cy, E.counterId);
@@ -140,7 +146,7 @@ export class EndScreen {
     E.buttons.forEach((label, i) => {
       const bx = bx0 + i * (bt.width + E.btnGap);
       const b = img(bx, by, E.buttonId, 0);
-      const text = new PxText(scene, (bx + bt.width / 2) * s, (by + bt.height / 2) * s, label, { font: 'title', color: UI.pause.textColor, origin: [0.5, 0.5] });
+      const text = new PxText(scene, (bx + bt.width / 2) * s, (by + bt.height / 2) * s, label, { font: 'title', color: UI.pause.textColor, origin: [0.5, 0.5], capCenter: true });
       parts.push(text.obj);
       b.setInteractive({ cursor: hoverCursor() })
         .on('pointerover', () => this.select(i))
@@ -148,6 +154,7 @@ export class EndScreen {
       this.buttons.push({ img: b, text });
     });
 
+    parts.push(this.tip.obj);
     this.root = scene.add.container(0, 0, parts).setDepth(200);
     this.keyHandler = (e: KeyboardEvent) => {
       const k = e.key;
@@ -250,25 +257,26 @@ export class EndScreen {
     const leadCount = r.time ? 0 : Math.max(0, chars.length - String(Math.min(99999, whole)).length);
     chars.forEach((ch, i) => {
       const [wx, wy, ww, wh] = this.windows[i];
-      const x0 = r.x + wx + Math.floor((ww - 5) / 2);
-      const y0 = r.y + wy + Math.floor((wh - 7) / 2);
+      const top = r.y + wy;
       const color = i < leadCount ? D.lead : D.color;
       // 个位往上滚：这一位往上挪 frac 个窗口高，下一位从底下跟上来
       const roll = i === chars.length - 1 && r.target > 0 && whole < r.target ? Math.round(frac * wh) : 0;
       const next = ch === ':' ? ':' : String((Number(ch) + 1) % 10);
-      this.glyph(g, ch, x0, y0 - roll, r.y + wy, r.y + wy + wh, color);
-      if (roll > 0) this.glyph(g, next, x0, y0 - roll + wh, r.y + wy, r.y + wy + wh, color);
+      this.glyph(g, ch, r.x + wx, top - roll, ww, wh, top, top + wh, color);
+      if (roll > 0) this.glyph(g, next, r.x + wx, top - roll + wh, ww, wh, top, top + wh, color);
     });
   }
 
-  /** 5×7 字形，只画落在 [top, bottom) 这几行里的点 */
-  private glyph(g: Phaser.GameObjects.Graphics, ch: string, x: number, y: number, top: number, bottom: number, color: number): void {
-    const rows = GLYPHS[ch]?.split('|');
-    if (!rows) return;
+  /** 一个字放在 (x, y, w, h) 这格正中，只画落在 [clipTop, clipBottom) 这几行里的点 */
+  private glyph(g: Phaser.GameObjects.Graphics, ch: string, x: number, y: number, w: number, h: number, clipTop: number, clipBottom: number, color: number): void {
+    const rows = glyphDots(this.scene, UI.end.digit.font, ch);
+    const gw = rows[0]?.length ?? 0;
+    const x0 = x + Math.floor((w - gw) / 2);
+    const y0 = y + Math.floor((h - rows.length) / 2);
     rows.forEach((line, dy) => {
-      const yy = y + dy;
-      if (yy < top || yy >= bottom) return;
-      for (let dx = 0; dx < line.length; dx++) if (line[dx] === '#') dot(g, x + dx, yy, color);
+      const yy = y0 + dy;
+      if (yy < clipTop || yy >= clipBottom) return;
+      for (let dx = 0; dx < line.length; dx++) if (line[dx] === '#') dot(g, x0 + dx, yy, color);
     });
   }
 

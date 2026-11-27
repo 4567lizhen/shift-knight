@@ -452,7 +452,8 @@ export const UI = {
     rowPitch: 20,
     packDy: 2,
     stripGap: 4,
-    buttons: ['RESUME', 'RESTART', 'MAIN MENU'] as readonly string[],
+    // 「MAIN MENU」用 Alagard 要 88 格，按钮两头铆钉之间只有 90 格，挤到边上（2026-11-27 Jacky：文字「飘出这个边框之外」）→ MENU
+    buttons: ['RESUME', 'RESTART', 'MENU'] as readonly string[],
     labels: { master: 'MASTER', music: 'MUSIC', sfx: 'SFX', shake: 'SHAKE', flashes: 'FLASHES' } as Record<string, string>,
     titleColor: 0xffd25a,
     textColor: 0xf0e2c0,
@@ -480,14 +481,17 @@ export const UI = {
     btnDy: 2,
     btnGap: 12,
     dim: 0.68,
-    rowPitch: 24,
+    rowPitch: 26,
     titleDefeat: 'KNIGHT DOWN',
     titleWin: 'VICTORY!',
     colorDefeat: 0xff6a2a,
     colorWin: 0xffd25a,
-    buttons: ['PLAY AGAIN', 'MAIN MENU'] as readonly string[],
+    buttons: ['PLAY AGAIN', 'MENU'] as readonly string[],
     roll: { delay: 0.45, stagger: 0.22, sec: 1.1, tickEvery: 0.06 },
-    digit: { color: 0x24140a, lead: 0xc8b898 },
+    /** 计数轮数字：字体（title = Alagard；窗口放不下就退回 5×7）、颜色、前面补 0 的浅色 */
+    digit: { font: 'title' as 'title' | 'body', color: 0x24140a, lead: 0xc8b898 },
+    /** 五个战绩铜牌的悬停名字 */
+    statNames: ['TIME', 'KILLS', 'LEVEL', 'BEST COMBO', 'OVERHEATS'] as readonly string[],
     lockSec: 0.8,
     smokePerSec: 7,
     /** 胜利时玻璃上的火：NoiseFire 的旺度 source、底宽（× 洞半径）width、高低 decay（越小越高）、收尖 taper */

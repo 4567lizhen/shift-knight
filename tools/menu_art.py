@@ -91,8 +91,12 @@ SHEETS = {
         ('toggle_off', 32), ('toggle_on', 32), ('plate', 80),
         ('icon_gearbox', 15), ('icon_cooler', 13), ('icon_blast', 15), ('icon_core', 15)]},
     'codex_end_door': {'rows': 1, 'min_px': 4000, 'names': [('door', 320), ('glass_cracked', 0), ('glass_clean', 0)]},
+    # 高窗口的计数轮（2026-11-27：原来那张窗口只占外壳高的三分之一，放不下大数字；Codex 按「细边框、高窗口」重画）
+    # 72 宽：88 宽时上下两行的外角压到炉圈上（离圆心 92–94 格 > 洞半径 85）
+    'codex_counter_tall': {'rows': 1, 'min_px': 4000, 'names': [('counter', 72)]},
     'codex_end_icons': {'rows': 1, 'min_px': 1500, 'names': [
-        ('stat_time', 26), ('stat_kills', 26), ('stat_level', 26), ('stat_combo', 26), ('stat_overheat', 26), ('counter', 64)]},
+        # 计数轮 84 宽（2026-11-27 Jacky：数字「太小了，整个数字挤在里面根本看不清」——64 宽时窗口只有 5×9，放大到窗口约 10×14 放 Alagard 数字）
+        ('stat_time', 26), ('stat_kills', 26), ('stat_level', 26), ('stat_combo', 26), ('stat_overheat', 26), ('counter', 84)]},
 }
 
 
@@ -224,6 +228,9 @@ GROUPS = {
                      'brass ornament at the bottom). The middle of the ring stays an empty transparent hole. ' + _KEEP},
     'glass_cracked': {'names': ['glass_cracked'], 'desc': 'Crisp native pixel art round dark smoky glass disc with a few jagged light-grey cracks. ' + _KEEP},
     'glass_clean': {'names': ['glass_clean'], 'desc': 'Crisp native pixel art round dark glass disc with a faint warm orange reflection highlight on its upper left. ' + _KEEP},
+    'counter': {'names': ['counter'], 'canvas': (80, 32),
+                # 2026-11-27 第一次 PixelLab 回「against policy」（误判，没扣额度），换成更平的描述
+                'desc': 'Crisp native pixel art steampunk game UI part: a horizontal brass and dark iron frame with five small blank cream panels in a row. ' + _KEEP},
     'stats': {'names': ['stat_time', 'stat_kills', 'stat_level', 'stat_combo', 'stat_overheat', 'counter'], 'canvas': (64, 32),
               'desc': 'Crisp native pixel art small game UI piece: a riveted brass plaque with a bright icon, or a brass counter housing with empty cream digit windows. ' + _KEEP},
 }
@@ -292,7 +299,7 @@ PACK = {
     'ui_end_door': ('door_7701', ['door']),
     'ui_end_glass': (('glass_cracked_7600', 'glass_clean_7600'), ['glass_cracked', 'glass_clean']),
     'ui_end_stats': ('stats_7600', ['stat_time', 'stat_kills', 'stat_level', 'stat_combo', 'stat_overheat']),
-    'ui_end_counter': ('stats_7600', ['counter']),
+    'ui_end_counter': ('counter_7805', ['counter']),
 }
 
 

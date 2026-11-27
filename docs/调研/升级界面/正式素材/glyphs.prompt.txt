@@ -1,0 +1,7 @@
+Pixel-art icon sheet for a steampunk game: FIVE small round badges in ONE horizontal row, evenly spaced, on a flat pure green (#00FF00) background. Each badge is a small round brass medallion with a dark-iron inner disc and one bold symbol in warm cream-white:
+1: a short sword pointing up-right (damage);
+2: a dot inside two concentric rings with four small outward arrows (attack range);
+3: a heart (max health);
+4: a horseshoe magnet (pickup radius);
+5: a wrench with a small plus sign (repair / regeneration).
+Bold, chunky, very readable symbols (each badge will be shrunk to 20x20 pixels). Pure black 1-pixel outline around every badge. Crisp pixel art, hard edges, same style and palette as attached image 1. No text, no letters.

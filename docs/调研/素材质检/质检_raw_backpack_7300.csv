@@ -1,0 +1,6 @@
+﻿id,frames,bad_frames,small_holes,holes,max_holes,strays,parts,no_outline_pct_max,cuts,semi
+backpack_blast,1,0,0,0,0,0,0,0.0,0,0
+backpack_cooler,1,0,0,0,0,0,0,0.0,0,0
+backpack_core,1,0,0,0,0,0,0,0.0,0,0
+backpack_dark,1,0,0,0,0,0,0,0.0,0,0
+backpack_gearbox,1,0,0,0,0,0,0,0.0,0,0

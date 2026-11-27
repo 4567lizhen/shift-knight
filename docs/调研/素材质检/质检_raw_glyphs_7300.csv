@@ -1,0 +1,6 @@
+﻿id,frames,bad_frames,small_holes,holes,max_holes,strays,parts,no_outline_pct_max,cuts,semi
+glyph_damage,1,0,0,0,0,0,0,0.0,0,0
+glyph_maxhp,1,0,0,0,0,0,0,0.0,0,0
+glyph_pickup,1,0,0,0,0,0,0,0.0,0,0
+glyph_range,1,0,0,0,0,0,0,0.0,0,0
+glyph_regen,1,0,0,0,0,0,0,0.0,0,0

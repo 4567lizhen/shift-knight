@@ -1,0 +1,9 @@
+Pixel-art icon sheet for a steampunk game: FIVE equal square panels in ONE horizontal row, separated by flat pure green (#00FF00) gaps, on a flat pure green background. Every panel shows the SAME cutaway schematic of the knight's mechanical backpack from attached image 1 (a round copper boiler tank with two short exhaust stacks on top, small porthole gauges and side pipes), drawn identically in every panel: same shape, same size, same position, front view, filling most of the panel.
+The cutaway shows four big, simple, clearly separated inner parts: a round glowing HEART CORE chamber in the center; a GEAR TRAIN of two or three meshing gears on the left side; RADIATOR FINS with two coolant pipes on the right side; a PRESSURE VALVE between the two EXHAUST STACKS on top.
+In every panel the backpack shell and all parts are a near-black silhouette (#141014) with only thin dark-grey inner lines, EXCEPT the lit part:
+Panel 1: nothing lit, everything dark.
+Panel 2: only the gear train lit, bright gold.
+Panel 3: only the radiator fins and coolant pipes lit, icy cyan-blue.
+Panel 4: only the pressure valve and the two exhaust stacks lit, fiery orange-red, with two or three tiny sparks above.
+Panel 5: only the heart core lit, warm glowing amber.
+Lit parts are bright and saturated with highlights and keep exactly their shape and position. Bold, chunky, readable shapes (each panel will be shrunk to 80x80 pixels). Pure black 1-pixel outline around the backpack silhouette. Crisp pixel art, hard edges. No text.

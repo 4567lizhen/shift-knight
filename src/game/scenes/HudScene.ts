@@ -16,6 +16,7 @@ import type { GameScene, RunSummary } from './GameScene';
 import { SettingsPanel } from '../settingsPanel';
 import { applyAudioSettings } from '../audioSettings';
 import { hoverCursor } from '../cursor';
+import { UpgradeCard, cardArtReady, cardArtSize } from '../upgradeCard';
 
 const ROUTE_COLOR: Record<string, number> = { gearbox: 0xe8a93a, cooler: 0x5fb8ff, blast: 0xff4a1c, base: 0x9aa3ae, mod: 0x7cff4f };
 const ROUTE_LABEL: Record<string, string> = { gearbox: 'GEARBOX', cooler: 'COOLER', blast: 'BLAST', base: 'CORE', mod: 'MECH MOD' };
@@ -36,6 +37,8 @@ export class HudScene extends Phaser.Scene {
   private gauge!: ShiftGauge | BoilerGauge;
   private comboMeter!: ComboMeter;
   private cards: Phaser.GameObjects.Container[] = [];
+  /** 美术版升级卡（三张卡面图都到了才用；否则 cards 里是代码画的旧卡） */
+  private cardViews: UpgradeCard[] = [];
   private choices: UpgradeChoice[] = [];
   /** -1 = 没有选中（弹出时不默认选第一张，免得误按） */
   private cursor = -1;
@@ -54,6 +57,7 @@ export class HudScene extends Phaser.Scene {
   create(): void {
     this.game_ = this.scene.get('game') as GameScene;
     this.cards = [];
+    this.cardViews = [];
     this.choices = [];
     this.overlay = null;
     this.paused = false;
@@ -165,6 +169,8 @@ export class HudScene extends Phaser.Scene {
     });
 
     this.comboMeter.update(live ? Math.min(delta / 1000, 1 / 20) : 0, gm.combo.count);
+    // 升级卡上的表针、等级灯、宝石（游戏停着也要动）
+    for (const v of this.cardViews) v.update(Math.min(delta / 1000, 1 / 20));
     this.drawTutorialKey();
 
     // 计时
@@ -228,6 +234,10 @@ export class HudScene extends Phaser.Scene {
     this.choices = choices;
     this.cursor = -1;
     this.cardsAt = this.time.now;
+    if (cardArtReady(this)) {
+      this.showArtCards(choices);
+      return;
+    }
     const { width, height } = this.scale;
     const dim = this.add.rectangle(0, 0, width, height, 0x000000, 0.55).setOrigin(0);
     // 机械改造卡更高：上面一个大图标，名字和说明往下排，说明比普通卡长
@@ -252,7 +262,7 @@ export class HudScene extends Phaser.Scene {
       const icon = `ui_mod_${c.id}_${c.nextLevel}`;
       const hasIcon = mod && this.textures.exists(icon);
       const name = new PxText(this, cw / 2, hasIcon ? 200 : 100, c.title, { size: 2, color: 0xffffff, origin: [0.5, 0.5], maxWidth: cw - 30, align: 1, edge: true }).obj;
-      const desc = new PxText(this, cw / 2, hasIcon ? 250 : 190, c.desc, { color: 0xe8e2d6, origin: [0.5, hasIcon ? 0 : 0.5], maxWidth: hasIcon ? (cw - 40) * 2.2 : cw - 40, align: 1, edge: true }).obj;
+      const desc = new PxText(this, cw / 2, hasIcon ? 250 : 190, c.desc, { color: 0xe8e2d6, origin: [0.5, hasIcon ? 0 : 0.5], maxWidth: cw - 40, align: 1, edge: true }).obj;
       const key = new PxText(this, cw / 2, ch - 30, `[${i + 1}]`, { color: 0x9aa3ae, origin: [0.5, 0.5], edge: true }).obj;
       // 黑边在最底下，上面是（选中时变金的）边框，再上面是卡面
       const parts: Phaser.GameObjects.GameObject[] = [edge, border, bg, band, route, name, desc, key];
@@ -272,7 +282,40 @@ export class HudScene extends Phaser.Scene {
     this.highlight();
   }
 
+  /**
+   * 美术版升级卡（2026-11-27 Jacky 选 B 版：铁板铆钉框 + 压力表，中间背包剖面按类别点亮；见 src/game/upgradeCard.ts）。
+   * 普通升级和机械改造用同一个框，改造卡窗口里放改造图标。三张卡横排居中，卡下面一行 [1] [2] [3]
+   */
+  private showArtCards(choices: UpgradeChoice[]): void {
+    const C = UI.card;
+    const s = PIXEL_SCALE;
+    const { width, height } = this.scale;
+    const dim = this.add.rectangle(0, 0, width, height, 0x000000, 0.55).setOrigin(0);
+    const mod = choices[0]?.route === 'mod';
+    const head = new PxText(this, width / 2, C.headY * s, mod ? 'MECH MOD - PICK ONE' : 'LEVEL UP - PICK ONE', { size: 2, color: COLORS.energy, origin: [0.5, 0.5], shadow: true }).obj;
+    this.cards.push(this.add.container(0, 0, [dim, head]));
+    const { w, h } = cardArtSize(this);
+    const total = choices.length * w + (choices.length - 1) * C.gap;
+    const x0 = Math.round((width / s - total) / 2);
+    choices.forEach((c, i) => {
+      const x = (x0 + i * (w + C.gap)) * s;
+      const view = new UpgradeCard(this, x, C.top * s, c);
+      view.hit
+        .setInteractive({ cursor: hoverCursor() })
+        .on('pointerover', () => { this.cursor = i; this.highlight(); })
+        .on('pointerdown', () => this.pick(i));
+      this.cardViews.push(view);
+      const key = new PxText(this, x + (w / 2) * s, (C.top + h + C.keyGap) * s, `[${i + 1}]`, { color: 0x9aa3ae, origin: [0.5, 0], edge: true }).obj;
+      this.cards.push(this.add.container(0, 0, [key]));
+    });
+    this.highlight();
+  }
+
   private highlight(): void {
+    if (this.cardViews.length > 0) {
+      this.cardViews.forEach((v, i) => v.setSelected(i === this.cursor));
+      return;
+    }
     this.cards.slice(1).forEach((card, i) => {
       // 完美像素：选中只换边框颜色，不放大
       const border = card.list[1] as Phaser.GameObjects.Rectangle;
@@ -304,6 +347,8 @@ export class HudScene extends Phaser.Scene {
   private clearCards(): void {
     this.cards.forEach((c) => c.destroy());
     this.cards = [];
+    this.cardViews.forEach((v) => v.destroy());
+    this.cardViews = [];
     this.choices = [];
   }
 

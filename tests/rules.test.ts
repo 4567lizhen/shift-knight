@@ -12,6 +12,7 @@ import { Progression, Combo, comboTier, comboHeat } from '../src/rules/progressi
 import { NoiseFire } from '../src/rules/noiseFire';
 import { attackIntervalMul, chainNext, inChainZone, recallAt, zeroRange } from '../src/rules/mods';
 import { buildRunMap } from '../src/rules/runMap';
+import { picksForLevel } from '../src/rules/upgrades';
 import { UpgradeBook, UPGRADES } from '../src/rules/upgrades';
 import { Rng } from '../src/rules/rng';
 import { TurnTracker } from '../src/rules/turning';
@@ -306,6 +307,15 @@ describe('UpgradeBook', () => {
       expect(new Set(picks.map((p) => p.id)).size).toBe(picks.length);
       expect(picks.some((p) => p.id === 'gearbox')).toBe(false);
     }
+  });
+
+  it('每 3 级先选普通的、再额外选一次机械改造；哪一类满了就不出那一类', () => {
+    expect(picksForLevel(1, 3, true, true)).toEqual(['base']);
+    expect(picksForLevel(3, 3, true, true)).toEqual(['base', 'mod']);
+    expect(picksForLevel(6, 3, true, true)).toEqual(['base', 'mod']);
+    expect(picksForLevel(6, 3, true, false)).toEqual(['base']);
+    expect(picksForLevel(6, 3, false, true)).toEqual(['mod']);
+    expect(picksForLevel(4, 3, false, true)).toEqual([]);
   });
 
   it('全部满级后没有选项', () => {

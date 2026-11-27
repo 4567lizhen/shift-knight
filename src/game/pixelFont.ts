@@ -324,6 +324,8 @@ export interface PxOpts {
   maxWidth?: number;
   /** 多行时的对齐：0 左、1 中、2 右 */
   align?: 0 | 1 | 2;
+  /** 行距加减几个美术像素（负数 = 收紧）。升级卡说明面板放 5 行用 -1 */
+  lineSpacing?: number;
   /**
    * 原来是「右下 1 个点的黑影」。2026-11-27 起统一成黑边（Jacky：UI 都要黑边）：shadow: true 等于 edge: true
    */
@@ -383,8 +385,11 @@ export class PxText {
     [this.ox, this.oy] = o.origin ?? [0, 0];
     this.obj = scene.add.bitmapText(0, 0, key, '').setOrigin(0, 0).setScale(k);
     if (o.color !== undefined) this.obj.setTint(o.color);
-    if (o.maxWidth) this.obj.setMaxWidth(o.maxWidth / k);
+    // Phaser 拿放大以后的宽度和 maxWidth 比（屏幕像素），所以直接给，不用再除放大倍数（2026-11-27 前除了 k，字只用一半宽就换行）
+    if (o.maxWidth) this.obj.setMaxWidth(o.maxWidth);
     if (o.align !== undefined) this.obj.align = o.align;
+    // 行距按字体原生像素算，乘上放大倍数 k 才是屏幕像素；给的是美术像素，所以 × PIXEL.scale ÷ k
+    if (o.lineSpacing) this.obj.setLineSpacing((o.lineSpacing * PIXEL.scale) / k);
     const ow = Math.max(1, Math.round(o.outlineWidth ?? 1));
     const dirs: [number, number][] = [];
     if (ow > 1) {
@@ -394,8 +399,9 @@ export class PxText {
     if (o.outline !== undefined) {
       for (let i = 0; i < this.rimDirs.length; i++) {
         const r = scene.add.bitmapText(0, 0, key, '').setOrigin(0, 0).setScale(k).setTint(o.outline);
-        if (o.maxWidth) r.setMaxWidth(o.maxWidth / k);
+        if (o.maxWidth) r.setMaxWidth(o.maxWidth);
         if (o.align !== undefined) r.align = o.align;
+        if (o.lineSpacing) r.setLineSpacing((o.lineSpacing * PIXEL.scale) / k);
         this.rim.push(r);
       }
       this.setDepth(this.obj.depth);

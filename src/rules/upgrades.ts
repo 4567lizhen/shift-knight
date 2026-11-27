@@ -50,14 +50,14 @@ export const UPGRADES: readonly UpgradeDef[] = [
     levels: [
       { title: 'Rocket Dash', desc: 'Upshift at the heat warning: launch like a missile, then explode bigger and harder', apply: (s) => { s.rocketLv = 1; } },
       { title: 'Magnet Bomb', desc: 'Parts from missile kills fly back to you after the blast. Each one heals', apply: (s) => { s.rocketLv = 2; } },
-      { title: 'Shockwave Recall', desc: 'The missile blast sends a second wave that snaps back to you. Stay in gear 3 while overheated', apply: (s) => { s.rocketLv = 3; } },
+      { title: 'Shockwave Recall', desc: 'The missile blast sends a second wave back to you. Stay in gear 3 while overheated', apply: (s) => { s.rocketLv = 3; } },
     ],
   },
   {
     id: 'zero',
     route: 'mod',
     levels: [
-      { title: 'Zero Gear', desc: 'Tap Shift in gear 1 to drop to gear 0 and stop. Once stopped you charge for 2.5s, then fire at everything around you', apply: (s) => { s.zeroLv = 1; } },
+      { title: 'Zero Gear', desc: 'Tap Shift in gear 1 to stop in gear 0: charge 2.5s, then fire at everything nearby', apply: (s) => { s.zeroLv = 1; } },
       { title: 'Spreading Fire', desc: 'Zero Gear range keeps growing while you fire, up to double', apply: (s) => { s.zeroLv = 2; } },
       { title: 'Bullet Time', desc: 'While Zero Gear charges and fires, everything but you slows down 5x', apply: (s) => { s.zeroLv = 3; } },
     ],
@@ -69,7 +69,7 @@ export const UPGRADES: readonly UpgradeDef[] = [
       // 2026-11-27 Jacky 重做：原来是「升到 4、5 档往前冲一段砍过去」
       { title: 'Whirlwind Slash', desc: 'Every upshift unleashes a 360 spin slash around you', apply: (s) => { s.slashLv = 1; } },
       { title: 'Overheat Frenzy', desc: 'The hotter you run, the faster you attack. Fastest while overheated', apply: (s) => { s.slashLv = 2; } },
-      { title: 'Chain Slash', desc: 'Upshift with enemies in the zone ahead: leap from foe to foe, untouchable, then a 360 slash', apply: (s) => { s.slashLv = 3; } },
+      { title: 'Chain Slash', desc: 'Upshift with enemies ahead: leap foe to foe, untouchable, then a 360 slash', apply: (s) => { s.slashLv = 3; } },
     ],
   },
   { id: 'damage', route: 'base', levels: repeat(5, 'Sharpened Edge', 'Damage +12%', (s) => { s.damageMul += 0.12; }) },
@@ -83,9 +83,22 @@ export interface UpgradeChoice {
   id: string;
   /** 选了之后到第几级（从 1 开始） */
   nextLevel: number;
+  /** 一共几级（升级卡上的等级灯数） */
+  maxLevel: number;
   route: UpgradeRoute;
   title: string;
   desc: string;
+}
+
+/**
+ * 升到第 level 级要选几次、各选哪一类（2026-11-27 Jacky：「玩到第三级、第六级，它是既可以升级一个基础的数值，也可以升级机械改造。
+ * 机械改造是在升级数值之后蹦出来的」；原来这几级只出机械改造、顶掉普通升级）。普通的全满了就不出普通的，改造全满了就不出改造
+ */
+export function picksForLevel(level: number, everyLevels: number, baseLeft: boolean, modsLeft: boolean): ('base' | 'mod')[] {
+  const out: ('base' | 'mod')[] = [];
+  if (baseLeft) out.push('base');
+  if (modsLeft && everyLevels > 0 && level % everyLevels === 0) out.push('mod');
+  return out;
 }
 
 /** 记录每个升级当前几级，并负责出三选一。 */
@@ -94,6 +107,11 @@ export class UpgradeBook {
 
   levelOf(id: string): number {
     return this.owned.get(id) ?? 0;
+  }
+
+  /** 这一类（mods = 机械改造 / 其余）还有没满级的吗 */
+  hasLeft(mods: boolean): boolean {
+    return UPGRADES.some((u) => (u.route === 'mod') === mods && this.levelOf(u.id) < u.levels.length);
   }
 
   /** 从还没满级的升级里不重复地抽 count 个。mods = true 只抽机械改造，否则不抽机械改造 */
@@ -106,7 +124,7 @@ export class UpgradeBook {
       const u = bag.splice(i, 1)[0];
       const lv = this.levelOf(u.id);
       const def = u.levels[lv];
-      picks.push({ id: u.id, nextLevel: lv + 1, route: u.route, title: def.title, desc: def.desc });
+      picks.push({ id: u.id, nextLevel: lv + 1, maxLevel: u.levels.length, route: u.route, title: def.title, desc: def.desc });
     }
     return picks;
   }

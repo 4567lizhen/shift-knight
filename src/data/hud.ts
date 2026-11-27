@@ -384,6 +384,50 @@ export const UI = {
       max: 160,
     },
   },
+  /**
+   * 升级卡（2026-11-27 Jacky 选 B 版框 + 背包剖面图标）。画在 src/game/upgradeCard.ts；三张图缺一张就退回代码画的旧卡。
+   * 卡框上各个空位（窗口、说明面板、宝石座、灯座、表针轴心）记在 manifest 的 ui_card_frame 里。单位：美术像素。数是假设
+   * top：卡框顶边离屏幕顶；gap：两张卡之间；headY：「LEVEL UP」那行字的中线；keyGap：卡下面 [1] [2] [3] 离卡底多远。
+   * iconDy：窗口里的图标往下挪几格（给顶上的名字让地方）；titleDy / labelDy：名字离窗口顶、类别名离窗口底；glyphInset：徽章右下角离窗口右下角。
+   */
+  card: {
+    frameId: 'ui_card_frame',
+    backpackId: 'ui_card_backpack',
+    glyphId: 'ui_card_glyphs',
+    top: 52,
+    gap: 14,
+    headY: 30,
+    keyGap: 8,
+    iconDy: 2,
+    titleDy: 3,
+    labelDy: 2,
+    glyphInset: 2,
+    /** 说明文字离面板左右边几格；行距收紧几格（m5x7 原生一行 11 格，收 1 格后面板正好放 5 行） */
+    descPad: 2,
+    descLineSpacing: -1,
+    /** 机械改造图标（32×32）放大几倍 */
+    modIconScale: 2,
+    titleColor: 0xffffff,
+    descColor: 0xe8e2d6,
+    /** 背包剖面图第几帧：0 全暗、1 变速箱齿轮（金）、2 冷却散热片（蓝）、3 爆破阀门烟囱（红）、4 核心（琥珀） */
+    backpackFrame: { gearbox: 1, cooler: 2, blast: 3, base: 4 },
+    /** 核心属性的小徽章第几帧 */
+    glyphFrame: { damage: 0, range: 1, maxhp: 2, pickup: 3, regen: 4 },
+    /** 类别色（宝石、等级灯、类别名） */
+    color: { gearbox: 0xe8a93a, cooler: 0x5fb8ff, blast: 0xff4a1c, base: 0xffb347, mod: 0x7cff4f } as Record<string, number>,
+    label: { gearbox: 'GEARBOX', cooler: 'COOLER', blast: 'BLAST', base: 'CORE', mod: 'MECH MOD' } as Record<string, string>,
+    /** 等级灯：已有的常亮，这次拿到的那颗闪（每秒几次，选中时快一点）；off 灭着的颜色；5 级的属性重排成 5 颗半径 smallR 的小灯，socket 是小灯的灯座圈 */
+    lamp: { off: 0x2a2228, socket: 0x0c080a, blinkHz: 1.5, blinkHzSelected: 4, smallR: 1.5 },
+    /**
+     * 压力表表针（角度：0 朝右、90 朝下、180 朝左、270 朝上）：平时停在 rest（左边低压），选中时冲到 hot（右边红区）并以 trembleHz 抖 ±tremble 度。
+     * 弹簧 stiffness / damping 决定冲过头多少
+     */
+    needle: { rest: 200, hot: 345, tremble: 4, trembleHz: 9, stiffness: 160, damping: 11, color: 0x15100f, tip: 0xc81e1e, cap: 0xd8a24a },
+    /** 宝石上白光转一圈的速度（每秒几格） */
+    gemGlintHz: 6,
+    /** 选中：贴着框一圈金边（外面还有黑边），整张往上抬几格 */
+    select: { ring: 0xe8a93a, lift: 3 },
+  },
   /** 脚下血条（世界坐标，跟着骑士）：宽、高、离脚底多远；低于 low 变红 */
   hpBar: { width: 48, height: 4, below: 18, color: 0x6fd85a, lowColor: 0xff4a1c, low: 0.3 },
   // 开局底部那行操作提示（HOLD SHIFT: GEAR UP · TAP SHIFT: GEAR DOWN）2026-11-24 Jacky：「操作提示不保留」，已删。

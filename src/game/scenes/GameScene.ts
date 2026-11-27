@@ -27,7 +27,7 @@ import { slashFrameAt, slashRuns, slashTotalFrames, type SlashRun, type SlashSpe
 import { SpatialGrid } from '../../rules/spatialGrid';
 import { SpawnDirector } from '../../rules/spawn';
 import { baseStats, type PlayerStats } from '../../rules/stats';
-import { UpgradeBook, type UpgradeChoice } from '../../rules/upgrades';
+import { UpgradeBook, picksForLevel, type UpgradeChoice } from '../../rules/upgrades';
 import { FEEL } from '../../data/feel';
 import { UI } from '../../data/hud';
 import { ENEMY_ACTIONS, ENEMY_DEATH, ENEMY_SHADOW, KNIGHT_DIRS, ORB_SPRITE, PICKUPS } from '../../data/sprites';
@@ -410,6 +410,8 @@ export class GameScene extends Phaser.Scene {
   private orbStreakT = 0;
   private lastShiftVoiceAt = -999;
   private pendingLevels = 0;
+  /** 这一级还要选的几次（先普通的、再机械改造），见 rules/upgrades.ts picksForLevel */
+  private pickQueue: ('base' | 'mod')[] = [];
   ended = false;
   bossSpawned = false;
   /** BOSS 已倒下、等结算的那一小段：不再弹升级、骑士不再受伤 */
@@ -461,6 +463,7 @@ export class GameScene extends Phaser.Scene {
     this.bossSpawned = false;
     this.winning = false;
     this.pendingLevels = 0;
+    this.pickQueue = [];
     this.iframes = 0;
     this.boostT = 0;
     this.dashT = 0;
@@ -3473,9 +3476,11 @@ export class GameScene extends Phaser.Scene {
 
   private openLevelUp(): void {
     if (this.pendingLevels <= 0 || this.ended || this.dying || this.winning) return;
+    if (this.pickQueue.length === 0) this.fillPicks();
     const choices = this.rollChoices();
     if (choices.length === 0) {
       this.pendingLevels = 0;
+      this.pickQueue = [];
       this.hp = Math.min(this.stats.maxHp, this.hp + 20);
       return;
     }
@@ -3488,14 +3493,15 @@ export class GameScene extends Phaser.Scene {
     this.events.emit('levelup', choices satisfies UpgradeChoice[]);
   }
 
-  /** 这一次升级出什么：升到第 MODS.everyLevels 的倍数级时只出机械改造（全满了就出普通的） */
-  private rollChoices(): UpgradeChoice[] {
+  /** 排好正在升的这一级要选的几次：普通升级一次；第 MODS.everyLevels 的倍数级之后再加一次机械改造 */
+  private fillPicks(): void {
     const level = this.progression.level - this.pendingLevels + 1;
-    if (level % MODS.everyLevels === 0) {
-      const mods = this.book.roll(this.rng, 3, true);
-      if (mods.length > 0) return mods;
-    }
-    return this.book.roll(this.rng);
+    this.pickQueue = picksForLevel(level, MODS.everyLevels, this.book.hasLeft(false), this.book.hasLeft(true));
+  }
+
+  /** 这一次出哪一类的三选一（队列打头那一类） */
+  private rollChoices(): UpgradeChoice[] {
+    return this.book.roll(this.rng, 3, this.pickQueue[0] === 'mod');
   }
 
   /** HUD 选中升级后调用 */
@@ -3503,15 +3509,21 @@ export class GameScene extends Phaser.Scene {
     const before = this.stats.maxHp;
     this.book.take(id, this.stats);
     if (this.stats.maxHp > before) this.hp += this.stats.maxHp - before;
-    this.pendingLevels -= 1;
-    if (this.pendingLevels > 0) {
+    // 这一级还有没选的（选完普通的，接着弹机械改造）；这一级选完了才算升完，再看下一级
+    this.pickQueue.shift();
+    if (this.pickQueue.length === 0) {
+      this.pendingLevels -= 1;
+      if (this.pendingLevels > 0) this.fillPicks();
+    }
+    if (this.pickQueue.length > 0) {
       const choices = this.rollChoices();
       if (choices.length > 0) {
         this.events.emit('levelup', choices);
         return;
       }
-      this.pendingLevels = 0;
     }
+    this.pendingLevels = 0;
+    this.pickQueue = [];
     this.controls.enabled = true;
     this.scene.resume();
   }

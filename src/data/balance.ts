@@ -103,8 +103,9 @@ export const MODS = {
      * 伤害 spinDamage + spinDamagePerGear × 新档位（再乘伤害加成；普通攻击 10–28），砍不死的推开。
      * 导弹冲刺优先；连锁斩击（③）触发时不放（它收尾自己有一圈大斩）。数是假设
      */
-    spinR: 170,
-    spinRPerGear: 15,
+    // 2026-11-27 Jacky：「有点太强了……把每个档位的这个范围再往下削一下」（低档削得多）：170 + 15 × 档（185–245）→ 95 + 22 × 档（117–205）
+    spinR: 95,
+    spinRPerGear: 22,
     spinDamage: 24,
     spinDamagePerGear: 6,
     /** ②过热斩击：出刀间隔 × (1 − (1 − hotMul) × 热量比例)，锁档时 × lockedMul */

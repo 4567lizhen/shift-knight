@@ -59,6 +59,19 @@ export function zeroRange(base: number, fireT: number, fireSec: number, lv: numb
   return base * (1 + (maxMul - 1) * Math.max(0, Math.min(1, fireT / fireSec)));
 }
 
+/**
+ * 零档扫射到 t 秒时一共该打出几发（2026-11-27 Jacky：「在 3 秒钟内完成射击，射击的速度线性提升」）：
+ * 射速从 r0 线性涨到 r1 = rampMul × r0，fireSec 秒内正好打完 total 发 → r0 = 2·total / ((1 + rampMul)·fireSec)，
+ * 累计 = r0·t + (r1 − r0)·t² / (2·fireSec)。t ≥ fireSec 时就是 total
+ */
+export function zeroShotsDue(t: number, total: number, fireSec: number, rampMul: number): number {
+  if (t <= 0) return 0;
+  if (t >= fireSec) return total;
+  const r0 = (2 * total) / ((1 + rampMul) * fireSec);
+  const r1 = r0 * rampMul;
+  return Math.min(total, Math.floor(r0 * t + ((r1 - r0) * t * t) / (2 * fireSec) + 1e-9));
+}
+
 /** 过热斩击（2 级）：出刀间隔乘多少。越热越快；过热锁档期间最快 */
 export function attackIntervalMul(lv: number, heatFrac: number, locked: boolean, hotMul: number, lockedMul: number): number {
   if (lv < 2) return 1;

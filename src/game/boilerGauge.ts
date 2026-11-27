@@ -59,6 +59,8 @@ export class BoilerGauge {
   private shakeY = 0;
   private shakeAcc = 0;
   private kickT = 0;
+  /** 零档冷却中想进 0 档：还要抖几秒（UI.boiler.deny） */
+  private denyT = 0;
   /** 火星：每帧锅炉上发热的像素（美术像素，相对锅炉帧左上角）、飞着的火星、喷的节拍 */
   private readonly hotPx: [number, number][][] = [];
   private sparks: { x: number; y: number; vx: number; vy: number; t: number; life: number; big: boolean }[] = [];
@@ -201,7 +203,8 @@ export class BoilerGauge {
     this.updateGlint(dt);
     this.bladeEdge.sync();
 
-    const flash = st.warn && Math.floor(this.clock * G.warnBlinkHz * 2) % 2 === 0;
+    this.denyT = Math.max(0, this.denyT - dt);
+    const flash = (st.warn && Math.floor(this.clock * G.warnBlinkHz * 2) % 2 === 0) || (this.denyT > 0 && Math.floor(this.denyT / 0.06) % 2 === 0);
     const lockBlink = st.locked && Math.floor(this.clock * G.lockBlinkHz * 2) % 2 === 0;
     this.updateHeat(st.heatFrac);
     this.warnImg.setVisible(flash);
@@ -221,8 +224,9 @@ export class BoilerGauge {
     if (this.shakeAcc >= 1) {
       this.shakeAcc %= 1;
       const kick = this.kickT > 0;
-      const amp = st.locked ? 0 : S.amp[g] + (st.warn ? S.warnAmp : 0) + (kick ? S.kickAmp : 0);
-      const chance = st.warn || kick ? 1 : S.chance[g];
+      const deny = this.denyT > 0;
+      const amp = st.locked ? 0 : S.amp[g] + (st.warn ? S.warnAmp : 0) + (kick ? S.kickAmp : 0) + (deny ? UI.boiler.deny.amp : 0);
+      const chance = st.warn || kick || deny ? 1 : S.chance[g];
       const off = (): number => Math.round((this.rand() * 2 - 1) * amp);
       if (amp > 0 && this.rand() < chance) {
         this.shakeX = off();
@@ -337,6 +341,11 @@ export class BoilerGauge {
       this.blade.setTexture(sTex, sFrame);
       this.glint.setTexture(sTex, sFrame);
     }
+  }
+
+  /** 零档冷却中想进 0 档：整台猛抖一下、闪红（GameScene 发 'gaugedeny'） */
+  deny(): void {
+    this.denyT = UI.boiler.deny.sec;
   }
 
   /** 骑士挥了一刀（剑：剑身扫过一道亮光）或开了一炮（炮：炮口冒火、往后一坐） */

@@ -10,7 +10,7 @@ import { baseStats, type PlayerStats } from '../src/rules/stats';
 import { facingSector, inSector, steer, wrapAngle, DEG } from '../src/rules/geometry';
 import { Progression, Combo, comboTier, comboHeat } from '../src/rules/progression';
 import { NoiseFire } from '../src/rules/noiseFire';
-import { attackIntervalMul, chainNext, inChainZone, recallAt, zeroRange } from '../src/rules/mods';
+import { attackIntervalMul, chainNext, inChainZone, recallAt, zeroRange, zeroShotsDue } from '../src/rules/mods';
 import { buildRunMap } from '../src/rules/runMap';
 import { picksForLevel } from '../src/rules/upgrades';
 import { UpgradeBook, UPGRADES } from '../src/rules/upgrades';
@@ -1632,5 +1632,59 @@ describe('像素火（NoiseFire）', () => {
     for (let i = 0; i < 60; i++) a.step(0, 0, 0.3);
     expect(a.height()).toBe(0);
     expect(tall).toBeGreaterThan(0);
+  });
+});
+
+describe('零档射击（2026-11-27 改：40/60/100 发、射速线性涨、冷却、急冷）', () => {
+  it('fireSec 秒内正好打完，射速越来越快', () => {
+    for (const total of [40, 60, 100]) {
+      expect(zeroShotsDue(0, total, 3, 3)).toBe(0);
+      expect(zeroShotsDue(3, total, 3, 3)).toBe(total);
+      expect(zeroShotsDue(5, total, 3, 3)).toBe(total);
+      const first = zeroShotsDue(1, total, 3, 3);
+      const last = total - zeroShotsDue(2, total, 3, 3);
+      expect(last).toBeGreaterThan(first * 2);
+      let prev = 0;
+      for (let t = 0; t <= 3; t += 0.05) {
+        const n = zeroShotsDue(t, total, 3, 3);
+        expect(n).toBeGreaterThanOrEqual(prev);
+        prev = n;
+      }
+    }
+  });
+
+  const zeroStats = (): PlayerStats => ({ ...baseStats(), zeroLv: 1 });
+
+  it('进 0 档急冷到 0，扫射时不散热', () => {
+    const d = new Drivetrain(zeroStats);
+    d.heat = 60;
+    expect(d.shiftDown()).toBe(true);
+    expect(d.gear).toBe(0);
+    d.tickZero(0.25);
+    expect(d.heat).toBeCloseTo(30, 0);
+    d.tickZero(0.3);
+    expect(d.heat).toBe(0);
+    d.heat = 40;
+    d.zeroFiring = true;
+    d.update(1);
+    expect(d.heat).toBe(40);
+    d.zeroFiring = false;
+    d.update(1);
+    expect(d.heat).toBeLessThan(40);
+  });
+
+  it('打完一轮冷却 6 秒，期间 1 档降不到 0 档', () => {
+    const d = new Drivetrain(zeroStats);
+    d.shiftDown();
+    d.shiftUp();
+    d.startZeroCooldown();
+    expect(d.zeroDenied()).toBe(true);
+    expect(d.shiftDown()).toBe(false);
+    expect(d.gear).toBe(1);
+    expect(d.tickZero(5.9)).toBe(false);
+    expect(d.tickZero(0.2)).toBe(true);
+    expect(d.zeroDenied()).toBe(false);
+    expect(d.shiftDown()).toBe(true);
+    expect(d.gear).toBe(0);
   });
 });

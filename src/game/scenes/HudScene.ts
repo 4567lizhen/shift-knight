@@ -125,6 +125,10 @@ export class HudScene extends Phaser.Scene {
     this.events.once('shutdown', () => ev.off('tutorial', onTutorial));
     ev.on('strike', onStrike);
     this.events.once('shutdown', () => ev.off('strike', onStrike));
+    // 零档冷却中想进 0 档：档位表猛抖一下、闪红
+    const onDeny = () => { if ('deny' in this.gauge) this.gauge.deny(); };
+    ev.on('gaugedeny', onDeny);
+    this.events.once('shutdown', () => ev.off('gaugedeny', onDeny));
     ev.on('levelup', onLevel);
     // 四个角一起闪：顺序是左下档位、左上血条、右上连击、右下经验
     this.hudPulse = new HudPulse(this, () => [

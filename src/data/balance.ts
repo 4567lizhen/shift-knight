@@ -88,11 +88,35 @@ export const MODS = {
      */
     chargeSec: 2,
     fireSec: 3,
-    /** 2026-11-25 Jacky：射速「再翻三倍」（原来 8）；每发画成 4 档那种粗的突刺光，热量按发数摊薄 */
-    shotsPerSec: 24,
+    /**
+     * 2026-11-27 Jacky：「三级射出的子弹总数分别为 40/60/100，在 3 秒钟内完成射击，射击的速度线性提升，让玩家感受到射速逐渐飙升的快感」。
+     * shots：1 / 2 / 3 级这一轮一共打几发（fireSec 秒内打完）；rampMul：最后一刻的射速是开头的几倍（射速从开头线性涨到这么多，规则在 rules/mods.ts 的 zeroShotsDue）。
+     * 原来是固定每秒 24 发（2026-11-25「再翻三倍」）。每发画成 4 档那种粗的突刺光；身边没怪也照样打（往前方打空），发数和热量都算
+     */
+    shots: [40, 60, 100] as readonly number[],
+    rampMul: 3,
     damageGear: 4,
     range: 260,
+    /** 每发加多少热：2026-11-27 Jacky「100 发子弹会增加 75% 的热力值」（HEAT.max 100）；扫射期间 0 档不散热（drivetrain.zeroFiring） */
     heatPerShot: 0.75,
+    /**
+     * 2026-11-27 Jacky：打完一整轮进冷却 cooldownSec 秒，期间进不了 0 档（试图降档：档位表抖一下 + 音效）；中途取消不算。
+     * 「玩家在进入零档时会急速冷却并伴有冷却音效」：进 0 档那一下 quenchSec 秒内把热量降到 0，背包喷一大团蒸汽（quenchPuff 团）
+     */
+    cooldownSec: 6,
+    quenchSec: 0.5,
+    quenchPuff: 26,
+    /**
+     * 冷却圈（Jacky：「在玩家脚下出现一圈虚线，中间画有换弹的表示，提醒玩家目前零档射击的冷却进度」）：画在骑士脚下往下 dy 的地上，
+     * 半径 r（美术像素），dashes 段虚线、每段占一份的 fill，冷却过去多少就点亮多少段（从正上方顺时针）；中间放换弹图标 iconId（没图就只有圈）。
+     * 冷却好了整圈闪 readyBlinks 下（每下 blinkSec 秒）再消失；冷却中想进 0 档：整圈变 denyColor 闪 denySec 秒。数是假设
+     */
+    cdRing: {
+      dy: 22, r: 13, dashes: 12, fill: 0.55,
+      dim: 0x6a5a48, dimAlpha: 0.55, lit: 0xffb040, litAlpha: 0.95, ready: 0xfff2c8,
+      denyColor: 0xff3a2a, denySec: 0.35, readyBlinks: 3, blinkSec: 0.08,
+      iconId: 'ui_zero_reload', iconAlpha: 0.85,
+    },
     /** 一发光束多粗（屏幕像素） */
     beamWidth: 22,
     /** 扫完直接挂到几档冲出去（Jacky：「在射击完成之后，让人物直接加速到二档」） */

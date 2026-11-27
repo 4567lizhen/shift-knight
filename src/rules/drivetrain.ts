@@ -28,6 +28,12 @@ export class Drivetrain {
   private graceT = 0;
   /** 导弹冲刺中（launch 到 detonate 之间） */
   missile = false;
+  /** 零档射击冷却还剩几秒（打完一整轮后 MODS.zero.cooldownSec；冷却中 1 档降不到 0 档） */
+  zeroCd = 0;
+  /** 零档正在扫射：0 档不散热，热量只靠每发往上加（2026-11-27 Jacky：「射击时积累的热量值增加」） */
+  zeroFiring = false;
+  /** 进 0 档的急冷：每秒降多少（0 = 没在急冷） */
+  private quenchRate = 0;
 
   constructor(private readonly stats: () => PlayerStats) {}
 
@@ -74,7 +80,34 @@ export class Drivetrain {
     if (!this.canShiftUp() || this.missile) return false;
     this.gear += 1;
     this.graceT = 0;
+    this.quenchRate = 0;
+    this.zeroFiring = false;
     return true;
+  }
+
+  /** 想从 1 档降到 0 档，但零档射击还在冷却（场景用来抖档位表、放提示音） */
+  zeroDenied(): boolean {
+    return !this.locked && !this.missile && this.gear === 1 && this.minGear === 0 && this.zeroCd > 0;
+  }
+
+  /** 打完一整轮零档射击：开始冷却 */
+  startZeroCooldown(): void {
+    this.zeroCd = MODS.zero.cooldownSec;
+    this.zeroFiring = false;
+  }
+
+  /**
+   * 零档的计时（按真实时间走：3 级子弹时间只慢别人）：冷却倒数、进 0 档的急冷。
+   * 返回 true = 冷却这一下刚好结束（场景放「上膛」提示）
+   */
+  tickZero(rdt: number): boolean {
+    if (this.quenchRate > 0) {
+      this.heat = Math.max(0, this.heat - this.quenchRate * rdt);
+      if (this.heat <= 0 || this.gear !== 0) this.quenchRate = 0;
+    }
+    if (this.zeroCd <= 0) return false;
+    this.zeroCd = Math.max(0, this.zeroCd - rdt);
+    return this.zeroCd === 0;
   }
 
   /** 最低几档：零档射击改造才有 0 档 */
@@ -84,8 +117,12 @@ export class Drivetrain {
 
   shiftDown(): boolean {
     if (this.locked || this.missile || this.gear <= this.minGear) return false;
+    if (this.gear === 1 && this.zeroCd > 0) return false;
     this.gear -= 1;
     this.graceT = HEAT.downshiftGraceSec * this.stats().graceMul;
+    // 进 0 档：急冷，quenchSec 秒内把热量降到 0（2026-11-27 Jacky）
+    if (this.gear === 0) this.quenchRate = MODS.zero.quenchSec > 0 ? this.heat / MODS.zero.quenchSec : 0;
+    if (this.gear === 0 && MODS.zero.quenchSec <= 0) this.heat = 0;
     return true;
   }
 
@@ -104,7 +141,8 @@ export class Drivetrain {
       }
     } else {
       const base = gearSpec(this.gear).heatPerSec;
-      const rate = base >= 0 ? base * s.heatMul : base * (this.gear <= 1 ? s.gear1CoolMul : 1);
+      // 零档扫射期间不散热（热量靠每发往上加）
+      const rate = this.gear === 0 && this.zeroFiring ? 0 : base >= 0 ? base * s.heatMul : base * (this.gear <= 1 ? s.gear1CoolMul : 1);
       this.heat = Math.max(0, this.heat + rate * dt);
       // 降档保护：停在快满的地方，不爆
       if (this.heat >= HEAT.max && (this.missile || this.graceT > 0 || (bracing && this.gear > 1))) this.heat = HEAT.max - GRACE_MARGIN;

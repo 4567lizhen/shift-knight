@@ -353,6 +353,8 @@ export const UI = {
     smokePerSec: [0, 0, 0, 1.2, 2.5, 4] as readonly number[],
     /** 升到这一档时「轰」一声（UI.gauge.sfxIgnite）：炉门打开见火 */
     igniteAt: 4,
+    /** 零档冷却中想进 0 档（2026-11-27 Jacky：「挡位表会振动并给出音效提示」）：猛抖 sec 秒、多 amp 格，同时闪红 */
+    deny: { sec: 0.35, amp: 3 },
     /**
      * 换挡过渡（PixelLab interpolation-v2 在相邻两档之间出的中间帧，tools/gauge_boiler.py）：每段几帧、每秒放几帧。
      * 第 k 段（k → k+1 档）在过渡图里是从第 k·perStep 帧起的那几帧；升档正着放、降档倒着放；哪层没有过渡图就直接换

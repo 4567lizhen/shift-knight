@@ -18,7 +18,7 @@ import { Village } from '../village';
 import { hash } from '../../rules/pixelNoise';
 import { VillageFx } from '../villageFx';
 import type { MapNode } from '../../rules/runMap';
-import { attackIntervalMul, chainNext, inChainZone, recallAt, zeroRange } from '../../rules/mods';
+import { attackIntervalMul, chainNext, inChainZone, recallAt, zeroRange, zeroShotsDue } from '../../rules/mods';
 import { DEG, TAU, facingSector, inSector, steer, wrapAngle } from '../../rules/geometry';
 import { lightDirIndex, torchFlicker } from '../../rules/lightBands';
 import { Combo, Progression } from '../../rules/progression';
@@ -360,7 +360,12 @@ export class GameScene extends Phaser.Scene {
   private zeroSlideT = 0;
   private zeroHoldT = 0;
   private zeroFireT = -1;
-  private zeroShotAcc = 0;
+  /** 这一轮零档扫射已经打了几发（MODS.zero.shots） */
+  private zeroShotsFired = 0;
+  /** 零档冷却圈：冷却中想进 0 档的红闪、冷却好了的白闪还剩几秒（真实时间）；圈中间的换弹图标 */
+  private zeroDenyT = 0;
+  private zeroReadyT = 0;
+  private zeroIcon: Phaser.GameObjects.Image | null = null;
   private bulletTime = false;
   private zeroCharging = false;
   /** 零档扫射的曳光（世界坐标，剩几秒，真实时间） */
@@ -464,6 +469,9 @@ export class GameScene extends Phaser.Scene {
     this.zeroSlideT = 0;
     this.zeroHoldT = 0;
     this.zeroFireT = -1;
+    this.zeroShotsFired = 0;
+    this.zeroDenyT = 0;
+    this.zeroReadyT = 0;
     this.bulletTime = false;
     this.zeroCharging = false;
     this.tracers = [];
@@ -748,8 +756,21 @@ export class GameScene extends Phaser.Scene {
       } else if (this.drive.gear === 0) {
         // 零档里短按：回 1 档
         this.onUpshift();
+      } else if (this.drive.zeroDenied()) {
+        // 零档射击还在冷却：进不去，档位表抖一下、冷却圈闪红、提示音（2026-11-27 Jacky）
+        this.zeroDenyT = MODS.zero.cdRing.denySec;
+        this.events.emit('gaugedeny');
+        this.sfxOr('sfx_zero_denied', 'sfx_heat_warning', { volume: 0.8 });
       } else if (this.drive.shiftDown()) {
-        if (this.drive.gear === 0) this.sfxOr('sfx_gear_zero', 'sfx_downshift');
+        if (this.drive.gear === 0) {
+          this.sfxOr('sfx_gear_zero', 'sfx_downshift');
+          // 进 0 档急冷（热量在 drivetrain 里降）：冷却音 + 背包喷一大团蒸汽
+          if (this.stats.zeroLv >= 1) {
+            this.sfxOr('sfx_zero_cool', 'sfx_downshift', { volume: 0.9 });
+            const c = this.corePos();
+            this.feel.steam(c.x, c.y, MODS.zero.quenchPuff, 14);
+          }
+        }
         this.audio.sfx('sfx_downshift');
         this.feel.steam(this.kx - Math.cos(this.heading) * FEEL.flame.back, this.ky + FEEL.flame.lift, FEEL.body.downshiftPuff, 10);
         // 降档：光圈收一下，镜头往前轻轻一顿
@@ -2066,12 +2087,20 @@ export class GameScene extends Phaser.Scene {
    */
   private updateZero(rdt: number): void {
     const Z = MODS.zero;
+    // 冷却倒数、进 0 档的急冷（真实时间）；冷却刚好结束：上膛声 + 冷却圈白闪
+    if (this.drive.tickZero(rdt)) {
+      this.zeroReadyT = Z.cdRing.readyBlinks * 2 * Z.cdRing.blinkSec;
+      this.sfxOr('sfx_zero_ready', 'sfx_orb', { volume: 0.8 });
+    }
+    this.zeroDenyT = Math.max(0, this.zeroDenyT - rdt);
+    this.zeroReadyT = Math.max(0, this.zeroReadyT - rdt);
     const armed = this.zeroArmed();
     // 子弹时间：一进零档就开（3 级），扫完或离开零档就关
     const fireDone = this.zeroFireT >= Z.fireSec;
     this.setBulletTime(this.stats.zeroLv >= 3 && armed && !fireDone);
     if (!armed) {
       if (this.zeroCharging) this.audio.stop('sfx_zero_charge');
+      this.drive.zeroFiring = false;
       this.zeroHoldT = 0;
       this.zeroFireT = -1;
       this.zeroCharging = false;
@@ -2087,7 +2116,8 @@ export class GameScene extends Phaser.Scene {
       if (this.zeroHoldT >= Z.chargeSec) {
         this.zeroCharging = false;
         this.zeroFireT = 0;
-        this.zeroShotAcc = 1;
+        this.zeroShotsFired = 0;
+        this.drive.zeroFiring = true;
         const c = this.corePos();
         this.feel.sparkle(c.x, c.y, 18, [0xffffff, COLORS.heat0, COLORS.heat1]);
         this.feel.punch(this.heading + Math.PI, FEEL.punch.upshift);
@@ -2096,14 +2126,17 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     if (fireDone) return;
+    // 一轮打几发看等级（40 / 60 / 100），射速线性往上涨（rules/mods.ts zeroShotsDue）
     this.zeroFireT += rdt;
-    this.zeroShotAcc += Z.shotsPerSec * rdt;
-    while (this.zeroShotAcc >= 1) {
-      this.zeroShotAcc -= 1;
+    const total = Z.shots[Math.max(0, Math.min(Z.shots.length, this.stats.zeroLv) - 1)];
+    const due = zeroShotsDue(this.zeroFireT, total, Z.fireSec, Z.rampMul);
+    while (this.zeroShotsFired < due) {
+      this.zeroShotsFired++;
       this.zeroShoot();
     }
-    // 扫完：直接挂到 afterGear 档冲出去
+    // 扫完：进冷却，直接挂到 afterGear 档冲出去
     if (this.zeroFireT >= Z.fireSec) {
+      this.drive.startZeroCooldown();
       this.setBulletTime(false);
       while (this.drive.gear < Z.afterGear && this.drive.shiftUp()) {
         // 一档一档挂上去
@@ -2133,11 +2166,20 @@ export class GameScene extends Phaser.Scene {
     this.grid.forEachNear(this.kx, this.ky, range + MAX_ENEMY_R, (e) => {
       if (e.active && !e.entering && Math.hypot(e.x - this.kx, e.y - this.ky) <= range + e.r) near.push(e);
     });
-    if (near.length === 0) return;
-    near.sort((a, b) => Math.hypot(a.x - this.kx, a.y - this.ky) - Math.hypot(b.x - this.kx, b.y - this.ky));
-    const e = near[Math.floor(Math.random() * Math.min(4, near.length))];
     const mx = this.kx;
     const my = this.ky - FEEL.slash.liftPx;
+    if (near.length === 0) {
+      // 身边没怪：照样打（往前方打空），发数、热量照算
+      const dir = this.heading + (Math.random() - 0.5) * 0.5;
+      this.slashAt(mx, my, dir, range * (0.5 + Math.random() * 0.4), 0, Z.beamWidth, true, 3);
+      this.feel.embers(mx + Math.cos(dir) * 14, my + Math.sin(dir) * 14, dir, 2);
+      this.drive.heat = Math.min(HEAT.max, this.drive.heat + Z.heatPerShot);
+      this.sfxOr('sfx_zero_shot', 'sfx_hit', { volume: 0.45, detune: (Math.random() - 0.5) * 200 });
+      this.events.emit('strike', 'thrust');
+      return;
+    }
+    near.sort((a, b) => Math.hypot(a.x - this.kx, a.y - this.ky) - Math.hypot(b.x - this.kx, b.y - this.ky));
+    const e = near[Math.floor(Math.random() * Math.min(4, near.length))];
     const dir = Math.atan2(e.y - e.r * 0.5 - my, e.x - mx);
     const hx = e.x - Math.cos(dir) * e.r * 0.4;
     const hy = e.y - e.r * 0.5 - Math.sin(dir) * e.r * 0.4;
@@ -3768,6 +3810,7 @@ export class GameScene extends Phaser.Scene {
     }
     this.drawMods(dt, this.realDt, g);
     this.drawSteerRing(g);
+    this.drawZeroCooldown(g);
     // 游戏进行中藏起鼠标；倒地后（结算界面要点按钮）换回指针
     this.setCursor(this.dying || this.away ? 'menu' : 'game');
     this.drawTutorial(g);
@@ -4195,6 +4238,49 @@ export class GameScene extends Phaser.Scene {
     g.fillStyle(R.needleEdge, 1).fillCircle(snap(bx), snap(by), s * 1.6);
     g.fillStyle(R.rivet, 1).fillRect(snap(bx) - s / 2, snap(by) - s / 2, s, s);
     this.needleAt = { x: bx + u * L * 0.6, y: by + v * L * 0.6, k: 0.8 + 0.2 * pulse };
+  }
+
+  /**
+   * 零档冷却圈（MODS.zero.cdRing；2026-11-27 Jacky：「在玩家脚下出现一圈虚线，中间画有换弹的表示，提醒玩家目前零档射击的冷却进度」）：
+   * 骑士脚下往下一点的地上一圈虚线，冷却过去多少就点亮多少段（正上方起顺时针）；中间是换弹图标。
+   * 冷却好了整圈白闪几下再消失；冷却中想进 0 档整圈闪红。一格一格落在美术像素格上
+   */
+  private drawZeroCooldown(g: Phaser.GameObjects.Graphics): void {
+    const Z = MODS.zero;
+    const C = Z.cdRing;
+    const cd = this.drive.zeroCd;
+    const show = (cd > 0 || this.zeroReadyT > 0) && !this.intro && !this.dying && !this.away;
+    if (this.textures.exists(C.iconId)) {
+      if (!this.zeroIcon) this.zeroIcon = this.add.image(0, 0, C.iconId).setScale(displayScale(this, C.iconId));
+      this.zeroIcon.setVisible(false);
+    }
+    if (!show) return;
+    const s = PIXEL.scale;
+    const cx = snap(this.kx);
+    const cy = snap(this.ky + C.dy);
+    const p = cd > 0 ? 1 - cd / Z.cooldownSec : 1;
+    const litN = Math.floor(p * C.dashes + 1e-6);
+    const deny = this.zeroDenyT > 0 && Math.floor(this.zeroDenyT / 0.06) % 2 === 0;
+    const blinkOn = this.zeroReadyT > 0 && Math.floor(this.zeroReadyT / C.blinkSec) % 2 === 0;
+    if (this.zeroReadyT > 0 && !blinkOn) return;
+    const rad = C.r * s;
+    const seg = (Math.PI * 2) / C.dashes;
+    const steps = Math.max(3, Math.ceil((seg * C.fill * rad) / s));
+    for (let i = 0; i < C.dashes; i++) {
+      const lit = i < litN;
+      const color = deny ? C.denyColor : this.zeroReadyT > 0 ? C.ready : lit ? C.lit : C.dim;
+      const alpha = deny || this.zeroReadyT > 0 || lit ? C.litAlpha : C.dimAlpha;
+      g.fillStyle(color, alpha);
+      const a0 = -Math.PI / 2 + i * seg + (seg * (1 - C.fill)) / 2;
+      for (let k = 0; k <= steps; k++) {
+        const a = a0 + (seg * C.fill * k) / steps;
+        g.fillRect(snap(cx + Math.cos(a) * rad), snap(cy + Math.sin(a) * rad), s, s);
+      }
+    }
+    if (this.zeroIcon) {
+      this.zeroIcon.setPosition(cx, cy).setDepth(g.depth + 0.001).setVisible(true)
+        .setTint(deny ? C.denyColor : 0xffffff).setAlpha(C.iconAlpha);
+    }
   }
 
   /** 会动的影子：骑士、站在地上的怪（飞的、被炸到空中的不算）、立着的物件，按这一帧的灯投 */

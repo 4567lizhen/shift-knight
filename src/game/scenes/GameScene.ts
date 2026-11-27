@@ -3803,8 +3803,9 @@ export class GameScene extends Phaser.Scene {
     // 背包上原来有一颗跟热量变色的核心小方块（黄 → 红，快过热闪白，锁档暗红慢闪）。2026-11-27 Jacky：「人物身上一直会有一个黄色的点儿跟着……
     // 不好看，把它去掉」——热量已经由左下角的锅炉表显示，删了。背包的蒸汽、过热前的火花还从 corePos() 冒
 
-    // 脚下细血条（2026-11-24 按目标画面 A：生命不再放屏幕角上）
-    if (!this.ended) {
+    // 脚下细血条（2026-11-24 按目标画面 A：生命不再放屏幕角上）。2026-11-27 左上角有了铜管血条（HudScene 的 HpBar），
+    // Jacky：脚下这条「去掉」——只在血条框的图没到时还画
+    if (!this.ended && !this.textures.exists(UI.hp.frameId)) {
       const HB = UI.hpBar;
       const frac = Phaser.Math.Clamp(this.hp / this.stats.maxHp, 0, 1);
       const bx = snap(this.kx - HB.width / 2);

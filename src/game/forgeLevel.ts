@@ -135,6 +135,8 @@ export class ForgeLevel {
   private hammerArt: { head: Phaser.GameObjects.Image; rod: Phaser.GameObjects.TileSprite }[] = [];
   private ventArt: Phaser.GameObjects.Image[] = [];
   private leverArt: Phaser.GameObjects.Sprite[] = [];
+  /** 墙后的重型机器（第二批）：静的用图，会动的用精灵播逐帧动画；发光的记一盏灯 */
+  private machines: { s: Phaser.GameObjects.Image | Phaser.GameObjects.Sprite; light?: { x: number; y: number; r: number } }[] = [];
   /** 熔炼槽有图时槽底半宽（世界像素）：图的槽底是 32 格里第 11–20 格 */
   private bedHalf = 22;
   /** 刚砸完的锤：打一下光（秒） */
@@ -251,7 +253,8 @@ export class ForgeLevel {
 
     // 墙后机器（场外）+ 北墙墙面 + 其余几面墙顶
     const wall = this.scene.make.graphics({ x: 0, y: 0 }, false);
-    // 场外：一圈机器块（占位）
+    // 场外：一圈暗色机器块（占位，单独一层垫在最底下，正式的墙后机器画在它上面、墙面下面）
+    const back = this.scene.make.graphics({ x: 0, y: 0 }, false);
     const step = 96;
     for (let gy = y0; gy < y0 + h; gy += step) {
       for (let gx = x0; gx < x0 + w; gx += step) {
@@ -259,13 +262,15 @@ export class ForgeLevel {
         const my = gy + step / 2;
         if (this.shape.inside(mx, my) || this.shape.clearance(mx, my) < -380) continue;
         const sh = rng.next();
-        wall.fillStyle(sh < 0.5 ? C.machine : C.machineHi, 1).fillRect(gx + 4, gy + 4, step - 8, step - 8);
-        if (sh > 0.85) wall.fillStyle(C.rod, 1).fillCircle(mx, my, 26).fillStyle(C.machine, 1).fillCircle(mx, my, 10);
+        back.fillStyle(sh < 0.5 ? C.machine : C.machineHi, 1).fillRect(gx + 4, gy + 4, step - 8, step - 8);
+        if (sh > 0.85) back.fillStyle(C.rod, 1).fillCircle(mx, my, 26).fillStyle(C.machine, 1).fillCircle(mx, my, 10);
       }
     }
     for (const e of this.shape.outer) this.drawEdge(wall, e, rng, artWall, artCap);
+    bakePixel(this.scene, back, x0, y0, w, h, -9.8);
     const wallRt = bakePixel(this.scene, wall, x0, y0 - WALL_FACE, w, h + WALL_FACE, -9);
     this.stampWalls(wallRt, artWall, artCap, rng);
+    this.placeMachines(new Rng(13));
     this.makeSprites();
   }
 
@@ -300,6 +305,7 @@ export class ForgeLevel {
         }
       }
     }
+    this.stampDecals(stamp, rng);
     if (artTrough) {
       const conn = ((ART.get('forge_px_trough') as { connections?: number[] } | undefined)?.connections) ?? [];
       const set = new Set(this.trough.map((t) => `${t.ix},${t.iy}`));
@@ -313,9 +319,100 @@ export class ForgeLevel {
       }
       this.bedHalf = 10;
     }
+    this.stampRims(stamp);
     if (artAnvil) {
       const fr = this.scene.textures.getFrame('forge_px_anvil');
       for (const hm of this.hammers) stamp('forge_px_anvil', 0, hm.def.x - fr.width, hm.def.y - fr.height);
+    }
+  }
+
+  /** 地面零碎（油污、焦痕、地格栅、补丁板）：撒在地砖上，躲开熔炼槽、传送带、铁砧、拉杆和墙边 */
+  private stampDecals(stamp: (key: string, frame: number, wx: number, wy: number, angle?: number, cropW?: number) => void, rng: Rng): void {
+    if (!this.has('forge_px_decal')) return;
+    const n = ART.get('forge_px_decal')?.frames ?? 1;
+    const M = FORGE.molten.cell;
+    const tset = new Set(this.trough.map((t) => `${t.ix},${t.iy}`));
+    const b = this.shape.bounds();
+    let placed = 0;
+    for (let tries = 0; placed < FORGE.decals.count && tries < FORGE.decals.count * 30; tries++) {
+      const x = Math.round((b.x0 + rng.next() * (b.x1 - b.x0)) / 2) * 2;
+      const y = Math.round((b.y0 + rng.next() * (b.y1 - b.y0)) / 2) * 2;
+      if (this.shape.clearance(x, y) < 60) continue;
+      if (tset.has(`${Math.round((x - this.cx) / M)},${Math.round((y - this.cy) / M)}`)) continue;
+      if (this.belts.some((t) => x > t.x0 - 50 && x < t.x1 + 50 && y > t.y0 - 50 && y < t.y1 + 50)) continue;
+      if (this.hammers.some((h) => Math.hypot(h.def.x - x, h.def.y - y) < 110)) continue;
+      if (this.levers.some((l) => Math.hypot(l.x - x, l.y - y) < 90)) continue;
+      stamp('forge_px_decal', Math.floor(rng.next() * n), x - 32, y - 32);
+      placed++;
+    }
+  }
+
+  /** 警示钢边：沿每个会沉的工段和中厅的交界画一道（画在工段那一侧），一眼看出这块地板是单独能沉的 */
+  private stampRims(stamp: (key: string, frame: number, wx: number, wy: number, angle?: number, cropW?: number) => void): void {
+    if (!this.has('forge_px_rim')) return;
+    const fr = this.scene.textures.getFrame('forge_px_rim', 0);
+    const rw = fr.width * 2;
+    const rh = fr.height * 2;
+    const sinks = new Set(this.layout.sinkOrder);
+    for (const z of this.shape.zones) {
+      if (!sinks.has(z.id)) continue;
+      for (const o of this.shape.zones) {
+        if (sinks.has(o.id) || o === z) continue;
+        const ox0 = Math.max(z.x0, o.x0);
+        const ox1 = Math.min(z.x1, o.x1);
+        const oy0 = Math.max(z.y0, o.y0);
+        const oy1 = Math.min(z.y1, o.y1);
+        if (z.y1 === o.y0 && ox1 > ox0) for (let x = ox0; x < ox1; x += rw) stamp('forge_px_rim', 0, x, z.y1 - rh, 0, x + rw > ox1 ? (ox1 - x) / 2 : undefined);
+        if (z.y0 === o.y1 && ox1 > ox0) for (let x = ox0; x < ox1; x += rw) stamp('forge_px_rim', 0, x, z.y0, 0, x + rw > ox1 ? (ox1 - x) / 2 : undefined);
+        // 竖的交界：转 90°（顺时针：图在落点的左下方）
+        if (z.x1 === o.x0 && oy1 > oy0) for (let y = oy0; y + rw <= oy1 + 1; y += rw) stamp('forge_px_rim', 0, z.x1, y, 90);
+        if (z.x0 === o.x1 && oy1 > oy0) for (let y = oy0; y + rw <= oy1 + 1; y += rw) stamp('forge_px_rim', 0, z.x0 + rh, y, 90);
+      }
+    }
+  }
+
+  /**
+   * 墙后的重型机器（第二批）：北墙后面一排（底边藏在墙面后面、从墙顶露出来），东西墙外再摆几台。
+   * 冲压机、坩埚、蒸汽泵播逐帧动画（PixelLab 逐帧画的），高炉、零件架不动
+   */
+  private placeMachines(rng: Rng): void {
+    for (const m of this.machines) m.s.destroy();
+    this.machines = [];
+    const kinds = ['press', 'tower', 'crucible', 'rack', 'pump'].map((k) => `forge_px_mach_${k}`).filter((id) => this.has(id));
+    if (kinds.length === 0) return;
+    const sc = this.scene;
+    const add = (id: string, x: number, bottom: number) => {
+      const anim = sc.anims.exists(`${id}:loop`);
+      const s = anim ? sc.add.sprite(snap(x), snap(bottom), id) : sc.add.image(snap(x), snap(bottom), id);
+      s.setOrigin(0.5, 1).setScale(2).setDepth(-9.5);
+      if (anim) {
+        const sp = s as Phaser.GameObjects.Sprite;
+        sp.play({ key: `${id}:loop`, startFrame: Math.floor(rng.next() * 4) });
+        sp.anims.timeScale = 0.85 + rng.next() * 0.3;
+      }
+      const h = s.displayHeight;
+      const light = id.endsWith('crucible') ? { x, y: bottom - h * 0.25, r: 220 } : id.endsWith('tower') ? { x, y: bottom - h * 0.12, r: 170 } : undefined;
+      this.machines.push({ s, light });
+    };
+    let k = Math.floor(rng.next() * kinds.length);
+    // 墙面 + 墙顶有多高：机器底边往墙后挪这么多（留 24 像素压在墙顶下面，不露底）
+    const tex = this.scene.textures;
+    const wf = this.has('forge_px_wall') ? tex.getFrame('forge_px_wall', 0).height * 2 : WALL_FACE;
+    const capH = this.has('forge_px_cap') ? tex.getFrame('forge_px_cap', 0).height * 2 : CAP;
+    const behind = wf + capH - 24;
+    for (const e of this.shape.outer) {
+      const x0 = Math.min(e.ax, e.bx);
+      const x1 = Math.max(e.ax, e.bx);
+      const y0 = Math.min(e.ay, e.by);
+      const y1 = Math.max(e.ay, e.by);
+      if (e.ny === 1 && x1 - x0 >= 400) {
+        // 北墙后面：每 300–420 像素一台，底边落在墙顶后沿（站在墙后的平台上，整台从墙顶上露出来）
+        for (let x = x0 + 150 + rng.next() * 60; x < x1 - 120; x += 300 + rng.next() * 120) add(kinds[k++ % kinds.length], x, y0 - behind);
+      } else if (e.nx !== 0 && y1 - y0 >= 600) {
+        // 东西墙外：离墙 140，竖着每 450–600 一台
+        const x = e.nx === 1 ? x0 - 150 : x0 + 150;
+        for (let y = y0 + 300 + rng.next() * 100; y < y1; y += 450 + rng.next() * 150) add(kinds[k++ % kinds.length], x, y);
+      }
     }
   }
 
@@ -433,6 +530,17 @@ export class ForgeLevel {
       g.fillStyle(C.cap, 1).fillRect(x, y0 - (e.nx === 1 ? 0 : 0), CAP, y1 - y0);
       g.fillStyle(C.capEdge, 1).fillRect(e.nx === 1 ? x0 - CAP - 4 : x0 + CAP, y0, 4, y1 - y0);
     }
+  }
+
+  /** (x, y) 头顶上最近那面北墙（朝南的外墙）离它多远；头顶上没有北墙 = Infinity */
+  northWallDist(x: number, y: number): number {
+    let best = Infinity;
+    for (const e of this.shape.outer) {
+      if (e.ny !== 1) continue;
+      if (x < Math.min(e.ax, e.bx) || x > Math.max(e.ax, e.bx) || e.ay > y) continue;
+      best = Math.min(best, y - e.ay);
+    }
+    return best;
   }
 
   /** 怪往哪儿走（凸的布局没有流场，返回 null = 照旧直线追） */
@@ -936,6 +1044,7 @@ export class ForgeLevel {
   lights(add: (x: number, y: number, r: number, color: number, k: number) => void): void {
     for (const f of this.furnaces) add(f.x, f.y, 380, C.furnace, 0.55 + 0.12 * Math.sin(this.t * 2.3 + f.phase) + 0.06 * Math.sin(this.t * 7.1 + f.phase * 2));
     for (const f of this.flashes) add(f.x, f.y, 300, 0xfff0d0, f.t / 0.25);
+    for (const m of this.machines) if (m.light) add(m.light.x, m.light.y, m.light.r, C.furnace, 0.55 + 0.1 * Math.sin(this.t * 3.1 + m.light.x));
     // 铁水槽：灌满的格子每几格一盏暖光；灌了以后中厅再铺几盏大而淡的暖光（地面整体变暖，压在骑士的光下面）
     if (this.moltenT >= 0) {
       const M = FORGE.molten;

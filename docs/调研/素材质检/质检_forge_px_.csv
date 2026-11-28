@@ -11,3 +11,10 @@ forge_px_furnace,1,0,0,0,0,0,0,0.0,0,0
 forge_px_rod,1,0,0,0,0,0,0,0.0,0,0
 forge_px_anvil,1,0,0,0,0,0,0,0.0,0,0
 forge_px_lever,5,0,0,0,0,0,0,0.0,0,0
+forge_px_rim,1,0,0,0,0,0,0,4.5,0,0
+forge_px_decal,4,0,0,0,0,0,0,85.5,7,0
+forge_px_mach_tower,1,0,0,412,412,0,0,0.0,0,0
+forge_px_mach_rack,1,0,0,0,0,0,0,0.0,0,0
+forge_px_mach_press,8,0,0,16498,2443,0,0,0.0,0,0
+forge_px_mach_crucible,8,0,0,17219,2155,0,0,0.0,0,0
+forge_px_mach_pump,9,0,0,473,55,0,0,0.0,0,0

@@ -92,6 +92,31 @@ OBJS = {
     'vent': (64, 64, 'high top-down',
              'a steam vent hanging from a factory ceiling: a round riveted steel nozzle hood on two short pipes with a small valve wheel, '
              'a few small wisps of white steam leaking from its seams, seen from below at an angle, nothing else, ' + FLAT),
+    # ---- 第二批（2026-11-28 Jacky：「出吧」）：墙后重型机器 5 件（从北墙顶上露出来）、地面零碎、沉降地板的警示钢边
+    'press': (112, 144, 'high top-down',
+              'a huge industrial drop press machine seen from the front: two thick riveted cold blue-grey steel columns, a heavy steel '
+              'crosshead on top with a big hydraulic ram raised up in the middle, a stamping die block at the bottom, thick pipes, '
+              'yellow and black hazard stripes, nothing else, ' + FLAT),
+    'tower': (112, 176, 'high top-down',
+              'a tall blast furnace tower seen from the front: a riveted cold blue-grey steel cylinder with brass bands, a small round '
+              'furnace door near the bottom glowing orange, pipes running up its side, a short chimney stack on top, nothing else, ' + FLAT),
+    'crucible': (128, 144, 'high top-down',
+                 'a forge crucible on a crane seen from the front: a heavy steel gantry frame with two chains holding a big tilted steel '
+                 'crucible that pours a thin stream of glowing molten orange metal down into a square mould on the ground, nothing else, ' + FLAT),
+    'rack': (112, 112, 'high top-down',
+             'a tall steel storage rack seen from the front, full of freshly made mechanical monster parts: robotic legs, curved armor '
+             'plates, gears, and glass jars with glowing toxic green cores, nothing else, ' + FLAT),
+    'pump': (96, 144, 'high top-down',
+             'a big steam piston pump machine seen from the front: a riveted cold blue-grey steel cylinder at the bottom, a thick polished '
+             'piston rod going up into a heavy crank housing with a pressure gauge, brass pipe fittings, nothing else, ' + FLAT),
+    'rim': (256, 32, 'high top-down',
+            'a long straight steel floor edge trim seen from above, a strip of heavy riveted steel with diagonal yellow and black '
+            'hazard stripes, bolts at regular intervals, ' + FLAT),
+    'decal_oil': (32, 32, 'high top-down', 'a flat dark oil stain puddle on a steel floor seen from above, irregular shape, thin, ' + FLAT),
+    'decal_scorch': (32, 32, 'high top-down', 'a flat black scorch mark burnt onto a steel floor seen from above, irregular, thin, ' + FLAT),
+    'decal_shavings': (32, 32, 'high top-down', 'a few small scattered metal shavings, two bolts and a nut lying flat on the ground, seen from above, ' + FLAT),
+    'decal_grate': (32, 32, 'high top-down', 'a small square steel floor vent grate set flush into a steel floor, dark slots, seen from above, ' + FLAT),
+    'decal_patch': (32, 32, 'high top-down', 'a small bolted steel repair patch plate on a steel floor, four bolts, seen from above, ' + FLAT),
     'lever': (48, 64, 'high top-down',
               'a big industrial floor lever: a small riveted steel base box with a long brass handle tilted upward and a round brass knob '
               'on its end, seen from the front at a slight top-down angle, nothing else, ' + FLAT),
@@ -155,6 +180,7 @@ def do_objs(s, *names):
             ids.append(r['background_job_id'])
             time.sleep(0.5)
         done.update(P.wait_jobs(ids))
+        _save_done(done, jobs)
     got = {}
     for j, name in jobs.items():
         res = done[j]
@@ -168,6 +194,15 @@ def do_objs(s, *names):
         got[name] = p.name
         print('  ', name, flush=True)
     return {'objs': got}
+
+
+def _save_done(done, jobs):
+    """每批等完就先存（2026-11-28 第二批：第 6 件参数不对报错，前 5 件没存，只好从记账日志取回）"""
+    for j, res in done.items():
+        img = (res.get('last_response') or {}).get('image')
+        p = IMG / f'{jobs[j]}.png'
+        if res.get('status') == 'completed' and isinstance(img, str) and not p.exists():
+            p.write_bytes(base64.b64decode(img))
 
 
 def _b64(path):

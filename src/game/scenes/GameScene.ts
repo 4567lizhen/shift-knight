@@ -4950,7 +4950,12 @@ export class GameScene extends Phaser.Scene {
 
   /** 骑士靠近北墙时镜头往上抬多少（屏幕像素），让墙和墙后机械进画面 */
   private cameraLift(): number {
-    if (this.forge || !this.hasHighWall()) return 0;
+    // 锻造室：离头顶上最近那面北墙越近镜头抬得越高，看得到墙后面的机器
+    if (this.forge) {
+      const F = FORGE.cameraLift;
+      return F.max * Phaser.Math.Clamp(1 - this.forge.northWallDist(this.kx, this.ky) / F.range, 0, 1);
+    }
+    if (!this.hasHighWall()) return 0;
     const C = HIGH_WALL.cameraLift;
     const d = this.ky - this.wallFootY(this.kx);
     // 只在高墙那一段抬；走到两侧（矮墙）逐渐放平

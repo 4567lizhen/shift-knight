@@ -357,10 +357,63 @@ def export_piece(name, gid, origin_y=1.0, note='', colors=None, outline=True):
     return im
 
 
-def export_anim(folder, gid, origin_y=1.0, note=''):
-    """PixelLab 动画（raw/…/anim_<名字>/00.png …）→ 一条精灵表：所有帧按同一个外框裁（锚点不跳），锁色板，外轮廓纯黑 1 格。"""
+def best_period(a, plo, phi):
+    """横着找一个周期：整段和下一段最像的（周期, 起点）"""
+    best = None
+    for p in range(plo, phi + 1):
+        for x in range(0, a.shape[1] - 2 * p + 1):
+            d = np.abs(a[:, x:x + p, :3].astype(float) - a[:, x + p:x + 2 * p, :3]).mean()
+            if best is None or d < best[0]:
+                best = (d, p, x)
+    return best
+
+
+def export_rim(name='forge_rim_6317'):
+    """沉降地板的警示钢边（从上往下看的一条警示条）：按条纹周期切一段，横着平铺；竖边代码转 90°。上下沿描纯黑。"""
+    src = Image.open(IMG / f'{name}.png').convert('RGBA')
+    a = np.asarray(src.crop(src.getbbox())).copy()
+    d, p, x = best_period(a, 12, 64)
+    seg = a[:, x:x + p].copy()
+    seg[..., 3] = np.where(seg[..., 3] > 127, 255, 0)
+    seg = np.asarray(snap_list(Image.fromarray(seg, 'RGBA'), OBJ_PAL)).copy()
+    seg[0, :, :3] = BLACK
+    seg[-1, :, :3] = BLACK
+    W, H = save_sheet([Image.fromarray(seg, 'RGBA')], ART / 'forge_rim.png')
+    EX.upsert([{'id': 'forge_px_rim', 'type': 'spritesheet', 'path': 'art/forge/forge_rim.png', 'frameWidth': W, 'frameHeight': H, 'frames': 1,
+                'displayHeight': H * 2, 'pixelArt': True, 'status': 'sample',
+                'note': f'沉降地板的警示钢边 {W}×{H}（条纹周期 {p}），横着平铺；沿会沉的工段和中厅交界画在工段那一侧，竖边代码转 90°。'}])
+    print('钢边', W, H, '周期', p, '差', round(d, 2))
+
+
+def export_decals(names=('forge_decal_oil_6318', 'forge_decal_scorch_6319', 'forge_decal_grate_6321', 'forge_decal_patch_6322')):
+    """地面零碎：每张放进 32×32 一帧（居中），锁色板；贴地的东西不描边（和地砖一样）。铁屑那张画成了一个「?」形，不用"""
+    frames = []
+    pal = B['ink'] + COLD + B['iron'] + B['rust'][:2]
+    for n in names:
+        im = EX.keep_main(Image.open(IMG / f'{n}.png').convert('RGBA'))
+        im = snap_list(im.crop(im.getbbox()), pal)
+        c = Image.new('RGBA', (32, 32))
+        c.alpha_composite(im, ((32 - im.width) // 2, (32 - im.height) // 2))
+        frames.append(c)
+    save_sheet(frames, ART / 'forge_decal.png')
+    EX.upsert([{'id': 'forge_px_decal', 'type': 'spritesheet', 'path': 'art/forge/forge_decal.png', 'frameWidth': 32, 'frameHeight': 32,
+                'frames': len(frames), 'displayHeight': 64, 'pixelArt': True, 'status': 'sample',
+                'note': f'锻造室地面零碎 {len(frames)} 种（油污、焦痕、地格栅、补丁板），每帧 32×32、居中；平贴在地砖上，不描边。'}])
+    print('零碎', len(frames))
+
+
+def export_anim(folder, gid, origin_y=1.0, note='', fps=12, loop=False, drop_last_if_same=False):
+    """PixelLab 动画（raw/…/anim_<名字>/00.png …）→ 一条精灵表：所有帧按同一个外框裁（锚点不跳），锁色板，外轮廓纯黑 1 格。
+    循环动画：最后一帧要是和第一帧几乎一样（网站画回了起点），去掉它，免得循环时那一下停顿。"""
     d = RAW / folder
     ims = [Image.open(p).convert('RGBA') for p in sorted(d.glob('*.png'))]
+    if drop_last_if_same and len(ims) > 2:
+        a0 = np.asarray(ims[0]).astype(int)
+        a1 = np.asarray(ims[-1]).astype(int)
+        diff = (np.abs(a0 - a1).sum(-1) > 60).mean()
+        print('  最后一帧和第一帧不一样的像素占', round(float(diff) * 100, 1), '%')
+        if diff < 0.02:
+            ims = ims[:-1]
     ims = [EX.keep_main(im) for im in ims]
     boxes = [im.getbbox() for im in ims]
     box = (min(b[0] for b in boxes) - 1, min(b[1] for b in boxes) - 1, max(b[2] for b in boxes) + 1, max(b[3] for b in boxes) + 1)
@@ -375,7 +428,7 @@ def export_anim(folder, gid, origin_y=1.0, note=''):
         frames.append(c)
     W, H = save_sheet(frames, ART / f'{gid.replace("forge_px_", "forge_")}.png')
     EX.upsert([{'id': gid, 'type': 'spritesheet', 'path': f'art/forge/{gid.replace("forge_px_", "forge_")}.png', 'frameWidth': W,
-                'frameHeight': H, 'frames': len(frames), 'fps': 12, 'loop': False, 'displayHeight': H * 2, 'origin': [0.5, float(origin_y)],
+                'frameHeight': H, 'frames': len(frames), 'fps': fps, 'loop': loop, 'displayHeight': H * 2, 'origin': [0.5, float(origin_y)],
                 'pixelArt': True, 'status': 'sample', 'note': f'{len(frames)} 帧，每帧 {W}×{H}。{note}'}])
     print(gid, len(frames), '帧', W, H)
 

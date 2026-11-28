@@ -34,6 +34,12 @@ export const UI = {
        * 被角色打的话就掉血……就好像是这个水管里的水慢慢在退掉一样」）。按总血量（身体 + 蛇头）从左往右灌，画法和左上角血条一样（LiquidFill）。
        * ghost：刚掉的那截变浅、停一下再退。颜色是假设
        */
+      /**
+       * 前景遮挡（2026-11-28 Jacky：「血条这个素材上这个栅栏的这些元素，它是在血条之上的……这个液体是留在这个管道内的……需要有一种前景，有一种遮挡」）：
+       * 框图里槽内的暗色底（interior，容差 tol）抠掉做成前景层，栅栏、铁箍留着压在绿液上面；原图照旧垫在绿液下面当空管子
+       */
+      interior: [30, 21, 23] as readonly [number, number, number],
+      tol: 12,
       look: {
         liquid: { hi: 0xc8ff6a, body: 0x6ad020, lo: 0x2e7a10, edge: 0xe8ffb0 },
         ghost: { color: 0xd8e8a8, delay: 0.35, drainPerSec: 0.35 },

@@ -109,6 +109,45 @@ describe('贴地流体雾（2026-11-28）', () => {
     expect(Math.abs(g.d[20 * 40 + 20] - g.d[20 * 40 + 21])).toBeLessThan(0.05);
   });
 
+  it('第三轮：被推过的雾记上「搅过」，跟着雾挪到路两边、慢慢淡掉；怪走路推得慢，不记', () => {
+    const run = (sp: number, side: number, k: number): FogFluid => {
+      const f = new FogFluid(80, 40, { ...CFG, wind: [] });
+      f.base.fill(0.5);
+      f.reset();
+      const v = sp / 12;
+      for (let x = 6; x < 50; x += v * dt) {
+        f.shove(x, 20, 3, 1, 0, Math.min(30, (sp * side) / 12), 0.4, k);
+        f.step(dt);
+      }
+      return f;
+    };
+    // 骑士（1 档 150 像素 / 秒）
+    const K = FOG_FLUID.knight.shove;
+    const f = run(150, K.side, K.k);
+    let marked = 0;
+    let bankMarked = 0;
+    for (let i = 0; i < f.d.length; i++) {
+      expect(f.s[i]).toBeGreaterThanOrEqual(0);
+      expect(f.s[i]).toBeLessThanOrEqual(f.d[i] + 1e-6);
+      marked += f.s[i];
+    }
+    for (let x = 30; x < 45; x++) for (const y of [16, 17, 23, 24]) bankMarked += f.s[y * 80 + x];
+    expect(marked).toBeGreaterThan(5);
+    // 搅过的雾在路两边（被挤过去的那些）
+    expect(bankMarked).toBeGreaterThan(1);
+    // 约 3 秒以后基本淡掉
+    for (let n = 0; n < 180; n++) f.step(dt);
+    let left = 0;
+    for (let i = 0; i < f.s.length; i++) left += f.s[i];
+    expect(left).toBeLessThan(marked * 0.2);
+    // 怪（105 像素 / 秒，挤得轻）：不记
+    const M = FOG_FLUID.mover.shove;
+    const e = run(105, M.side, M.k);
+    let em = 0;
+    for (let i = 0; i < e.s.length; i++) em = Math.max(em, e.s[i]);
+    expect(em).toBe(0);
+  });
+
   it('第四版：爆炸把中间的雾掀到圈外，堆成一圈浓雾，过后流回来', () => {
     const f = new FogFluid(60, 50, { ...CFG, wind: [] });
     f.base.fill(0.7);
@@ -240,15 +279,18 @@ describe('贴地流体雾（2026-11-28）', () => {
     expect(still / g.d.length).toBeLessThan(1e-4);
   });
 
-  it('打包给画面：浓淡按 dMax 撑满（挤堆起来的能比 1 浓）', () => {
+  it('打包给画面：浓淡、其中搅过的有多少，都按 dMax 撑满（挤堆起来的能比 1 浓）', () => {
     const f = make(8, 8, 0.5);
     f.d[9] = 1.5;
+    f.s[9] = 1;
     f.d[10] = 2.5;
     const out = new Uint8Array(8 * 8 * 4);
     f.pack(out, 2);
     expect(out[0]).toBe(63);
+    expect(out[1]).toBe(0);
     expect(out[3]).toBe(255);
     expect(out[9 * 4]).toBe(191);
+    expect(out[9 * 4 + 1]).toBe(127);
     expect(out[10 * 4]).toBe(255);
   });
 });

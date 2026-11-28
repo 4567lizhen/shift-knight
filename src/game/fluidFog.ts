@@ -38,6 +38,7 @@ uniform vec4 uLevels;
 uniform vec4 uAlphas;
 uniform vec3 uTop;
 uniform float uDMax;
+uniform float uMark;
 uniform vec3 uColor;
 uniform float uDither;
 uniform vec4 uDetailK;
@@ -57,8 +58,8 @@ void main() {
   vec2 px = floor(gl_FragCoord.xy);
   if (uClip.z > 0.0 && distance(px + 0.5, uClip.xy) > uClip.z) { gl_FragColor = vec4(0.0); return; }
   vec4 t = texture2D(uFog, (px + 0.5 + uOrigin) / (uCell * uGrid));
-  // 浓淡（被挤到一起会比 1 浓）
-  float dens = t.r * uDMax;
+  // 浓淡（被挤到一起会比 1 浓）+ 刚被推过的那部分再加厚 uMark 倍（挥刀、跑过的痕迹）
+  float dens = (t.r + t.g * uMark) * uDMax;
   vec2 wp = px + uWorld;
   // 两张细纹各自慢慢飘（第二张放大一点），叠出来的纹路会慢慢变形；不跟各处的风速走
   float d1 = texture2D(uDetail, (floor(wp + uDetailOff) + 0.5) / uDetailK.w).r;
@@ -178,6 +179,7 @@ export class FluidFog {
       uAlphas: { type: '4f', value: { x: L.alphas[0], y: L.alphas[1], z: L.alphas[2], w: L.alphas[3] } },
       uTop: { type: '3f', value: { x: L.top.level, y: L.top.alpha, z: L.top.gate } },
       uDMax: { type: '1f', value: L.dMax },
+      uMark: { type: '1f', value: L.markBoost },
       uColor: { type: '3f', value: { x: c.red / 255, y: c.green / 255, z: c.blue / 255 } },
       uDither: { type: '1f', value: L.dither },
       uDetailK: { type: '4f', value: { x: D.base, y: D.amount, z: D.scale2, w: D.size } },

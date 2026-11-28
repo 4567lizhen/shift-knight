@@ -13,6 +13,9 @@ import type { Rng } from './rng';
  *   推        pu / pv：只推雾、不进压力投影的气流（身体把雾挤开、刀光把雾扇开、爆炸把雾掀开），会挤出空地、堆出浓雾，很快停
  *   回流      相邻两格比「比原始浓淡多出多少」，多的往少的那边流，流速 = settle × 两格之差（格 / 秒），最快 settleMax：
  *             刚吹开时差得大、回得快，快平了就慢慢铺开；只往稀处流，不会来回荡（按两格之间的边算，一格一格交替的花纹也会被抹平）
+ *   搅过的雾  s：每格的雾里有多少是刚被推过的（0 ~ 这格的雾）。推得够快的地方记上，跟着雾一起挪、一起流回去，慢慢淡掉（mark）。
+ *             画面把这部分画得更厚（Jacky：「两边堆积的雾的那种视觉效果再弄得厚一点，这样的话挥刀才能看到挥刀的痕迹」），
+ *             平常没人碰的雾不受影响
  * 位置单位：格；速度单位：格 / 秒。纯 TypeScript，只用 Float32Array。画面在 src/game/fluidFog.ts，数在 src/data/fog.ts。
  */
 export interface FogFluidCfg {
@@ -28,6 +31,10 @@ export interface FogFluidCfg {
   settleMax?: number;
   /** 推（pu / pv）每秒衰减；越大推完停得越快 */
   pushDecay?: number;
+  /**
+   * 搅过的雾：推的速度过了 from（格 / 秒）开始记，到 full 记满（这格的雾全算搅过的）；记上的每秒按 decay 淡掉。不给 = 不记
+   */
+  mark?: { from: number; full: number; decay: number };
   /** 涡量增强：粗网格会把小漩涡磨掉，按涡量的梯度补一点转动（0 = 不补） */
   vort: number;
   /** 爆炸的「往外冒」每秒衰减 */
@@ -50,10 +57,13 @@ export class FogFluid {
   readonly pu: Float32Array;
   readonly pv: Float32Array;
   d: Float32Array;
+  /** 每格的雾里刚被推过的有多少（0 ~ d） */
+  s: Float32Array;
   readonly base: Float32Array;
   private u0: Float32Array;
   private v0: Float32Array;
   private d0: Float32Array;
+  private s0: Float32Array;
   private readonly p: Float32Array;
   private readonly div: Float32Array;
   private readonly src: Float32Array;
@@ -82,6 +92,8 @@ export class FogFluid {
     this.u0 = new Float32Array(n);
     this.v0 = new Float32Array(n);
     this.d0 = new Float32Array(n);
+    this.s = new Float32Array(n);
+    this.s0 = new Float32Array(n);
     this.p = new Float32Array(n);
     this.div = new Float32Array(n);
     this.src = new Float32Array(n);
@@ -143,6 +155,7 @@ export class FogFluid {
   /** 浓淡一下子回到原始浓淡、风全停（开局、镜头瞬移时用） */
   reset(): void {
     this.d.set(this.base);
+    this.s.fill(0);
     this.u.fill(0);
     this.v.fill(0);
     this.pu.fill(0);
@@ -261,6 +274,9 @@ export class FogFluid {
     t = this.d;
     this.d = this.d0;
     this.d0 = t;
+    t = this.s;
+    this.s = this.s0;
+    this.s0 = t;
     {
       const u = this.u;
       const v = this.v;
@@ -268,6 +284,11 @@ export class FogFluid {
       const pv = this.pv;
       const d = this.d;
       const d0 = this.d0;
+      const s = this.s;
+      const s0 = this.s0;
+      const M = C.mark;
+      const mFrom2 = M ? M.from * M.from : Infinity;
+      const mSpan = M ? 1 / Math.max(1e-6, M.full - M.from) : 0;
       const base = this.base;
       const wu = this.wu;
       const wv = this.wv;
@@ -276,11 +297,21 @@ export class FogFluid {
       const xHi = w - 1;
       const yHi = h - 1;
       d.fill(0);
+      s.fill(0);
       for (let j = 0; j < h; j++) {
         let i = j * w;
         for (let x = 0; x < w; x++, i++) {
           const m = d0[i];
           if (m <= 0) continue;
+          // 这格被推得够快：记上「搅过」
+          let ms = s0[i];
+          const pp = pu[i] * pu[i] + pv[i] * pv[i];
+          if (pp > mFrom2) {
+            const k = (Math.sqrt(pp) - M!.from) * mSpan;
+            const want = k >= 1 ? m : m * k;
+            if (ms < want) ms = want;
+          }
+          if (ms > m) ms = m;
           let uu = u[i] + pu[i] + du;
           let vv = v[i] + pv[i] + dv;
           if (windy) {
@@ -289,6 +320,7 @@ export class FogFluid {
           }
           if (uu < STILL && uu > -STILL && vv < STILL && vv > -STILL) {
             d[i] += m;
+            s[i] += ms;
             continue;
           }
           let tx = x + dt * uu;
@@ -304,10 +336,20 @@ export class FogFluid {
           const fx = tx - x0;
           const fy = ty - y0;
           const k = y0 * w + x0;
-          d[k] += m * (1 - fx) * (1 - fy);
-          d[k + 1] += m * fx * (1 - fy);
-          d[k + w] += m * (1 - fx) * fy;
-          d[k + w + 1] += m * fx * fy;
+          const a = (1 - fx) * (1 - fy);
+          const b = fx * (1 - fy);
+          const c = (1 - fx) * fy;
+          const e = fx * fy;
+          d[k] += m * a;
+          d[k + 1] += m * b;
+          d[k + w] += m * c;
+          d[k + w + 1] += m * e;
+          if (ms > 0) {
+            s[k] += ms * a;
+            s[k + 1] += ms * b;
+            s[k + w] += ms * c;
+            s[k + w + 1] += ms * e;
+          }
         }
       }
       // ⑤ 回流
@@ -315,16 +357,21 @@ export class FogFluid {
       // 原地慢慢回到原始浓淡（兜底）；推每秒衰减
       const kr = 1 - Math.exp(-C.regen * dt);
       const pd = Math.exp(-(C.pushDecay ?? 0) * dt);
+      const sd = Math.exp(-(M?.decay ?? 0) * dt);
       for (let i = 0; i < d.length; i++) {
         d[i] += (base[i] - d[i]) * kr;
         pu[i] *= pd;
         pv[i] *= pd;
+        const q = s[i] * sd;
+        s[i] = q > d[i] ? d[i] : q;
       }
       // 边上一圈：浓淡 = 原始浓淡（流出去的就没了、往里流的从这里补），速度照抄里面那一格
       const last = (h - 1) * w;
       for (let x = 0; x < w; x++) {
         d[x] = base[x];
         d[last + x] = base[last + x];
+        s[x] = 0;
+        s[last + x] = 0;
         u[x] = u[w + x];
         v[x] = v[w + x];
         u[last + x] = u[last - w + x];
@@ -334,6 +381,8 @@ export class FogFluid {
         const r = j * w;
         d[r] = base[r];
         d[r + w - 1] = base[r + w - 1];
+        s[r] = 0;
+        s[r + w - 1] = 0;
         u[r] = u[r + 1];
         v[r] = v[r + 1];
         u[r + w - 1] = u[r + w - 2];
@@ -353,23 +402,28 @@ export class FogFluid {
     const w = this.w;
     const h = this.h;
     const d = this.d;
+    const sv = this.s;
     const base = this.base;
     const e = this.tmp;
     const n = Math.max(1, Math.ceil(dt * S * 8));
+    // 挪走的雾按比例带走「搅过」的那部分
+    const carry = (from: number, to: number, m: number): void => {
+      const df = d[from];
+      if (sv[from] > 0 && df > 1e-9) {
+        const q = (m * sv[from]) / df;
+        sv[from] -= q;
+        sv[to] += q;
+      }
+      d[from] = df - m;
+      d[to] += m;
+    };
     const hs = dt / n;
     const flow = (a: number, b: number): void => {
       let q = S * (e[a] - e[b]);
       if (q > sMax) q = sMax;
       else if (q < -sMax) q = -sMax;
-      if (q > 0) {
-        const m = Math.min(q * hs, 0.2) * d[a];
-        d[a] -= m;
-        d[b] += m;
-      } else if (q < 0) {
-        const m = Math.min(-q * hs, 0.2) * d[b];
-        d[b] -= m;
-        d[a] += m;
-      }
+      if (q > 0) carry(a, b, Math.min(q * hs, 0.2) * d[a]);
+      else if (q < 0) carry(b, a, Math.min(-q * hs, 0.2) * d[b]);
     };
     for (let s = 0; s < n; s++) {
       for (let i = 0; i < d.length; i++) e[i] = d[i] - base[i];
@@ -538,18 +592,22 @@ export class FogFluid {
     move(this.p, null);
     move(this.src, null);
     move(this.d, this.base);
+    move(this.s, null);
   }
 
   /**
-   * 打包给画面用：每格 4 个字节 = 浓淡（dMax 撑满 255；被挤堆起来的雾会比 1 浓）、0、0、255。out 的长度 = w × h × 4
+   * 打包给画面用：每格 4 个字节 = 浓淡、其中刚被推过的有多少（都按 dMax 撑满 255；被挤堆起来的雾会比 1 浓）、0、255。
+   * out 的长度 = w × h × 4
    */
   pack(out: Uint8Array, dMax: number): void {
     const d = this.d;
+    const s = this.s;
     const kd = 255 / dMax;
     for (let i = 0, o = 0; i < d.length; i++, o += 4) {
       const q = d[i] * kd;
       out[o] = q < 0 ? 0 : q > 255 ? 255 : q;
-      out[o + 1] = 0;
+      const g = s[i] * kd;
+      out[o + 1] = g < 0 ? 0 : g > 255 ? 255 : g;
       out[o + 2] = 0;
       out[o + 3] = 255;
     }

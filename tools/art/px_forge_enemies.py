@@ -6,6 +6,8 @@
     python tools/art/px_forge_enemies.py remake <名字> <朝向> [种子 ...]       底图自带洞的角色换种子重建（每个种子约 2 次）
     python tools/art/px_forge_enemies.py elite <名字> [种子]          精英：普通怪放大 1.5 倍当参考建 <名字>_elite（之后 anim / redo 用 <名字>_elite）
     python tools/art/px_forge_enemies.py fetch <名字>                重新下载（不花次数）
+    python tools/art/px_forge_enemies.py restyle <名字> [种子 ...]    在现在的角色上改一句（RESTYLE），候选 r<种子>
+    python tools/art/px_forge_enemies.py adopt <名字> r<种子>         用改过的候选顶替（原角色和精英挪到 _old/<名字>_striped），之后重出动作、重建精英
 
 角色状态记在 raw/art/pixellab/production/forge_enemies/state.json；记账走 px_production.step。
 颜色按方案：身子暖色（暗铁、黄铜、锈棕）好在冷蓝灰钢板地上跳出来；每台只有一点毒绿的灯（眼睛、镜头、核心）。
@@ -388,11 +390,18 @@ def do_elite(s, key, seed='6100'):
     ref = OUT / ek / 'ref'
     ref.mkdir(parents=True, exist_ok=True)
     big = {}
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    import sprite_qc as Q
     for d in dict.fromkeys(['south', direction]):
         im = Image.open(OUT / key / 'rotations' / f'{d}.png').convert('RGBA')
-        big[d] = _resize(im, desc, d, f'锻造室精英 {key} 放大 {d}')
+        # 放大出来的参考图自带小洞，精英会照着画出同一个洞（2026-11-28 去警示条的冲车：两个种子都是 (69, 36) 那两格）：参考图过质检才用，最多放大 4 次
+        for _ in range(4):
+            big[d] = _resize(im, desc, d, f'锻造室精英 {key} 放大 {d}')
+            holes = Q.check(big[d])[0]['small_holes']
+            print('  放大', d, im.size, '→', big[d].size, '小洞', holes, flush=True)
+            if holes == 0:
+                break
         big[d].save(ref / f'{d}.png')
-        print('  放大', d, im.size, '→', big[d].size, flush=True)
     body = {'description': desc, 'reference_image': _b64(big['south']), 'direction_images': {direction: _b64(big[direction])},
             'n_directions': 8, 'view': 'low top-down', 'template_id': CHARS[key]['template'], 'no_background': True,
             'name': f'forge elite {key}', 'seed': int(seed)}
@@ -410,12 +419,71 @@ def do_elite(s, key, seed='6100'):
     return {'elite': ek, 'base_qc': list(q)}
 
 
+# ---- 改造型（2026-11-28 Jacky：中世纪的机械改造师不会有黄黑警示条的意识 → 冲车侧面那道黄黑条改成铆钉铁箍，造型不变）
+RESTYLE = {
+    'ramcart': 'the yellow and black striped band on its side is replaced by a plain riveted rusty iron band, no stripes anywhere, '
+               'everything else stays exactly the same',
+}
+
+
+def do_restyle(s, key, *seeds):
+    """在现在的角色上改一句（create-character-state），候选下载到 _cand/<名字>_r<种子>，查要用的朝向底图"""
+    cid = load()[key]['id']
+    res = {}
+    for sd in seeds or ('8901', '8902'):
+        r = P.create_state(cid, RESTYLE[key], note=f'锻造室敌人 {key} 去警示条 种子 {sd}', seed=int(sd), no_background=True,
+                           use_color_palette_from_reference=True)
+        if r.get('background_job_id'):
+            j = P.wait_job(r['background_job_id'], quiet=True)
+            if j.get('status') != 'completed':
+                print('失败', key, sd, json.dumps(j.get('last_response'), ensure_ascii=False)[:300])
+                continue
+        nid = r.get('character_id') or r.get('state_character_id') or r.get('new_character_id')
+        folder = OUT / '_cand' / f'{key}_r{sd}'
+        P.fetch_character(nid, folder)
+        q = _base_ok(folder, DIRS[key])
+        res[f'r{sd}'] = {'id': nid, 'qc': list(q)}
+        print(f'  {key} 改 种子 {sd}：洞 {q[0]} 散点 {q[1]} 断块 {q[2]}' + ('  ← 过' if q == (0, 0, 0) else ''), flush=True)
+    edit_json(STATE, lambda d: d.setdefault('cands', {}).setdefault(key, {}).update(res))
+    return {'restyle': key, 'cands': res}
+
+
+def do_adopt(s, key, cand):
+    """用改过的候选顶替：原角色和它的精英整个挪到 _old/<名字>_striped，chosen.json 里它们的记录改名留底（旧动作不能跟新角色混用）"""
+    import shutil
+    c = load()['cands'][key][cand]
+    for k in (key, key + '_elite'):
+        old = OUT / k
+        if old.exists():
+            dst = OUT / '_old' / f'{k}_striped'
+            if dst.exists():
+                shutil.rmtree(dst)
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(old), str(dst))
+    shutil.copytree(OUT / '_cand' / f'{key}_{cand}', OUT / key)
+
+    def put(d):
+        d.setdefault('_old', {})[key + '_striped'] = d.get(key)
+        d.setdefault('_old', {})[key + '_elite_striped'] = d.pop(key + '_elite', None)
+        d[key] = {'id': c['id'], 'seed': cand}
+    edit_json(STATE, put)
+
+    def mv(ch):
+        out = {}
+        for k2, v in ch.items():
+            head, rest = k2.split(':', 1)
+            out[(head + '_striped:' + rest) if head in (key, key + '_elite') else k2] = v
+        return out
+    edit_json(CHOSEN, mv)
+    return {'adopt': key, 'cand': cand}
+
+
 def do_fetch(s, key):
     P.fetch_character(load()[key]['id'], OUT / key)
     return {'fetch': key}
 
 
-STEPS = {'chars': (20, do_chars), 'anim': (3, do_anim), 'redo': (10, do_redo), 'remake': (8, do_remake), 'elite': (8, do_elite), 'fetch': (0, do_fetch)}
+STEPS = {'restyle': (20, do_restyle), 'adopt': (0, do_adopt), 'chars': (20, do_chars), 'anim': (3, do_anim), 'redo': (10, do_redo), 'remake': (8, do_remake), 'elite': (8, do_elite), 'fetch': (0, do_fetch)}
 
 if __name__ == '__main__':
     sys.stdout.reconfigure(encoding='utf-8')

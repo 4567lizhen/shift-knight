@@ -6,6 +6,7 @@
     python tools/art/px_mk2.py anim <名字> <动作>           给定下来的角色加一个动作（v3 文字，一个朝向）
     python tools/art/px_mk2.py redo <名字> <动作> [种子 ...]  换种子重出一段，挑质检最好的记在 chosen.json
 
+    python tools/art/px_mk2.py restyle <名字> [种子 ...]           在定下来的角色上改一句（RESTYLE，比如去掉警示条），候选 r<种子>，再 pick <名字> r<种子>
     python tools/art/px_mk2.py plates [种子 ...]             阶段二的 4 片护甲（2026-11-28 Jacky：「叠图」）：在球体角色上改一版「加 4 片铆钉护甲」，
                                                           只下载朝右下那张到 cockpit/plates_<种子>/；导出时和不带护甲的底图比，差出来的就是护甲片
 
@@ -50,15 +51,20 @@ V3 = lambda d: dict(mode='v3', frame_count=8, action_description=d)  # noqa: E73
 ATTACHED = 'every part stays attached to the body, no flying pieces, no loose particles'
 ACTIONS = {
     'walker': {
-        'walk': V3('stomping forward slowly and heavily, the huge legs lift and plant one after the other, the torso sways, a smooth seamless loop'),
+        # 去警示条重出时（9401）走到一半两只拳头变成别的形状：点明拳头、手臂不变形
+        'walk': V3('stomping forward slowly and heavily, the huge legs lift and plant one after the other, the torso sways, '
+                   'the two blocky fists and the arms keep exactly the same shape and size the whole time, a smooth seamless loop'),
         # 第一版画成了抬锤子：点明抬的是脚、膝盖往上提，手臂不动
         'stomp': V3('keeps both arms still and raises its right leg, the knee bending up high and the big clawed foot lifted well off the ground, '
-                    'then stamps the foot down hard and settles back to the starting pose; ' + ATTACHED),
+                    'then stamps the foot down hard and settles back to the starting pose; the green core window stays a round glowing green window '
+                    'the whole time; ' + ATTACHED),
         'sweep': V3('swings the giant forge hammer arm in a wide horizontal sweep in front of it, then brings it back to the starting pose; ' + ATTACHED),
         # 第一版齐射崩出一大片火星（散点过不了质检）：只画舱门开合和身子后仰
         'missile': V3('hatch covers on its shoulders swing open, it leans back for a moment as if launching, then the hatches close and it settles '
                       'back to the starting pose; no fire, no smoke, no sparks; ' + ATTACHED),
-        'gun': V3('plants its feet and a gatling gun in its chest spins and fires with bright muzzle flashes, a smooth seamless loop; ' + ATTACHED),
+        # 去警示条重出时（9601）开火那几帧整台机器变成橙白色：点明只有枪口亮、身上颜色不变
+        'gun': V3('plants its feet and a gatling gun in its chest spins and fires with small bright muzzle flashes at the gun barrel only, '
+                  'the body keeps exactly the same colors the whole time, a smooth seamless loop; ' + ATTACHED),
         'kneel': V3('its legs buckle and it drops down onto its knees, the torso sags forward and the core window flickers; ' + ATTACHED),
     },
     'cockpit': {
@@ -105,6 +111,35 @@ def do_chars(s, key, *seeds):
         print(f'  {key} 种子 {sd}：洞 {q[0]} 散点 {q[1]} 断块 {q[2]}' + ('  ← 过' if q == (0, 0, 0) else ''), flush=True)
     FE.edit_json(STATE, lambda d: d.setdefault('cands', {}).setdefault(key, {}).update(res))
     return {'chars': key, 'cands': res}
+
+
+# 2026-11-28 Jacky：中世纪的机械改造师不会有黄黑警示条的意识 → 步行机腰上那圈黄黑条改成铆钉铁箍（在原角色上改，造型不变）
+RESTYLE = {
+    'walker': 'the yellow and black striped band around the hip is replaced by a plain thick riveted rusty iron band, no stripes anywhere, '
+              'everything else stays exactly the same',
+}
+
+
+def do_restyle(s, key, *seeds):
+    """在定下来的角色上改一句（create-character-state），候选记在 cands[key]['r<种子>']，之后 pick 用它"""
+    cid = load()[key]['id']
+    res = {}
+    for sd in seeds or ('9801', '9802'):
+        r = P.create_state(cid, RESTYLE[key], note=f'MK II {key} 去警示条 种子 {sd}', seed=int(sd), no_background=True,
+                           use_color_palette_from_reference=True)
+        if r.get('background_job_id'):
+            j = P.wait_job(r['background_job_id'], quiet=True)
+            if j.get('status') != 'completed':
+                print('失败', key, sd, json.dumps(j.get('last_response'), ensure_ascii=False)[:300])
+                continue
+        nid = r.get('character_id') or r.get('state_character_id') or r.get('new_character_id')
+        folder = OUT / '_cand' / f'{key}_r{sd}'
+        P.fetch_character(nid, folder)
+        q = FE._base_ok(folder, DIRECTION)
+        res[f'r{sd}'] = {'id': nid, 'qc': list(q)}
+        print(f'  {key} 改 种子 {sd}：洞 {q[0]} 散点 {q[1]} 断块 {q[2]}' + ('  ← 过' if q == (0, 0, 0) else ''), flush=True)
+    FE.edit_json(STATE, lambda d: d.setdefault('cands', {}).setdefault(key, {}).update(res))
+    return {'restyle': key, 'cands': res}
 
 
 def do_pick(s, key, seed):
@@ -241,7 +276,7 @@ def do_plates(s, *seeds):
     return {'plates': out}
 
 
-STEPS = {'chars': (30, do_chars), 'pick': (0, do_pick), 'anim': (10, do_anim), 'redo': (20, do_redo), 'fix': (10, do_fix), 'plates': (20, do_plates)}
+STEPS = {'restyle': (60, do_restyle), 'chars': (30, do_chars), 'pick': (0, do_pick), 'anim': (10, do_anim), 'redo': (20, do_redo), 'fix': (10, do_fix), 'plates': (20, do_plates)}
 
 if __name__ == '__main__':
     sys.stdout.reconfigure(encoding='utf-8')

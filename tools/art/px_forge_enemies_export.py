@@ -29,7 +29,8 @@ CHOSEN = SRC / 'chosen.json'
 # 怪: (编号前缀, 朝向, 走路 fps, [(动作后缀, 候选动作（先找前面的）, fps, 循环)], 名字)
 ENEMY = {
     'roller': ('enemy_cog_roller', 'south-east', 14, [], '滚轮仔'),
-    'welder': ('enemy_welder', 'east', 12, [('torch', ('torch',), 12, False)], '焊工'),
+    # 焊工按机位草图重画（RIG）：喷火 7 帧放 8 fps，火柱在 0.375–0.75 秒，正好盖住游戏里 aim 0.5 秒之后那 0.25 秒的喷火
+    'welder': ('enemy_welder', 'east', 12, [('torch', ('torch',), 8, False)], '焊工'),
     'drone': ('enemy_hook_drone', 'south-east', 14, [], '钩爪无人机'),
     # charge2 / fire2：2026-11-28 收尾重出的版本（冲锋要和走路看得出差别、开炮要像铁水），没有就用第一版
     'ramcart': ('enemy_ram_cart', 'east', 10, [('charge', ('charge3', 'charge2', 'charge'), 16, True)], '冲车'),
@@ -44,6 +45,12 @@ OUTLINE = {'drone'}
 # 色板多带一条铁水橙（和锻造室地图的 MOLTEN 一样）：炉渣炮开炮的炮口要像铁水，敌人色板里没有橙
 MOLTEN = ['#5c1a0c', '#8a2a10', '#c0481a', '#f08a2a', '#ffd27a']
 MOLTEN_GROUPS = {'mortar'}
+# 只有这一段多带铁水橙：焊工的喷火（不带的话火柱被锁成毒绿和锈棕；整只怪都带的话身上几格锈色会变成铁水暗红）
+MOLTEN_KINDS = {('welder', 'torch')}
+
+
+def palette_for(key, kind):
+    return 'forge_molten' if key in MOLTEN_GROUPS or (key, kind) in MOLTEN_KINDS else 'enemy'
 
 _hexes = PAL.hexes
 
@@ -94,7 +101,7 @@ def frames_of(ck, kind, direction, loop):
     if base_key(ck) in OUTLINE:
         fr = [outline_light_edges(f) for f in fr]
     # 质检看的是进游戏的样子：锁过色板的
-    return [PAL.snap(f, 'forge_molten' if base_key(ck) in MOLTEN_GROUPS else 'enemy') for f in fr]
+    return [PAL.snap(f, palette_for(base_key(ck), kind)) for f in fr]
 
 
 def outline_light_edges(im, light=110):
@@ -172,9 +179,16 @@ def outline_light_edges(im, light=110):
     return Image.fromarray(a, 'RGBA')
 
 
+# 按机位草图重画的怪（2026-11-28 Jacky：俯角要和骑士一样；tools/art/px_rig_gen.py）：只认 px_rig_gen.py adopt 登记的段
+# （文件夹 <怪>_rig/…），不回落到老角色（老的是 low top-down 侧面），免得新身子配老死法
+RIG = {'welder'}
+
+
 def _raw_frames(ck, kind, direction, loop):
     """导出会用到的帧：质检重出挑中的那版（chosen.json）优先，没有就用角色上的那段；循环动作扔掉起始姿势。没有返回 None"""
     c = _chosen(ck, kind, direction)
+    if base_key(ck) in RIG and not (c and c['folder'].startswith(f'{ck}_rig/')):
+        return None
     if c:
         d = SRC / c['folder'] / direction
         fr, dropped = [Image.open(f).convert('RGBA') for f in sorted(d.glob('*.png'))], bool(c.get('dropped'))
@@ -259,7 +273,7 @@ def export_enemy(key, elite=False):
     _drop_from_manifest(slots[len(passing):], '死法空位，拿掉旧图')
     if not frames:
         return []
-    strips, cell, base = X.strip_from(frames, list(frames), 'forge_molten' if key in MOLTEN_GROUPS else 'enemy')
+    strips, cell, base = X.strip_from(frames, list(frames), {eid: palette_for(key, info[eid][0]) for eid in frames})
     (ART / 'enemies' / 'px').mkdir(parents=True, exist_ok=True)
     out = []
     face = '朝右' if direction == 'east' else '朝右下（3/4 正面）'

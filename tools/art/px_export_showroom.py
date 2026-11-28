@@ -77,7 +77,8 @@ def upsert(entries):
 
 
 def strip_from(frames_by_dir, dirs, kind):
-    """各朝向的帧放进同一个格子：水平居中，脚底对齐到同一行。返回 {朝向: 横条图}, 格子边长, 脚底行。"""
+    """各朝向的帧放进同一个格子：水平居中，脚底对齐到同一行。返回 {朝向: 横条图}, 格子边长, 脚底行。
+    kind：锁哪套色板；也可以是 {朝向或编号: 色板}，各段用各自的（锻造室焊工只有喷火那段多一条铁水橙）"""
     info = {}
     for d in dirs:
         fr = frames_by_dir[d]
@@ -94,8 +95,9 @@ def strip_from(frames_by_dir, dirs, kind):
         dx = (cell - cw) // 2
         dy = base - feet
         sheet = Image.new('RGBA', (cell * len(frames_by_dir[d]), cell), (0, 0, 0, 0))
+        k = kind[d] if isinstance(kind, dict) else kind
         for i, f in enumerate(frames_by_dir[d]):
-            g = PAL.snap(f, kind)
+            g = PAL.snap(f, k)
             sheet.paste(g, (i * cell + dx, dy), g)
         out[d] = sheet
     return out, cell, base

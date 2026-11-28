@@ -1485,6 +1485,103 @@ SFX = [
      "seconds": 5.0, "batch": 12, "hold": True, "head_db": -50, "hp_hz": 40,
      "text": "Pressure release valves opening across a steam factory: hissing rising from everywhere, a low rumbling rush of steam pouring out and rolling across the ground, about four seconds, settling at the end. No voice, no music."},
 
+    # ---- 2026-11-28 第十三批：第二关锻造室的 6 种机械敌人（Jacky 同意的方案在 sk-forge 会话的 docs/调研/锻造室-机械敌人.md）。
+    # 时间照那边 src/data/forge.ts 的 FORGE.enemies：焊工贴近先瞄 aimSec 0.5 秒（焊枪变亮）→ 喷火 fireSec 0.25 → 收 0.6；
+    # 锅炉炸弹离骑士 120 以内开始升压 fuseSec 1.0 秒后炸；冲车撞墙愣 wallStunSec 1.0 秒。
+    # 那边实测 20 秒里：焊工喷火 12 次、炸弹炸 8 次 + 泄压 40 次（会连锁）、无人机抓零件 48 次、冲车撞墙 4 次——
+    # 抓零件和泄压是最密的两个，要短、要轻、要有变体。
+    {"file": "welder_arc_1", "id": "sfx_forge_welder", "group": "锻造室敌人", "what": "焊工 · 焊枪起弧，嗞嗞声越来越响（素材 1）",
+     "seconds": 0.6, "batch": 13, "layer_only": True,
+     "text": "A welding torch arc striking up and charging: a crackling electric buzz and hiss growing louder for half a second. No flame burst. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "welder_arc_2", "id": "sfx_forge_welder", "group": "锻造室敌人", "what": "焊工 · 焊枪起弧（素材 2）",
+     "seconds": 0.6, "batch": 13, "layer_only": True,
+     "text": "An electric welder's arc sputtering to life: sizzling, snapping sparks and a rising electric hum, half a second. No flame burst. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "welder_flame_1", "id": "sfx_forge_welder", "group": "锻造室敌人", "what": "焊工 · 往前喷一小股火（素材 1）",
+     "seconds": 0.5, "batch": 13, "layer_only": True,
+     "text": "A welding torch shooting a short, fierce jet of flame forward: a sharp whoosh of fire with a gassy roar, a quarter of a second, starting instantly. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "welder_flame_2", "id": "sfx_forge_welder", "group": "锻造室敌人", "what": "焊工 · 喷火（素材 2）",
+     "seconds": 0.5, "batch": 13, "layer_only": True,
+     "text": "A small blowtorch flaring out in one quick burst: a hot, hissing puff of flame, short and punchy, starting instantly. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "welder_full_1", "id": "sfx_forge_welder", "group": "锻造室敌人", "what": "备选，没进游戏 · 起弧 + 喷火一条出（一上来最响，没有「先停半秒变亮」）",
+     "seconds": 1.0, "batch": 13, "hold": True, "head_db": -30, "hp_hz": 120,
+     "text": "A welding robot: its torch crackles and buzzes brighter for half a second, then shoots a short fierce burst of flame forward. Dry one-shot game sound, no voice, no music, no reverb."},
+    # 成品两个变体：起弧（0–0.5 秒，从 −8 dB 鼓上去）+ 0.5 秒处喷火（welder_flame_1 的「呼」+ welder_flame_2 低 6 dB 的「轰」当身子）。
+    # 代码：贴近先停 aimSec 0.5 秒、焊枪变亮，再喷 fireSec 0.25 秒——声音就在开始瞄的那一刻放一次。
+    {"file": "welder_1", "id": "sfx_forge_welder", "group": "锻造室敌人", "what": "焊工 · 焊枪嗞嗞起弧越来越响，第 0.5 秒呼地喷一股火",
+     "from": {"raw": "welder_arc_2", "at_ms": 10, "len_ms": 500, "pre_ms": 0},
+     "seconds": 0.5, "batch": 13, "gain_db": -3.6, "head_db": -70, "tail_db": -70, "swell_db": -8, "max_ms": 950, "hold_ms": 760, "hp_hz": 120, "fade_in_ms": 20,
+     "layers": [{"raw": "welder_flame_1", "head_db": -30, "gain_db": 0, "delay_ms": 500},
+                {"raw": "welder_flame_2", "head_db": -30, "gain_db": -6, "delay_ms": 500}],
+     "text": "（不是单独生成的：welder_arc_2 的前 0.5 秒 + welder_flame_1 + welder_flame_2）"},
+    {"file": "welder_2", "id": "sfx_forge_welder", "group": "锻造室敌人", "what": "焊工 · 火花噼啪起弧，第 0.5 秒喷火（第二个变体）",
+     "from": {"raw": "welder_arc_1", "at_ms": 0, "len_ms": 500, "pre_ms": 0},
+     "seconds": 0.5, "batch": 13, "head_db": -70, "tail_db": -70, "swell_db": -8, "max_ms": 950, "hold_ms": 760, "hp_hz": 120, "fade_in_ms": 20,
+     "layers": [{"raw": "welder_flame_1", "head_db": -30, "gain_db": 0, "delay_ms": 500},
+                {"raw": "welder_flame_2", "head_db": -30, "gain_db": -6, "delay_ms": 500}],
+     "text": "（不是单独生成的：welder_arc_1 的前 0.5 秒 + welder_flame_1 + welder_flame_2）"},
+    {"file": "drone_grab_1", "id": "sfx_forge_drone_grab", "group": "锻造室敌人", "what": "无人机抓零件 · 伺服一转、钢爪咔地合上",
+     # 三条都是先有 0.15–0.25 秒越来越响的伺服声、最后才是爪子合上那一下；抓零件是一瞬间的事，卡到快合上的地方，0.22 秒以内。
+     "seconds": 0.5, "batch": 13, "gain_db": -6.4, "head_db": -6, "max_ms": 220, "hold_ms": 120, "hp_hz": 200,
+     "text": "A small flying drone's steel hook claw snapping shut on a metal part: a quick, crisp clack of claws and a tiny metallic clink, with a short servo whir. Very short, starting instantly. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "drone_grab_2", "id": "sfx_forge_drone_grab", "group": "锻造室敌人", "what": "无人机抓零件 · 钢爪啪地一夹（第二个变体）",
+     "seconds": 0.5, "batch": 13, "head_db": -8, "max_ms": 220, "hold_ms": 120, "hp_hz": 200,
+     "text": "A mechanical grabber arm pinching a small gear: a short servo zip and a sharp metal snap, very short, starting instantly. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "drone_grab_3", "id": "sfx_forge_drone_grab", "group": "锻造室敌人", "what": "无人机抓零件 · 小爪子嗒地夹起螺栓（第三个变体）",
+     "seconds": 0.5, "batch": 13, "gain_db": -2.1, "head_db": -8, "max_ms": 220, "hold_ms": 120, "hp_hz": 200,
+     "text": "A tiny robotic claw grabbing a bolt off the floor: a light metallic tick-clack and a quick whir as it lifts, very short, starting instantly. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "bomb_fuse_1", "id": "sfx_forge_bomb_fuse", "group": "锻造室敌人", "what": "备选，没进游戏 · 升压（一上来最响、往下掉，像泄气不像升压）",
+     "seconds": 1.3, "batch": 13, "hold": True, "head_db": -30, "hp_hz": 120,
+     "text": "A small walking boiler about to explode: pressure building fast, a steam whistle shrieking higher and higher, the metal tank creaking and rattling, for one second, ending at its peak with no explosion. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "bomb_fuse_2", "id": "sfx_forge_bomb_fuse", "group": "锻造室敌人", "what": "锅炉炸弹升压 · 汽笛越叫越高、越来越响，正好 1 秒，停在最高处",
+     # 代码：离骑士 120 以内开始升压，fuseSec 1.0 秒后炸（炸那一声是 sfx_forge_bomb_boom）。
+     # 这条是一声一直响着的汽笛（D5，清晰度 0.46，0.1–0.85 秒一直满，79% 在 150 Hz–1 kHz），但音高是平的。
+     # 模型不怎么听「越来越高」，自己做滑音：播放速度从 0.7 滑到 1.2（从低 6 个半音升到高 3 个半音），再从 −6 dB 鼓上去，截在正好 1.0 秒。
+     "seconds": 1.3, "batch": 13, "head_db": -30, "hp_hz": 120, "glide": {"from": 0.7, "to": 1.2}, "swell_db": -6, "exact_ms": 1000, "fade_out_ms": 4,
+     "text": "An overheating pressure tank: a rising, urgent steam whistle and a hissing safety valve, the iron shell groaning and ticking, building for one second, cut off at the top with no explosion. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "bomb_fuse_3", "id": "sfx_forge_bomb_fuse", "group": "锻造室敌人", "what": "备选，没进游戏 · 升压（0.2 秒就掉下去）",
+     "seconds": 1.3, "batch": 13, "hold": True, "head_db": -30, "hp_hz": 120,
+     "text": "A kettle-like steam bomb about to burst: a whistle climbing in pitch over one second, bubbling and rattling inside, getting frantic, no explosion. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "bomb_boom_1", "id": "sfx_forge_bomb_boom", "group": "锻造室敌人", "what": "锅炉炸弹炸开 · 铁罐「嘭」地崩开 + 一大股汽喷出来",
+     # 主体是铁罐崩开那一下（29% 在 150 Hz 以下、53% 在 150 Hz–1 kHz），叠第 3 条的蒸汽爆喷（60% 在 1–4 kHz，低 5 dB）。
+     # 和油桶爆炸（sfx_barrel_explode，更脆、更像爆竹）分开：这一个是「罐子 + 汽」。
+     "seconds": 1.0, "batch": 13, "gain_db": -2.4, "head_db": -30, "max_ms": 750, "hold_ms": 420, "hp_hz": 60,
+     "layers": [{"raw": "bomb_boom_3", "head_db": -30, "gain_db": -5}],
+     "text": "A small steam boiler bursting apart: a sharp, punchy bang of a metal tank rupturing, a violent blast of hissing steam and metal shards rattling, under one second, starting instantly. Compact. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "bomb_boom_2", "id": "sfx_forge_bomb_boom", "group": "锻造室敌人", "what": "锅炉炸弹炸开 · 第二个变体（更紧的一下）",
+     # 主体更紧（64% 在 150 Hz–1 kHz，0.14 秒掉 20 dB），同样叠蒸汽。
+     "seconds": 1.0, "batch": 13, "head_db": -30, "max_ms": 750, "hold_ms": 420, "hp_hz": 60,
+     "layers": [{"raw": "bomb_boom_3", "head_db": -30, "gain_db": -5}],
+     "text": "A pressure tank exploding: a crisp metallic boom with a burst of scalding steam and a short clatter of iron pieces, under one second, starting instantly. Compact. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "bomb_boom_3", "id": "sfx_forge_bomb_boom", "group": "锻造室敌人", "what": "（只当垫层用）蒸汽爆喷 + 铁片叮当",
+     "seconds": 1.0, "batch": 13, "layer_only": True,
+     "text": "A riveted boiler blowing its top: a loud cracking blast of steam and iron, a whistle cut off mid-shriek, debris pinging, under one second, starting instantly. Compact. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "bomb_pop_1", "id": "sfx_forge_bomb_pop", "group": "锻造室敌人", "what": "锅炉炸弹泄压 · 闷的「噗」+ 一小股「嘶」",
+     # 主体是一声有音高的闷「噗」（230 Hz，74% 在 150 Hz–1 kHz，约 70 ms 掉 20 dB），叠第 2 条的「嘶」（只留 3 kHz 以上、前 0.2 秒，低 10 dB）。
+     "seconds": 0.5, "batch": 13, "gain_db": -1.4, "head_db": -30, "max_ms": 260, "hold_ms": 120, "hp_hz": 100,
+     "layers": [{"raw": "bomb_pop_2", "head_db": -30, "gain_db": -10, "hp_hz": 3000, "take_ms": 200}],
+     "text": "A small pressure tank venting and popping when punctured: one short, dull pop and a quick puff of hissing steam, small and light, starting instantly. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "bomb_pop_2", "id": "sfx_forge_bomb_pop", "group": "锻造室敌人", "what": "（只当垫层用）泄压的「嘶」",
+     "seconds": 0.5, "batch": 13, "layer_only": True,
+     "text": "A dented steam canister bursting a seam: a soft, hollow metal pop with a brief pssht of escaping steam, short and light, starting instantly. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "bomb_pop_3", "id": "sfx_forge_bomb_pop", "group": "锻造室敌人", "what": "锅炉炸弹泄压 · 更短的「噗」+ 嘶（第二个变体）",
+     # 主体是 16 ms 就掉下去的一下闷响，同样叠「嘶」。连锁时一串噗噗噗，两个变体轮着。
+     "seconds": 0.5, "batch": 13, "head_db": -30, "max_ms": 260, "hold_ms": 120, "hp_hz": 100,
+     "layers": [{"raw": "bomb_pop_2", "head_db": -30, "gain_db": -10, "hp_hz": 3000, "take_ms": 200}],
+     "text": "A tiny boiler releasing its pressure in one go: a quick thump-pop and a short hiss, small, starting instantly. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "ram_crash_1", "id": "sfx_forge_ram_crash", "group": "锻造室敌人", "what": "冲车撞墙 · 更脆的一下撞击，愣住（第二个变体）",
+     # 主体更短更脆（0.28 秒掉 20 dB），同样叠愣住的那一段。
+     "seconds": 1.3, "batch": 13, "head_db": -30, "max_ms": 1150, "hold_ms": 750, "hp_hz": 40,
+     "layers": [{"raw": "ram_crash_3", "head_db": -30, "gain_db": -6}],
+     "text": "An armored iron battering-ram cart slamming into a stone wall at full speed: a heavy, crunching metal crash, rattling plates and a ringing, groaning creak of bent metal as it sits stunned. About one second, starting instantly. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "ram_crash_2", "id": "sfx_forge_ram_crash", "group": "锻造室敌人", "what": "冲车撞墙 · 「哐」地撞上、螺栓铁片哗啦掉，铁皮嗡嗡响着愣住",
+     # 主体撞击 + 哗啦（四个频段都有），叠第 3 条（低 6 dB）：它撞完以后 0.4 秒一直满着，是发动机冒汽、愣住的那一段，正好对上代码里愣 1 秒。
+     "seconds": 1.3, "batch": 13, "gain_db": -2.3, "head_db": -30, "max_ms": 1150, "hold_ms": 750, "hp_hz": 40,
+     "layers": [{"raw": "ram_crash_3", "head_db": -30, "gain_db": -6}],
+     "text": "A heavy iron mine cart crashing head-on into a brick wall: a massive clang and crunch, loose bolts and plates clattering down, a wobbling metal ring dying out. About one second, starting instantly. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "ram_crash_3", "id": "sfx_forge_ram_crash", "group": "锻造室敌人", "what": "（只当垫层用）撞完冒汽、愣住",
+     "seconds": 1.3, "batch": 13, "layer_only": True,
+     "text": "A steam-powered battering ram smashing into a steel wall: a deep, thudding metal impact, a burst of steam from its engine and a dazed, sputtering hiss. About one second, starting instantly. Dry one-shot game sound, no voice, no music, no reverb."},
+
     # ---- BOSS
     {"file": "boss_intro", "id": "sfx_boss_intro", "group": "BOSS", "what": "登场", "seconds": 3.5,
      "text": "A giant war machine powering up and stepping into an arena: a massive boiler igniting, a deep metallic groan, a heavy footstep slam and a menacing blast from a steam horn. Epic, ominous, cinematic game boss entrance sound, no voice."},
@@ -1581,6 +1678,14 @@ SFX_VOLUME = {
     "sfx_forge_floor_warn": 0.6,   # −20.3：要听得出「快跑」
     "sfx_forge_floor_sink": 0.8,   # −17.9：这一批最重的一声
     "sfx_forge_flood": 0.5,        # −18.9（按响度 −22 LUFS）：氛围，铺开就好
+    # 第十三批（锻造室的 6 种机械敌人，2026-11-28）：同样按 b5_levels.py 的声级，括号里是「声级 × 音量」，全是假设。
+    # 对照：油桶爆炸 −20.3，炮弹落地 −20.8，零件拾取 −21.7，小怪击杀 −23.4，野猪冲锋 −24.7。
+    "sfx_forge_welder": 0.9,      # −25.0：20 秒喷 12 次，比挥砍轻
+    "sfx_forge_drone_grab": 0.45, # −29.2：20 秒 48 次，最密，压得很轻
+    "sfx_forge_bomb_fuse": 0.32,  # −21.1：汽笛的声级很高，音量给得小；还是要听得出「快跑」
+    "sfx_forge_bomb_boom": 0.9,   # −20.0：和油桶爆炸差不多
+    "sfx_forge_bomb_pop": 0.75,   # −26.9：20 秒 40 次、会连锁，轻
+    "sfx_forge_ram_crash": 0.75,  # −20.9
     "sfx_gear_clank": 0.6,  # 贴脸时峰值和横扫挥砍相当、整体响度低约 6 dB，比 1 档引擎声高约 1 dB；代码还会按距离乘 0.2–1
     "sfx_acid_sizzle": 0.5,  # 按响度算：成品 −18.2 LUFS，冷却声 −11.5 LUFS；0.5 时在游戏里比冷却声（0.4）低约 5 dB
     "sfx_ui_move": 0.4, "sfx_ui_confirm": 0.5,

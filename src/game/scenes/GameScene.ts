@@ -363,6 +363,8 @@ export class GameScene extends Phaser.Scene {
   /** 无尽模式从第几秒开始算难度（继续无尽时 = 通关那一刻）；这一刻起小怪生命多乘几 */
   private endlessAt = 0;
   private endlessHpMul = 1;
+  /** 打完 BOSS 接着打无尽：刷怪时间线往后挪多少秒，让无尽从原来 10 分钟那一刻接上（MAP.timelineSec）；直接开的无尽是 0 */
+  private timelineShift = 0;
   /** 这一局杀了哪些怪（结束时并进图鉴存档，src/game/progress.ts） */
   private killKinds: Record<string, number> = {};
   /** 第一关 BOSS 污泥巨蛇（src/rules/serpent.ts）：规则、蛇头和每一节的敌人对象；钻出来之前地面震动的那几秒（洞的位置） */
@@ -500,6 +502,7 @@ export class GameScene extends Phaser.Scene {
     this.killKinds = {};
     this.endlessAt = 0;
     this.endlessHpMul = 1;
+    this.timelineShift = 0;
     this.serpent = null;
     this.serpentHead = null;
     this.serpentSegs = [];
@@ -3181,6 +3184,11 @@ export class GameScene extends Phaser.Scene {
 
   // ———————————————————————————— 刷怪与 BOSS ————————————————————————————
 
+  /** 这一关第几秒 BOSS 进场（关卡 = MAP.floorSec；调试直接开局 = BOSS.appearAt） */
+  private floorLen(): number {
+    return this.stage ? MAP.floorSec : BOSS.appearAt;
+  }
+
   private updateSpawning(dt: number): void {
     if (this.intro || this.clearing || this.level.ownSpawns || this.leaving) return;
     // 无尽模式（关卡选择开的局）：不出 BOSS，刷怪不停；从进无尽那一刻起越来越多、越来越硬（ENDLESS，规则在 rules/score.ts endlessScale）
@@ -3189,11 +3197,11 @@ export class GameScene extends Phaser.Scene {
       const k = endlessScale((this.elapsed - this.endlessAt) / 60, SPAWN.maxRate, SPAWN.maxAlive, ENDLESS);
       this.director.limits = { maxRate: k.maxRate, maxAlive: k.maxAlive, eliteEvery: k.eliteEvery };
       this.endlessHpMul = k.hpMul;
-      const orders = this.director.update(this.elapsed + (this.floorDiff?.timeOffset ?? 0), dt, this.active.length, this.rng);
+      const orders = this.director.update(this.elapsed + (this.floorDiff?.timeOffset ?? 0) + this.timelineShift, dt, this.active.length, this.rng);
       for (const o of orders) this.spawnAtEdge(o.id, o.elite);
       return;
     }
-    if (!this.bossSpawned && this.elapsed >= (this.stage ? MAP.floorSec : BOSS.appearAt)) {
+    if (!this.bossSpawned && this.elapsed >= this.floorLen()) {
       this.bossSpawned = true;
       this.announce('BOSS INCOMING!', COLORS.danger, 52);
       this.audio.sfx('sfx_boss_intro');
@@ -3203,7 +3211,10 @@ export class GameScene extends Phaser.Scene {
       else this.spawnAtEdge('boss', false);
     }
     if (!this.bossSpawned) {
-      const orders = this.director.update(this.elapsed + (this.floorDiff?.timeOffset ?? 0), dt, this.active.length, this.rng);
+      // 普通模式：出怪顺序按比例压进这一关的时长（原来 10 分钟的时间线 → 两分钟，MAP.timelineSec）；刷怪密度、精英照真实时间
+      const off = this.floorDiff?.timeOffset ?? 0;
+      const tAppear = off + (this.elapsed * MAP.timelineSec) / this.floorLen();
+      const orders = this.director.update(this.elapsed + off, dt, this.active.length, this.rng, tAppear);
       for (const o of orders) {
         // 精英关：刷出来的怪有一部分变精英
         if (this.stage?.kind === 'elite' && this.rng.next() < MAP.elite.eliteRate) o.elite = true;
@@ -3385,7 +3396,9 @@ export class GameScene extends Phaser.Scene {
     this.winning = false;
     this.mode = 'endless';
     this.endlessAt = this.elapsed;
-    this.director = new SpawnDirector(this.elapsed + (this.floorDiff?.timeOffset ?? 0), this.level.enemies);
+    // 无尽节奏不动（2026-11-28 Jacky）：普通关压成两分钟了，无尽从原来 10 分钟那一刻的时间线接上，怪种、刷怪密度和改之前一样
+    this.timelineShift = Math.max(0, MAP.timelineSec - this.floorLen());
+    this.director = new SpawnDirector(this.elapsed + (this.floorDiff?.timeOffset ?? 0) + this.timelineShift, this.level.enemies);
     this.controls.enabled = true;
     this.knight.clearTint();
     this.iframes = 1.5;

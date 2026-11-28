@@ -493,10 +493,10 @@ describe('锻造室：机械敌人的动法', () => {
     expect(d.available(t0 + 31)).toEqual(['cog_roller', 'welder']);
   });
 
-  it('关卡选择：第二关列的是 BOSS 前出场的那几种，按出场先后', () => {
-    // 2026-11-28 BOSS 改成两分钟进场后，ram_cart / boiler_bomb / slag_mortar 出场时间在 BOSS 之后，列表里没有它们
-    const list = levelEnemies(MAP.difficulty[1].timeOffset, MAP.floorSec, FORGE_ENEMIES);
-    expect(list).toEqual(['cog_roller', 'welder', 'hook_drone']);
-    expect(levelEnemies(0, MAP.floorSec, ENEMIES)).not.toContain('welder');
+  it('关卡选择：第二关列的是这六种，按出场先后', () => {
+    // 普通模式出怪顺序压进两分钟（MAP.timelineSec），六种都在 BOSS 前出场
+    const list = levelEnemies(MAP.difficulty[1].timeOffset, MAP.timelineSec, FORGE_ENEMIES);
+    expect(list).toEqual(['cog_roller', 'welder', 'hook_drone', 'ram_cart', 'boiler_bomb', 'slag_mortar']);
+    expect(levelEnemies(0, MAP.timelineSec, ENEMIES)).not.toContain('welder');
   });
 });

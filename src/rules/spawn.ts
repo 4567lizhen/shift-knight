@@ -45,20 +45,23 @@ export class SpawnDirector {
     return this.ids.filter((id) => this.weightAt(id, t) > 0);
   }
 
-  /** 推进 dt 秒，返回这一帧要刷的怪。alive 达到上限时不刷。 */
-  update(t: number, dt: number, alive: number, rng: Rng): SpawnOrder[] {
+  /**
+   * 推进 dt 秒，返回这一帧要刷的怪。alive 达到上限时不刷。
+   * tAppear：按哪个时间算「出了哪些怪」（不给 = t）。普通模式出怪顺序压进两分钟（MAP.timelineSec），
+   * 这里给压过的时间；刷多快、精英几秒一只照 t 算
+   */
+  update(t: number, dt: number, alive: number, rng: Rng, tAppear = t): SpawnOrder[] {
     const out: SpawnOrder[] = [];
+    const pool = this.available(tAppear);
     if (t >= this.nextElite) {
       this.nextElite += this.limits.eliteEvery ?? ELITE.everySec;
-      const pool = this.available(t);
-      out.push({ id: rng.pickWeighted(pool, (id) => this.weightAt(id, t) * this.table[id].hp), elite: true });
+      out.push({ id: rng.pickWeighted(pool, (id) => this.weightAt(id, tAppear) * this.table[id].hp), elite: true });
     }
     this.acc += this.rate(t) * dt;
-    const pool = this.available(t);
     while (this.acc >= 1) {
       this.acc -= 1;
       if (alive + out.length >= (this.limits.maxAlive ?? SPAWN.maxAlive)) continue;
-      out.push({ id: rng.pickWeighted(pool, (id) => this.weightAt(id, t)), elite: false });
+      out.push({ id: rng.pickWeighted(pool, (id) => this.weightAt(id, tAppear)), elite: false });
     }
     return out;
   }

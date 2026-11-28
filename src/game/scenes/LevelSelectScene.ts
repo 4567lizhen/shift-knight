@@ -258,7 +258,7 @@ export class LevelSelectScene extends Phaser.Scene {
     // 右栏：敌人方块（一排 perRow 个）、BOSS 方块 + 最高分
     const T = LEVEL_UI.tile;
     const rx = tx + tfw + 14;
-    const kinds = lv.tutorial ? ['dummy'] : levelEnemies(MAP.difficulty[lv.floor - 1].timeOffset, MAP.floorSec, lv.enemies ?? ENEMIES);
+    const kinds = lv.tutorial ? ['dummy'] : levelEnemies(MAP.difficulty[lv.floor - 1].timeOffset, MAP.timelineSec, lv.enemies ?? ENEMIES);
     kinds.forEach((k, i) => {
       const x = rx + (i % T.perRow) * (T.size + T.gap);
       const y = cy + 6 + Math.floor(i / T.perRow) * (T.size + T.gap);

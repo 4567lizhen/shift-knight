@@ -535,6 +535,26 @@ describe('facingSector：8 朝向选图', () => {
   });
 });
 
+describe('SpawnDirector：普通模式出怪顺序压进两分钟（2026-11-28）', () => {
+  it('给压过的出怪时间：两分钟里六种都会出；不给（无尽照原样）两分钟里出不到后面几种', () => {
+    const k = 600 / 120;
+    const fast = new SpawnDirector(0);
+    const slow = new SpawnDirector(0);
+    const rng = new Rng(3);
+    const seenFast = new Set<string>();
+    const seenSlow = new Set<string>();
+    for (let i = 0; i < 120 * 10; i++) {
+      const t = i / 10;
+      for (const o of fast.update(t, 0.1, 0, rng, t * k)) seenFast.add(o.id);
+      for (const o of slow.update(t, 0.1, 0, rng)) seenSlow.add(o.id);
+    }
+    expect([...seenFast].sort()).toEqual(['cog_rat', 'goblin_wild', 'iron_boar', 'mortar_beetle', 'rivet_goblin', 'steel_bat']);
+    expect(seenSlow.has('mortar_beetle')).toBe(false);
+    // 刷多快照真实时间：两边刷的总数一样
+    expect(fast.rate(60)).toBe(slow.rate(60));
+  });
+});
+
 describe('SpawnDirector：逐渐退场', () => {
   it('有退场时间的怪按时间线性降到 0，之后不再刷', () => {
     const d = new SpawnDirector();

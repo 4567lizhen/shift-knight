@@ -432,7 +432,7 @@ export class GameScene extends Phaser.Scene {
   feel!: FeelDirector;
   realDt = 1 / 60;
   /** 打击感第二轮（FEEL.juice）：手柄震动、音乐压低还剩几秒、骑士后坐（还剩几秒、往哪）、上一次黑剪影冲击帧的时刻、这一帧还能让几只砍死的怪白着停、蓄力震动的间隔 */
-  private rumble!: Rumble;
+  rumble!: Rumble;
   private duckT = 0;
   private recoilT = 0;
   private recoilDir = 0;
@@ -762,7 +762,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** 大事件：音乐压低一下（FEEL.juice.duck） */
-  private musicDuck(): void {
+  musicDuck(): void {
     this.duckT = FEEL.juice.duck.sec;
     // 低频冲击（打击感第二轮 ③）：大事件再垫一层低频，同一帧只响一次
     const now = this.time.now;
@@ -774,7 +774,7 @@ export class GameScene extends Phaser.Scene {
   private lowImpactAt = -1e9;
 
   /** 全屏闪光（设置里可以关） */
-  private flash(ms: number, r: number, g: number, b: number): void {
+  flash(ms: number, r: number, g: number, b: number): void {
     if (settings().flashes) this.cameras.main.flash(ms, r, g, b);
   }
 
@@ -2708,6 +2708,8 @@ export class GameScene extends Phaser.Scene {
     // 击杀声不在这里放：这一帧死的攒起来，帧末按只数放一声（flushKillSfx）
     this.frameKills.n++;
     if (e.r > 28) this.frameKills.big = true;
+    // 这一关自己的 BOSS 的部位（MK II 的脚、驾驶舱）：关卡模块处理，不算整只 BOSS 倒下
+    if (e.kind === 'boss' && this.level.bossPartKilled?.(e, dir)) return;
     // 巨蛇的一节身体：断开、补位、掉零件（蛇头死了照下面 BOSS 的死法走）
     if (this.serpent && this.serpentPartKilled(e, dir)) return;
     if (e.kind === 'boss') {
@@ -3231,8 +3233,10 @@ export class GameScene extends Phaser.Scene {
       this.announce('BOSS INCOMING!', COLORS.danger, 52);
       this.audio.sfx('sfx_boss_intro');
       this.audio.voice(VO.bossIncoming, VO_PRIORITY.high);
-      // 第一关是污泥巨蛇（MAP.bosses），其余照旧是机械狂人
-      if (this.floorBoss() === 'serpent') this.startSerpent();
+      // 这一关自己出 BOSS（锻造室的 MK II）；第一关是污泥巨蛇（MAP.bosses），其余照旧是机械狂人
+      if (this.level.startBoss?.()) {
+        // 关卡模块接管
+      } else if (this.floorBoss() === 'serpent') this.startSerpent();
       else this.spawnAtEdge('boss', false);
     }
     if (!this.bossSpawned) {
@@ -4037,6 +4041,8 @@ export class GameScene extends Phaser.Scene {
   }
 
   get bossFrac(): number | null {
+    const lb = this.level.bossBar?.();
+    if (lb) return lb.frac;
     if (this.serpent && this.serpentHead) {
       const parts = [this.serpentHead, ...this.serpentSegs];
       const max = parts.reduce((n, e) => n + e.maxHp, 0);
@@ -4048,6 +4054,8 @@ export class GameScene extends Phaser.Scene {
 
   /** BOSS 血条：名字；巨蛇还给每一节一格（true = 还在），最后一格是蛇头（头能打了才算亮） */
   get bossInfo(): { name: string; cells: { alive: boolean; head: boolean; open: boolean }[] | null } | null {
+    const lb = this.level.bossBar?.();
+    if (lb) return { name: lb.name, cells: null };
     if (this.serpent && this.serpentHead) {
       const cells = this.serpentSegs.map((e) => ({ alive: e.active, head: false, open: true }));
       cells.push({ alive: this.serpentHead.active, head: true, open: !this.serpentHead.invuln });

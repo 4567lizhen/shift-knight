@@ -6,7 +6,11 @@ import type { EndlessRules, ScoreRules } from '../rules/score';
  * comboAt / comboMul：连击够到这些门槛（和右上角连击框的档位一样）时每只再乘几；clear：普通模式打赢 BOSS 的通关奖励。数都是假设，没试玩
  */
 export const SCORE: ScoreRules = {
-  kill: { cog_rat: 10, goblin_wild: 15, rivet_goblin: 25, steel_bat: 15, iron_boar: 60, mortar_beetle: 80, dummy: 0, serpent_seg: 150, serpent: 5000 },
+  kill: {
+    cog_rat: 10, goblin_wild: 15, rivet_goblin: 25, steel_bat: 15, iron_boar: 60, mortar_beetle: 80, dummy: 0, serpent_seg: 150, serpent: 5000,
+    // 第二关锻造室的机器（原来漏了，打死都是 0 分）和 MK II 的部位（脚、驾驶舱；内核按整只 BOSS 算 boss）
+    cog_roller: 10, welder: 25, hook_drone: 15, ram_cart: 60, boiler_bomb: 20, slag_mortar: 80, mk2_foot: 400, mk2_cockpit: 1000, mk2_body: 0,
+  },
   eliteMul: 5,
   boss: 5000,
   comboAt: [25, 50, 100, 200, 500],

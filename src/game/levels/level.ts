@@ -78,4 +78,12 @@ export interface Level {
   onEnemyWall?(e: Enemy): void;
   /** 一颗迫击炮弹落地（from = 打它的那只怪的编号）：炉渣炮的弹落地留铁水 */
   onShellLanded?(x: number, y: number, from: string | undefined): void;
+
+  // ---- 这一关自己的 BOSS（2026-11-28 锻造室的 MK II；第一关巨蛇还在 GameScene 里，没实现这些的关照旧）
+  /** 到点该出 BOSS 了：这一关自己出就返回 true（GameScene 不再出巨蛇 / 机械狂人） */
+  startBoss?(): boolean;
+  /** 一个 BOSS 部位（kind = 'boss'）被打死：返回 true = 这一关自己处理（断脚、碎护甲、换阶段），不算整只 BOSS 倒下 */
+  bossPartKilled?(e: Enemy, dir: number): boolean;
+  /** BOSS 血条：名字和还剩几成；null = 没有这一关自己的 BOSS（照旧看 GameScene 的） */
+  bossBar?(): { name: string; frac: number } | null;
 }

@@ -16,6 +16,7 @@ import { snap, type Lighting } from '../lighting';
 import type { AddLight, Level } from './level';
 import { FORGE_ENEMIES } from '../../data/forgeEnemies';
 import { ForgeEnemies } from './forgeEnemies';
+import { Mk2Boss } from './mk2';
 import type { Enemy } from '../scenes/GameScene';
 
 /**
@@ -32,6 +33,8 @@ export class ForgeMap implements Level {
   readonly enemies = FORGE_ENEMIES;
   /** 六种机器怎么动、怎么打（src/game/levels/forgeEnemies.ts） */
   readonly mechs: ForgeEnemies;
+  /** 这一关的 BOSS：步行机器人-战斗型 MK II（src/game/levels/mk2.ts），到点才建 */
+  mk2: Mk2Boss | null = null;
 
   constructor(readonly g: GameScene, seed: number) {
     this.f = new ForgeLevel(g, WORLD.cx, WORLD.cy, seed);
@@ -55,23 +58,43 @@ export class ForgeMap implements Level {
   update(dt: number, realDt: number): void {
     this.updateForge(dt);
     this.mechs.update(dt, realDt);
+    this.mk2?.update(dt, realDt);
+  }
+
+  /** 到点：这一关的 BOSS 是 MK II（不走 GameScene 的巨蛇 / 机械狂人） */
+  startBoss(): boolean {
+    this.mk2 = new Mk2Boss(this.g, this.f);
+    this.mk2.start();
+    return true;
+  }
+
+  bossPartKilled(e: Enemy, dir: number): boolean {
+    return this.mk2?.partKilled(e, dir) ?? false;
+  }
+
+  bossBar(): { name: string; frac: number } | null {
+    return this.mk2?.bar() ?? null;
   }
 
   render(): void {
     this.f.render(this.g.kx, this.g.ky);
+    this.mk2?.render();
   }
 
   lights(add: AddLight): void {
     this.f.lights((x, y, r, c, k) => add(x, y, r, c, k));
     this.mechs.lights(add);
+    this.mk2?.lights(add);
   }
 
   drawGround(gg: Phaser.GameObjects.Graphics): void {
     this.mechs.drawGround(gg);
+    this.mk2?.drawGround(gg);
   }
 
   drawFx(g: Phaser.GameObjects.Graphics): void {
     this.mechs.drawFx(g);
+    this.mk2?.drawFx(g);
   }
 
   onEnemySpawned(e: Enemy): void {

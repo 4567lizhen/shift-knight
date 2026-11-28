@@ -5,9 +5,10 @@ import { TUTORIAL, WORKBENCH } from '../../data/tutorial';
 import { Village } from '../village';
 import { hash } from '../../rules/pixelNoise';
 import { VillageFx } from '../villageFx';
-import { PIXEL } from '../../data/pixel';
+import { PIXEL, PROPS } from '../../data/pixel';
+import { groundingRuns } from '../../rules/groundMarks';
 import { snap, ysort } from '../lighting';
-import { displayScale, originOf } from '../assets';
+import { ART, displayScale, originOf } from '../assets';
 import { type Enemy, type GameScene } from '../scenes/GameScene';
 import { ARENA } from '../../data/balance';
 import { CircleShape } from '../../rules/arenaShape';
@@ -60,6 +61,29 @@ export class VillageMap implements Level {
       .setScale(real ? displayScale(this.g, id) : 1)
       .setDepth(ysort(WORLD.cy));
     this.benchRing = this.g.add.graphics().setDepth(-9.34);
+    this.workbenchShadow(id, real);
+  }
+
+  /**
+   * 台子的接地影子（2026-11-28 Jacky：「桌子的阴影也做一下」）：和地牢里箱子、油桶一样的落影 + 碎土（PROPS.grounding），
+   * 按美术量的着地圈（manifest 的 ground）算；村里是白天、没有会动的灯，画一次就不动了。在台子下面、地上的圈上面
+   */
+  private workbenchShadow(id: string, real: boolean): void {
+    const S = PIXEL.scale;
+    const src = this.g.textures.get(id).getSourceImage();
+    const w = real ? src.width : WORKBENCH.placeholder.w;
+    const h = real ? src.height : WORKBENCH.placeholder.board;
+    const gnd = real ? ART.get(id)?.ground : undefined;
+    const foot = gnd ? { dx: gnd[0] - w / 2, dy: gnd[1] - h, rx: gnd[2], ry: gnd[3] } : undefined;
+    const C = PROPS.grounding.colors;
+    const g = this.g.add.graphics().setDepth(-9.33);
+    const ox = snap(WORLD.cx);
+    const oy = snap(WORLD.cy);
+    for (const r of groundingRuns(w, 4100 * 7 + 4100 * 13, PROPS.grounding.look, foot)) {
+      const c = C[r.tone];
+      if (!c) continue;
+      g.fillStyle(c[0], c[1]).fillRect(ox + r.x * S, oy + r.y * S, r.len * S, S);
+    }
     this.benchArmed = true;
   }
 

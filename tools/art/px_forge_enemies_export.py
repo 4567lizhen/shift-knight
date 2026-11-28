@@ -87,6 +87,64 @@ def _is_v3(ck, kind):
 
 
 def frames_of(ck, kind, direction, loop):
+    """导出会用到的帧（见 _raw_frames）；要补描边的怪（OUTLINE）在这里就补上，后面挑「过不过质检」看的是补完的样子"""
+    fr = _raw_frames(ck, kind, direction, loop)
+    if fr is None:
+        return None
+    if base_key(ck) in OUTLINE:
+        fr = [outline_light_edges(f) for f in fr]
+    # 质检看的是进游戏的样子：锁过色板的
+    return [PAL.snap(f, 'forge_molten' if base_key(ck) in MOLTEN_GROUPS else 'enemy') for f in fr]
+
+
+def outline_light_edges(im):
+    """只在「亮的外轮廓」外面补一格纯黑（原图缺描边的地方）。不改原来的任何像素、不填洞：
+    补的那一格要是会把一个缺口封成透明小洞，那格就不补（同第一关木头人 px_dummy.unseal 的做法）"""
+    from collections import deque
+    a = np.asarray(im.convert('RGBA')).copy()
+    a = np.pad(a, ((1, 1), (1, 1), (0, 0)))
+    op = a[..., 3] >= 128
+    lum = 0.299 * a[..., 0] + 0.587 * a[..., 1] + 0.114 * a[..., 2]
+    nb = np.zeros_like(op)
+    for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        nb |= np.roll(np.roll(~op, dy, 0), dx, 1)
+    light_edge = op & nb & (lum >= 110)
+    add = np.zeros_like(op)
+    for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        add |= np.roll(np.roll(light_edge, dy, 0), dx, 1)
+    add &= ~op
+
+    def holes(opq):
+        h, w = opq.shape
+        seen = np.zeros_like(opq)
+        q = deque((y, x) for y in range(h) for x in (0, w - 1) if not opq[y, x])
+        q.extend((y, x) for x in range(w) for y in (0, h - 1) if not opq[y, x])
+        for y, x in q:
+            seen[y, x] = True
+        while q:
+            y, x = q.popleft()
+            for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                ny, nx = y + dy, x + dx
+                if 0 <= ny < h and 0 <= nx < w and not opq[ny, nx] and not seen[ny, nx]:
+                    seen[ny, nx] = True
+                    q.append((ny, nx))
+        return ~opq & ~seen
+
+    before = holes(op)
+    for _ in range(4):
+        new = holes(op | add) & ~before
+        if not new.any():
+            break
+        near = np.zeros_like(op)
+        for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            near |= np.roll(np.roll(new, dy, 0), dx, 1)
+        add &= ~near                                     # 挨着新封出来的洞的补边格不补
+    a[add, :3] = 0
+    a[add, 3] = 255
+    return Image.fromarray(a, 'RGBA')
+
+
+def _raw_frames(ck, kind, direction, loop):
     """导出会用到的帧：质检重出挑中的那版（chosen.json）优先，没有就用角色上的那段；循环动作扔掉起始姿势。没有返回 None"""
     c = _chosen(ck, kind, direction)
     if c:
@@ -173,9 +231,6 @@ def export_enemy(key, elite=False):
     _drop_from_manifest(slots[len(passing):], '死法空位，拿掉旧图')
     if not frames:
         return []
-    if key in OUTLINE:
-        import px_forge_export as FX
-        frames = {eid: [FX.black_outline(f) for f in fr] for eid, fr in frames.items()}
     strips, cell, base = X.strip_from(frames, list(frames), 'forge_molten' if key in MOLTEN_GROUPS else 'enemy')
     (ART / 'enemies' / 'px').mkdir(parents=True, exist_ok=True)
     out = []

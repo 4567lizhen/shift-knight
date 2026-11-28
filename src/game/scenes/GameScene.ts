@@ -33,6 +33,7 @@ import { ENEMY_ACTIONS, ENEMY_DEATH, ENEMY_SHADOW, KNIGHT_DIRS, ORB_SPRITE, PICK
 import { ATMOSPHERE, DEPTH, ENEMY_GLOW, LIGHTING, PIXEL, PROPS } from '../../data/pixel';
 import { Lighting, OLD_LIGHT, snap, ysort } from '../lighting';
 import { CastShadows, type Caster } from '../castShadows';
+import { feetY } from '../frameFeet';
 import { setCursorMode } from '../cursor';
 import { TurnTracker, type TurnSnapshot } from '../../rules/turning';
 import { BreakProps, type Prop } from '../breakProps';
@@ -3464,13 +3465,16 @@ export class GameScene extends Phaser.Scene {
       const w = Math.max(4, r * AS.widthMul * (1 - Math.min(0.6, h / 160)));
       gg.fillStyle(0x000000, AS.alpha).fillEllipse(snap(x), snap(y), snap(w * 2), snap(w * 0.7));
     });
-    // 站在地上的怪：脚下的接地影子（ENEMY_SHADOW）
+    // 站在地上的怪：脚下的接地影子（ENEMY_SHADOW）。贴着这一帧画出来的脚（有的动作帧身子画得比锚点高），
+    // 野猪、甲虫这种大身子再往身子底下挪一点、窄一点（ENEMY_SHADOW.body，2026-11-28 Jacky：「像是飘在空中一样」）
     const ES = ENEMY_SHADOW;
     for (const e of this.active) {
       if (!e.active || e.hop > 1) continue;
       const fly = ES.flying.includes(e.kind);
-      const w = e.r * (fly ? ES.flyWidthMul : ES.widthMul);
-      gg.fillStyle(0x000000, (fly ? ES.flyAlpha : ES.alpha) * this.appearAlpha(e)).fillEllipse(snap(e.x), snap(e.y + ES.dy), snap(w * 2), snap(w * 2 * ES.hMul));
+      const body = fly ? undefined : ES.body[e.kind];
+      const w = e.r * (fly ? ES.flyWidthMul : body?.widthMul ?? ES.widthMul);
+      const gy = fly ? e.y + ES.dy : feetY(e.sprite, e.y) + ES.dy - (body ? body.lift * Math.abs(e.sprite.scaleY) : 0);
+      gg.fillStyle(0x000000, (fly ? ES.flyAlpha : ES.alpha) * this.appearAlpha(e)).fillEllipse(snap(e.x), snap(gy), snap(w * 2), snap(w * 2 * ES.hMul));
     }
     // 被冲击波推得跳起来的活怪：同样一块影子
     for (const e of this.active) {
@@ -3865,7 +3869,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** 会动的影子：骑士、站在地上的怪（飞的、被炸到空中的不算）、立着的物件，按这一帧的灯投 */
-  private renderCastShadows(L: Lighting): void {
+  private renderCastShadows(L: Lighting, dt: number): void {
     const CS = this.castShadows;
     if (!CS || !CS.enabled) return;
     const casters: Caster[] = [{ sprite: this.knight, x: this.kx, y: this.ky }];
@@ -3874,7 +3878,7 @@ export class GameScene extends Phaser.Scene {
       casters.push({ sprite: e.sprite, x: e.x, y: e.y });
     }
     for (const p of this.breakProps.all) if (p.sprite.visible) casters.push({ sprite: p.sprite });
-    CS.render(L.frameLights, casters);
+    CS.render(L.frameLights, casters, dt);
   }
 
   /** 这一帧的光源：骑士、热量、发光道具、出入口、地面预警、过热闪光 */
@@ -3967,7 +3971,7 @@ export class GameScene extends Phaser.Scene {
       L.add(f.x + Math.cos(f.dir) * f.r * PL.slash.along, f.y + Math.sin(f.dir) * f.r * PL.slash.along, f.r * PL.slash.radiusMul, tones[Math.min(tones.length - 1, 2)], PL.slash.intensity * k);
     }
     L.render();
-    this.renderCastShadows(L);
+    this.renderCastShadows(L, realDt);
     // 雾按这一帧的光染色（改版后）
     this.atmosphere.colorize();
   }

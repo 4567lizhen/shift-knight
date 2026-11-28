@@ -512,19 +512,24 @@ export const LIGHTING = {
    * 会动的影子（光影第二步，game/castShadows.ts）：每个东西挑身边最亮的 maxPerCaster 盏灯，往背光方向投自己的剪影。
    * 只有半径 ≥ minRadius、亮度 ≥ minIntensity 的灯投影子（火星这种小灯不投）；离灯 < selfDist 的算这个东西自己的灯，不投；
    * 灯照到它的亮度（落到它身上的那一档 × 灯亮度）< minStrength 不投。影子最深 alpha，亮度 × strengthGain 后封顶；
-   * 长度：贴着灯时 lenMin 倍身高，在灯边上 lenMax 倍。margin：镜头外多远以内的也画（影子会伸进画面）。数都是假设
+   * 长度：贴着灯时 lenMin 倍身高，在灯边上 lenMax 倍。margin：镜头外多远以内的也画（影子会伸进画面）。数都是假设。
+   * 2026-11-28 Jacky 试玩：「箱子的阴影会直接脱离主体，到处乱飞，非常不真实」。原因是骑士的灯跟着人走，灯在东西正上方时影子是整个东西倒过来贴在地上，
+   * 两盏灯就两道，转得又快。Jacky 选「留投影改短」：长度压一半（0.35~0.95 → 0.18~0.48）、每个东西只投最亮那一盏（2 → 1），
+   * 方向每秒往目标转 turnRate、深浅每秒 fadeRate 地平滑追（不再一帧一跳，进出 selfDist 也是淡入淡出）；影子从这一帧画出来的脚底投（game/frameFeet.ts）
    */
   shadows: {
     enabled: true,
-    maxPerCaster: 2,
+    maxPerCaster: 1,
+    turnRate: 6,
+    fadeRate: 6,
     minRadius: 120,
     minIntensity: 0.3,
     selfDist: 60,
     minStrength: 0.08,
     alpha: 0.6,
     strengthGain: 2,
-    lenMin: 0.35,
-    lenMax: 0.95,
+    lenMin: 0.18,
+    lenMax: 0.48,
     margin: 120,
   },
   /**

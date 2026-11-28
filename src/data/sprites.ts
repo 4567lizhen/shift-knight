@@ -78,6 +78,14 @@ export const ENEMY_SHADOW = {
   flying: ['steel_bat'] as readonly string[],
   flyWidthMul: 1.0,
   flyAlpha: 0.18,
+  /**
+   * 大身子的怪（2026-11-28 Jacky：「野猪和甲虫这两个敌怪的固定阴影也非常的假……离这个本身太远了，就是导致这两个东西像是飘在空中一样」，
+   * 选了「挪到身体下面」）：影子中心从画出来的最低那格脚往上挪 lift 个美术像素（四条腿 / 六条腿撑着的身子底下），宽改成 widthMul。假设
+   */
+  body: {
+    iron_boar: { lift: 5, widthMul: 1.3 },
+    mortar_beetle: { lift: 9, widthMul: 1.2 },
+  } as Readonly<Record<string, { lift: number; widthMul: number }>>,
 } as const;
 
 /**

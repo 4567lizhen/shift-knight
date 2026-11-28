@@ -438,6 +438,21 @@ describe('feel：震屏 / 顿帧 / 慢动作', () => {
     expect(p.step().x).toBe(-3);
   });
 
+  it('推镜带形状：先推满、再往回弹过头、最后回零（2026-11-28 震屏加大）', () => {
+    const p = new PunchCam([1, 1, 0.55, 0.05, -0.4, -0.35, -0.12, 0]);
+    p.punch(0, { cells: 3, frames: 8 });
+    const xs = Array.from({ length: 9 }, () => p.step().x);
+    expect(xs[0]).toBe(3);
+    expect(Math.min(...xs)).toBeLessThan(0);
+    expect(xs[7]).toBe(0);
+    expect(xs[8]).toBe(0);
+    // 正在推的时候，小的进不来
+    p.punch(0, { cells: 4, frames: 8 });
+    p.step();
+    p.punch(0, { cells: 2, frames: 8 });
+    expect(p.step().x).toBe(4);
+  });
+
   it('顿帧取最大值不叠加，期间世界几乎不动', () => {
     const h = new Hitstop();
     h.request(0.05);

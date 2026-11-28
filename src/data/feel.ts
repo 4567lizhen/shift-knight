@@ -33,15 +33,21 @@ export interface SpinVariant {
 }
 
 export const FEEL = {
+  /**
+   * 2026-11-28 Jacky 试玩：「咱们这个游戏现在好像没有屏幕震动」。实测第一关打 40 秒，镜头偏过 1 格的帧只有 2.6%，最大 6 像素——
+   * 等于没有。原因是 11-24 怕怪多震得人晕，日常命中只给 1 格推镜、trauma 只给稀有事件。这次整体加大一档：
+   * 日常推镜 2–4 格并且带回弹（像被撞了一下再弹回来，不是平移一下），trauma 上限 20 → 32 像素，多杀、精英、受伤、过热、BOSS 各自加量。
+   * 仍然不随怪物数量涨（同时来的推镜只取最大的、trauma 每帧有上限），设置里的 SCREEN SHAKE 滑块照旧能调小或关掉。数都是假设，Jacky 试玩定
+   */
   shake: {
-    /** 最大平移 px（1280×720 下；调研给的 480×270 下 8px 换算过来约 20px） */
-    maxOffset: 20,
+    /** 最大平移 px（1280×720 下）。位移 = maxOffset × trauma²，再按整格取 */
+    maxOffset: 32,
     /** 最大旋转。像素版（2026-11-23）关掉：旋转会把像素格拉斜。原值 2.5° */
     maxAngle: 0,
     frequency: 20,
     decayPerSec: 1.2,
     /** 每帧普通事件累计的 trauma 上限，防止上百只怪同时挨打把屏幕震满 */
-    perFrameCap: 0.15,
+    perFrameCap: 0.3,
   },
   /**
    * trauma 震屏只留给稀有的重事件（位移 = maxOffset × trauma²，再按整格取）。
@@ -49,12 +55,17 @@ export const FEEL = {
    * 这些小事件改走下面的 punch 表；精英击杀 0.3 → 0.63（约 4 格，原来只有 1 格），受伤 0.35 → 0.5（约 2–3 格）。
    */
   trauma: {
-    eliteKill: 0.63,
-    playerHurt: 0.5,
-    overheat: 0.85,
-    bossHit: 0.05,
+    eliteKill: 0.75,
+    playerHurt: 0.6,
+    overheat: 1,
+    bossHit: 0.12,
     bossDeath: 1,
   },
+  /**
+   * 推镜的形状：按推镜的帧数从头到尾采样，乘上格数再取整。先顶满两成时间，再弹回去、往反方向过冲一点、回零——
+   * 像被撞了一下再弹回来（原来是平移几帧再直接回零，看着像镜头挪了一下，不像震）
+   */
+  punchShape: [1, 1, 0.55, 0.05, -0.4, -0.35, -0.12, 0] as readonly number[],
   /**
    * 推镜表：事件 → 沿一个方向推几格（美术像素，1 格 = 屏幕 2 像素）× 几帧。调研 04 号笔记第七节的起点：
    * 轻 = 1 格 2–3 帧，中 = 2 格 4–6 帧。一刀打中几只只决定用哪一档（封顶 3 格），不叠加，防止震屏随怪物密度涨（两个差评样本都出在这上面）。
@@ -62,18 +73,18 @@ export const FEEL = {
    */
   punch: {
     /** 打中了、没打死 */
-    hit: { cells: 1, frames: 3 },
+    hit: { cells: 2, frames: 6 },
     /** 这一刀杀 1 只 / 2–4 只 / 5 只以上 */
-    kill1: { cells: 1, frames: 4 },
-    kill2: { cells: 2, frames: 4 },
-    kill5: { cells: 3, frames: 5 },
+    kill1: { cells: 2, frames: 7 },
+    kill2: { cells: 3, frames: 8 },
+    kill5: { cells: 4, frames: 9 },
     /** 升档：镜头往身后一推（像被推了一下）；到最高档那一下更大 */
-    upshift: { cells: 2, frames: 5 },
-    upshiftTop: { cells: 3, frames: 6 },
-    /** 降档：往前轻轻一顿 */
-    downshift: { cells: 1, frames: 3 },
+    upshift: { cells: 3, frames: 8 },
+    upshiftTop: { cells: 4, frames: 9 },
+    /** 降档：往前一顿 */
+    downshift: { cells: 2, frames: 6 },
     /** 踩进腐蚀液那一下 */
-    acidEnter: { cells: 1, frames: 3 },
+    acidEnter: { cells: 2, frames: 6 },
   },
 
   hitstop: {
@@ -124,14 +135,15 @@ export const FEEL = {
      * 一次过热 6–40 只、油桶 2 只左右。所以刀要 8 只起，爆炸 8 / 18 / 32 只三档。过热、导弹冲刺、油桶都算爆炸。数都是假设
      */
     massKill: {
+      // trauma：这一档同时震一下屏（2026-11-28 加：一刀 / 一炸杀一大片时原来只有慢动作没有震）
       slash: [
-        { kills: 8, factor: 0.5, duration: 0.3 },
-        { kills: 11, factor: 0.38, duration: 0.45 },
+        { kills: 8, factor: 0.5, duration: 0.3, trauma: 0.4 },
+        { kills: 11, factor: 0.38, duration: 0.45, trauma: 0.5 },
       ],
       blast: [
-        { kills: 8, factor: 0.5, duration: 0.35 },
-        { kills: 18, factor: 0.38, duration: 0.5 },
-        { kills: 32, factor: 0.28, duration: 0.7 },
+        { kills: 8, factor: 0.5, duration: 0.35, trauma: 0.45 },
+        { kills: 18, factor: 0.38, duration: 0.5, trauma: 0.6 },
+        { kills: 32, factor: 0.28, duration: 0.7, trauma: 0.75 },
       ],
     },
     eliteKill: { factor: 0.4, duration: 0.2 },

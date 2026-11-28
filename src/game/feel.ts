@@ -23,7 +23,7 @@ interface HitMark {
  */
 export class FeelDirector {
   private readonly shake = new TraumaShake(FEEL.shake);
-  private readonly punchCam = new PunchCam();
+  private readonly punchCam = new PunchCam(FEEL.punchShape);
   private readonly stop = new Hitstop();
   private readonly slow = new SlowMo(FEEL.slowmo.returnFrac);
   private frameTrauma = 0;
@@ -238,7 +238,10 @@ export class FeelDirector {
   /** 这一刀 / 这一炸杀了几只：够数就给一档慢镜头（FEEL.slowmo.massKill）。返回给没给 */
   massKill(source: 'slash' | 'blast', kills: number): boolean {
     const tier = massKillTier(kills, FEEL.slowmo.massKill[source]);
-    return tier ? this.slowBy(tier.factor, tier.duration) : false;
+    if (!tier) return false;
+    // 杀一大片：震一下（不受每帧上限，和慢动作的冷却无关）
+    if ('trauma' in tier && typeof tier.trauma === 'number') this.bigTrauma(tier.trauma);
+    return this.slowBy(tier.factor, tier.duration);
   }
 
   /** 慢下来：冷却期间只有更慢的一档能顶掉；force（BOSS 死）不看冷却 */

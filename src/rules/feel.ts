@@ -50,26 +50,42 @@ export class PunchCam {
   private x = 0;
   private y = 0;
   private cells = 0;
-  private left = 0;
+  private f = 0;
   private total = 0;
+
+  /** shape：推镜的形状（从头到尾采样，1 = 推满、负数 = 往回弹过头）。不给 = 推满几帧、最后一帧退一半（老做法） */
+  constructor(private readonly shape: readonly number[] | null = null) {}
 
   /** 朝 dir（弧度）推 cells 格、持续 frames 帧；比正在推的小就忽略 */
   punch(dir: number, p: Punch): void {
     if (p.cells <= 0 || p.frames <= 0) return;
-    if (this.left > 0 && p.cells < this.cells) return;
+    if (this.f < this.total && p.cells < this.cells) return;
     this.cells = p.cells;
     this.x = Math.cos(dir) * p.cells;
     this.y = Math.sin(dir) * p.cells;
-    this.left = p.frames;
+    this.f = 0;
     this.total = p.frames;
   }
 
   /** 每帧调用一次，返回这一帧的整格偏移（格数，不是像素） */
   step(): { x: number; y: number } {
-    if (this.left <= 0) return { x: 0, y: 0 };
-    const last = this.left === 1 && this.total > 1;
-    this.left--;
-    const k = last ? 0.5 : 1;
+    if (this.f >= this.total) return { x: 0, y: 0 };
+    const f = this.f++;
+    let k: number;
+    if (this.shape && this.shape.length > 1) {
+      // 按形状采样（线性插值），斜向推时两个方向各自取整
+      const u = this.total > 1 ? (f / (this.total - 1)) * (this.shape.length - 1) : 0;
+      const a = Math.floor(u);
+      const b = Math.min(this.shape.length - 1, a + 1);
+      k = this.shape[a] + (this.shape[b] - this.shape[a]) * (u - a);
+      const q = (v: number) => {
+        const r = Math.round(Math.abs(v * k));
+        return r === 0 ? 0 : Math.sign(v * k) * r;
+      };
+      return { x: q(this.x), y: q(this.y) };
+    }
+    const last = f === this.total - 1 && this.total > 1;
+    k = last ? 0.5 : 1;
     // 往零取整：最后一帧退一半（1 格就直接回 0），斜向推时两个方向各自取整
     const q = (v: number) => Math.trunc(v * k + Math.sign(v) * 0.5 * (last ? 0 : 1));
     return { x: q(this.x), y: q(this.y) };

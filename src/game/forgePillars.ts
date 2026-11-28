@@ -27,7 +27,8 @@ export class PillarView {
   }
 
   /**
-   * 正式图没到前的占位块（美术像素）：上面一块亮的方形顶面（脚印那么大），下面一截暗的正面，底边一道暗黄的警示条，1 格黑边。
+   * 正式图没到前的占位块（美术像素）：上面一块方形顶面（脚印那么大），下面一截暗的正面，底边一截熏黑的碳渍，1 格黑边。
+   * 不画黄黑警示条（2026-11-28 Jacky：中世纪的疯狂机械改造师不会有这种东西，「不符合我们的背景故事」）
    * 宽 = 脚印边长，高 = 顶面 + 正面
    */
   private makePlaceholder(): void {
@@ -38,11 +39,11 @@ export class PillarView {
     const h = top + front;
     const g = this.scene.make.graphics({}, false);
     g.fillStyle(0x000000, 1).fillRect(0, 0, w, h);
-    g.fillStyle(0x8c8e96, 1).fillRect(1, 1, w - 2, top - 1);
-    g.fillStyle(0xa6a8b0, 1).fillRect(1, 1, w - 2, 2);
-    g.fillStyle(0x4a4c52, 1).fillRect(1, top, w - 2, front - 1);
+    g.fillStyle(0x5a5856, 1).fillRect(1, 1, w - 2, top - 1);
+    g.fillStyle(0x6e6a66, 1).fillRect(1, 1, w - 2, 2);
+    g.fillStyle(0x34302e, 1).fillRect(1, top, w - 2, front - 1);
     g.fillStyle(0x000000, 1).fillRect(1, top, w - 2, 1);
-    g.fillStyle(0x8a6a2a, 1).fillRect(1, h - 7, w - 2, 5);
+    g.fillStyle(0x1e1c1c, 1).fillRect(1, h - 12, w - 2, 11);
     g.generateTexture(PLACEHOLDER, w, h);
     g.destroy();
   }

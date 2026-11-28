@@ -20,8 +20,9 @@ export const TUTORIAL = {
     { id: 'attack', key: null, label: 'Auto Attack' },
     { id: 'upshift', key: 'HOLD SHIFT', label: 'Gear Up' },
     { id: 'downshift', key: 'TAP SHIFT', label: 'Gear Down' },
-    { id: 'overheat', key: 'HOLD SHIFT', label: 'Overheat!' },
-    { id: 'exit', key: null, label: 'To the Castle' },
+    // 2026-11-28 Jacky：过热这一步去掉（过热两遍也过不了关；过热留给正式关卡里自己体会）
+    // 2026-11-28 Jacky：教完以后木牌写「准备好了就去城堡」，练武场里不停刷木头人给还不熟的人接着练（见 practice）
+    { id: 'exit', key: null, label: "When you're ready, go to the castle" },
   ] as readonly TutorialStep[],
   /**
    * 所有位置都在练武场的栅栏里（2026-11-25 Jacky：「现在场地太小了」→ 半径翻倍，内圈约 1100 屏幕像素，北边一个门口）：
@@ -41,6 +42,11 @@ export const TUTORIAL = {
    * 一圈 ring 个、半径 ringR
    */
   cluster: { center: [0, 300] as [number, number], ring: 8, ringR: 110, near: 300, heatMul: 3 },
+  /**
+   * ⑥ 教完以后的自由练习（2026-11-28 Jacky）：练武场里随机位置不停刷木头人，场上最多 max 个；
+   * 每 everySec 秒补一个，离骑士至少 awayFromKnight、两个之间至少 gap（屏幕像素），只刷在栅栏里 yardFrac 那一圈以内。数是假设
+   */
+  practice: { max: 15, everySec: 0.4, awayFromKnight: 180, gap: 70, yardFrac: 0.85, tries: 12 },
   /** ⑥ 从练武场北门出去：目标点在圆心往北 exitY（屏幕像素） */
   exitY: -1200,
   exitR: 90,

@@ -611,6 +611,15 @@ TEMPLATE = r"""<!doctype html>
         [0, 300, 500].forEach((d, i) => shot('sfx_tut_flag', t0 + i * 0.9, d, 1, true)); shot('sfx_tut_step', t0 + 3 * 0.9, 0, 1, true); });
       seq('最后一步 → 教学完成', ['sfx_tut_step', 'sfx_tut_done'], t0 => {
         shot('sfx_tut_step', t0, 0, 1, true); shot('sfx_tut_done', t0 + 0.8, 0, 1, true); }); }
+    if (items.some(s => s.id === 'sfx_forge_hammer_warn')) {
+      // 时间照锻造室的 src/data/forge.ts：锤预警 1.0 秒 → 落下 0.12 秒砸到底；蒸汽嘶 1.0 秒 → 喷；地板预警 3 秒 → 沉
+      seq('锻造锤：预警 1 秒 → 砸到底（三台轮流）', ['sfx_forge_hammer_warn', 'sfx_forge_hammer_slam'], t0 => {
+        for (let i = 0; i < 3; i++) { const t = t0 + i * 2.6; shot('sfx_forge_hammer_warn', t, 0, 0.6); shot('sfx_forge_hammer_slam', t + 1.12, 0, 0.8); } });
+      seq('蒸汽炉：嘶 1 秒 → 喷', ['sfx_forge_steam_hiss', 'sfx_forge_steam_burst'], t0 => {
+        shot('sfx_forge_steam_hiss', t0, 0, 0.5); shot('sfx_forge_steam_burst', t0 + 1.0, 0, 0.7); });
+      seq('撞拉杆 → 地板预警 3 秒 → 沉下去', ['sfx_forge_lever', 'sfx_forge_floor_warn', 'sfx_forge_floor_sink'], t0 => {
+        shot('sfx_forge_lever', t0, 0, 0.8); shot('sfx_forge_floor_warn', t0 + 0.1, 0, 0.9); shot('sfx_forge_floor_sink', t0 + 3.1); });
+      seq('满地低雾', ['sfx_forge_flood'], t0 => shot('sfx_forge_flood', t0, 0, 0.9)); }
     if (items.some(s => s.id === 'sfx_serpent_rumble')) {
       seq('登场：地面震动 2 秒 → 破土而出 + 吼（同时全场小怪被震死）', ['sfx_serpent_rumble', 'sfx_serpent_emerge', 'sfx_kill_big', 'sfx_kill_small'], t0 => {
         shot('sfx_serpent_rumble', t0); shot('sfx_serpent_emerge', t0 + 2.0);
@@ -666,6 +675,7 @@ TEMPLATE = r"""<!doctype html>
     <li>音效和音乐的音量平衡没在游戏里听过。</li>
     <li>循环音（引擎、冷却）游戏代码还没接；过热警报代码现在是一次性播放，所以我做成了一次性的。</li>
     <li>档位表的嘎哒声要一直当背景响：连着听 15 秒烦不烦、叠在音乐上（先点上面的主战斗曲再点嘎哒的按钮）抢不抢戏，要你听。点火声很低调，和升档声叠在一起还听不听得出来，也要你听。</li>
+    <li>第二关锻造室的机关（2026-11-28 第十二批，8 个编号）：没人听过。时长按锻造室代码里的数对过（锤预警 1 秒、蒸汽嘶 1 秒、地板预警 3 秒、低雾嘶 1.5 秒），「连起来听」的按钮照这些时间、按代码里乘的音量放。</li>
     <li>第一关 BOSS 污泥巨蛇（2026-11-27 第十一批）：两版战斗曲和 10 个音效都没人听过。两版曲子的节拍、接缝、分轨我量过（见卡片），哪一版更像「下水道里的巨蛇」要你挑；挑完告诉我，我把它定成 music_boss_serpent。音效的「连起来听」按钮里先后顺序和间隔是我假设的，代码还没接。</li>
     <li>第十批（2026-11-27：零档冷却、关卡选择卷轴、图鉴、漫画、最高分，9 个编号）：一条都没人听过。我量了起音、长度、频段、响度，最高分那条量了音高走向（A → D，D 大调）。零档那组照游戏里同时放的几声一起放了一个按钮，冷却声和挂零档声挤不挤要你听。</li>
     <li>村庄新手教学关（2026-11-25 第九批）：音乐、环境、7 个音效都没人听过。我量了音乐的节拍（112 BPM，相位偏差不到 1 ms）、接缝、响度；音效的起音、频段、音高（「完成一步」D6 → G6、小旗 B4、教学完成的号角落在 G5，都在村庄音乐的调里）；环境里每个点缀在自己的频段里比底高多少。「音乐 + 村庄环境一起」那个按钮是照清单音量放的，两者的比例要你听。</li>

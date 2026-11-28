@@ -135,7 +135,8 @@ export const ENEMY_DEATH = {
   missilePower: 1.3,
   /** 空中那段时间地上的影子：宽（屏幕像素，乘这只怪的半径倍数）、不透明度 */
   airShadow: { widthMul: 1.6, alpha: 0.35 },
-  corpse: { stay: 3.5, stepSec: 0.1, steps: [0.66, 0.33] as readonly number[] },
+  /** 2026-11-28 Jacky 试玩：一炮炸倒一大片，灰尸体在暗处像一地黑印子 → 留地 3.5 → 1.5 秒（倒下的动画不变） */
+  corpse: { stay: 1.5, stepSec: 0.1, steps: [0.66, 0.33] as readonly number[] },
   /**
    * 倒地动画一停就变灰（2026-11-25 Jacky：「死亡倒下的敌人动画结束之后身体应该迅速呈灰色，这样才能不影响玩家对于场上存活敌人的判断」）：
    * 三步、每步 3 帧，0.15 秒内变成压暗、拉平明暗的灰；被光照照到会带一点暖色，但和活怪的颜色一眼分得开。数是假设

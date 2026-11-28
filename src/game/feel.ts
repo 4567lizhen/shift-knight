@@ -1,11 +1,10 @@
 import Phaser from 'phaser';
 import { FEEL } from '../data/feel';
-import { ARENA, WORLD } from '../data/balance';
 import { COLORS } from '../data/placeholders';
 import { Hitstop, PunchCam, SlowMo, TraumaShake, massKillTier, type Punch } from '../rules/feel';
 import { settings } from './settings';
 import { LIGHTING, PIXEL } from '../data/pixel';
-import { PixelLayer, even } from './pixelLayer';
+import { PixelLayer } from './pixelLayer';
 import { DEBRIS } from '../data/sprites';
 
 type HitstopKind = keyof typeof FEEL.hitstop;
@@ -76,23 +75,12 @@ export class FeelDirector {
   private readonly ghosts: Phaser.GameObjects.Image[] = [];
   private ghostT = 0;
   private dustT = 0;
-  private readonly decals: Phaser.GameObjects.RenderTexture;
-  private readonly decalOrigin: { x: number; y: number };
   /** 当前时间缩放（给敌人抖动等用） */
   timeScale = 1;
 
-  constructor(private readonly scene: Phaser.Scene, startX: number, startY: number, arenaHalf = ARENA.radius) {
+  constructor(private readonly scene: Phaser.Scene, startX: number, startY: number) {
     void startX;
     void startY;
-
-    // 地面残骸层：只覆盖竞技场，半分辨率（arenaHalf：场地中心到最远那条边，第二关锻造室比圆大）
-    const size = (arenaHalf + 40) * 2;
-    const s = FEEL.decals.scale;
-    this.decalOrigin = { x: WORLD.cx - size / 2, y: WORLD.cy - size / 2 };
-    this.decals = scene.add.renderTexture(this.decalOrigin.x, this.decalOrigin.y, even(size * s), even(size * s))
-      .setOrigin(0)
-      .setScale(1 / s)
-      .setDepth(-6);
 
     this.sparks = scene.add.particles(0, 0, 'spark', {
       emitting: false,
@@ -464,8 +452,11 @@ export class FeelDirector {
     for (let i = 0; i < k; i++) this.fizzer.emitParticleAt(x + (Math.random() * 2 - 1) * spread, y + (Math.random() * 2 - 1) * spread * 0.5, 1);
   }
 
-  /** 死亡碎屑 + 地面残骸（残留物：Vlambeer 的 permanence） */
-  death(x: number, y: number, r: number, dir: number, big: boolean): void {
+  /**
+   * 死亡碎屑。原来每杀一只还在地上盖一块永久的暗色油渍（残留物：Vlambeer 的 permanence），2026-11-28 去掉：
+   * Jacky 试玩「游戏地面上会有很多黑色的痕迹」——油渍永远不消失、换层也不清，叠几次就全黑，而且是代码画的软边椭圆、不是像素画
+   */
+  death(x: number, y: number, dir: number, big: boolean): void {
     const [lo, hi] = FEEL.particles.deathDebris;
     const n = big ? this.take(FEEL.particles.eliteDebris) : this.take(Phaser.Math.Between(lo, hi));
     if (n > 0) {
@@ -484,10 +475,7 @@ export class FeelDirector {
         });
         this.debrisPx.explode(parts, x, y);
       }
-      if (n - parts <= 0) {
-        this.stampDecal(x, y, r, dir);
-        return;
-      }
+      if (n - parts <= 0) return;
       this.debris.setConfig({
         emitting: false,
         speed: { min: 60, max: big ? 420 : 280 },
@@ -500,25 +488,6 @@ export class FeelDirector {
       });
       this.debris.explode(n - parts, x, y);
     }
-    this.stampDecal(x, y, r, dir);
-  }
-
-  /** 在地面残骸层上盖一个油渍 + 几块零件（只画一次，之后每帧零开销） */
-  private stampDecal(x: number, y: number, r: number, dir: number): void {
-    const s = FEEL.decals.scale;
-    const lx = (x - this.decalOrigin.x) * s;
-    const ly = (y - this.decalOrigin.y) * s;
-    const g = this.scene.make.graphics({ x: 0, y: 0 }, false);
-    const rr = r * s;
-    g.fillStyle(0x15130f, 0.45).fillEllipse(lx + Math.cos(dir) * rr * 0.6, ly + Math.sin(dir) * rr * 0.6, rr * 2.4, rr * 1.4);
-    g.fillStyle(0x0e0d0b, 0.35).fillCircle(lx, ly, rr * 0.7);
-    for (let i = 0; i < FEEL.decals.scraps; i++) {
-      const a = dir + Phaser.Math.FloatBetween(-1.2, 1.2);
-      const d = Phaser.Math.FloatBetween(rr * 0.5, rr * 2);
-      g.fillStyle(i === 0 ? 0x6b7280 : 0x4d5562, 0.9).fillRect(lx + Math.cos(a) * d, ly + Math.sin(a) * d, Math.max(1, 3 * s * 2), Math.max(1, 2 * s * 2));
-    }
-    this.decals.draw(g);
-    g.destroy();
   }
 
   /** 命中星：命中点画一个四角星，持续几帧 */

@@ -1,7 +1,7 @@
 /**
  * 第二关锻造室的机械敌人：新的几种动法（2026-11-28 Jacky 点头的方案 docs/调研/锻造室-机械敌人.md）。
  * 冲车用原来的 charger、炉渣炮用原来的 ranged，这里只放新的：滚轮的惯性、焊工的喷火、锅炉的升压自爆。
- * 纯规则，不 import Phaser；参数在 src/data/forge.ts 的 FORGE.enemies，数全是假设。
+ * 纯规则，不 import Phaser；参数在 src/data/forgeEnemies.ts 的 FORGE_ENEMY_MOVES，接进游戏在 src/game/levels/forgeEnemies.ts；数全是假设。
  */
 
 /**

@@ -43,6 +43,8 @@ export class HudScene extends Phaser.Scene {
   /** 只有网址带 ?debug 才显示 */
   private debugText: Phaser.GameObjects.Text | null = null;
   private bossLabel!: PxText;
+  /** 巨蛇的专属血条框（有图才建） */
+  private bossFrame: Phaser.GameObjects.Image | null = null;
   private gauge!: ShiftGauge | BoilerGauge;
   private comboMeter!: ComboMeter;
   private cards: Phaser.GameObjects.Container[] = [];
@@ -246,11 +248,31 @@ export class HudScene extends Phaser.Scene {
     const B = UI.boss;
     if (bf !== null && bi) {
       const y = this.scale.height - B.bottom;
-      if (bi.cells) this.bossCells(g, width / 2 - B.width / 2, y - B.cellH - 4, B.width, B.cellH, bi.cells);
-      this.bar(g, width / 2 - B.width / 2, y, B.width, B.height, bf, COLORS.danger, false);
-      this.bossLabel.set(bi.name);
-      this.bossLabel.obj.setY(y - (bi.cells ? B.cellH + 4 : 0) - B.labelGap);
+      // 巨蛇有专属血条框（serpent_bar：锈铁管 + 绿灯，槽里每节一格）；没图就代码画格子
+      const art = bi.cells && this.textures.exists(B.serpentBar.id);
+      if (art) {
+        const s = PIXEL.scale;
+        const SB = B.serpentBar;
+        const fw = this.textures.get(SB.id).getSourceImage().width as number;
+        const fh = this.textures.get(SB.id).getSourceImage().height as number;
+        const fx = Math.round(width / 2 / s - fw / 2);
+        const fy = Math.round(this.scale.height / s - SB.bottom - fh);
+        if (!this.bossFrame) this.bossFrame = this.add.image(0, 0, SB.id).setOrigin(0).setScale(s).setDepth(-1);
+        this.bossFrame.setVisible(true).setPosition(fx * s, fy * s);
+        const [sx, sy, sw, sh] = SB.slot;
+        this.bossCells(g, (fx + sx) * s, (fy + sy) * s, sw * s, sh * s, bi.cells!);
+        this.bar(g, (fx + sx) * s, (fy + fh + 2) * s, sw * s, B.height, bf, COLORS.danger, false);
+        this.bossLabel.set(bi.name);
+        this.bossLabel.obj.setY(fy * s - B.labelGap);
+      } else {
+        this.bossFrame?.setVisible(false);
+        if (bi.cells) this.bossCells(g, width / 2 - B.width / 2, y - B.cellH - 4, B.width, B.cellH, bi.cells);
+        this.bar(g, width / 2 - B.width / 2, y, B.width, B.height, bf, COLORS.danger, false);
+        this.bossLabel.set(bi.name);
+        this.bossLabel.obj.setY(y - (bi.cells ? B.cellH + 4 : 0) - B.labelGap);
+      }
     } else {
+      this.bossFrame?.setVisible(false);
       this.bossLabel.set('');
     }
 

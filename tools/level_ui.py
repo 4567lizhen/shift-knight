@@ -854,3 +854,24 @@ def px_sel(seed: int = 9700, method: str = 'edit_with_reference', n: int = 4):
 
 if __name__ == '__main__' and sys.argv[1:2] == ['px_sel']:
     px_sel(*(int(v) for v in sys.argv[2:3]), *sys.argv[3:4])
+
+
+# ---------------------------------------------------------------- 第二关地形重出（2026-11-28：锻造室改成十字形五区，旧图是圆场地）
+GROUPS['terrain2'] = {'names': ['terrain2_v2'], 'ref': SCENE_REF, 'bg': True,
+                      'desc': 'Crisp native pixel art: a small top-down overview of a cross-shaped forge arena (a central hall with a glowing molten '
+                              'square channel, wide west and east halls with glowing furnace mouths on their north walls and two conveyor belts in '
+                              'the west hall, narrow north and south corridors, yellow-and-black hazard stripes between the zones, cold dark '
+                              'blue-grey steel floor, dark machinery outside the walls). ' + _KEEP_SCENE}
+
+
+def terrain2(seed: int = 9800):
+    """Codex 图 codex_terrain2_v2.png → 裁成地形框的 paint 大小（154×74）→ PixelLab 重画（按 measure.json 的 paint 尺寸）"""
+    w, h = measure()['ui_lvl_terrain_frame']['paint'][2:]
+    im = cover_fit(Image.open(DIR / 'codex_terrain2_v2.png').convert('RGB'), w, h)
+    im.save(INIT / 'terrain2_v2.png')
+    print('起始帧', im.size)
+    px('terrain2', seed)
+
+
+if __name__ == '__main__' and sys.argv[1:2] == ['terrain2']:
+    terrain2(*(int(v) for v in sys.argv[2:3]))

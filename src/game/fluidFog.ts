@@ -39,6 +39,8 @@ uniform vec4 uAlphas;
 uniform vec3 uTop;
 uniform float uDMax;
 uniform float uMark;
+uniform vec4 uThick;
+uniform vec2 uGrainRamp;
 uniform vec3 uColor;
 uniform float uDither;
 uniform vec4 uDetailK;
@@ -60,13 +62,19 @@ void main() {
   vec4 t = texture2D(uFog, (px + 0.5 + uOrigin) / (uCell * uGrid));
   // 浓淡（被挤到一起会比 1 浓）+ 刚被推过的那部分再加厚 uMark 倍（挥刀、跑过的痕迹）
   float dens = (t.r + t.g * uMark) * uDMax;
+  // 厚雾压一下：knee 以下照旧，往上越涨越慢（最多 knee + room），再浓也会被细纹切成几档
+  float dc = dens <= uThick.x ? dens : uThick.x + uThick.y * (1.0 - exp(-(dens - uThick.x) / uThick.y));
   vec2 wp = px + uWorld;
   // 两张细纹各自慢慢飘（第二张放大一点），叠出来的纹路会慢慢变形；不跟各处的风速走
   float d1 = texture2D(uDetail, (floor(wp + uDetailOff) + 0.5) / uDetailK.w).r;
   float d2 = texture2D(uDetail, (floor(px * uDetailK.z + uWorld2 + uDetailOff2) + 0.5) / uDetailK.w).r;
   float det = (d1 + d2) * 0.5;
-  float d = dens * (uDetailK.x + uDetailK.y * det);
+  float d = dc * (uDetailK.x + uDetailK.y * det);
   float th = bayer4(mod(wp, 4.0)) + 0.03125;
+  // 颗粒：细纹拉开对比、分三档（网点过渡）；雾丝 gm > 1，缝隙 gm < 1；越厚越明显
+  float gk = uThick.w * clamp((dens - uGrainRamp.x) / (uGrainRamp.y - uGrainRamp.x), 0.0, 1.0);
+  float g = floor(clamp((det - 0.5) * 3.0 + 0.5, 0.0, 1.0) * 2.0 + th) * 0.5;
+  float gm = 1.0 + gk * (2.0 * g - 1.0);
   float n = band(d, 0.0, uLevels.x, th) + band(d, uLevels.x, uLevels.y, th) + band(d, uLevels.y, uLevels.z, th) + band(d, uLevels.z, uLevels.w, th);
   // 第五档：只有被挤堆起来（网格上的浓度过了 uTop.z）的雾才到得了
   float top = band(d, uLevels.w, uTop.x, th) * step(uTop.z, dens);
@@ -80,8 +88,10 @@ void main() {
   vec3 lg = texture2D(uGlow, suv).rgb;
   float lit = clamp((dot(lm, vec3(0.299, 0.587, 0.114)) - uLit.x) / (1.0 - uLit.x), 0.0, 1.0);
   lit = sqrt(lit);
-  a = min(a * (uLit.y + uLit.z * lit), 0.85);
-  vec3 col = min(mix(uDark, uColor, lit) + lg * uLit.w, vec3(1.0));
+  // 灯下加厚再封顶（厚雾始终透得出地面），颗粒放在封顶之后——不然灯下雾丝和缝隙都顶到同一个数，又成了平涂
+  a = min(a * (uLit.y + uLit.z * lit), uThick.z) * gm;
+  // 雾丝多接光、缝隙少接光
+  vec3 col = min(mix(uDark, uColor, clamp(lit * gm, 0.0, 1.0)) + lg * uLit.w * gm, vec3(1.0));
   gl_FragColor = vec4(col * a, a);
 }
 `;
@@ -180,6 +190,8 @@ export class FluidFog {
       uTop: { type: '3f', value: { x: L.top.level, y: L.top.alpha, z: L.top.gate } },
       uDMax: { type: '1f', value: L.dMax },
       uMark: { type: '1f', value: L.markBoost },
+      uThick: { type: '4f', value: { x: L.thick.knee, y: L.thick.room, z: L.thick.maxAlpha, w: L.thick.grain } },
+      uGrainRamp: { type: '2f', value: { x: L.thick.grainFrom, y: L.thick.grainFull } },
       uColor: { type: '3f', value: { x: c.red / 255, y: c.green / 255, z: c.blue / 255 } },
       uDither: { type: '1f', value: L.dither },
       uDetailK: { type: '4f', value: { x: D.base, y: D.amount, z: D.scale2, w: D.size } },

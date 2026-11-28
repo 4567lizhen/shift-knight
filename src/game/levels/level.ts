@@ -1,3 +1,4 @@
+import type { BloodKind } from '../../data/feel';
 import type { ArenaShape } from '../../rules/arenaShape';
 import type { Rng } from '../../rules/rng';
 import type { EnemyTable } from '../../rules/spawn';
@@ -78,6 +79,10 @@ export interface Level {
   onEnemyWall?(e: Enemy): void;
   /** 一颗迫击炮弹落地（from = 打它的那只怪的编号）：炉渣炮的弹落地留铁水 */
   onShellLanded?(x: number, y: number, from: string | undefined): void;
+  /** 这一点是液体吗（毒液、积水……）：血溅上去不留迹（2026-11-28 Jacky：「让溅在毒液上的血液的那一部分消失」）。不写 = 没有液体 */
+  liquidAt?(x: number, y: number): boolean;
+  /** 这一关的怪流什么（锻造室全是机械 → 黑油）；返回 undefined / 不写 = 按 BLOOD.kinds，都没有就是红血 */
+  bloodOf?(e: Enemy): BloodKind | undefined;
 
   // ---- 这一关自己的 BOSS（2026-11-28 锻造室的 MK II；第一关巨蛇还在 GameScene 里，没实现这些的关照旧）
   /** 到点该出 BOSS 了：这一关自己出就返回 true（GameScene 不再出巨蛇 / 机械狂人） */

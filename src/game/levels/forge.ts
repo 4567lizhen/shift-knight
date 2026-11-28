@@ -14,6 +14,7 @@ import type { ArenaShape } from '../../rules/arenaShape';
 import type { Rng } from '../../rules/rng';
 import { snap, type Lighting } from '../lighting';
 import type { AddLight, Level } from './level';
+import type { BloodKind } from '../../data/feel';
 import { FORGE_ENEMIES } from '../../data/forgeEnemies';
 import { ForgeEnemies } from './forgeEnemies';
 import { Mk2Boss } from './mk2';
@@ -160,6 +161,11 @@ export class ForgeMap implements Level {
 
   blocked(): boolean {
     return false;
+  }
+
+  /** 锻造室的怪（滚轮、焊工、钩子无人机、冲撞车、锅炉炸弹、熔渣迫击炮）和 MK II 都是机器：喷黑油（2026-11-28 Jacky） */
+  bloodOf(): BloodKind {
+    return 'oil';
   }
 
   /** 传送带带着走、被锤子砸飞（只推着走，不改朝向） */

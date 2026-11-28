@@ -27,7 +27,7 @@ import { SpatialGrid } from '../../rules/spatialGrid';
 import { SpawnDirector, type SpawnCurve } from '../../rules/spawn';
 import { baseStats, type PlayerStats } from '../../rules/stats';
 import { UpgradeBook, picksForLevel, type UpgradeChoice } from '../../rules/upgrades';
-import { BLOOD, FEEL } from '../../data/feel';
+import { BLOOD, FEEL, type BloodKind } from '../../data/feel';
 import { BloodFx } from '../bloodFx';
 import { UI } from '../../data/hud';
 import { ENEMY_ACTIONS, ENEMY_DEATH, ENEMY_SHADOW, KNIGHT_DIRS, ORB_SPRITE, PICKUPS } from '../../data/sprites';
@@ -625,6 +625,7 @@ export class GameScene extends Phaser.Scene {
     this.feel = new FeelDirector(this, this.kx, this.ky);
     // 血：在飞的血滴画在光照下面、角色上面；地上的血迹画进地面那层（draw 里）
     this.blood = new BloodFx(this);
+    this.blood.liquidAt = this.level.liquidAt ? (x, y) => this.level.liquidAt!(x, y) : null;
     this.feel.addLayer(new PixelLayer(this, this.blood.graphics, LIGHTING.depth - 1));
     this.feel.glowLayer.add(this.flames.emitter);
     // 朝屏幕下方跑时的火：画在骑士下面一点（被身体挡住），同样叠加发光。骑士的前后每帧按位置排，这一层每帧跟着（见 faceKnight 前面那行）
@@ -2630,6 +2631,11 @@ export class GameScene extends Phaser.Scene {
     return FEEL.blood.colors[e.kind] ?? FEEL.blood.defaultColor;
   }
 
+  /** 这只怪流什么：先问关卡（锻造室全是机械 → 黑油），再按 BLOOD.kinds（哥布林 → 绿血），都没有就是红血 */
+  private bloodKind(e: Enemy): BloodKind {
+    return this.level.bloodOf?.(e) ?? BLOOD.kinds[e.kind] ?? 'red';
+  }
+
   /** 命中一个敌人。返回是否打死。 */
   /** bright：这只闪纯白剪影（每刀离骑士最近的几只）；否则闪半亮的剪影。设置里关掉闪烁时一律半亮 */
   hitEnemy(e: Enemy, dmg: number, dir: number, knock: number = FEEL.target.knockback, bright = true): boolean {
@@ -2662,7 +2668,7 @@ export class GameScene extends Phaser.Scene {
     }
     // 血（BLOOD，2026-11-28 重做）：顺着刀砍过去的方向喷一股；木头人还是崩草屑（老的小点）
     if (e.kind === 'dummy') this.feel.bleed(e.x, e.y - e.r * 0.5, dir, Phaser.Math.Between(...FEEL.blood.hit), this.bloodColor(e));
-    else this.blood.hit(e.x, e.y, e.r, dir, this.bloodColor(e), this.drive.gear >= BLOOD.heavyGear);
+    else this.blood.hit(e.x, e.y, e.r, dir, this.bloodKind(e), this.drive.gear >= BLOOD.heavyGear);
     if (e.kind === 'dummy') {
       // 木头人：每下崩几根草和木屑，铁桶头「当」一声
       this.feel.burst(e.x, e.y - e.r, 5, [0xd8b45a, 0xe8c870, 0x8a5a30]);
@@ -2794,7 +2800,7 @@ export class GameScene extends Phaser.Scene {
     });
     this.feel.death(e.x, e.y, dir, e.elite);
     if (e.kind === 'dummy') this.feel.bleed(e.x, e.y - e.r * 0.5, dir, Phaser.Math.Between(...FEEL.blood.kill), this.bloodColor(e), 80);
-    else this.blood.kill(e.x, e.y, e.r, dir, this.bloodColor(e), e.elite, this.drive.gear >= BLOOD.heavyGear);
+    else this.blood.kill(e.x, e.y, e.r, dir, this.bloodKind(e), e.elite, this.drive.gear >= BLOOD.heavyGear);
     if (e.elite) {
       this.feel.bigTrauma(FEEL.trauma.eliteKill);
       this.feel.hitstop('eliteKill', true);

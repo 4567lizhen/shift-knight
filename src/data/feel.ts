@@ -868,7 +868,22 @@ export const FEEL = {
  * 血画在光照下面（暗处就暗），任何时候不比怪亮（调研 04：装饰性粒子永远不许比怪亮）。颜色还是 FEEL.blood.colors（哥布林绿、其他暗红）。
  * 速度单位：世界像素 / 秒；格子：美术像素。数都是假设，等 Jacky 看。
  */
+export type BloodKind = 'red' | 'goblin' | 'oil';
+
 export const BLOOD = {
+  /**
+   * 流什么（2026-11-28 Jacky：「机械怪改成喷黑油，然后哥布林改成喷绿血」）。每种四个颜色：亮（湿的反光）、本色、暗（快干了）、干。
+   * red 不写 tones = 按本色自动算（干了发褐，真实的血就是这样）；绿血、黑油自己写，老了也还是绿的 / 黑的
+   * （原来绿血按红血的算法，干了也发褐，一秒以后看不出是绿的）。
+   * 哥布林绿比毒绿（改造件、毒液、危险）暗、偏橄榄（FEEL.blood 的老规矩），亮的那几格提一点，看得出是绿的。
+   * 黑油：近黑，湿的时候几格冷灰的油光；不会干成褐色。哪一关的怪流什么：先问关卡（Level.bloodOf，锻造室全是机械 → 黑油），再按 kinds，都没有就是红
+   */
+  palettes: {
+    red: { base: 0x8f1c1c },
+    goblin: { base: 0x6f9e2a, tones: [0xa6d04e, 0x6f9e2a, 0x4a6e1c, 0x3a5618] as [number, number, number, number] },
+    oil: { base: 0x1d1b1f, tones: [0x6a7282, 0x1d1b1f, 0x141316, 0x1a1817] as [number, number, number, number] },
+  } as Record<BloodKind, { base: number; tones?: [number, number, number, number] }>,
+  kinds: { goblin_wild: 'goblin', rivet_goblin: 'goblin' } as Record<string, BloodKind>,
   /** 往下拉高度的重力、水平速度每秒的空气阻力 */
   gravity: 1100,
   drag: 1.6,

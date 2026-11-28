@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { BLOOD } from '../data/feel';
+import { BLOOD, type BloodKind } from '../data/feel';
 import { PIXEL } from '../data/pixel';
 import { bloodTones, poolCells, splatCells, spray, stainLook, stepDrops, type Cell, type Drop } from '../rules/blood';
 import { Rng } from '../rules/rng';
@@ -30,9 +30,11 @@ export class BloodFx {
   private readonly g: Phaser.GameObjects.Graphics;
   private readonly rng = new Rng(0x5eed);
   private readonly r = (): number => this.rng.next();
-  private readonly tonesOf = new Map<number, Tones>();
+  private readonly tonesOf = new Map<BloodKind, Tones>();
   private cells = 0;
   private t = 0;
+  /** 这一点是液体吗（关卡给，Level.liquidAt）：落在液体上的那几格血不留 */
+  liquidAt: ((x: number, y: number) => boolean) | null = null;
 
   constructor(scene: Phaser.Scene) {
     this.g = scene.add.graphics();
@@ -43,11 +45,12 @@ export class BloodFx {
     return this.g;
   }
 
-  private tones(color: number): Tones {
-    let t = this.tonesOf.get(color);
+  private tones(kind: BloodKind): Tones {
+    let t = this.tonesOf.get(kind);
     if (!t) {
-      t = bloodTones(color);
-      this.tonesOf.set(color, t);
+      const P = BLOOD.palettes[kind];
+      t = P.tones ? [...P.tones] : bloodTones(P.base);
+      this.tonesOf.set(kind, t);
     }
     return t;
   }
@@ -60,31 +63,37 @@ export class BloodFx {
     return Math.max(BLOOD.minCount, 1 - (n - BLOOD.softDrops) / (BLOOD.maxDrops - BLOOD.softDrops));
   }
 
-  private emit(x: number, y: number, r: number, dir: number, color: number, look: typeof BLOOD.hit | typeof BLOOD.kill, mul: number, count: number): void {
+  private emit(x: number, y: number, r: number, dir: number, kind: BloodKind, look: typeof BLOOD.hit | typeof BLOOD.kill, mul: number, count: number): void {
     const k = this.room() * count;
     if (k <= 0) return;
     const z = Phaser.Math.Clamp(r * BLOOD.bodyZ, BLOOD.zRange[0], BLOOD.zRange[1]);
-    const tones = this.tones(color);
+    const tones = this.tones(kind);
     for (const d of spray(this.r, x, y, z, dir, look, mul, k)) this.drops.push(Object.assign(d, { tones }));
   }
 
-  /** 挨了一刀：(x, y) 怪脚底，r 怪的半径，dir 刀砍过去的方向；heavy = 重击（喷得远） */
-  hit(x: number, y: number, r: number, dir: number, color: number, heavy: boolean): void {
-    this.emit(x, y, r, dir, color, BLOOD.hit, heavy ? BLOOD.heavyMul : 1, 1);
+  /** 挨了一刀：(x, y) 怪脚底，r 怪的半径，dir 刀砍过去的方向，kind 流什么；heavy = 重击（喷得远） */
+  hit(x: number, y: number, r: number, dir: number, kind: BloodKind, heavy: boolean): void {
+    this.emit(x, y, r, dir, kind, BLOOD.hit, heavy ? BLOOD.heavyMul : 1, 1);
   }
 
   /** 死了：再喷一大股，倒下的地方洇开一摊 */
-  kill(x: number, y: number, r: number, dir: number, color: number, elite: boolean, heavy: boolean): void {
-    this.emit(x, y, r, dir, color, BLOOD.kill, heavy ? BLOOD.heavyMul : 1, elite ? BLOOD.eliteMul : 1);
+  kill(x: number, y: number, r: number, dir: number, kind: BloodKind, elite: boolean, heavy: boolean): void {
+    this.emit(x, y, r, dir, kind, BLOOD.kill, heavy ? BLOOD.heavyMul : 1, elite ? BLOOD.eliteMul : 1);
     const s = PIXEL.scale;
     const pr = Phaser.Math.Clamp(Math.round(r * BLOOD.poolPerR * (elite ? BLOOD.elitePool : 1)), BLOOD.poolRange[0], Math.ceil(BLOOD.poolRange[1] * (elite ? BLOOD.elitePool : 1)));
     const cells = poolCells(this.r, pr, dir);
-    this.addStain(x, y, cells, this.tones(color), BLOOD.poolGrow, pr * 1.8 * s);
+    this.addStain(x, y, cells, this.tones(kind), BLOOD.poolGrow, pr * 1.8 * s);
   }
 
-  private addStain(x: number, y: number, cells: Cell[], tones: Tones, grow: number, reach: number): void {
+  private addStain(x: number, y: number, all: Cell[], tones: Tones, grow: number, reach: number): void {
     const s = PIXEL.scale;
-    this.stains.push({ x: Math.round(x / s) * s, y: Math.round(y / s) * s, cells, tones, born: this.t, grow, reach });
+    const sx = Math.round(x / s) * s;
+    const sy = Math.round(y / s) * s;
+    // 落在液体上的那几格不留（毒液、积水把血化开了）
+    const L = this.liquidAt;
+    const cells = L ? all.filter((c) => !L(sx + c.dx * s + s / 2, sy + c.dy * s + s / 2)) : all;
+    if (cells.length === 0) return;
+    this.stains.push({ x: sx, y: sy, cells, tones, born: this.t, grow, reach });
     this.cells += cells.length;
     // 地上太多：最老的先没（老的已经干了、发暗，少一块看不出来）
     let drop = 0;

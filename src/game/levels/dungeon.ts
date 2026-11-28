@@ -166,6 +166,12 @@ export class DungeonLevel implements Level {
     return { x: snap(WORLD.cx + Math.cos(a) * rr), y: snap(WORLD.cy + Math.sin(a) * rr) };
   }
 
+  /** 这一点是液体吗（毒液、积水）：血溅上去不留迹 */
+  liquidAt(x: number, y: number): boolean {
+    if (this.acidMask ? maskAt(this.acidMask, x, y) : acidAt(this.acid, x, y) !== null) return true;
+    return !!this.waterMask && maskAt(this.waterMask, x, y);
+  }
+
   /** 腐蚀液里（再让开 pad）不能放东西 */
   blocked(x: number, y: number, pad: number): boolean {
     return this.acid.some((p) => Math.hypot(p.x - x, p.y - y) < p.reach + pad);

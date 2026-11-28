@@ -98,4 +98,19 @@ describe('血（2026-11-28 重做）', () => {
       expect(lum(dry)).toBeLessThan(lum(mid));
     }
   });
+
+  it('绿血老了也是绿的、黑油老了也是黑的（不像红血那样干成褐色）；哥布林流绿血', () => {
+    const [hi, mid, dark, dry] = BLOOD.palettes.goblin.tones!;
+    for (const c of [hi, mid, dark, dry]) {
+      const r = (c >> 16) & 255;
+      const g = (c >> 8) & 255;
+      const b = c & 255;
+      expect(g).toBeGreaterThan(r);
+      expect(g).toBeGreaterThan(b);
+    }
+    for (const c of BLOOD.palettes.oil.tones!.slice(1)) expect(lum(c)).toBeLessThan(40);
+    expect(lum(BLOOD.palettes.oil.tones![0])).toBeGreaterThan(lum(BLOOD.palettes.oil.tones![1]));
+    expect(BLOOD.kinds.goblin_wild).toBe('goblin');
+    expect(BLOOD.kinds.rivet_goblin).toBe('goblin');
+  });
 });

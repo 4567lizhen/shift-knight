@@ -23,8 +23,11 @@ class PointerLock {
   lostAt = -1e9;
   /** 被强制解锁时调（自动暂停） */
   onLost: (() => void) | null = null;
-  /** 锁着时鼠标动了（Controls 用来把输入源切成鼠标） */
-  onMove: (() => void) | null = null;
+  /**
+   * 游戏进行中鼠标动了（锁着、或者想锁但浏览器没给锁）：Controls 用来把输入源切成鼠标、按移动量挪瞄点。
+   * dx、dy = 这一下的移动量（画面坐标）
+   */
+  onMove: ((dx: number, dy: number) => void) | null = null;
 
   attach(game: Phaser.Game): void {
     if (this.game === game || typeof document === 'undefined') return;
@@ -92,14 +95,20 @@ class PointerLock {
   }
 
   private moved(e: MouseEvent): void {
-    if (!this.locked || !this.canvas || !this.game) return;
-    // 移动量是 CSS 像素，换成画面坐标（画布按整数倍放大显示），再夹在画面里
+    if (!this.canvas || !this.game) return;
+    const locked = this.locked;
+    if (!locked && !this.wanted) return;
+    // 移动量是 CSS 像素，换成画面坐标（画布按整数倍放大显示）
     const rect = this.canvas.getBoundingClientRect();
     const kx = rect.width > 0 ? this.game.scale.width / rect.width : 1;
     const ky = rect.height > 0 ? this.game.scale.height / rect.height : 1;
-    this.x = Phaser.Math.Clamp(this.x + e.movementX * kx, 0, this.game.scale.width - 1);
-    this.y = Phaser.Math.Clamp(this.y + e.movementY * ky, 0, this.game.scale.height - 1);
-    this.onMove?.();
+    const dx = (e.movementX || 0) * kx;
+    const dy = (e.movementY || 0) * ky;
+    if (locked) {
+      this.x = Phaser.Math.Clamp(this.x + dx, 0, this.game.scale.width - 1);
+      this.y = Phaser.Math.Clamp(this.y + dy, 0, this.game.scale.height - 1);
+    }
+    if (dx !== 0 || dy !== 0) this.onMove?.(dx, dy);
   }
 }
 

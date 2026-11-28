@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { UI } from '../data/hud';
 import { ShiftInput, type ShiftCommand } from '../rules/shiftInput';
 import { pointerLock } from './pointerLock';
 
@@ -16,6 +17,12 @@ export class Controls {
   private readonly keys: Record<'w' | 'a' | 's' | 'd' | 'up' | 'down' | 'left' | 'right', Phaser.Input.Keyboard.Key>;
   private pendingCommands: ShiftCommand[] = [];
   enabled = true;
+  /**
+   * 鼠标瞄点：相对骑士的偏移（屏幕像素），离骑士最远 UI.steerMouse.radius，按鼠标的移动量挪（锁没锁都一样）。
+   * 触屏没有移动量，还是按手指的位置定方向
+   */
+  private aimX: number = UI.steerMouse.radius;
+  private aimY = 0;
 
   constructor(private readonly scene: Phaser.Scene, holdThreshold: () => number) {
     this.shift = new ShiftInput(holdThreshold);
@@ -29,8 +36,11 @@ export class Controls {
     kb.on('keydown-SHIFT', (e: KeyboardEvent) => { if (!e.repeat) this.press(); });
     kb.on('keyup-SHIFT', () => this.release());
     scene.input.on('pointermove', () => { this.source = 'mouse'; });
-    // 鼠标被锁在画面里时（pointerLock.ts）系统鼠标不动，按虚拟指针的移动算
-    pointerLock.onMove = () => { this.source = 'mouse'; };
+    // 游戏进行中鼠标一动（pointerLock.ts 报移动量，锁没锁都报），按移动量挪瞄点
+    pointerLock.onMove = (dx, dy) => {
+      this.source = 'mouse';
+      this.setAim(this.aimX + dx, this.aimY + dy);
+    };
     scene.input.gamepad?.on('down', (_pad: Phaser.Input.Gamepad.Gamepad, button: Phaser.Input.Gamepad.Button) => {
       if (PAD_SHIFT_BUTTONS.has(button.index)) this.press();
     });
@@ -92,6 +102,22 @@ export class Controls {
     return this.enabled && this.shift.pendingTap;
   }
 
+  /** 瞄点放到 (x, y)（相对骑士），超出半径就拉回圈上 */
+  private setAim(x: number, y: number): void {
+    const R = UI.steerMouse.radius;
+    const d = Math.hypot(x, y);
+    const k = d > R ? R / d : 1;
+    this.aimX = x * k;
+    this.aimY = y * k;
+  }
+
+  /** 瞄点放到 angle 方向的圈上（回到游戏时调：接着现在的朝向，方向不跳） */
+  aimAlong(angle: number): void {
+    const R = UI.steerMouse.radius;
+    this.aimX = Math.cos(angle) * R;
+    this.aimY = Math.sin(angle) * R;
+  }
+
   /** 返回想要的朝向（弧度），没有输入返回 null（保持当前朝向） */
   targetAngle(knightX: number, knightY: number): number | null {
     const k = this.keys;
@@ -113,11 +139,14 @@ export class Controls {
       return kx !== 0 || ky !== 0 ? Math.atan2(ky, kx) : null;
     }
     if (this.source === 'mouse') {
-      const p = pointerLock.locked ? pointerLock : this.scene.input.activePointer;
-      const wp = this.scene.cameras.main.getWorldPoint(p.x, p.y);
-      const dx = wp.x - knightX;
-      const dy = wp.y - knightY;
-      return Math.hypot(dx, dy) > 24 ? Math.atan2(dy, dx) : null;
+      const p = this.scene.input.activePointer;
+      if (p.wasTouch) {
+        // 触屏：按手指的位置
+        const cam = this.scene.cameras.main;
+        const wp = cam.getWorldPoint(p.x, p.y);
+        this.setAim((wp.x - knightX) * cam.zoom, (wp.y - knightY) * cam.zoom);
+      }
+      return Math.hypot(this.aimX, this.aimY) > UI.steerMouse.deadZone ? Math.atan2(this.aimY, this.aimX) : null;
     }
     return null;
   }

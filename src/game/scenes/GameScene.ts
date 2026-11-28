@@ -3064,8 +3064,9 @@ export class GameScene extends Phaser.Scene {
           this.damageKnight(h.damage * 0.5);
         }
       } else if (h.kind === 'burn') {
+        // 还没出场的（钻地的巨蛇体节、刚刷出来的）、打不动的（巨蛇出场、蛇头）不烧——原来直接扣血，绕过了无敌
         this.grid.forEachNear(h.x, h.y, h.r + MAX_ENEMY_R, (e) => {
-          if (e.active && Math.hypot(e.x - h.x, e.y - h.y) < h.r + e.r) {
+          if (e.active && !e.entering && !e.invuln && Math.hypot(e.x - h.x, e.y - h.y) < h.r + e.r) {
             e.hp -= h.damage * this.stats.damageMul * dt;
             if (e.hp <= 0) this.killEnemy(e);
           }
@@ -3460,6 +3461,9 @@ export class GameScene extends Phaser.Scene {
     this.ended = true;
     this.setBulletTime(false);
     this.controls.enabled = false;
+    // 结算界面要点按钮：换回指针、放开鼠标（2026-11-28 Jacky：「胜利之后光标没有显示」——结算后 update 不再画方向圈，
+    // 原来只有倒地那几秒会切回指针，通关不会）
+    this.setCursor('menu');
     this.audio.stopLoops();
     this.music.stop(MUSIC_FADE.end);
     this.audio.playMusic(victory ? 'music_victory' : 'music_defeat');
@@ -3810,6 +3814,8 @@ export class GameScene extends Phaser.Scene {
     // 游戏进行中把鼠标关在画面里（pointerLock.ts）；要点按钮的时候放开。虚拟指针从系统鼠标现在的位置接着走
     pointerLock.attach(this.game);
     const p = this.input.activePointer;
+    // 回到游戏：鼠标瞄点接着骑士现在的朝向（暂停时鼠标停在哪都不影响，方向不跳）
+    if (mode === 'game') this.controls.aimAlong(this.heading);
     pointerLock.setWanted(mode === 'game', { x: p.x, y: p.y });
   }
 
@@ -4315,6 +4321,8 @@ export class GameScene extends Phaser.Scene {
     this.syncGlow(head);
     // 身体、尾巴、空壳画在骑士下面（放大三倍后整条蛇老压在骑士身上，看不见自己在哪）；蛇头照常按前后排
     const underKnight = ysort(this.ky) - 0.002;
+    // 出场（整条蛇从洞里游出来之前）全程无敌（2026-11-28 Jacky：「巨蛇Boss出现的动画应该是全程无敌的，玩家现在可以在巨蛇出现的地点攻击到它的全部体节」）
+    const emerging = sp.mode === 'emerge';
     const ST = P.segStates;
     sp.segs.forEach((s, i) => {
       const wreck = this.serpentWrecks[i];
@@ -4327,6 +4335,7 @@ export class GameScene extends Phaser.Scene {
       e.x = s.x;
       e.y = s.y;
       e.entering = s.submerged;
+      e.invuln = emerging;
       e.sprite.setVisible(!s.submerged).setPosition(snap(e.x), snap(e.y)).setDepth(Math.min(ysort(e.y), underKnight)).setFlipX(false);
       // 鼓包（快炸）> 半血 > 满血。有图换图；鼓包没图就一闪一闪发绿光、半血没图就压暗一点；挨打的白闪优先
       const pustule = s.warnT > 0;

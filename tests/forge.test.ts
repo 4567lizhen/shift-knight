@@ -225,12 +225,13 @@ describe('forge：三样机关', () => {
     expect(h.height).toBe(1);
   });
 
-  it('锤子：开局各台错开，不会全场一起砸', () => {
-    const rng = new Rng(4);
-    const hs = FORGE_LAYOUTS.A.hammers.map((d) => new Hammer(d, FORGE.hammer, rng));
-    const firstHit: number[] = [];
-    for (let i = 0; i < 60 * 12; i++) hs.forEach((h, k) => { if (h.update(1 / 60) && firstHit[k] === undefined) firstHit[k] = i; });
-    expect(new Set(firstHit).size).toBeGreaterThan(3);
+  it('锤子：固定位置的液压锤去掉了（2026-11-28 改成随机落的铁柱，tests/forgePillars.test.ts），三种布局都没有', () => {
+    for (const k of ['A', 'B', 'C'] as const) expect(FORGE_LAYOUTS[k].hammers.length).toBe(0);
+    // 老的锤子规则还在（没删），单独一台照常能走
+    const h = new Hammer({ x: 0, y: 0 }, FORGE.hammer, new Rng(4));
+    let hit = false;
+    for (let i = 0; i < 60 * 12 && !hit; i++) hit = h.update(1 / 60);
+    expect(hit).toBe(true);
   });
 
   it('蒸汽：嘶嘶 → 喷 → 满 → 散，满的时候中间全挡、圈外不挡', () => {

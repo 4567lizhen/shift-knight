@@ -18,6 +18,9 @@ import { FORGE_ENEMIES } from '../../data/forgeEnemies';
 import { ForgeEnemies } from './forgeEnemies';
 import { Mk2Boss } from './mk2';
 import type { Enemy } from '../scenes/GameScene';
+import { PillarDropper, type Pillar } from '../../rules/forgePillars';
+import { PillarView } from '../forgePillars';
+import type { Clamped } from '../../rules/arenaShape';
 
 /**
  * 第二关：锻造室（2026-11-28 从 GameScene 拆出来；场地、机关本体在 src/game/forgeLevel.ts，这里是它和游戏的接口：
@@ -35,10 +38,31 @@ export class ForgeMap implements Level {
   readonly mechs: ForgeEnemies;
   /** 这一关的 BOSS：步行机器人-战斗型 MK II（src/game/levels/mk2.ts），到点才建 */
   mk2: Mk2Boss | null = null;
+  /** 随机落的方形铁柱（2026-11-28 换掉固定的液压锤；规则 src/rules/forgePillars.ts，画面 src/game/forgePillars.ts） */
+  readonly pillars = new PillarDropper(FORGE.pillar);
+  private readonly pillarView: PillarView;
 
   constructor(readonly g: GameScene, seed: number) {
     this.f = new ForgeLevel(g, WORLD.cx, WORLD.cy, seed);
-    this.arena = this.f.shape;
+    // 场地形状外面包一层：压在地上的铁柱是实心的，骑士和怪都被推出来（推到了算碰墙，冲车撞上去照样愣住）
+    const shape = this.f.shape;
+    const pillars = this.pillars;
+    this.arena = {
+      kind: shape.kind,
+      get version() {
+        return shape.version;
+      },
+      inside: (x, y) => shape.inside(x, y),
+      clamp: (x, y, r): Clamped => {
+        const c = shape.clamp(x, y, r);
+        const o = pillars.pushOut(c.x, c.y, r);
+        return o ? { x: o.x, y: o.y, hit: true } : c;
+      },
+      clearance: (x, y) => shape.clearance(x, y),
+      edgeSpawn: (px, py, rng, inset, avoid, tries) => shape.edgeSpawn(px, py, rng, inset, avoid, tries),
+      bounds: () => shape.bounds(),
+    };
+    this.pillarView = new PillarView(g);
     this.startX = this.f.startX;
     this.startY = this.f.startY;
     this.mechs = new ForgeEnemies(g);
@@ -82,6 +106,7 @@ export class ForgeMap implements Level {
 
   render(): void {
     this.f.render(this.g.kx, this.g.ky);
+    this.pillarView.render(this.pillars.pillars, this.g.kx, this.g.ky);
     this.mk2?.render();
   }
 
@@ -92,6 +117,7 @@ export class ForgeMap implements Level {
   }
 
   drawGround(gg: Phaser.GameObjects.Graphics): void {
+    this.pillarView.drawShadows(gg, this.pillars.pillars);
     this.mechs.drawGround(gg);
     this.mk2?.drawGround(gg);
   }
@@ -174,6 +200,11 @@ export class ForgeMap implements Level {
     if (kz && F.floors.phase(kz.id) === 'warn') this.g.feel.trauma(dt * (0.25 + 0.6 * F.floors.progress(kz.id)));
     for (const h of ev.warns) if (this.g.nearCamera(h.x, h.y)) this.g.sfxOr('sfx_forge_hammer_warn', 'sfx_gear_clank', { volume: 0.6 });
     for (const h of ev.slams) this.forgeSlam(h.x, h.y);
+    // 随机落的铁柱：BOSS 战、开场、倒地时不落新的（已经在落的照常走完）
+    const active = !this.g.bossSpawned && !F.calm && !this.g.intro && !this.g.dying;
+    const pe = this.pillars.update(dt, active, this.g.kx, this.g.ky, this.g.heading, this.g.rng, (x, y) => this.pillarCanLand(x, y));
+    for (const p of pe.warns) if (this.g.nearCamera(p.x, p.y)) this.g.sfxOr('sfx_forge_hammer_warn', 'sfx_gear_clank', { volume: 0.6 });
+    for (const p of pe.slams) this.pillarSlam(p);
     for (const v of ev.hiss) if (this.g.nearCamera(v.x, v.y)) this.g.sfxOr('sfx_forge_steam_hiss', 'sfx_cooldown', { volume: 0.5 });
     for (const v of ev.bursts) {
       if (!this.g.nearCamera(v.x, v.y)) continue;
@@ -213,6 +244,73 @@ export class ForgeMap implements Level {
       this.g.sfxOr('sfx_forge_floor_sink', 'sfx_mortar_land', { volume: 1 });
     }
   }
+  /** 铁柱能不能落在这：脚印四个角（再往外让 wallPad）都在场内，压着的地板都没在沉 */
+  private pillarCanLand(x: number, y: number): boolean {
+    const P = FORGE.pillar;
+    const F = this.f;
+    const e = P.half + P.wallPad;
+    for (const [dx, dy] of [[0, 0], [-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      const px = x + dx * e;
+      const py = y + dy * e;
+      if (!F.shape.inside(px, py)) return false;
+      const z = F.shape.zoneAt(px, py);
+      if (z && F.floors.phase(z.id) !== 'up') return false;
+    }
+    return true;
+  }
+
+  /**
+   * 铁柱砸到地上（2026-11-28 Jacky：「直接压死在里面的这个敌人……如果玩家在里面的话产生大量的伤害」「对周围产生一些冲击波的伤害影响」）：
+   * 脚印里的怪压死（BOSS 不算）、骑士在脚印里吃一大口并被推出去；脚印外 shockR 以内是冲击波：骑士小伤 + 推开，怪吃伤害 / 被推开。
+   * 冲击环、火星、尘土、震屏、雾被吹开
+   */
+  private pillarSlam(p: Pillar): void {
+    const P = FORGE.pillar;
+    const F = this.f;
+    const { x, y } = p;
+    if (!this.g.intro && !this.g.dying) {
+      const kx = this.g.kx;
+      const ky = this.g.ky;
+      const dk = Math.hypot(kx - x, ky - y);
+      const a = dk > 1 ? Math.atan2(ky - y, kx - x) : this.g.heading + Math.PI;
+      if (p.inside(kx, ky)) {
+        this.g.damageKnight(P.crushKnight);
+        F.knock(Math.cos(a) * P.knightKnock, Math.sin(a) * P.knightKnock);
+      } else if (dk < P.shockR + PLAYER.radius) {
+        this.g.damageKnight(P.shockKnight);
+        F.knock(Math.cos(a) * P.knightKnock * 0.6, Math.sin(a) * P.knightKnock * 0.6);
+      }
+    }
+    let kills = 0;
+    this.g.deathWave = { x, y, r: P.shockR, power: ENEMY_DEATH.barrelPower * 0.8, ringDelay: 0 };
+    this.g.grid.forEachNear(x, y, P.shockR + MAX_ENEMY_R, (e) => {
+      if (!e.active || e.entering || e.kind === 'boss') return;
+      const dir = Math.atan2(e.y - y, e.x - x);
+      if (p.inside(e.x, e.y)) {
+        if (this.g.hitEnemy(e, 1e9, dir, 0, false)) kills++;
+        return;
+      }
+      if (Math.hypot(e.x - x, e.y - y) > P.shockR + e.r) return;
+      if (this.g.hitEnemy(e, P.shockEnemy, dir, 0)) kills++;
+      else this.g.shoveEnemy(e);
+    });
+    this.g.deathWave = null;
+    if (kills > 0) this.g.feel.massKill('blast', kills);
+    const ringSeed = ++this.g.fxSeed;
+    const RL = FEEL.overheatFx.ring;
+    this.g.rasterFx.add({ x, y, layer: 'fx', holds: RL.look.frames, tones: RL.tones, delay: 0, realtime: true, build: (f) => ringRuns({ r: P.shockR / PIXEL.scale, seed: ringSeed }, f, RL.look) });
+    this.g.feel.burst(x, y + P.half, FEEL.particles.propBlastSparks, [0xffffff, 0xd8d8e0, COLORS.heat0]);
+    this.g.landDust(x - P.half * 0.6, y + P.half, P.half * 0.5, Math.PI);
+    this.g.landDust(x + P.half * 0.6, y + P.half, P.half * 0.5, 0);
+    if (this.g.nearCamera(x, y)) {
+      const near = Math.max(0, 1 - Math.hypot(this.g.kx - x, this.g.ky - y) / 900);
+      this.g.feel.bigTrauma(FEEL.trauma.eliteKill * (0.4 + 0.6 * near));
+      this.g.sfxOr('sfx_forge_hammer_slam', 'sfx_mortar_land', { volume: 0.6 + 0.4 * near });
+    }
+    const FO = ATMOSPHERE.fog.overheat;
+    this.g.atmosphere.blow(x, y, P.shockR * FO.radiusMul, FO.strength * 0.6, FO.life);
+  }
+
   /**
    * 锻造锤砸到底（Jacky：「时不时从天而降砸飞骑士和敌人的重型锻造锤」）：半径内骑士掉血、被砸飞（背离锤心），
    * 怪吃伤害、按油桶爆炸的方式掀飞 / 推开（BOSS 不推）。冲击环、火星、震屏、一闪光

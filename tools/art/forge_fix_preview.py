@@ -1,6 +1,7 @@
 """锻造室去警示条 + 铁柱的样张（拼图，不是游戏截图）：按 480×300 美术像素拼一屏，放大 2 倍。
 
-    python tools/art/forge_fix_preview.py        # → review/美术样张/锻造室/样张_去警示条_铁柱.png
+    python tools/art/forge_fix_preview.py          # → review/美术样张/锻造室/样张_去警示条_铁柱.png
+    python tools/art/forge_fix_preview.py rollers  # → review/美术样张/锻造室/样张_滚筒_冲压机.png
 
 - 北墙：新墙顶（forge_px_cap）在墙面上面，墙面照旧；西墙只有墙顶（转 90°，铆钉边朝场内）。
 - 右半边一块会沉的地板：四周新钢边（forge_px_rim，竖边转 90°），画在工段那一侧。
@@ -101,5 +102,55 @@ def main():
     print('→', OUT)
 
 
-if __name__ == '__main__':
+if __name__ == '__main__' and sys.argv[1:2] != ['rollers']:
     main()
+
+
+def rollers_press():
+    """滚筒、冲压机新旧对照：→ review/美术样张/锻造室/样张_滚筒_冲压机.png。左旧右新；滚筒装在一段传送带两头；底下一排是冲压机动画第 4 次的帧（整台被压扁，没用）。"""
+    out_path = OUT.parent / '样张_滚筒_冲压机.png'
+    old = {k: Image.open(IMG / f'old_{k}.png').convert('RGBA') for k in ('roller_v', 'roller_h', 'press')}
+    old = {k: v.crop(v.getbbox()) for k, v in old.items()}
+    new = {'roller_v': frames('forge_px_roller_v')[0], 'roller_h': frames('forge_px_roller_h')[0], 'press': frames('forge_px_mach_press')[0]}
+    belt_h, belt_v = frames('forge_px_belt_h')[0], frames('forge_px_belt_v')[0]
+    fl = frames('forge_px_floor')
+    w, h = 520, 200
+    c = Image.new('RGBA', (w, h))
+    for y in range(0, h, 32):
+        for x in range(0, w, 32):
+            c.alpha_composite(fl[(x // 32 + y // 32) % 5], (x, y))
+    for col, src in ((0, old), (1, new)):
+        ox = 10 + col * 260
+        for x in range(ox + 10, ox + 100, belt_h.width):                 # 横带 + 两头竖滚筒
+            c.alpha_composite(belt_h, (x, 30))
+        rv = src['roller_v']
+        c.alpha_composite(rv, (ox + 10 - rv.width // 2, 30 + belt_h.height // 2 - rv.height // 2))
+        c.alpha_composite(rv, (ox + 106 - rv.width // 2, 30 + belt_h.height // 2 - rv.height // 2))
+        for y in range(100, 190, belt_v.height):                          # 竖带 + 两头横滚筒
+            c.alpha_composite(belt_v, (ox + 30, y))
+        rh = src['roller_h']
+        c.alpha_composite(rh, (ox + 30 + belt_v.width // 2 - rh.width // 2, 100 - rh.height // 2))
+        pr = src['press']
+        c.alpha_composite(pr, (ox + 250 - pr.width, h - 4 - pr.height))
+    arr = np.asarray(c).astype(float)
+    arr[..., :3] *= np.array([0x9e, 0xa2, 0xb4]) / 255 * 0.9
+    big = Image.fromarray(arr.astype(np.uint8)).resize((w * 2, h * 2), Image.NEAREST)
+    an = ROOT / 'raw' / 'art' / 'pixellab' / 'production' / 'forge' / 'anim_forge_press2_6903_6914'
+    fr = [Image.open(f).convert('RGBA') for f in sorted(an.glob('[0-9][0-9].png'))]
+    strip = Image.new('RGBA', (len(fr) * fr[0].width, fr[0].height), (60, 62, 66, 255))
+    for i, f in enumerate(fr):
+        strip.alpha_composite(f, (i * f.width, 0))
+    strip = strip.resize((strip.width * 2 // 2, strip.height * 2 // 2), Image.NEAREST)
+    font = ImageFont.truetype('C:/Windows/Fonts/msyh.ttc', 16)
+    out = Image.new('RGBA', (max(big.width, strip.width), 34 + big.height + 34 + strip.height), (24, 24, 26, 255))
+    d = ImageDraw.Draw(out)
+    d.text((10, 6), '左：旧（黄黑警示条）    右：新（铸铁支架 / 中世纪螺旋压机）——滚筒装在传送带两头，冲压机在右下', font=font, fill=(255, 225, 150))
+    out.alpha_composite(big, (0, 34))
+    d.text((10, 34 + big.height + 6), '冲压机逐帧动画（第 4 次）：第 3、4 帧整台机器被压矮 8 格，四次都这样，所以先交静止的一帧', font=font, fill=(255, 225, 150))
+    out.alpha_composite(strip, (0, 34 + big.height + 34))
+    out.convert('RGB').save(out_path)
+    print('→', out_path)
+
+
+if __name__ == '__main__' and sys.argv[1:2] == ['rollers']:
+    rollers_press()

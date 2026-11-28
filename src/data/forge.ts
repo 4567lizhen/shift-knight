@@ -137,7 +137,8 @@ export const FORGE = {
    */
   pillar: {
     firstSec: 12, every: [6, 9] as [number, number], ring: [260, 560] as [number, number], aheadDeg: 70, aheadChance: 0.75, tries: 14,
-    half: 80, warnSec: 1.4, dropSec: 0.14, holdSec: 2, riseSec: 1.2, solidRise: 0.25,
+    // half：正式图（Jacky 2026-11-28 选的正对机位那张，72×142 美术像素）底下那圈铁箍宽 72 格 = 144 屏幕像素，阴影和压人的范围跟它一样宽（原来 80）
+    half: 72, warnSec: 1.4, dropSec: 0.14, holdSec: 2, riseSec: 1.2, solidRise: 0.25,
     shadowFrom: 0.3, shadowAlpha: [0.25, 0.65] as [number, number], wallPad: 30,
     crushKnight: 40, shockR: 160, shockKnight: 10, shockEnemy: 60, knightKnock: 950, fallPx: 900,
     seeThrough: { r: 26, dither: 6, liftPx: 30 },

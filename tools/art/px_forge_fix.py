@@ -66,7 +66,22 @@ F.OBJS['pillar6'] = (80, 176, 'high top-down', F.OBJS['pillar4'][3] + ' ', 'pill
 # 第五次：拿 generate-image-v2 出的正面机位候选当起始图（块面草图太空，模型照抄；候选图有细节，模型会按自己的画法重画）
 F.OBJS['pillar7'] = (80, 168, 'high top-down', F.OBJS['pillar4'][3] + '  ', 'pillar_init_c3')
 F.OBJS['pillar8'] = (80, 168, 'high top-down', F.OBJS['pillar4'][3] + '   ', 'pillar_init_g1')
-STRENGTH = {'pillar': 120, 'pillar5': 30, 'pillar6': 60, 'pillar7': 150, 'pillar8': 150}
+# 传送带两头的滚筒、墙后冲压机：去掉黄黑警示条重出（2026-11-28 Jacky：「重出前三件」）。每件一张不带起始图、一张拿现在的图当起始图
+_ROLLER_V = ('one short thick cast-iron roller drum seen from above, standing vertically from the very top of the image to the very bottom, '
+             'a rounded dark iron cylinder with a heavy bolted cast-iron bracket cap at its top end and at its bottom end, big round rivets, '
+             'soot-blackened, ' + NO_MODERN + 'no yellow, ' + FLAT)
+_ROLLER_H = ('one short thick cast-iron roller drum seen from above, lying horizontally from the very left of the image to the very right, '
+             'a rounded dark iron cylinder with a heavy bolted cast-iron bracket cap at its left end and at its right end, big round rivets, '
+             'soot-blackened, ' + NO_MODERN + 'no yellow, ' + FLAT)
+_PRESS = ('a huge medieval drop press machine seen from the front: two thick riveted cold blue-grey cast-iron columns, a heavy iron crosshead on '
+          'top with a big iron ram raised up in the middle, a stamping die block on a heavy riveted iron base at the bottom, thick pipes, soot '
+          'and scorch marks, ' + NO_MODERN + 'no yellow, ' + FLAT)
+F.OBJS.update({
+    'roller_v2': (32, 48, 'high top-down', _ROLLER_V), 'roller_v2i': (32, 48, 'high top-down', _ROLLER_V + ' ', 'old_roller_v'),
+    'roller_h2': (64, 32, 'high top-down', _ROLLER_H), 'roller_h2i': (64, 32, 'high top-down', _ROLLER_H + ' ', 'old_roller_h'),
+    'press2': (112, 144, 'high top-down', _PRESS), 'press2i': (112, 144, 'high top-down', _PRESS + ' ', 'old_press'),
+})
+STRENGTH = {'pillar': 120, 'pillar5': 30, 'pillar6': 60, 'pillar7': 150, 'pillar8': 150, 'roller_v2i': 150, 'roller_h2i': 150, 'press2i': 150}
 _orig_body = F._mapobj_body
 
 
@@ -182,6 +197,43 @@ def pillar_v2(seed='6601', H='168', clean='0'):
 
 
 
+
+def anim(name='forge_press2_6903', seed='6911', frames='8', drift='0.15', pad='0'):
+    """墙后冲压机逐帧动画（animate-pixminimax）：压头砸到模块上、崩几颗火星、再抬起来；机架不动。第 0 帧是原图。"""
+    import base64
+    import pixellab as P
+    src = F.IMG / f'{name}.png'
+    raw = src.read_bytes()
+    if int(pad):   # 第二次整台机器还是被压扁：四周留空 + 最后一帧也是原图（一圈回到原位），模型不用为了腾地方去压机器
+        import io
+        im = Image.open(src).convert('RGBA')
+        c = Image.new('RGBA', (im.width + 2 * int(pad), im.height + 2 * int(pad)))
+        c.alpha_composite(im, (int(pad), int(pad)))
+        b = io.BytesIO(); c.save(b, 'PNG'); raw = b.getvalue()
+    body = {'first_frame': {'type': 'base64', 'base64': base64.b64encode(raw).decode(), 'format': 'png'},
+            'description': ('only the small press head in the middle moves: it drops straight down a few pixels onto the die block, a few small '
+                            'orange sparks burst out, then it rises back up to where it started. The whole machine (crosshead, columns, '
+                            'base, arch) does not move, does not shrink, does not squash and keeps exactly the same size and position in every frame. '
+                            'The top crossbeam with the gear stays fixed at the very top and the columns keep their full length'),
+            'frame_count': int(frames), 'seed': int(seed), 'no_background': True, 'drift_threshold': float(drift),
+            'subject_description': 'a medieval cast-iron drop press machine', 'initial_pose': 'press head raised', 'view': 'high top-down',
+            'direction': 'south'}
+    if int(pad):
+        body['last_frame'] = body['first_frame']
+    before = P.generations_left()
+    r = P.call('POST', '/animate-pixminimax', body, timeout=300)
+    P.log_usage('/animate-pixminimax', {k: v for k, v in body.items() if k not in ('first_frame', 'last_frame')}, r, f'forge_anim_{name}_{seed}')
+    res = P.wait_job(r['background_job_id'], quiet=True) if 'background_job_id' in r else {'last_response': r, 'status': 'completed'}
+    lr = res.get('last_response') or {}
+    imgs = lr.get('images') or lr.get('frames') or []
+    out = F.OUT / f'anim_{name}_{seed}'
+    out.mkdir(parents=True, exist_ok=True)
+    for i, im in enumerate(imgs):
+        b = im.get('base64') if isinstance(im, dict) else im
+        (out / f'{i:02d}.png').write_bytes(base64.b64decode(b))
+    print('动画', len(imgs), '帧 →', out.name, '余额差', round(before - P.generations_left(), 2), flush=True)
+
+
 # ---------------------------------------------------------------- 导出
 MANIFEST = ROOT / 'public' / 'assets' / 'manifest.art.json'
 
@@ -238,6 +290,34 @@ def export_rim(name='forge_rim2_6412'):
                  '（2026-11-28 去掉黄黑警示条重出）。横着平铺；沿会沉的工段和中厅交界画在工段那一侧，竖边代码转 90°。')
 
 
+def export_obj(name, eid, fname, origin, note):
+    """单张物件：锁色板（锻造室物件色板）、外圈纯黑、裁边、过 QC，登记成 image。"""
+    import px_forge_export as FX
+    import px_spire_export as X
+    a = X.crop(X.black_edge(X.snap(X.keyed(F.IMG / f'{name}.png'), FX.OBJ_PAL)))
+    r = X.qc(a)
+    if r['small_holes'] or r['strays'] or r['parts'] or r['no_outline']:
+        raise SystemExit(f'{eid} 不过关 {r}')
+    Image.fromarray(a).save(FX.ART / fname)
+    h, w = a.shape[:2]
+    set_entry({'id': eid, 'type': 'image', 'path': f'art/forge/{fname}', 'width': w, 'height': h, 'displayHeight': h * 2,
+               'origin': list(origin), 'pixelArt': True, 'status': 'sample', 'note': note.format(w=w, h=h)})
+    print(eid, w, 'x', h, r)
+
+
+def export_rollers():
+    export_obj('forge_roller_v2i_6901', 'forge_px_roller_v', 'forge_roller_v.png', (0.5, 0.5),
+               '{w}×{h} 像素。横传送带两头的滚筒（竖着放，比带宽 37 高一点），两头是带大铆钉的铸铁支架（2026-11-28 去掉黄黑警示条，照旧图重出），锚点在中间，压在带子的尽头上')
+    export_obj('forge_roller_h2i_6902', 'forge_px_roller_h', 'forge_roller_h.png', (0.5, 0.5),
+               '{w}×{h} 像素。竖传送带两头的滚筒（横着放，比带宽 50 宽一点），两头是带大铆钉的铸铁支架（2026-11-28 去掉黄黑警示条，照旧图重出），锚点在中间，压在带子的尽头上')
+
+
+def export_press():
+    export_obj('forge_press2_6903', 'forge_px_mach_press', 'forge_mach_press.png', (0.5, 1.0),
+               '{w}×{h} 像素。墙后冲压机：铸铁拱座 + 两根铆钉立柱 + 顶梁齿轮，中间螺杆压头对着模块（2026-11-28 去掉黄黑警示条重出，换成中世纪的螺旋压机）。'
+               '静止一帧：逐帧动画试了 4 次，压头一砸整台机器都被压扁 8 格左右，没用。锚点底边中间')
+
+
 def export_terrain(src='raw/art/levelui/pixellab/terrain2_v3_9810/terrain2_v3.png'):
     pub = ROOT / 'public' / 'assets' / 'art' / 'ui' / 'px' / 'ui_lvl_terrain_2.png'
     old = Image.open(pub)
@@ -253,9 +333,27 @@ def export_terrain(src='raw/art/levelui/pixellab/terrain2_v3_9810/terrain2_v3.pn
 
 
 
-def export_pillar(name='forge_pillar4_6453'):
-    """铁柱：锁色板（黑铁 + 冷钢 + 两档暗锈当干血）、外圈纯黑、裁边；一帧，锚点底边中点。"""
-    import numpy as np
+PILLAR_NOTE = {
+    'forge_pillar4_6453': ('第二关从天上砸下来的铁柱 {w}×{h}（2026-11-28 换掉固定锤子）：碳渍熏黑的粗铸铁，顶面四角铁角码 + 大铆钉，底部一圈铆钉铁箍，'
+                           '正面下半截干掉的暗褐血迹；不烧红、没有警示条。一帧，锚点在底边中点。PixelLab map-objects 出的是斜 3/4 机位（看得到两个侧面）。'),
+    # 2026-11-28 Jacky 定用正面机位这张：「左边那张……斜着就很奇怪，因为地下的阴影是方形的……右边那个细节更丰富，更符合我们现在的画风」
+    'forge_pillar_v2_6601_1': ('第二关从天上砸下来的铁柱 {w}×{h}，正面机位（2026-11-28 Jacky 选的）：上面是顶面（第 0–{top1} 行，共 {top} 行，四角大铆钉），'
+                               '下面是正面（碳渍、锈迹、划痕，底部一圈铆钉铁箍），粗铸铁，不烧红、没有警示条。一帧，锚点在底边中点。'
+                               'PixelLab generate-image-v2（块面草图当形状参考）出的。'),
+}
+
+
+def pillar_top(a):
+    """顶面有几行：顶面比正面亮得多，从上往下找第一行整行平均亮度掉到顶面的六成以下的（2026-11-28 第一次按「最暗那一行」找，落在了正面里）。"""
+    op = a[..., 3] > 0
+    lum = a[..., :3].astype(float) @ [0.299, 0.587, 0.114]
+    rows = [lum[y, op[y]].mean() if op[y].any() else 0 for y in range(a.shape[0])]
+    ref = sum(rows[5:30]) / 25
+    return next(y for y in range(10, a.shape[0]) if rows[y] < ref * 0.6)
+
+
+def export_pillar(name='forge_pillar_v2_6601_1'):
+    """铁柱：锁色板（黑铁 + 冷钢 + 两档暗锈当干血）、外圈纯黑、裁边；一帧，锚点底边中点。不过 QC 就停下报数，不补、不换图。"""
     import px_spire_export as X
     pal = F.B['ink'] + F.B['iron'] + F.COLD + F.B['rust'][:2]
     a = X.crop(X.black_edge(X.snap(X.keyed(F.IMG / f'{name}.png'), pal)))
@@ -265,12 +363,10 @@ def export_pillar(name='forge_pillar4_6453'):
     out = ROOT / 'public' / 'assets' / 'art' / 'forge' / 'forge_pillar.png'
     Image.fromarray(a).save(out)
     h, w = a.shape[:2]
+    top = pillar_top(a)
     set_entry({'id': 'forge_px_pillar', 'type': 'image', 'path': 'art/forge/forge_pillar.png', 'width': w, 'height': h, 'displayHeight': h * 2,
-               'origin': [0.5, 1.0], 'pixelArt': True, 'status': 'sample',
-               'note': f'第二关从天上砸下来的铁柱 {w}×{h}（2026-11-28 换掉固定锤子）：碳渍熏黑的粗铸铁，顶面四角铁角码 + 大铆钉，底部一圈铆钉铁箍，'
-                       '正面下半截干掉的暗褐血迹；不烧红、没有警示条。一帧，锚点在底边中点。PixelLab map-objects 出的是斜 3/4 机位（看得到两个侧面），'
-                       '正对机位的几次（generate-image-v2 / bitforge）要么像一块扁铁板、要么满是噪点，见 docs/记录/美术.md。'})
-    print('铁柱', w, 'x', h, r)
+               'origin': [0.5, 1.0], 'pixelArt': True, 'status': 'sample', 'note': PILLAR_NOTE[name].format(w=w, h=h, top=top, top1=top - 1)})
+    print('铁柱', name, w, 'x', h, '顶面', top, '行', r)
 
 
 # ---------------------------------------------------------------- 第二关小地图
@@ -316,7 +412,9 @@ if __name__ == '__main__':
         print(F.do_objs(None, *args))
     elif cmd == 'export':
         for what in args:
-            {'cap': export_cap, 'rim': export_rim, 'terrain': export_terrain, 'pillar': export_pillar}[what]()
+            {'cap': export_cap, 'rim': export_rim, 'terrain': export_terrain, 'pillar': export_pillar, 'rollers': export_rollers, 'press': export_press}[what]()
+    elif cmd == 'anim':
+        anim(*args)
     elif cmd == 'pillar_v2':
         pillar_v2(*args)
     elif cmd == 'bitforge':

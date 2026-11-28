@@ -3077,7 +3077,7 @@ export class GameScene extends Phaser.Scene {
     if (this.serpent && this.serpentPartKilled(e, dir)) return;
     if (e.kind === 'boss') {
       this.feel.burst(e.x, e.y, 120, [0xffffff, COLORS.heat0, COLORS.toxic]);
-      this.feel.death(e.x, e.y, e.r, dir, true);
+      this.feel.death(e.x, e.y, dir, true);
       this.feel.bigTrauma(FEEL.trauma.bossDeath);
       this.feel.hitstop('bossDeath');
       this.feel.slowmo('bossDeath');
@@ -3113,7 +3113,7 @@ export class GameScene extends Phaser.Scene {
       // 木头人：原地碎掉（桩脚插在地上不动），残骸不变灰
       ...(e.kind === 'dummy' ? { slide: 0, launch: null, keepColor: true } : {}),
     });
-    this.feel.death(e.x, e.y, e.r, dir, e.elite);
+    this.feel.death(e.x, e.y, dir, e.elite);
     this.feel.bleed(e.x, e.y - e.r * 0.5, dir, e.elite ? FEEL.blood.eliteKill : Phaser.Math.Between(...FEEL.blood.kill), this.bloodColor(e), 80);
     if (e.elite) {
       this.feel.bigTrauma(FEEL.trauma.eliteKill);
@@ -3284,7 +3284,7 @@ export class GameScene extends Phaser.Scene {
     }
     const spec = p.state!.spec;
     // 还没有碎裂动画的图时，用击杀的碎屑顶一下
-    if (!this.breakProps.hasBreakArt(p)) this.feel.death(p.x, my, spec.radius, dir, false);
+    if (!this.breakProps.hasBreakArt(p)) this.feel.death(p.x, my, dir, false);
     const loot = p.state!.loot(() => this.rng.next());
     for (let i = 0; i < loot.small + loot.big; i++) {
       const a = this.rng.range(0, TAU);
@@ -5334,7 +5334,7 @@ export class GameScene extends Phaser.Scene {
     if (i >= 0) {
       this.serpent!.killSeg(i);
       this.feel.burst(e.x, e.y, 24, [0xffffff, COLORS.toxic, 0x5a4a3a, 0x8a5a30]);
-      this.feel.death(e.x, e.y, e.r, dir, false);
+      this.feel.death(e.x, e.y, dir, false);
       this.feel.bigTrauma(FEEL.trauma.eliteKill * 0.6);
       this.addFx({ kind: 'ring', x: e.x, y: e.y, r: e.r * 2.2, life: 0.25, color: COLORS.toxic });
       this.sfxOr('sfx_serpent_seg_break', 'sfx_boss_down', { volume: 0.8 });

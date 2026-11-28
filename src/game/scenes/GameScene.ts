@@ -104,6 +104,11 @@ interface Enemy {
   glow: Phaser.GameObjects.Image | null;
   /** 冲锋烟尘的累计（每秒 n 团 → 每帧整数团） */
   dustT: number;
+  /**
+   * 还在 this.active 列表里（死了的要等下一帧 rebuildGrid 才从列表里拿掉）。
+   * 同一帧里死了又被刷怪重新拿来用，不能再推一次——不然列表里有两份，这只怪每帧动两次、跑两倍快（2026-11-28 实测第一关 65% 的帧有重复）
+   */
+  listed?: boolean;
   /** 当前动作图还要保持几秒；到 0 换回走路图 */
   actionT: number;
   /** 卡帧期间受击抖动剩余时间（真实秒） */
@@ -396,7 +401,7 @@ export class GameScene extends Phaser.Scene {
    * 新手教学关（村庄，TUTORIAL）：现在第几步、这一步过了多久、完成后还要停多久；转向穿过了几个圈；打倒了几个木头人；
    * 要重新立起来的木头人；降档那一步要先升过档才算；过热那一步临时加的发热倍数（结束时还原）
    */
-  private tut: { step: number; pause: number; wp: number; kills: number; respawn: { x: number; y: number; t: number }[]; savedHeatMul: number | null } | null = null;
+  private tut: { step: number; pause: number; wp: number; kills: number; respawn: { x: number; y: number; t: number }[]; savedHeatMul: number | null; practiceT: number } | null = null;
   /** 腐蚀液关掉（教学关里没有） */
   private acidOff = false;
   /** 村庄场景（教学关）；进村时藏起来的地牢的东西（出村时再显示） */
@@ -1586,7 +1591,7 @@ export class GameScene extends Phaser.Scene {
 
   private startTutorial(): void {
     this.ensureDummyTexture();
-    this.tut = { step: 0, pause: 0, wp: 0, kills: 0, respawn: [], savedHeatMul: null };
+    this.tut = { step: 0, pause: 0, wp: 0, kills: 0, respawn: [], savedHeatMul: null, practiceT: 0 };
     this.enterTutorialStep();
   }
 
@@ -1667,6 +1672,7 @@ export class GameScene extends Phaser.Scene {
     }
     const st = this.tutStep;
     if (!st) return;
+    if (st.id === 'exit') this.updatePractice(dt);
     let done = false;
     const tgt = this.tutorialTarget();
     const at = tgt ? Math.hypot(this.kx - tgt.x, this.ky - tgt.y) <= tgt.r : false;
@@ -1680,6 +1686,29 @@ export class GameScene extends Phaser.Scene {
     else if (st.id === 'downshift') done = this.drive.gear <= TUTORIAL.downGear;
     else if (st.id === 'exit') done = at;
     if (done) this.completeTutorialStep();
+  }
+
+  /** 教完以后的自由练习：练武场里随机位置不停补木头人，场上最多 TUTORIAL.practice.max 个 */
+  private updatePractice(dt: number): void {
+    const T = this.tut!;
+    const P = TUTORIAL.practice;
+    T.practiceT -= dt;
+    if (T.practiceT > 0) return;
+    T.practiceT = P.everySec;
+    const dummies = this.active.filter((e) => e.active && e.kind === 'dummy');
+    if (dummies.length >= P.max) return;
+    const R = (this.village?.innerR ?? 1000) * P.yardFrac;
+    for (let i = 0; i < P.tries; i++) {
+      const a = this.rng.next() * Math.PI * 2;
+      const d = Math.sqrt(this.rng.next()) * R;
+      const x = WORLD.cx + Math.cos(a) * d;
+      const y = WORLD.cy + Math.sin(a) * d;
+      if (Math.hypot(x - this.kx, y - this.ky) < P.awayFromKnight) continue;
+      if (dummies.some((e) => Math.hypot(e.x - x, e.y - y) < P.gap)) continue;
+      this.deaths.clearNear(x, y, 40);
+      this.spawnEnemy('dummy', false, x, y);
+      return;
+    }
   }
 
   private completeTutorialStep(): void {
@@ -1963,6 +1992,7 @@ export class GameScene extends Phaser.Scene {
         e.sprite.setVisible(false).setActive(false).stop();
         e.glow?.setVisible(false);
       }
+      for (const e of this.active) e.listed = false;
       this.active.length = 0;
       this.hazards = [];
       this.deaths.clear();
@@ -2677,7 +2707,10 @@ export class GameScene extends Phaser.Scene {
     let w = 0;
     for (let i = 0; i < act.length; i++) {
       const e = act[i];
-      if (!e.active) continue;
+      if (!e.active) {
+        e.listed = false;
+        continue;
+      }
       act[w++] = e;
       this.grid.insert(e);
     }
@@ -2745,7 +2778,10 @@ export class GameScene extends Phaser.Scene {
     e.baseScale = displayScale(this, tex) * (native ? 1 : scaleMul);
     e.sprite.setScale(e.baseScale).setOrigin(...originOf(tex)).setPosition(x, y).setDepth(ysort(y));
     if (this.anims.exists(`${tex}:loop`)) e.sprite.play(`${tex}:loop`);
-    this.active.push(e);
+    if (!e.listed) {
+      this.active.push(e);
+      e.listed = true;
+    }
     return e;
   }
 
@@ -3129,6 +3165,8 @@ export class GameScene extends Phaser.Scene {
     }
     // 关卡结束清场杀的不掉零件（2026-11-25 Jacky：清场「所有的这个钱都吸到我身上……就会疯狂的升级」）
     if (this.clearing) return;
+    // 教完以后自由练习刷的木头人不掉零件：木头人刷不完，掉的话就能在村里刷等级带进地牢
+    if (e.kind === 'dummy' && this.tutStep?.id === 'exit') return;
     // 掉能量：小于 5 拆成多颗小球，大于等于 5 掉一颗大球
     const big = e.energy >= 5;
     const count = big ? 1 : e.energy;

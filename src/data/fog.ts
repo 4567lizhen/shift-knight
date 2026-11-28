@@ -28,9 +28,11 @@ export const FOG_FLUID = {
    * settle 10 / settleMax 8：离线小样（骑士 280 像素 / 秒横穿浓度 0.7 的雾）身后 0.1 秒路中间 0.09、两边堆到 0.93；
    * 0.5 秒路中间回到 0.44、两边落回 0.76；1 秒 0.61；2 秒基本铺平。pushDecay 8：推完八分之一秒左右就停。
    * regen 0.2 → 0.05：原地长回来只是兜底，主要靠流回来
+   * 第四版第二轮（Jacky 试玩：「回流稍微有点快，两边浓度可以堆的再多一点」）：settle 10 → 6、settleMax 8 → 5（骑士挤得更狠见 knight.shove）。
+   * 同样的小样：身后 0.1 秒路中间 0.01、两边堆到 1.09；0.5 秒路中间 0.21、两边 0.84；1 秒 0.50；2 秒 0.63，3 秒基本铺平
    */
   sim: {
-    iters: 3, drag: 6, regen: 0.05, vort: 0, srcDecay: 12, settle: 10, settleMax: 8, pushDecay: 8,
+    iters: 3, drag: 6, regen: 0.05, vort: 0, srcDecay: 12, settle: 6, settleMax: 5, pushDecay: 8,
     wind: [
       [0.157, 0.06, 3.0, 0.11, 0],
       [-0.07, 0.17, 2.5, -0.08, 1.7],
@@ -91,9 +93,10 @@ export const FOG_FLUID = {
   /**
    * 骑士在雾里跑：脚边 radius 以内的雾被往他跑的方向带（k = 带得多紧，打出身后的小漩涡）；
    * shove：身体把雾往两边挤开（radius × radiusMul 以内，往两边 side × 跑的速度、最快 sideMax 像素 / 秒，前面的再往前顶 fwd 倍，k 同上），
-   * 挤走的雾堆在路两边，过后流回来。第四版换掉了原来的「直接吹薄」（clearRate 那一套）
+   * 挤走的雾堆在路两边，过后流回来。第四版换掉了原来的「直接吹薄」（clearRate 那一套）；
+   * 第二轮挤得更狠（「两边浓度可以堆的再多一点」）：side 0.8 → 1.1、k 0.5 → 0.6，两边从多出 0.23 变成多出 0.39
    */
-  knight: { radius: 24, k: 0.3, shove: { radiusMul: 1.5, side: 0.8, sideMax: 360, fwd: 0.4, k: 0.5 } },
+  knight: { radius: 24, k: 0.3, shove: { radiusMul: 1.5, side: 1.1, sideMax: 360, fwd: 0.4, k: 0.6 } },
   /**
    * 怪在雾里走：范围 = 怪的半径 × radiusMul（最小 minRadius），其余同上。
    * 第二版起只留一点点（Jacky：别的地方「压根不会有影响」），第四版也一样挤得轻

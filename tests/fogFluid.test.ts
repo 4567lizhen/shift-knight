@@ -55,32 +55,37 @@ describe('贴地流体雾（2026-11-28）', () => {
     const f = new FogFluid(80, 40, { ...CFG, wind: [] });
     f.base.fill(0.7);
     f.reset();
-    const v = 23;
+    // 骑士 3 档（280 像素 / 秒 ≈ 23 格 / 秒），用游戏里的数
+    const K = FOG_FLUID.knight;
+    const S = K.shove;
+    const c = FOG_FLUID.cellArt * 2;
+    const v = 280 / c;
     let x = 6;
     while (x < 60) {
-      f.dragAlong(x, 20, 2, v, 0, 0.3);
-      f.shove(x, 20, 3, 1, 0, v * 0.8, 0.4, 0.5);
+      f.dragAlong(x, 20, K.radius / c, v, 0, K.k);
+      f.shove(x, 20, (K.radius / c) * S.radiusMul, 1, 0, Math.min(S.sideMax, 280 * S.side) / c, S.fwd, S.k);
       f.step(dt);
       x += v * dt;
     }
     const col = Math.round(x - v * 0.1);
     const at = (y: number): number => f.d[y * f.w + col];
-    // 0.1 秒前走过的地方：路中间快空了，两边堆得比原来浓
-    expect(at(20)).toBeLessThan(0.3);
+    // 0.1 秒前走过的地方：路中间快空了，两边堆得比原来浓（第二轮：「两边浓度可以堆的再多一点」）
+    expect(at(20)).toBeLessThan(0.1);
     const bank = Math.max(at(16), at(17), at(18));
     const bank2 = Math.max(at(22), at(23), at(24));
-    expect(bank).toBeGreaterThan(0.8);
-    expect(bank2).toBeGreaterThan(0.8);
+    expect(bank).toBeGreaterThan(1);
+    expect(bank2).toBeGreaterThan(1);
     // 没停下来往前推着走：它前面没有一路越积越浓
     let ahead = 0;
     for (let k = 1; k < 8; k++) ahead = Math.max(ahead, f.d[20 * f.w + Math.round(x) + k]);
     expect(ahead).toBeLessThan(1);
-    // 半秒：路中间回来一半以上，两边也落下去了
+    // 半秒：路中间开始回来，两边也落下去了（第二轮回得慢一点：「回流稍微有点快」）
     for (let n = 0; n < 30; n++) f.step(dt);
-    expect(at(20)).toBeGreaterThan(0.38);
+    expect(at(20)).toBeGreaterThan(0.12);
+    expect(at(20)).toBeLessThan(0.35);
     expect(Math.max(at(17), at(23))).toBeLessThan(bank);
-    // 两秒：基本铺平
-    for (let n = 0; n < 90; n++) f.step(dt);
+    // 三秒：基本铺平
+    for (let n = 0; n < 150; n++) f.step(dt);
     for (let y = 14; y <= 26; y++) expect(Math.abs(at(y) - 0.7)).toBeLessThan(0.06);
   });
 

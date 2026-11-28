@@ -80,15 +80,20 @@ export interface EnemyWindow {
   appearAt: number;
   weight: number;
   fadeTo?: number;
+  floors?: readonly number[];
 }
 
 /**
  * 一关里会刷哪些怪：这一关的刷怪时间线从 timeOffset 起、打 floorSec 秒（到点 BOSS 进场），
  * 出场时间早于结束、而且没在开始前就退场的都算；权重 0 的（木头人）不算
  */
-export function levelEnemies(timeOffset: number, floorSec: number, enemies: Readonly<Record<string, EnemyWindow>>): string[] {
+export function levelEnemies(
+  timeOffset: number, floorSec: number, enemies: Readonly<Record<string, EnemyWindow>>, floor?: number, defaultFloors: readonly number[] = [0, 1, 3],
+): string[] {
   const end = timeOffset + floorSec;
   return Object.entries(enemies)
+    // floor 给了就只算这一层会刷的（第二关锻造室只刷它自己的机器）
+    .filter(([, e]) => floor === undefined || (e.floors ?? defaultFloors).includes(floor))
     .filter(([, e]) => e.weight > 0 && e.appearAt < end && (e.fadeTo === undefined || e.fadeTo > timeOffset))
     .sort((a, b) => a[1].appearAt - b[1].appearAt)
     .map(([k]) => k);

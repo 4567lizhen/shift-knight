@@ -15,6 +15,13 @@ export const PLACEHOLDERS: Record<string, PlaceholderSpec> = {
   enemy_steel_bat: { shape: 'diamond', color: 0xb8c0cc, size: 30 },
   enemy_iron_boar: { shape: 'rect', color: 0x5a6170, size: 64 },
   enemy_mortar_beetle: { shape: 'circle', color: 0x4d5562, size: 66 },
+  // 第二关锻造室的机器（暖色铁 / 黄铜，好在冷钢地上分得出来）
+  enemy_cog_roller: { shape: 'circle', color: 0xb8873a, size: 26 },
+  enemy_welder: { shape: 'rect', color: 0x8a5a30, size: 42 },
+  enemy_hook_drone: { shape: 'diamond', color: 0xa8743a, size: 30 },
+  enemy_ram_cart: { shape: 'rect', color: 0x7a5530, size: 64 },
+  enemy_boiler_bomb: { shape: 'circle', color: 0x9a4a28, size: 36 },
+  enemy_slag_mortar: { shape: 'circle', color: 0x5a4030, size: 64 },
   boss_malvex: { shape: 'circle', color: 0x3a3f4a, size: 180 },
   serpent_head: { shape: 'diamond', color: 0x5a6a2a, size: 76 },
   serpent_seg: { shape: 'circle', color: 0x4a5426, size: 52 },
@@ -30,6 +37,12 @@ export const ENEMY_TEXTURE: Record<string, string | readonly string[]> = {
   steel_bat: 'enemy_steel_bat',
   iron_boar: 'enemy_iron_boar',
   mortar_beetle: 'enemy_mortar_beetle',
+  cog_roller: 'enemy_cog_roller',
+  welder: 'enemy_welder',
+  hook_drone: 'enemy_hook_drone',
+  ram_cart: 'enemy_ram_cart',
+  boiler_bomb: 'enemy_boiler_bomb',
+  slag_mortar: 'enemy_slag_mortar',
   /** 木头人：美术的图到了用 enemy_px_dummy；没到前代码画一个（GameScene.ensureDummyTexture） */
   dummy: 'enemy_px_dummy',
 };

@@ -23,7 +23,7 @@ export interface LevelDef {
 export const LEVELS: readonly LevelDef[] = [
   { id: 0, floor: 0, tutorial: true, comicAfter: null, terrain: 'A village at the edge of the castle. Training dummies only - learn to shift.' },
   { id: 1, floor: 1, tutorial: false, comicAfter: 2, terrain: 'An abandoned dungeon in the dark. Glowing acid pools burn anyone who wades through.' },
-  { id: 2, floor: 2, tutorial: false, comicAfter: 3, terrain: 'The forge halls. Hotter, faster and tougher machine-beasts pour out of every gate.' },
+  { id: 2, floor: 2, tutorial: false, comicAfter: 3, terrain: 'The forge: five steel halls on belts, drop hammers and floors that sink into molten iron. Only machines here.' },
   { id: 3, floor: 3, tutorial: false, comicAfter: 4, terrain: 'The top of the spire, where Malvex waits. Only the strongest machines remain.' },
 ].map((l) => ({
   ...l,
@@ -53,6 +53,12 @@ export const BESTIARY: Record<string, { name: string; blurb: string }> = {
   steel_bat: { name: 'Steel Bat', blurb: 'Circles in, then dives. Hard to pin down at low gears.' },
   iron_boar: { name: 'Iron Boar', blurb: 'Stops, aims, then charges in a straight line. Step aside.' },
   mortar_beetle: { name: 'Mortar Beetle', blurb: 'Keeps its distance and lobs shells. Watch the ground for the warning ring.' },
+  cog_roller: { name: 'Cog Roller', blurb: 'A brass cog with a grudge. Fast and heavy, it overshoots every turn.' },
+  welder: { name: 'Welder Bot', blurb: 'Stops close, its torch flares, then a short jet of fire. Watch for the magenta cone.' },
+  hook_drone: { name: 'Hook Drone', blurb: 'Steals the parts you leave on the floor. Shoot it down and they come back with interest.' },
+  ram_cart: { name: 'Ram Cart', blurb: 'Aims, then rams in a straight line. Lure it under a hammer or onto a sinking floor.' },
+  boiler_bomb: { name: 'Boiler Bomb', blurb: 'Builds up pressure and bursts. Break it first and the blast only hurts its friends.' },
+  slag_mortar: { name: 'Slag Mortar', blurb: 'Lobs molten slag from afar. The puddles burn for a while.' },
   boss: { name: 'Malvex', blurb: 'The mad tinkerer who rebuilt the beasts. Flame cones, summons, and a brutal charge.' },
   serpent: { name: 'Sludge Serpent', blurb: 'A sewer snake mutated by radiation. Break its body ring by ring, then strike the head.' },
 };

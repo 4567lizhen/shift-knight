@@ -324,8 +324,10 @@ export const WORLD = {
   gridCell: 128,
 };
 
-export type EnemyId = 'cog_rat' | 'goblin_wild' | 'rivet_goblin' | 'steel_bat' | 'iron_boar' | 'mortar_beetle' | 'dummy';
-export type EnemyMove = 'chase' | 'wobble' | 'orbit' | 'charger' | 'ranged' | 'still';
+export type EnemyId = 'cog_rat' | 'goblin_wild' | 'rivet_goblin' | 'steel_bat' | 'iron_boar' | 'mortar_beetle' | 'dummy'
+  | 'cog_roller' | 'welder' | 'hook_drone' | 'ram_cart' | 'boiler_bomb' | 'slag_mortar';
+/** roll 带惯性直冲；welder 晃着追、贴近停下喷火；drone 绕圈 + 偷地上的零件；bomber 冲过去升压自爆（第二关锻造室，参数在 FORGE.enemies） */
+export type EnemyMove = 'chase' | 'wobble' | 'orbit' | 'charger' | 'ranged' | 'still' | 'roll' | 'welder' | 'drone' | 'bomber';
 
 export interface EnemySpec {
   hp: number;
@@ -342,7 +344,12 @@ export interface EnemySpec {
   /** 逐渐退场：从 fadeFrom 秒起权重线性降到 fadeTo 秒时为 0（不写就一直刷） */
   fadeFrom?: number;
   fadeTo?: number;
+  /** 只在这几层出（0 村庄、1 地牢、2 锻造室、3 塔顶）；不写 = DEFAULT_ENEMY_FLOORS（第一关那批怪） */
+  floors?: readonly number[];
 }
+
+/** 不写 floors 的怪在哪几层出：第二关锻造室只出它自己的六种机器（2026-11-28 Jacky 点头的方案） */
+export const DEFAULT_ENEMY_FLOORS: readonly number[] = [0, 1, 3];
 
 export const ENEMIES: Record<EnemyId, EnemySpec> = {
   /** 教学关的木头人（src/data/tutorial.ts）：不动、不伤人，刷怪表里永远不出（appearAt 很大、权重 0） */
@@ -355,6 +362,15 @@ export const ENEMIES: Record<EnemyId, EnemySpec> = {
   steel_bat: { hp: 12, speed: 150, radius: 14, contactDamage: 6, move: 'orbit', energy: 1, appearAt: 150, weight: 5 },
   iron_boar: { hp: 70, speed: 80, radius: 32, contactDamage: 15, move: 'charger', energy: 5, appearAt: 240, weight: 2 },
   mortar_beetle: { hp: 90, speed: 50, radius: 32, contactDamage: 6, move: 'ranged', energy: 6, appearAt: 360, weight: 1.5 },
+  // ---- 第二关锻造室：六种机器（方案 docs/调研/锻造室-机械敌人.md，2026-11-28 Jacky：「可以，开做」；数全是假设）。
+  // 第二关的刷怪时间线从第 180 秒起（MAP.difficulty[1].timeOffset），所以 appearAt = 180 + 这一关开打后第几秒出：
+  // 滚轮 0:00、焊工 0:30、无人机 1:30、冲车 3:00、锅炉 4:00、炉渣炮 5:00。生命再乘这一层的 hpMul 1.8
+  cog_roller: { hp: 10, speed: 150, radius: 13, contactDamage: 5, move: 'roll', energy: 1, appearAt: 180, weight: 10, floors: [2] },
+  welder: { hp: 28, speed: 80, radius: 21, contactDamage: 8, move: 'welder', energy: 2, appearAt: 210, weight: 7, floors: [2] },
+  hook_drone: { hp: 14, speed: 165, radius: 14, contactDamage: 6, move: 'drone', energy: 1, appearAt: 270, weight: 4, floors: [2] },
+  ram_cart: { hp: 80, speed: 70, radius: 32, contactDamage: 15, move: 'charger', energy: 5, appearAt: 360, weight: 2, floors: [2] },
+  boiler_bomb: { hp: 20, speed: 105, radius: 18, contactDamage: 4, move: 'bomber', energy: 2, appearAt: 420, weight: 2.5, floors: [2] },
+  slag_mortar: { hp: 95, speed: 45, radius: 32, contactDamage: 6, move: 'ranged', energy: 6, appearAt: 480, weight: 1.5, floors: [2] },
 };
 
 /**

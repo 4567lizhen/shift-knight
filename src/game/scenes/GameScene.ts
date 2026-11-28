@@ -8,6 +8,7 @@ import { COLORS, ENEMY_TEXTURE } from '../../data/placeholders';
 import { Corrosion, acidAt, acidSpans, layoutAcid, maskAt, maskInset, maskSpans, type AcidPool, type AlphaMask } from '../../rules/acid';
 import { CircleShape, type ArenaShape } from '../../rules/arenaShape';
 import { ForgeLevel } from '../forgeLevel';
+import { bombStep, canGrab, dropBack, inTorch, inertia, welderStep, type BombState, type WelderState } from '../../rules/forgeEnemies';
 import { FORGE, FORGE_HALF_EXTENT } from '../../data/forge';
 import { Drivetrain } from '../../rules/drivetrain';
 import { MAP } from '../../data/map';
@@ -63,7 +64,7 @@ import { settings } from '../settings';
 import { MusicEngine } from '../music';
 import { ENGINE, MUSIC_FADE, SFX_LIMIT, SLASH_SFX, VO, VO_PRIORITY, VO_RULES } from '../../data/audio';
 
-type MoveState = 'walk' | 'aim' | 'charge' | 'recover';
+type MoveState = 'walk' | 'aim' | 'charge' | 'recover' | 'fire' | 'fuse' | 'boom';
 
 interface Enemy {
   x: number;
@@ -113,6 +114,10 @@ interface Enemy {
   /** 被爆炸冲击波推开（没炸死的）：推多远、往哪推、还要等多久冲击波才到、推了多久；hop = 现在离地多高。null = 没在被推 */
   shove: (Shove & { dir: number; wait: number; t: number }) | null;
   hop: number;
+  /** 锻造室：滚轮仔带惯性的速度；钩爪无人机手里抓了几颗零件 */
+  mvx?: number;
+  mvy?: number;
+  carried?: number;
 }
 
 interface Fx {
@@ -150,6 +155,8 @@ const TURN_IDLE: TurnSnapshot = { kind: 'none', side: 0, lead: 0, entered: false
 interface Hazard {
   /** shell 迫击炮弹；burn 烧地；spit 巨蛇吐的酸团（从 ox, oy 飞过来，落地炸开留一滩 puddle）；puddle 酸滩（骑士站进去每 0.5 秒掉一次血） */
   kind: 'shell' | 'burn' | 'spit' | 'puddle';
+  /** 锻造室炉渣炮：炮弹落地留一摊铁水（不是酸），铁水滩也画成铁水色 */
+  molten?: boolean;
   ox?: number;
   oy?: number;
   tick?: number;
@@ -520,7 +527,7 @@ export class GameScene extends Phaser.Scene {
     this.combo = new Combo(PLAYER.comboWindowSec);
     this.book = new UpgradeBook();
     this.rng = new Rng(DEBUG.seed);
-    this.director = new SpawnDirector();
+    this.director = new SpawnDirector(0, this.stage?.floor ?? 1);
     this.floorDiff = null;
     this.grid = new SpatialGrid<Enemy>(WORLD.width, WORLD.height, WORLD.gridCell, MAX_ENEMY_R);
     this.enemies = [];
@@ -2030,7 +2037,7 @@ export class GameScene extends Phaser.Scene {
     this.bossSpawned = false;
     this.boss = null;
     this.winning = false;
-    this.director = new SpawnDirector(this.floorDiff.timeOffset);
+    this.director = new SpawnDirector(this.floorDiff.timeOffset, this.stage?.floor ?? 1);
     // 村庄（起点节点）= 新手教学关：没有腐蚀液、不刷怪，摆木头人
     this.setAcidOff(node.kind === 'start' || !!this.forge);
     this.tut = null;
@@ -2766,6 +2773,9 @@ export class GameScene extends Phaser.Scene {
     e.jitterT = 0;
     e.actionT = 0;
     e.dustT = 0;
+    e.mvx = 0;
+    e.mvy = 0;
+    e.carried = 0;
     e.baseTex = tex;
     e.sprite.anims.timeScale = 1;
     e.sprite.setTexture(tex).setVisible(true).setActive(true).clearTint();
@@ -2874,6 +2884,61 @@ export class GameScene extends Phaser.Scene {
             e.state = 'walk';
           }
           break;
+        case 'roll': {
+          // 锻造室滚轮仔：带惯性直冲（转得慢、冲过头要兜回来）
+          const r = inertia(e.mvx ?? 0, e.mvy ?? 0, Math.cos(toK), Math.sin(toK), e.speed, FORGE.enemies.roller.accel, dt);
+          e.mvx = r.vx;
+          e.mvy = r.vy;
+          vx = r.vx;
+          vy = r.vy;
+          break;
+        }
+        case 'welder': {
+          // 锻造室焊工：晃着追；贴近先停下、焊枪变亮（洋红扇形预警），再往前喷一小股火
+          const W = FORGE.enemies.welder;
+          const prev = e.state;
+          const ws = welderStep(e.state as WelderState, e.stateT, d, dt, W);
+          e.state = ws.state;
+          e.stateT = ws.t;
+          if (ws.state === 'walk') {
+            const a = toK + Math.sin(t * 3 + e.phase) * 0.5;
+            vx = Math.cos(a) * e.speed;
+            vy = Math.sin(a) * e.speed;
+          } else if (ws.state === 'aim') {
+            e.dir = toK;
+            if (prev === 'walk') this.enemyAction(e, 'torch', W.aimSec + W.fireSec);
+          }
+          if (ws.flare) this.welderFlare(e);
+          break;
+        }
+        case 'drone': {
+          // 锻造室钩爪无人机：和钢翼蝙蝠一样绕圈接近、忽快忽慢；飞过地上的零件会抓走
+          const off = st && !st.direct ? 0 : Phaser.Math.Clamp((d - 60) / 300, 0, 1) * 1.2 * (e.phase > Math.PI ? 1 : -1);
+          const a = toK + off;
+          const sp = e.speed * (0.7 + 0.5 * Math.sin(t * 4 + e.phase));
+          vx = Math.cos(a) * sp;
+          vy = Math.sin(a) * sp;
+          this.droneGrab(e);
+          break;
+        }
+        case 'bomber': {
+          // 锻造室锅炉炸弹：晃着冲骑士，靠近开始升压（停下、洋红圈），fuseSec 后炸
+          const B = FORGE.enemies.bomb;
+          const prev = e.state;
+          const bs = bombStep(e.state as BombState, e.stateT, d, dt, B);
+          e.state = bs.state;
+          e.stateT = bs.t;
+          if (bs.state === 'walk') {
+            const a = toK + Math.sin(t * 5 + e.phase) * 0.35;
+            vx = Math.cos(a) * e.speed;
+            vy = Math.sin(a) * e.speed;
+          } else if (prev === 'walk') {
+            this.enemyAction(e, 'fuse', B.fuseSec + 0.2);
+            if (this.nearCamera(e.x, e.y)) this.sfxOr('sfx_forge_bomb_fuse', 'sfx_cooldown', { volume: 0.7 });
+          }
+          if (bs.boom) this.bombBlast(e);
+          break;
+        }
         case 'still':
           break;
         case 'ranged': {
@@ -2886,15 +2951,15 @@ export class GameScene extends Phaser.Scene {
           if (e.fireT <= ENEMY_ACTIONS.fireLeadSec && e.fireT + dt > ENEMY_ACTIONS.fireLeadSec && d < 700) this.enemyAction(e, ENEMY_ACTIONS.fire);
           if (e.fireT <= 0 && d < 700) {
             e.fireT = RANGED.fireEverySec;
-            this.hazards.push({ kind: 'shell', x: kx, y: ky, r: RANGED.blastRadius, t: RANGED.telegraphSec, life: RANGED.telegraphSec, damage: RANGED.blastDamage });
+            this.hazards.push({ kind: 'shell', x: kx, y: ky, r: RANGED.blastRadius, t: RANGED.telegraphSec, life: RANGED.telegraphSec, damage: RANGED.blastDamage, molten: e.kind === 'slag_mortar' });
             this.audio.sfx('sfx_mortar_fire');
             if (e.actionT <= 0) this.enemyAction(e, ENEMY_ACTIONS.fire);
           }
           break;
         }
       }
-      // 锻造室：站在传送带上的怪也被带着走
-      if (this.forge) {
+      // 锻造室：站在传送带上的怪也被带着走（会飞的无人机不算）
+      if (this.forge && spec.move !== 'drone') {
         const b = this.forge.belt(e.x, e.y);
         vx += b.vx;
         vy += b.vy;
@@ -2924,6 +2989,8 @@ export class GameScene extends Phaser.Scene {
       const c = this.arena.clamp(e.x, e.y, e.r);
       e.x = c.x;
       e.y = c.y;
+      // 锻造室冲车：冲锋撞到墙愣一下
+      if (c.hit && e.kind === 'ram_cart' && e.state === 'charge') this.ramStun(e);
     }
 
     // 接触伤害 + 冲刺伤害 + 精灵同步
@@ -3163,6 +3230,8 @@ export class GameScene extends Phaser.Scene {
       this.feel.burst(e.x, e.y - e.r, 22, [0xd8b45a, 0xe8c870, 0x8a5a30, 0x5a3418, 0x8a909a]);
       this.sfxOr('sfx_dummy_break', 'sfx_prop_break', { volume: 0.9 });
     }
+    // 锻造室：无人机掉回抓走的零件、锅炉被打死原地泄压
+    if (this.forge) this.forgeEnemyDown(e);
     // 关卡结束清场杀的不掉零件（2026-11-25 Jacky：清场「所有的这个钱都吸到我身上……就会疯狂的升级」）
     if (this.clearing) return;
     // 掉能量：小于 5 拆成多颗小球，大于等于 5 掉一颗大球
@@ -3384,6 +3453,12 @@ export class GameScene extends Phaser.Scene {
         if (Math.hypot(this.kx - h.x, this.ky - h.y) < h.r + PLAYER.radius) this.damageKnight(h.damage);
         this.addFx({ kind: 'ring', x: h.x, y: h.y, r: h.r, life: 0.25, color: COLORS.danger });
         this.audio.sfx('sfx_mortar_land');
+        // 锻造室炉渣炮：落地留一小摊烧 puddleSec 秒的铁水
+        if (h.molten) {
+          const SL = FORGE.enemies.slag;
+          this.hazards.push({ kind: 'puddle', molten: true, x: h.x, y: h.y, r: SL.puddleR, t: SL.puddleSec, life: SL.puddleSec, damage: SL.puddleDps, tick: 0 });
+          this.feel.burst(h.x, h.y, 10, [0xffe0a0, 0xffb060, 0x8a3a10]);
+        }
       } else if (h.kind === 'spit' && h.t <= 0) {
         // 巨蛇的酸团落地：炸开，留一滩酸
         const P = SERPENT.spit;
@@ -3984,7 +4059,7 @@ export class GameScene extends Phaser.Scene {
     this.winning = false;
     this.mode = 'endless';
     this.endlessAt = this.elapsed;
-    this.director = new SpawnDirector(this.elapsed + (this.floorDiff?.timeOffset ?? 0));
+    this.director = new SpawnDirector(this.elapsed + (this.floorDiff?.timeOffset ?? 0), this.stage?.floor ?? 1);
     this.controls.enabled = true;
     this.knight.clearTint();
     this.iframes = 1.5;
@@ -4073,6 +4148,12 @@ export class GameScene extends Phaser.Scene {
         g.fillStyle(0x000000, 1).fillCircle(snap(gx), snap(gy), 11);
         g.fillStyle(0x3a8a1a, 1).fillCircle(snap(gx), snap(gy), 9);
         g.fillStyle(COLORS.toxic, 1).fillCircle(snap(gx - 2), snap(gy - 2), 5);
+      } else if (h.kind === 'puddle' && h.molten) {
+        // 锻造室炉渣的铁水滩：暗红底 + 中间一块亮的，快凉的时候一格格变暗
+        const a = Math.min(1, h.t / 0.8);
+        gg.fillStyle(0x000000, 0.5 * a).fillEllipse(snap(h.x), snap(h.y), snap(h.r * 2 + 4), snap(h.r * 1.2 + 4));
+        gg.fillStyle(0x7a1e08, 0.85 * a).fillEllipse(snap(h.x), snap(h.y), snap(h.r * 2), snap(h.r * 1.2));
+        gg.fillStyle(0xc8481a, 0.7 * a).fillEllipse(snap(h.x - h.r * 0.15), snap(h.y - h.r * 0.1), snap(h.r * 1.1), snap(h.r * 0.55));
       } else if (h.kind === 'puddle') {
         // 酸滩：快干的时候一格格变淡
         const a = Math.min(1, h.t / 0.8);
@@ -4082,6 +4163,7 @@ export class GameScene extends Phaser.Scene {
       }
       // 烧地的火由 rasterFx 画（addBurn）
     }
+    if (this.forge) this.drawForgeEnemyMarks(gg, g, TG);
     for (const e of this.active) {
       if (!e.active) continue;
       if (e.kind === 'iron_boar' && e.state === 'aim' && e.sprite.visible) {
@@ -5422,7 +5504,7 @@ export class GameScene extends Phaser.Scene {
     const inZone = (x: number, y: number) => x >= z.x0 && x <= z.x1 && y >= z.y0 && y <= z.y1;
     let kills = 0;
     for (const e of this.active) {
-      if (!e.active || e.kind === 'boss' || !inZone(e.x, e.y)) continue;
+      if (!e.active || e.kind === 'boss' || e.spec?.move === 'drone' || !inZone(e.x, e.y)) continue;
       if (this.hitEnemy(e, 1e9, -Math.PI / 2, 0, false)) kills++;
     }
     if (kills > 0) this.feel.massKill('blast', kills);
@@ -5442,6 +5524,119 @@ export class GameScene extends Phaser.Scene {
     if (this.nearCamera((z.x0 + z.x1) / 2, (z.y0 + z.y1) / 2) || inZone(this.kx, this.ky)) {
       this.feel.bigTrauma(FEEL.trauma.eliteKill * 0.8);
       this.sfxOr('sfx_forge_floor_sink', 'sfx_mortar_land', { volume: 1 });
+    }
+  }
+
+  /** 焊工喷火：骑士在前面那一小股火里就挨一下；火星往前崩 */
+  private welderFlare(e: Enemy): void {
+    const W = FORGE.enemies.welder;
+    if (inTorch(e.x, e.y, e.dir, this.kx, this.ky, W.len, W.halfDeg * DEG, PLAYER.radius)) this.damageKnight(W.damage);
+    const fx = e.x + Math.cos(e.dir) * W.len * 0.5;
+    const fy = e.y + Math.sin(e.dir) * W.len * 0.5;
+    this.feel.burst(fx, fy, 8, [0xffffff, 0xfff0b0, 0xffd27a]);
+    if (this.nearCamera(e.x, e.y)) this.sfxOr('sfx_forge_welder', 'sfx_gear_clank', { volume: 0.5 });
+  }
+
+  /** 钩爪无人机：飞过地上的零件（不在往骑士身上飞的）就抓走，最多 maxCarry 颗 */
+  private droneGrab(e: Enemy): void {
+    const D = FORGE.enemies.drone;
+    if (!canGrab(e.carried ?? 0, D.maxCarry)) return;
+    for (const o of this.orbs) {
+      if (!o.active || o.magnet || o.homing >= 0) continue;
+      if (Math.abs(o.x - e.x) > D.pickR || Math.abs(o.y - e.y) > D.pickR || Math.hypot(o.x - e.x, o.y - e.y) > D.pickR) continue;
+      o.active = false;
+      o.sprite.setVisible(false);
+      e.carried = (e.carried ?? 0) + o.value;
+      if (this.nearCamera(e.x, e.y)) this.sfxOr('sfx_forge_drone_grab', 'sfx_ui_move', { volume: 0.4 });
+      return;
+    }
+  }
+
+  /** 锻造室的怪倒下：无人机掉回抓走的零件（多掉一半）；锅炉被打死（不是自己炸的）原地泄压爆一下，只伤怪 */
+  private forgeEnemyDown(e: Enemy): void {
+    if (e.spec?.move === 'drone' && (e.carried ?? 0) > 0 && !this.clearing) {
+      const n = dropBack(e.carried ?? 0, FORGE.enemies.drone.dropMul);
+      for (let i = 0; i < n; i++) this.dropOrb(e.x + this.rng.range(-16, 16), e.y + this.rng.range(-16, 16), 1);
+      e.carried = 0;
+    }
+    if (e.kind === 'boiler_bomb' && e.state !== 'boom') {
+      const x = e.x;
+      const y = e.y;
+      // 隔一小会儿再爆：连着几个锅炉会一个接一个炸，不会一帧里全炸完
+      this.time.delayedCall(90, () => {
+        if (!this.ended) this.bombBurst(x, y, FORGE.enemies.bomb.popRadius, FORGE.enemies.bomb.popDamage, 0, 0.6);
+      });
+    }
+  }
+
+  /** 锅炉升压到头自己炸：伤骑士、伤周围的怪（像油桶一样掀飞），锅炉自己也没了 */
+  private bombBlast(e: Enemy): void {
+    const B = FORGE.enemies.bomb;
+    e.state = 'boom';
+    e.energy = 0;
+    this.bombBurst(e.x, e.y, B.radius, B.enemyDamage, B.damage, 1, e);
+    if (e.active) this.killEnemy(e);
+  }
+
+  /** 锅炉爆炸：半径 r 内的怪吃 enemyDmg（掀飞 / 推开），骑士吃 knightDmg（0 = 不伤骑士）；冲击环、火星、闪光、震屏 */
+  private bombBurst(x: number, y: number, r: number, enemyDmg: number, knightDmg: number, power: number, self?: Enemy): void {
+    if (knightDmg > 0 && Math.hypot(this.kx - x, this.ky - y) < r + PLAYER.radius) this.damageKnight(knightDmg);
+    this.deathWave = { x, y, r, power: ENEMY_DEATH.barrelPower * power, ringDelay: 0 };
+    let kills = 0;
+    this.grid.forEachNear(x, y, r + MAX_ENEMY_R, (o) => {
+      if (!o.active || o === self || o.entering || o.kind === 'boss') return;
+      if (Math.hypot(o.x - x, o.y - y) > r + o.r) return;
+      if (this.hitEnemy(o, enemyDmg * this.stats.damageMul, Math.atan2(o.y - y, o.x - x), 0)) kills++;
+      else this.shoveEnemy(o);
+    });
+    this.deathWave = null;
+    if (kills > 0) this.feel.massKill('blast', kills);
+    const ringSeed = ++this.fxSeed;
+    const RL = FEEL.overheatFx.ring;
+    this.rasterFx.add({ x, y, layer: 'fx', holds: RL.look.frames, tones: RL.tones, delay: 0, realtime: true, build: (f) => ringRuns({ r: r / PIXEL.scale, seed: ringSeed }, f, RL.look) });
+    this.feel.burst(x, y, FEEL.particles.propBlastSparks, [0xffffff, 0xd8d8e0, 0xffd27a]);
+    this.blastLights.push({ x, y, t: 0.25 });
+    if (this.nearCamera(x, y)) {
+      this.feel.bigTrauma(FEEL.trauma.eliteKill * (knightDmg > 0 ? 0.6 : 0.35));
+      this.sfxOr(knightDmg > 0 ? 'sfx_forge_bomb_boom' : 'sfx_forge_bomb_pop', 'sfx_barrel_explode', { volume: knightDmg > 0 ? 0.9 : 0.6 });
+    }
+  }
+
+  /** 冲车冲锋撞墙：愣 wallStunSec 秒，崩火星 */
+  private ramStun(e: Enemy): void {
+    e.state = 'recover';
+    e.stateT = FORGE.enemies.ram.wallStunSec;
+    this.feel.burst(e.x + Math.cos(e.dir) * e.r, e.y + Math.sin(e.dir) * e.r, 12, [0xffffff, 0xfff0b0, 0x8a909a]);
+    if (this.nearCamera(e.x, e.y)) {
+      this.feel.trauma(0.2);
+      this.sfxOr('sfx_forge_ram_crash', 'sfx_mortar_land', { volume: 0.6 });
+    }
+  }
+
+  /** 锻造室怪的预警：焊工焊枪变亮时前面一个洋红虚线扇形，锅炉升压时一圈洋红虚线圈；无人机抓着零件时爪子下面一点青 */
+  private drawForgeEnemyMarks(gg: Phaser.GameObjects.Graphics, g: Phaser.GameObjects.Graphics, TG: number): void {
+    const W = FORGE.enemies.welder;
+    const B = FORGE.enemies.bomb;
+    for (const e of this.active) {
+      if (!e.active || e.entering) continue;
+      if (e.kind === 'welder' && e.state === 'aim') {
+        const half = W.halfDeg * DEG;
+        const p = 1 - e.stateT / W.aimSec;
+        gg.lineStyle(FEEL.telegraph.width, COLORS.danger, (0.55 + 0.45 * p) * TG);
+        gg.beginPath();
+        gg.moveTo(e.x, e.y);
+        gg.lineTo(e.x + Math.cos(e.dir - half) * W.len, e.y + Math.sin(e.dir - half) * W.len);
+        gg.arc(e.x, e.y, W.len, e.dir - half, e.dir + half, false);
+        gg.lineTo(e.x, e.y);
+        gg.strokePath();
+      } else if (e.kind === 'boiler_bomb' && e.state === 'fuse') {
+        const p = 1 - e.stateT / B.fuseSec;
+        this.dashedCircle(gg, e.x, e.y, B.radius, COLORS.danger, (0.55 + 0.45 * p) * TG);
+        gg.lineStyle(2, COLORS.danger, 0.7 * TG).strokeCircle(e.x, e.y, Math.max(2, B.radius * p));
+      } else if (e.kind === 'hook_drone' && (e.carried ?? 0) > 0) {
+        g.fillStyle(0x000000, 1).fillRect(snap(e.x) - 4, snap(e.y + e.r * 0.6) - 2, 8, 8);
+        g.fillStyle(COLORS.energy, 1).fillRect(snap(e.x) - 2, snap(e.y + e.r * 0.6), 4, 4);
+      }
     }
   }
 

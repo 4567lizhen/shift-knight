@@ -229,7 +229,7 @@ export class LevelSelectScene extends Phaser.Scene {
     // 右栏：敌人、BOSS
     const rx = lx + tw + 18;
     text(rx, ty, 'ENEMIES', { color: UI.accent });
-    const kinds = lv.tutorial ? ['dummy'] : levelEnemies(MAP.difficulty[lv.floor - 1].timeOffset, MAP.floorSec, ENEMIES as unknown as Record<string, { appearAt: number; weight: number; fadeTo?: number }>);
+    const kinds = lv.tutorial ? ['dummy'] : levelEnemies(MAP.difficulty[lv.floor - 1].timeOffset, MAP.floorSec, ENEMIES as unknown as Record<string, { appearAt: number; weight: number; fadeTo?: number; floors?: readonly number[] }>, lv.floor);
     const T = LEVEL_UI.tile;
     const perRow = 6;
     kinds.forEach((k, i) => {

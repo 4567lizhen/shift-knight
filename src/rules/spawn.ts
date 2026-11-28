@@ -1,4 +1,4 @@
-import { ENEMIES, ELITE, SPAWN, type EnemyId } from '../data/balance';
+import { DEFAULT_ENEMY_FLOORS, ENEMIES, ELITE, SPAWN, type EnemyId } from '../data/balance';
 import type { Rng } from './rng';
 
 export interface SpawnOrder {
@@ -8,6 +8,11 @@ export interface SpawnOrder {
 
 const IDS = Object.keys(ENEMIES) as EnemyId[];
 
+/** 这一层会刷哪些怪（第二关锻造室只刷它自己的机器；debug 局不走层，按第一关算） */
+export function rosterFor(floor: number): EnemyId[] {
+  return IDS.filter((id) => (ENEMIES[id].floors ?? DEFAULT_ENEMY_FLOORS).includes(floor));
+}
+
 /** 按时间决定刷什么、刷多快。到 BOSS 时间由场景叫停。 */
 export class SpawnDirector {
   private acc = 0;
@@ -15,9 +20,12 @@ export class SpawnDirector {
   /** 无尽模式改上限（rules/score.ts endlessScale）：每秒最多刷几只、同屏最多几只、精英几秒一只；不给就用 SPAWN / ELITE */
   limits: { maxRate?: number; maxAlive?: number; eliteEvery?: number } = {};
 
-  /** startAt：时间线从第几秒起（后面的层从后期开始，精英也按这个时间往后排） */
-  constructor(startAt = 0) {
+  private readonly ids: EnemyId[];
+
+  /** startAt：时间线从第几秒起（后面的层从后期开始，精英也按这个时间往后排）；floor：第几层（决定刷哪批怪） */
+  constructor(startAt = 0, floor = 1) {
     this.nextElite = startAt + ELITE.everySec;
+    this.ids = rosterFor(floor);
   }
 
   rate(t: number): number {
@@ -34,7 +42,7 @@ export class SpawnDirector {
   }
 
   available(t: number): EnemyId[] {
-    return IDS.filter((id) => this.weightAt(id, t) > 0);
+    return this.ids.filter((id) => this.weightAt(id, t) > 0);
   }
 
   /** 推进 dt 秒，返回这一帧要刷的怪。alive 达到上限时不刷。 */

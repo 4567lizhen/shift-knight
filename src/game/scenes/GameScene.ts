@@ -1543,7 +1543,7 @@ export class GameScene extends Phaser.Scene {
   startStage(node: MapNode): void {
     this.stage = node;
     this.clearing = null;
-    // 每层从 0 计时，10:00 这一层的 BOSS 进场；刷怪时间线从这一层的 timeOffset 起
+    // 每层从 0 计时，MAP.floorSec（2:00）这一层的 BOSS 进场；刷怪时间线从这一层的 timeOffset 起
     this.floorDiff = MAP.difficulty[Math.max(0, Math.min(MAP.difficulty.length - 1, node.floor - 1))];
     this.elapsed = DEBUG.boss && node.kind !== 'start' ? MAP.floorSec - 3 : 0;
     // 计时归零了：按 elapsed 记时间的东西一起清掉（不然旧时间戳比现在大，滑轮火带一直是刚喷出来的白芯、

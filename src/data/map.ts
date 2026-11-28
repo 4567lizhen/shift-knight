@@ -11,7 +11,8 @@ export const MAP = {
    */
   // 2026-11-27 Jacky 取消了世界地图（按顺序一层层打），没法再左右选，精英关一起拿掉：eliteChance 0.7 → 0
   plan: { floors: [1, 1, 1] as readonly number[], eliteChance: 0 },
-  floorSec: 600,
+  /** 每一关开打后第几秒 BOSS 进场、刷怪停（2026-11-28 Jacky：「把每一关 BOSS 出现的时间给我改到两分钟」，原来 600） */
+  floorSec: 120,
   /**
    * 每层多难（下标 = 第几层 − 1）：刷怪时间线从 timeOffset 秒起（后面的层开局就有后期的怪种、刷得更快），小怪生命 × hpMul，
    * BOSS 生命 × bossHpMul（现在三层都是同一个 BOSS 机械狂人，以后换成每层自己的）。数都是假设

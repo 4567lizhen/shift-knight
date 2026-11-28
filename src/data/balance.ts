@@ -478,7 +478,8 @@ export const ACID = {
 };
 
 export const BOSS = {
-  appearAt: 540,
+  /** 调试直接开局（没有关卡）时 BOSS 第几秒进场；和关卡一起改成两分钟（2026-11-28 Jacky，原来 540） */
+  appearAt: 120,
   hp: 3000,
   radius: 90,
   speed: 70,

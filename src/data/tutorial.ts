@@ -22,7 +22,8 @@ export const TUTORIAL = {
     { id: 'downshift', key: 'TAP SHIFT', label: 'Gear Down' },
     // 2026-11-28 Jacky：过热这一步去掉（过热两遍也过不了关；过热留给正式关卡里自己体会）
     // 2026-11-28 Jacky：教完以后木牌写「准备好了就去城堡」，练武场里不停刷木头人给还不熟的人接着练（见 practice）
-    { id: 'exit', key: null, label: "When you're ready, go to the castle" },
+    // 2026-11-28 Jacky：原来那句太长，改成「Start your adventure」
+    { id: 'exit', key: null, label: 'Start your adventure' },
   ] as readonly TutorialStep[],
   /**
    * 所有位置都在练武场的栅栏里（2026-11-25 Jacky：「现在场地太小了」→ 半径翻倍，内圈约 1100 屏幕像素，北边一个门口）：

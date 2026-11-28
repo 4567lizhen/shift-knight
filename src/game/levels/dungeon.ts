@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { ACID, ARENA, WORLD } from '../../data/balance';
 import { COLORS } from '../../data/placeholders';
-import { Corrosion, acidAt, acidSpans, maskAt, maskInset, maskSpans, type AcidPool, type AlphaMask } from '../../rules/acid';
+import { Corrosion, acidAt, acidSpans, maskAt, maskInset, maskSpans, poolsFromMask, type AcidPool, type AlphaMask } from '../../rules/acid';
 import { DEG, TAU, wrapAngle } from '../../rules/geometry';
 import { Rng } from '../../rules/rng';
 import { FEEL } from '../../data/feel';
@@ -18,6 +18,8 @@ import type { AddLight, Level } from './level';
 
 /** 整张液体图的不透明度，按贴图编号缓存（读一次要几十毫秒） */
 const MASK_CACHE = new Map<string, Uint8Array>();
+/** 按图找出来的一摊摊毒液（世界坐标），同一张图只找一次 */
+const POOL_CACHE = new Map<string, AcidPool[]>();
 
 /**
  * 第一关：废弃的地牢（2026-11-28 从 GameScene 拆出来：Jacky「每一关都应该有自己独立的地图独立的光照独立的敌人」）。
@@ -78,7 +80,6 @@ export class DungeonLevel implements Level {
     });
     this.corrosion = new Corrosion(ACID.dps);
     this.bubbles = [];
-    this.bubbleT = this.acid.map(() => Math.random());
     this.fizzT = 0;
     this.wadeT = 0;
     this.ripples = [];
@@ -94,6 +95,7 @@ export class DungeonLevel implements Level {
     }
     this.liquidLayers = [];
     this.setupLiquids();
+    this.bubbleT = this.acid.map(() => Math.random());
     this.reflections = new Reflections(g, REFLECT.depth);
     this.scatterDecals();
     // 围墙不会动：画一次，烤成像素格上的贴图
@@ -138,6 +140,7 @@ export class DungeonLevel implements Level {
     const A = ACID_LOOK.light;
     for (let i = 0; i < this.acid.length; i++) {
       const p = this.acid[i];
+      if (p.reach < A.minReach) continue;
       add(p.x, p.y, p.reach * A.radiusMul, COLORS.toxic, A.intensity * (1 + A.flicker * Math.sin(this.g.elapsed * TAU * A.flickerHz + i * 1.7)));
     }
     for (const p of this.rimLights) add(p.x, p.y, LIGHTING.rim.radius, LIGHTING.rim.color, LIGHTING.rim.intensity);
@@ -198,6 +201,13 @@ export class DungeonLevel implements Level {
     if (this.g.textures.exists(LIQUID.acidId)) {
       const img = this.g.add.image(WORLD.cx, WORLD.cy, LIQUID.acidId).setOrigin(0.5).setScale(s).setDepth(ACID_LOOK.depth);
       this.acidMask = this.buildMask(LIQUID.acidId);
+      // 绿光、冒泡、摆东西避让、倒影粗筛都改按图里真实的一摊摊毒液（旧椭圆和图对不上，没毒液的地方也亮绿光）
+      let pools = POOL_CACHE.get(LIQUID.acidId);
+      if (!pools) {
+        pools = poolsFromMask(this.acidMask, LIQUID.pools.step, LIQUID.pools.minCells);
+        POOL_CACHE.set(LIQUID.acidId, pools);
+      }
+      this.acid = pools;
       this.liquidLayers.push(img);
     } else {
       this.drawAcid();

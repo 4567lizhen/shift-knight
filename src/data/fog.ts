@@ -48,7 +48,7 @@ export const FOG_FLUID = {
    * depth：地面光照图之上、火带和所有角色之下
    */
   look: {
-    color: 0xb4c2cc,
+    color: 0x8e9aa6,
     levels: [0.2, 0.4, 0.6, 0.8] as [number, number, number, number],
     alphas: [0.05, 0.11, 0.18, 0.27] as [number, number, number, number],
     dither: 0.75,
@@ -65,8 +65,10 @@ export const FOG_FLUID = {
      * 不透明度 ×（darkMul + litMul × √lit）：暗处淡、灯下浓；颜色从 dark（暗处，暗蓝灰）渐变到 color（灯下），再加 glowTint × 光晕图的灯色
      * （骑士旁边偏橙、毒液旁边偏绿）。之后还会被主光照图乘一遍（雾画在光照图下面），所以灯下又亮又暖、暗处暗。
      * flipY：光照图上下颠倒时翻过来（实测定）
+     * 第三版调暗（Jacky：「这个感觉对了，但是暗一点儿这个雾」）：浓淡和分布不动，只压颜色——
+     * 灯下 0xb4c2cc → 0x8e9aa6，暗处 0x5a6878 → 0x3c4652，灯色 glowTint 0.6 → 0.45
      */
-    lit: { ambient: 0x8c8ea0, darkMul: 0.45, litMul: 1.25, glowTint: 0.6, dark: 0x5a6878, flipY: false },
+    lit: { ambient: 0x8c8ea0, darkMul: 0.45, litMul: 1.25, glowTint: 0.45, dark: 0x3c4652, flipY: false },
   },
   /**
    * 没过小腿（Jacky：「这个雾只存在于这个角色和敌人，或者说一些场景环境物的一定的这个像素之下，在这个像素高度之上，它就不会遮挡」）：

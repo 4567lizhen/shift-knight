@@ -219,6 +219,11 @@ export const LIQUID = {
   waterRipple: 0xaab8c8,
   waterSplash: 0x8a9aa8,
   waterSplashN: 2,
+  /**
+   * 按毒液图找一摊摊毒液（poolsFromMask）：每隔 step 个图像素取一点（4 = 8 世界像素），少于 minCells 个取样点的碎点不算一摊。
+   * 2880×2880 的图找出 45 摊左右，最大的外接圆半径约 130 世界像素
+   */
+  pools: { step: 4, minCells: 3 },
 } as const;
 
 export const GROUND = {
@@ -327,8 +332,11 @@ export const ACID_LOOK = {
   coreColor: 0x5fd13a,
   coreScale: 0.45,
   glintColor: 0xc8ff9e,
-  /** 一摊发一盏绿光：半径 = 外接圆 × radiusMul，亮度带一点慢慢的起伏 */
-  light: { radiusMul: 2.4, intensity: 1, flicker: 0.15, flickerHz: 0.35 },
+  /**
+   * 一摊发一盏绿光：半径 = 外接圆 × radiusMul，亮度带一点慢慢的起伏。
+   * 外接圆半径不到 minReach（世界像素）的小碎滴不发光（毒液图里大摊旁边常带几滴，各发一盏会糊成一团绿）
+   */
+  light: { radiusMul: 2.4, intensity: 1, flicker: 0.15, flickerHz: 0.35, minReach: 40 },
   /** 冒泡：每摊每隔这么多秒冒一个，泡的半径 */
   bubbleEverySec: [0.35, 1.1] as [number, number],
   bubbleRadius: [5, 12] as [number, number],

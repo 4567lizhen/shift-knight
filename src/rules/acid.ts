@@ -180,3 +180,86 @@ export function maskSpans(m: AlphaMask, y: number, xFrom: number, xTo: number): 
   }
   return out;
 }
+
+/**
+ * 从整张液体图的不透明度里找出一摊摊液体（8 连通），给绿光、冒泡、摆东西避让、倒影粗筛用。
+ * 2026-11-28 Jacky：「很多没有毒池的地方，它是有一个绿色的圆形的绿光，就很奇怪」——原因是这些东西用的还是按种子摆的旧椭圆（layoutAcid），
+ * 和美术画的整张毒液图对不上；有图时改用这个按图找出来的位置。
+ * step：每隔几个图像素取一点（取每个 step×step 小格的中心那一点）；minCells：少于这么多取样点的碎点不算一摊。
+ * 每摊：中心 = 取样点的平均位置；reach = 中心到最远取样点 + 半个小格的对角（包得住整摊）；
+ * blobs = 一个包住外框的椭圆（冒泡在里面随便挑点、再按图核对是不是在液体里）。
+ */
+export function poolsFromMask(m: AlphaMask, step: number, minCells: number): AcidPool[] {
+  const w = Math.floor(m.w / step);
+  const h = Math.floor(m.h / step);
+  const half = Math.floor(step / 2);
+  const on = new Uint8Array(w * h);
+  for (let j = 0; j < h; j++) {
+    const row = (j * step + half) * m.w;
+    for (let i = 0; i < w; i++) on[j * w + i] = m.data[row + i * step + half] >= 128 ? 1 : 0;
+  }
+  const cell = step * m.scale;
+  const stack = new Int32Array(w * h);
+  const members = new Int32Array(w * h);
+  const pools: AcidPool[] = [];
+  for (let start = 0; start < w * h; start++) {
+    if (on[start] !== 1) continue;
+    // 灌水：走过的格子标成 2
+    let sp = 0;
+    let n = 0;
+    stack[sp++] = start;
+    on[start] = 2;
+    let sx = 0;
+    let sy = 0;
+    let i0 = w;
+    let i1 = -1;
+    let j0 = h;
+    let j1 = -1;
+    while (sp > 0) {
+      const k = stack[--sp];
+      members[n++] = k;
+      const i = k % w;
+      const j = (k - i) / w;
+      sx += i;
+      sy += j;
+      if (i < i0) i0 = i;
+      if (i > i1) i1 = i;
+      if (j < j0) j0 = j;
+      if (j > j1) j1 = j;
+      for (let dj = -1; dj <= 1; dj++) {
+        const jj = j + dj;
+        if (jj < 0 || jj >= h) continue;
+        for (let di = -1; di <= 1; di++) {
+          const ii = i + di;
+          if (ii < 0 || ii >= w) continue;
+          const kk = jj * w + ii;
+          if (on[kk] === 1) {
+            on[kk] = 2;
+            stack[sp++] = kk;
+          }
+        }
+      }
+    }
+    if (n < minCells) continue;
+    const ci = sx / n;
+    const cj = sy / n;
+    let far = 0;
+    for (let q = 0; q < n; q++) {
+      const k = members[q];
+      const i = k % w;
+      const j = (k - i) / w;
+      far = Math.max(far, (i - ci) ** 2 + (j - cj) ** 2);
+    }
+    const x = m.x0 + (ci + 0.5) * cell;
+    const y = m.y0 + (cj + 0.5) * cell;
+    const reach = (Math.sqrt(far) + Math.SQRT1_2) * cell;
+    const blob: AcidBlob = {
+      x: m.x0 + ((i0 + i1 + 1) / 2) * cell,
+      y: m.y0 + ((j0 + j1 + 1) / 2) * cell,
+      rx: ((i1 - i0 + 1) / 2) * cell,
+      ry: ((j1 - j0 + 1) / 2) * cell,
+    };
+    pools.push({ x, y, blobs: [blob], reach });
+  }
+  return pools;
+}

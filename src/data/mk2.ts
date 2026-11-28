@@ -1,0 +1,75 @@
+/**
+ * 第二关 BOSS：步行机器人-战斗型 MK II（方案 docs/调研/锻造室-MKII.md 第二版，2026-11-28 Jacky：「可以，就这么做」）。
+ * 三个阶段：① 双足（只能打左脚、右脚）→ ② 六足驾驶舱（撞墙把工段撞塌，打碎 4 片护甲）→ ③ 内核（只剩中厅，向四周扫激光）。
+ * 规则 src/rules/mk2.ts，接进游戏 src/game/levels/mk2.ts（锻造室模块调用）。长度是世界像素、时间是秒。数全是假设，没试玩。
+ */
+export const MK2 = {
+  name: 'MK II',
+  /** 从北墙熔炉口走出来：走多久、走多远（这段时间打不到、也不出招） */
+  intro: { sec: 2.2, walk: 420 },
+  /** 生命再乘这一层的 MAP.difficulty bossHpMul */
+  p1: {
+    /** 走得慢、转身慢（方案：绕着它跑躲得开） */
+    speed: 55,
+    turnRate: 0.9,
+    /**
+     * 身子（打不动，冒火星）：判定半径、撞到伤害。撞到不伤人：骑士得贴在脚边砍，脚离身子很近，
+     * 站对了位置还挨撞不合理（2026-11-28 实测：贴着脚转 8 秒挨了两下撞）；威胁只来自踩踏、锤扫、导弹、子弹
+     */
+    bodyR: 78,
+    contact: 0,
+    /** 两只脚：离身子中心左右多远、往下多远，判定半径，各多少血 */
+    foot: { dx: 82, dy: 46, r: 40, hp: 500 },
+    /** 踩踏：骑士在多近才踩；抬脚预警多久；落点往骑士那边迈多远；砸下的半径、伤害、把骑士推多远；踩完钉住多久 */
+    stomp: { range: 300, warn: 0.8, step: 120, radius: 130, damage: 20, push: 700, plant: 1.0, cd: 2.2 },
+    /** 锤扫：身前扇形（半径、半角），预警、伤害 */
+    sweep: { range: 240, warn: 0.7, radius: 220, halfDeg: 60, damage: 18, cd: 4 },
+    /**
+     * 整舱导弹（只在骑士进了工段才用，2026-11-28 主线：Jacky 没定中厅要不要放之前先这样）：
+     * 那整个工段预警 warn 秒，然后 spread 秒内落 count 发（画面）；落弹那段时间骑士还在这个工段里就挨一下 damage（整舱覆盖，躲不开就得跑出去）
+     */
+    missiles: { warn: 2.5, count: 24, spread: 1.0, blastR: 120, damage: 15, cd: 10 },
+    /**
+     * 架枪扫射：大步走进一个工段（walk 速度，最多走 walkSec 秒）站定，机枪亮 windup 秒，然后 hold 秒里每秒 rate 发直线子弹；
+     * 每 burstSec 秒换一次弹（停 reloadSec）。子弹被墙挡
+     */
+    gun: { windup: 1.0, hold: 6, rate: 8, burstSec: 2.4, reloadSec: 1.5, speed: 520, bulletR: 9, damage: 5, cd: 14, spreadDeg: 6, walk: 220, walkSec: 12 },
+    /** 两只脚都打空：跪下多久，然后双腿炸开（半径、伤害） */
+    kneelSec: 2,
+    legBlast: { radius: 260, damage: 25 },
+  },
+  p2: {
+    /** 圆球驾驶舱：判定半径、撞到伤害；4 片护甲每片多少血（打碎完进第三阶段） */
+    r: 56,
+    contact: 15,
+    plates: 4,
+    plateHp: 220,
+    /** 冲刺之间爬着追骑士的速度 */
+    crawl: 150,
+    /** 撞墙冲刺：瞄准（洋红虚线箭头）多久、冲多快、最多冲多久（够从中厅冲到工段尽头：一冲就撞墙）、撞到骑士的伤害；撞墙后愣多久 */
+    dash: { aim: 0.6, speed: 1200, maxSec: 4, damage: 22, stun: 1.2, cd: 1.6 },
+    /** 同一个工段被撞几次就塌（预警照沉降地板的 warnSec） */
+    ramsToCollapse: 2,
+    /** 火箭弹：背上发射口打开多久；几发（护甲剩一半以后多少发）；飞多快；落点半径、伤害 */
+    rocket: { windup: 0.5, count: 3, countLate: 5, speed: 300, blastR: 90, damage: 15, cd: 5 },
+    /** 子弹扇射：预警多久；几发、扇形多宽；多快；伤害 */
+    fan: { warn: 0.4, count: 7, spreadDeg: 60, speed: 600, bulletR: 8, damage: 6, cd: 3.5 },
+  },
+  p3: {
+    /** 内核：判定半径、撞到伤害、血；慢慢往骑士那边挪 */
+    r: 46,
+    contact: 12,
+    hp: 700,
+    speed: 40,
+    /** 转圈激光：几道（血剩一半以后几道）；预警（洋红细线 + 转向箭头）；转多久、多快（弧度 / 秒）；宽度；每隔几秒伤一次、伤多少；激光长度 */
+    spin: { beams: 4, beamsLate: 6, warn: 1.0, sec: 5, speed: 0.55, width: 16, tick: 0.3, damage: 8, len: 2400 },
+    /** 八向爆射：几道、预警、亮多久、伤害、第二轮错开多少度 */
+    burst: { beams: 8, warn: 0.8, flash: 0.3, damage: 15, offsetDeg: 22.5, rounds: 2 },
+    /** 内核脉冲：预警、扩到多大、伤害、把骑士推多远 */
+    pulse: { warn: 1.0, radius: 300, damage: 12, push: 600, sec: 0.35 },
+    /** 招与招之间歇多久 */
+    gap: 1.2,
+  },
+  /** 护甲碎完：剩下还没塌的工段每隔几秒塌一块（发疯撞墙） */
+  finalCollapseEvery: 0.8,
+} as const;

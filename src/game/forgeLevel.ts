@@ -113,6 +113,11 @@ export class ForgeLevel {
   readonly hammers: Hammer[];
   readonly vents: SteamVent[];
   readonly floors: SinkingFloors;
+  /**
+   * BOSS 战（MK II）：满地低雾和天花板喷汽不再新起（正在喷的照常散完）——激光、预警线要看得清；
+   * 地形只由 BOSS 拿来压人（撞塌工段、整舱导弹）
+   */
+  calm = false;
   /** 熔炼槽每一格（相对场地中心的格子坐标）离源头几格 */
   private readonly trough: { ix: number; iy: number; d: number }[];
   /** BOSS 进场后铁水流了多久（秒）；-1 = 还没灌 */
@@ -641,7 +646,7 @@ export class ForgeLevel {
     for (const id of floor.up) this.shape.setZone(id, true);
     const ev: ForgeEvents = { flood: [], floor, lever, slams: [], warns: [], hiss: [], bursts: [] };
     if (this.moltenT >= 0) this.moltenT += dt;
-    ev.flood = this.flood.update(dt);
+    if (!this.calm || this.flood.cycle.phase !== 'idle') ev.flood = this.flood.update(dt);
     this.mistDrift += dt;
     if (this.flow) {
       this.flowT -= dt;
@@ -667,7 +672,7 @@ export class ForgeLevel {
     const blowR = 40 + speed * 0.25;
     this.vents.forEach((v, i) => {
       if (!this.zoneOn(this.ventZone[i])) return;
-      const entered = v.update(dt);
+      const entered = this.calm && v.cycle.phase === 'idle' ? [] : v.update(dt);
       if (entered.includes('hiss')) ev.hiss.push(v.def);
       if (entered.includes('burst')) {
         ev.bursts.push(v.def);

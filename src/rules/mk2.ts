@@ -1,0 +1,131 @@
+/**
+ * 第二关 BOSS MK II 的纯规则（方案 docs/调研/锻造室-MKII.md 第二版）：命中判定、护甲片、撞墙计数、导弹落点、每个阶段挑哪一招。
+ * 不 import Phaser；数在 src/data/mk2.ts，接进游戏在 src/game/levels/mk2.ts。
+ */
+import type { Rng } from './rng';
+
+export type Mk2Phase = 'intro' | 'walker' | 'kneel' | 'crawler' | 'core' | 'dead';
+
+/** 点 (px, py) 到线段 AB 的距离 */
+export function segDist(ax: number, ay: number, bx: number, by: number, px: number, py: number): number {
+  const vx = bx - ax;
+  const vy = by - ay;
+  const len2 = vx * vx + vy * vy;
+  const t = len2 > 0 ? Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / len2)) : 0;
+  return Math.hypot(ax + vx * t - px, ay + vy * t - py);
+}
+
+/** 一道激光（从 (x, y) 朝 angle 射出 len 长、宽 width）碰没碰到半径 r 的骑士 */
+export function beamHits(x: number, y: number, angle: number, len: number, width: number, kx: number, ky: number, r: number): boolean {
+  return segDist(x, y, x + Math.cos(angle) * len, y + Math.sin(angle) * len, kx, ky) <= width / 2 + r;
+}
+
+/** n 道均匀分布的激光角度（从 base 起） */
+export function beamAngles(n: number, base: number): number[] {
+  return Array.from({ length: n }, (_, i) => base + (i * Math.PI * 2) / n);
+}
+
+/** 一扇 n 发子弹的方向：以 center 为中，张开 spread（弧度）；1 发就是正中 */
+export function fanAngles(n: number, center: number, spread: number): number[] {
+  if (n <= 1) return [center];
+  return Array.from({ length: n }, (_, i) => center - spread / 2 + (spread * i) / (n - 1));
+}
+
+/** 骑士在不在身前的扇形里（锤扫）：dir 朝向、half 半角、radius 半径 */
+export function inSector(x: number, y: number, dir: number, half: number, radius: number, kx: number, ky: number, kr = 0): boolean {
+  const dx = kx - x;
+  const dy = ky - y;
+  const d = Math.hypot(dx, dy);
+  if (d > radius + kr) return false;
+  if (d < kr) return true;
+  let a = Math.atan2(dy, dx) - dir;
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return Math.abs(a) <= half + Math.asin(Math.min(1, kr / d));
+}
+
+/** 角度 cur 往 target 转，每次最多转 step（弧度） */
+export function turnToward(cur: number, target: number, step: number): number {
+  let d = target - cur;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  return cur + Math.max(-step, Math.min(step, d));
+}
+
+/** 驾驶舱还剩几片护甲：hp 是 4 片加起来剩的血 */
+export function platesLeft(hp: number, plateHp: number, plates: number): number {
+  if (hp <= 0) return 0;
+  return Math.min(plates, Math.ceil(hp / plateHp - 1e-9));
+}
+
+/** 第二阶段撞墙计数：同一个工段被撞 need 次就塌（只报一次） */
+export class RamTracker {
+  private readonly hits = new Map<string, number>();
+  constructor(readonly need: number) {}
+
+  /** 撞了 zone 一下；返回这一下是不是让它该塌了 */
+  hit(zone: string): boolean {
+    const n = (this.hits.get(zone) ?? 0) + 1;
+    this.hits.set(zone, n);
+    return n === this.need;
+  }
+
+  count(zone: string): number {
+    return this.hits.get(zone) ?? 0;
+  }
+}
+
+/** 整舱导弹：在长方形 rect 里撒 count 个落点，spread 秒内依次落（离边 pad 以内不落） */
+export function missileDrops(
+  rect: { x0: number; y0: number; x1: number; y1: number }, count: number, spread: number, rng: Rng, pad = 60,
+): { x: number; y: number; t: number }[] {
+  // 先按网格铺匀，再在格子里随机挪：整块地都会落到，不会一边扎堆一边空着
+  const w = rect.x1 - rect.x0 - pad * 2;
+  const h = rect.y1 - rect.y0 - pad * 2;
+  const cols = Math.max(1, Math.round(Math.sqrt((count * w) / Math.max(1, h))));
+  const rows = Math.max(1, Math.ceil(count / cols));
+  const out: { x: number; y: number; t: number }[] = [];
+  for (let i = 0; i < count; i++) {
+    const cx = i % cols;
+    const cy = Math.floor(i / cols) % rows;
+    out.push({
+      x: rect.x0 + pad + ((cx + rng.range(0.15, 0.85)) * w) / cols,
+      y: rect.y0 + pad + ((cy + rng.range(0.15, 0.85)) * h) / rows,
+      t: rng.range(0, spread),
+    });
+  }
+  return out.sort((a, b) => a.t - b.t);
+}
+
+export type WalkerMove = 'missiles' | 'stomp' | 'sweep' | 'gun' | 'walk';
+
+/**
+ * 第一阶段挑哪一招：骑士进了工段且导弹好了 → 整舱导弹（逼他转移）；近 → 踩 / 扫；远、机枪好了 → 架枪扫射；不然走过去
+ */
+export function pickWalker(
+  d: number, knightInBay: boolean, cd: { missiles: number; stomp: number; sweep: number; gun: number },
+  cfg: { stompRange: number; sweepRange: number; gunMin: number },
+): WalkerMove {
+  if (knightInBay && cd.missiles <= 0) return 'missiles';
+  if (d < cfg.stompRange && cd.stomp <= 0) return 'stomp';
+  if (d < cfg.sweepRange && cd.sweep <= 0) return 'sweep';
+  if (d > cfg.gunMin && cd.gun <= 0) return 'gun';
+  return 'walk';
+}
+
+export type CrawlerMove = 'dash' | 'rocket' | 'fan' | 'crawl';
+
+/** 第二阶段：冲刺好了就冲（主招），中间穿插火箭弹、扇射 */
+export function pickCrawler(cd: { dash: number; rocket: number; fan: number }): CrawlerMove {
+  if (cd.dash <= 0) return 'dash';
+  if (cd.rocket <= 0) return 'rocket';
+  if (cd.fan <= 0) return 'fan';
+  return 'crawl';
+}
+
+export type CoreMove = 'spin' | 'burst' | 'pulse';
+
+/** 第三阶段：转圈激光 → 八向爆射 → 脉冲，轮着来 */
+export function pickCore(i: number): CoreMove {
+  return (['spin', 'burst', 'pulse'] as const)[i % 3];
+}

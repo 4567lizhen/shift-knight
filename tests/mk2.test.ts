@@ -1,0 +1,136 @@
+import { describe, expect, it } from 'vitest';
+import {
+  RamTracker, beamAngles, beamHits, fanAngles, inSector, missileDrops, pickCore, pickCrawler, pickWalker, platesLeft, segDist, turnToward,
+} from '../src/rules/mk2';
+import { SinkingFloors } from '../src/rules/forgeFloor';
+import { Rng } from '../src/rules/rng';
+import { MK2 } from '../src/data/mk2';
+
+describe('MK II：命中判定', () => {
+  it('点到线段的距离', () => {
+    expect(segDist(0, 0, 10, 0, 5, 3)).toBeCloseTo(3);
+    expect(segDist(0, 0, 10, 0, -4, 3)).toBeCloseTo(5);
+  });
+
+  it('激光：只打到射出去那一边、宽度以内的', () => {
+    expect(beamHits(0, 0, 0, 500, 16, 300, 10, 10)).toBe(true);
+    expect(beamHits(0, 0, 0, 500, 16, 300, 40, 10)).toBe(false);
+    expect(beamHits(0, 0, 0, 500, 16, -100, 0, 10)).toBe(false);
+    expect(beamHits(0, 0, 0, 500, 16, 700, 0, 10)).toBe(false);
+  });
+
+  it('激光角度均匀分开；扇形子弹以中线对称', () => {
+    const a = beamAngles(4, 0);
+    expect(a[1] - a[0]).toBeCloseTo(Math.PI / 2);
+    const f = fanAngles(7, 1, 0.6);
+    expect(f[0]).toBeCloseTo(0.7);
+    expect(f[6]).toBeCloseTo(1.3);
+    expect(f[3]).toBeCloseTo(1);
+  });
+
+  it('锤扫的扇形', () => {
+    expect(inSector(0, 0, 0, Math.PI / 3, 220, 150, 0)).toBe(true);
+    expect(inSector(0, 0, 0, Math.PI / 3, 220, -150, 0)).toBe(false);
+    expect(inSector(0, 0, 0, Math.PI / 3, 220, 300, 0)).toBe(false);
+  });
+
+  it('转身慢：一次最多转 step', () => {
+    expect(turnToward(0, Math.PI, 0.1)).toBeCloseTo(0.1);
+    expect(turnToward(3, -3, 0.1)).toBeCloseTo(3.1);
+  });
+});
+
+describe('MK II：护甲、撞墙、导弹', () => {
+  it('护甲片按剩的血算', () => {
+    const P = MK2.p2;
+    const total = P.plates * P.plateHp;
+    expect(platesLeft(total, P.plateHp, P.plates)).toBe(4);
+    expect(platesLeft(total - 1, P.plateHp, P.plates)).toBe(4);
+    expect(platesLeft(total - P.plateHp, P.plateHp, P.plates)).toBe(3);
+    expect(platesLeft(1, P.plateHp, P.plates)).toBe(1);
+    expect(platesLeft(0, P.plateHp, P.plates)).toBe(0);
+  });
+
+  it('同一个工段撞两次才塌，只报一次', () => {
+    const r = new RamTracker(2);
+    expect(r.hit('e')).toBe(false);
+    expect(r.hit('n')).toBe(false);
+    expect(r.hit('e')).toBe(true);
+    expect(r.hit('e')).toBe(false);
+  });
+
+  it('导弹落点都在工段里、按时间排好', () => {
+    const rect = { x0: 1300, y0: -1000, x1: 3500, y1: 1000 };
+    const d = missileDrops(rect, 16, 1, new Rng(1));
+    expect(d).toHaveLength(16);
+    for (const p of d) {
+      expect(p.x).toBeGreaterThan(rect.x0);
+      expect(p.x).toBeLessThan(rect.x1);
+      expect(p.y).toBeGreaterThan(rect.y0);
+      expect(p.y).toBeLessThan(rect.y1);
+    }
+    for (let i = 1; i < d.length; i++) expect(d[i].t).toBeGreaterThanOrEqual(d[i - 1].t);
+    // 铺得开：左右两半都有
+    expect(d.some((p) => p.x < 2400)).toBe(true);
+    expect(d.some((p) => p.x > 2400)).toBe(true);
+  });
+});
+
+describe('MK II：挑招', () => {
+  const cfg = { stompRange: 300, sweepRange: 240, gunMin: 500 };
+  const ready = { missiles: 0, stomp: 0, sweep: 0, gun: 0 };
+
+  it('骑士进了工段就整舱导弹；在中厅不用', () => {
+    expect(pickWalker(800, true, ready, cfg)).toBe('missiles');
+    expect(pickWalker(800, false, ready, cfg)).toBe('gun');
+  });
+
+  it('近了踩、再近一点也可以扫；都在冷却就走', () => {
+    expect(pickWalker(200, false, ready, cfg)).toBe('stomp');
+    expect(pickWalker(200, false, { ...ready, stomp: 1 }, cfg)).toBe('sweep');
+    expect(pickWalker(200, false, { missiles: 1, stomp: 1, sweep: 1, gun: 1 }, cfg)).toBe('walk');
+  });
+
+  it('第二阶段冲刺优先；第三阶段三招轮着来', () => {
+    expect(pickCrawler({ dash: 0, rocket: 0, fan: 0 })).toBe('dash');
+    expect(pickCrawler({ dash: 1, rocket: 0, fan: 0 })).toBe('rocket');
+    expect(pickCrawler({ dash: 1, rocket: 1, fan: 1 })).toBe('crawl');
+    expect([0, 1, 2, 3].map(pickCore)).toEqual(['spin', 'burst', 'pulse', 'spin']);
+  });
+});
+
+describe('BOSS 战的地板', () => {
+  const cfg = { warnSec: 3, sunkSec: 8, riseSec: 2, firstAt: 1, everySec: 5, order: ['n', 'e'], leverCooldownSec: 20 };
+
+  it('关掉定时和拉杆以后，地板不会自己沉、拉杆不管用', () => {
+    const f = new SinkingFloors(['c', 'n', 'e'], cfg, [{ x: 0, y: 0, zone: 'n' }]);
+    f.auto = false;
+    f.leversOn = false;
+    for (let t = 0; t < 30; t += 0.5) f.update(0.5, t);
+    expect(f.phase('n')).toBe('up');
+    expect(f.touchLever(0, 0, 10)).toBe(-1);
+  });
+
+  it('永久塌：预警 → 沉下去 → 不再升', () => {
+    const f = new SinkingFloors(['c', 'n', 'e'], cfg);
+    f.auto = false;
+    expect(f.collapse('e')).toBe(true);
+    expect(f.collapse('e')).toBe(false);
+    let sunk = 0;
+    for (let i = 0; i < 100; i++) sunk += f.update(0.5, i).sink.length;
+    expect(sunk).toBe(1);
+    expect(f.phase('e')).toBe('sunk');
+    expect(f.collapsing('e')).toBe(true);
+  });
+
+  it('正在升的工段被撞塌：直接退回沉着', () => {
+    const f = new SinkingFloors(['n'], cfg);
+    f.trigger('n');
+    f.update(3.1, 0);
+    f.update(8, 0);
+    expect(f.phase('n')).toBe('rise');
+    f.collapse('n');
+    f.update(10, 0);
+    expect(f.phase('n')).toBe('sunk');
+  });
+});

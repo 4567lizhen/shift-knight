@@ -3,6 +3,7 @@
  * 主线给的升降版本他回「可以，升降不错，而且可以和最后的 BOSS 战有联动」）。
  * 一块区域：up（能走）→ warn（抖、边缘亮警示，留时间逃）→ sunk（沉进熔炉：不能走，没跑掉的怪烧死、骑士掉血被弹回旁边）→ rise（升回来，还不能走）→ up。
  * 两种触发：按时间轮流沉（order 里的区域依次来）；拉杆（骑士撞一下，让它管的那块沉，拉杆自己有冷却）。
+ * BOSS 战（MK II，2026-11-28 Jacky 点头的第二版方案）：auto / leversOn 关掉，只有 collapse 弄塌的才沉，而且沉下去不再升。
  * 纯规则，不 import Phaser：场地开关（RectShape.setZone）、伤害、画面在游戏那边，按 update 返回的事件做。
  */
 
@@ -46,6 +47,12 @@ export class SinkingFloors {
   private everySec: number;
   /** 每根拉杆还要冷却多久 */
   readonly leverCd: number[];
+  /** 按时间轮流沉（BOSS 战关掉） */
+  auto = true;
+  /** 拉杆管不管用（BOSS 战关掉） */
+  leversOn = true;
+  /** 永久塌的区域：沉下去就停在 sunk，不再升 */
+  private readonly gone = new Set<string>();
 
   constructor(zones: readonly string[], readonly cfg: FloorCfg, readonly levers: readonly Lever[] = []) {
     for (const z of zones) this.state.set(z, { phase: 'up', t: 0 });
@@ -81,8 +88,31 @@ export class SinkingFloors {
     return true;
   }
 
+  /**
+   * 永久塌（MK II 第二阶段撞塌工段）：还能走的先预警再沉；已经在预警 / 沉着的照常走完；正在升的直接退回沉着。之后不再升
+   */
+  collapse(zone: string): boolean {
+    const s = this.state.get(zone);
+    if (!s || this.gone.has(zone)) return false;
+    this.gone.add(zone);
+    if (s.phase === 'up') {
+      s.phase = 'warn';
+      s.t = 0;
+    } else if (s.phase === 'rise') {
+      s.phase = 'sunk';
+      s.t = 0;
+    }
+    return true;
+  }
+
+  /** 这块是不是已经永久塌了（或正在塌） */
+  collapsing(zone: string): boolean {
+    return this.gone.has(zone);
+  }
+
   /** 骑士在 (x, y)、半径 r：撞到哪根能拉的拉杆就拉，返回拉了哪根（-1 = 没拉） */
   touchLever(x: number, y: number, r: number): number {
+    if (!this.leversOn) return -1;
     for (let i = 0; i < this.levers.length; i++) {
       const l = this.levers[i];
       if (this.leverCd[i] > 0 || Math.hypot(l.x - x, l.y - y) > r) continue;
@@ -98,7 +128,7 @@ export class SinkingFloors {
     const ev: FloorEvents = { warn: [], sink: [], rise: [], up: [] };
     for (let i = 0; i < this.leverCd.length; i++) this.leverCd[i] = Math.max(0, this.leverCd[i] - dt);
     // 按时间轮流：到点了就轮到下一块；那块正在沉（被拉杆拉了）就跳过，顺延给下一块
-    if (this.cfg.order.length > 0 && now >= this.nextAt) {
+    if (this.auto && this.cfg.order.length > 0 && now >= this.nextAt) {
       for (let k = 0; k < this.cfg.order.length; k++) {
         const z = this.cfg.order[this.idx % this.cfg.order.length];
         this.idx++;
@@ -110,6 +140,7 @@ export class SinkingFloors {
       if (s.phase === 'up') continue;
       if (s.t === 0 && s.phase === 'warn') ev.warn.push(zone);
       s.t += dt;
+      if (s.phase === 'sunk' && this.gone.has(zone)) continue;
       for (let guard = 0; guard < 4; guard++) {
         const sec = s.phase === 'warn' ? this.cfg.warnSec : s.phase === 'sunk' ? this.cfg.sunkSec : s.phase === 'rise' ? this.cfg.riseSec : Infinity;
         if (s.t < sec) break;
@@ -117,6 +148,10 @@ export class SinkingFloors {
         if (s.phase === 'warn') {
           s.phase = 'sunk';
           ev.sink.push(zone);
+          if (this.gone.has(zone)) {
+            s.t = 0;
+            break;
+          }
         } else if (s.phase === 'sunk') {
           s.phase = 'rise';
           ev.rise.push(zone);

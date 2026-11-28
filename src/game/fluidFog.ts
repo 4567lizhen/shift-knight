@@ -16,7 +16,7 @@ export interface FogWader {
 
 /**
  * 把粗网格的雾画成像素雾的那一遍着色器（按美术像素出图）：
- * 浓淡平滑放大 → 乘一张顺着流速被拉长的细噪声 → 分四档 → 档和档之间用 4×4 网点过渡 → 出「雾色 × 不透明度」。
+ * 浓淡平滑放大 → 乘两张慢慢飘的细噪声 → 分四档（挤堆起来的能到第五档）→ 档和档之间用 4×4 网点过渡 → 出「雾色 × 不透明度」。
  * 网点、细噪声都钉在世界上（镜头动的时候不跟着屏幕游）。gl_FragCoord 的第 0 行显示出来是画面最上面一行（2026-11-28 实测）。
  */
 const FRAG = `
@@ -36,6 +36,8 @@ uniform vec2 uDetailOff;
 uniform vec2 uDetailOff2;
 uniform vec4 uLevels;
 uniform vec4 uAlphas;
+uniform vec3 uTop;
+uniform float uDMax;
 uniform vec3 uColor;
 uniform float uDither;
 uniform vec4 uDetailK;
@@ -55,15 +57,19 @@ void main() {
   vec2 px = floor(gl_FragCoord.xy);
   if (uClip.z > 0.0 && distance(px + 0.5, uClip.xy) > uClip.z) { gl_FragColor = vec4(0.0); return; }
   vec4 t = texture2D(uFog, (px + 0.5 + uOrigin) / (uCell * uGrid));
+  // 浓淡（被挤到一起会比 1 浓）
+  float dens = t.r * uDMax;
   vec2 wp = px + uWorld;
   // 两张细纹各自慢慢飘（第二张放大一点），叠出来的纹路会慢慢变形；不跟各处的风速走
   float d1 = texture2D(uDetail, (floor(wp + uDetailOff) + 0.5) / uDetailK.w).r;
   float d2 = texture2D(uDetail, (floor(px * uDetailK.z + uWorld2 + uDetailOff2) + 0.5) / uDetailK.w).r;
   float det = (d1 + d2) * 0.5;
-  float d = t.r * (uDetailK.x + uDetailK.y * det);
+  float d = dens * (uDetailK.x + uDetailK.y * det);
   float th = bayer4(mod(wp, 4.0)) + 0.03125;
   float n = band(d, 0.0, uLevels.x, th) + band(d, uLevels.x, uLevels.y, th) + band(d, uLevels.y, uLevels.z, th) + band(d, uLevels.z, uLevels.w, th);
-  float a = n < 0.5 ? 0.0 : (n < 1.5 ? uAlphas.x : (n < 2.5 ? uAlphas.y : (n < 3.5 ? uAlphas.z : uAlphas.w)));
+  // 第五档：只有被挤堆起来（网格上的浓度过了 uTop.z）的雾才到得了
+  float top = band(d, uLevels.w, uTop.x, th) * step(uTop.z, dens);
+  float a = n < 0.5 ? 0.0 : (n < 1.5 ? uAlphas.x : (n < 2.5 ? uAlphas.y : (n < 3.5 ? uAlphas.z : (top > 0.5 ? uTop.y : uAlphas.w))));
   if (a <= 0.0) { gl_FragColor = vec4(0.0); return; }
   // 被光照亮（Jacky：「能不能让这个雾和环境当中的光源产生反应」）：读同一个像素的主光照图和光晕图。
   // lit = 这里的光比环境光亮多少（0 = 只有环境光，1 = 灯下最亮）；灯下的雾更浓、更亮、染上灯的颜色，暗处的雾淡、发暗蓝
@@ -170,6 +176,8 @@ export class FluidFog {
       uDetailOff2: { type: '2f', value: { x: 0, y: 0 } },
       uLevels: { type: '4f', value: { x: L.levels[0], y: L.levels[1], z: L.levels[2], w: L.levels[3] } },
       uAlphas: { type: '4f', value: { x: L.alphas[0], y: L.alphas[1], z: L.alphas[2], w: L.alphas[3] } },
+      uTop: { type: '3f', value: { x: L.top.level, y: L.top.alpha, z: L.top.gate } },
+      uDMax: { type: '1f', value: L.dMax },
       uColor: { type: '3f', value: { x: c.red / 255, y: c.green / 255, z: c.blue / 255 } },
       uDither: { type: '1f', value: L.dither },
       uDetailK: { type: '4f', value: { x: D.base, y: D.amount, z: D.scale2, w: D.size } },
@@ -224,10 +232,17 @@ export class FluidFog {
   }
 
   /**
-   * 一个东西在雾里走（每帧调一次，key = 这个东西本身，用来记它上一帧在哪）：脚边的雾被往它走的方向带，走得越快犁得越开。
-   * 站着不动的不搅。radius 屏幕像素
+   * 一个东西在雾里走（每帧调一次，key = 这个东西本身，用来记它上一帧在哪）：脚边的雾被往它走的方向带（打旋），
+   * 身体把雾往两边挤开（堆在两边，过后流回来）。站着不动的不搅。radius 屏幕像素
    */
-  mover(key: object, x: number, y: number, radius: number, P: { k: number; clearRate: number; refSpeed: number; clearMul?: number }, dt: number): void {
+  mover(
+    key: object,
+    x: number,
+    y: number,
+    radius: number,
+    P: { k: number; shove: { radiusMul: number; side: number; sideMax: number; fwd: number; k: number } },
+    dt: number,
+  ): void {
     if (dt <= 0) return;
     const p = this.prev.get(key);
     if (!p) {
@@ -247,7 +262,8 @@ export class FluidFog {
     const c = this.cellPx;
     const r = radius / c;
     this.sim.dragAlong(cx, cy, r, vx / c, vy / c, P.k);
-    this.sim.clear(cx, cy, r * (P.clearMul ?? 1), 1 - Math.exp(-(sp / P.refSpeed) * P.clearRate * dt));
+    const S = P.shove;
+    this.sim.shove(cx, cy, r * S.radiusMul, vx / sp, vy / sp, Math.min(S.sideMax, sp * S.side) / c, S.fwd, S.k);
   }
 
   /** 挥刀：以 (x, y) 为圆心、朝 dir、半径 reach、张角 arcDeg 的扇形里，雾被往外扇 */
@@ -255,6 +271,8 @@ export class FluidFog {
     const S = FOG_FLUID.slash;
     const c = this.cellPx;
     const half = arcDeg / 2;
+    // 推出 travel 像素：推的速度 × 推停下来要的时间（1 / pushDecay）
+    const out = (S.travel / c) * (FOG_FLUID.sim.pushDecay ?? 8);
     for (let a = -half; a <= half + 0.01; a += S.stepDeg) {
       const rad = dir + a * DEG;
       const ux = Math.cos(rad);
@@ -263,7 +281,7 @@ export class FluidFog {
         const cx = this.cx(x + ux * reach * k);
         const cy = this.cy(y + uy * reach * k);
         this.sim.impulse(cx, cy, S.radius / c, (ux * S.speed) / c, (uy * S.speed) / c);
-        this.sim.clear(cx, cy, S.radius / c, S.clear);
+        this.sim.push(cx, cy, S.radius / c, ux * out, uy * out, 1);
       }
     }
   }
@@ -281,11 +299,11 @@ export class FluidFog {
       const cx = this.cx(x0 + ((x1 - x0) * i) / n);
       const cy = this.cy(y0 + ((y1 - y0) * i) / n);
       this.sim.impulse(cx, cy, S.radius / c, (ux * S.speed) / c, (uy * S.speed) / c);
-      this.sim.clear(cx, cy, S.radius / c, S.clear);
+      this.sim.shove(cx, cy, S.radius / c, ux, uy, S.side / c, S.fwd, S.k);
     }
   }
 
-  /** 爆炸：中间吹空、往外推一圈（圈边有几股强弱不一的气流），过一会儿回吸、雾打着旋流回来。strength 0~1 */
+  /** 爆炸：中间的雾被掀到圈外堆成一圈、往外推一圈（圈边有几股强弱不一的气流），过后雾往稀处流回来。strength 0~1 */
   blast(x: number, y: number, radius: number, strength: number): void {
     const B = FOG_FLUID.blast;
     const c = this.cellPx;
@@ -295,7 +313,7 @@ export class FluidFog {
     const cx = this.cx(x);
     const cy = this.cy(y);
     if (!this.inWindow(cx, cy, R / c)) return;
-    this.sim.clear(cx, cy, (R * B.clearFrac) / c, k);
+    this.sim.pushOut(cx, cy, (R * B.pushFrac) / c, ((B.travel * R * k) / c) * (FOG_FLUID.sim.pushDecay ?? 8), 1);
     this.sim.burst(cx, cy, (R * B.burstFrac) / c, B.rate * k);
     for (let i = 0; i < B.jets; i++) {
       const rad = (i / B.jets) * Math.PI * 2 + this.rng.next() * 0.3;
@@ -336,8 +354,8 @@ export class FluidFog {
       this.pending.splice(i, 1);
     }
     // 雾自己的气流按世界上的格子算（镜头动的时候气流不跟着跑）
-    if (step > 0) this.sim.step(step, { ox, oy, t: this.t });
-    this.sim.pack(this.bytes, F.look.velMax);
+    if (step > 0) this.sim.step(step, { ox, oy, t: this.t, drift: [-B.driftX, -B.driftY] });
+    this.sim.pack(this.bytes, F.look.dMax);
     const gl = this.renderer.gl;
     this.tex.update(this.bytes, this.gw, this.gh, false, gl.CLAMP_TO_EDGE, gl.CLAMP_TO_EDGE, gl.LINEAR, gl.LINEAR, gl.RGBA);
     // 着色器这一帧要用的数：屏幕左上角在网格里 / 世界上的位置（都取过模，数不会越来越大）

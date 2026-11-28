@@ -13,44 +13,110 @@ const make = (w = 48, h = 40, base = 0.6): FogFluid => {
 const dt = 1 / 60;
 
 describe('贴地流体雾（2026-11-28）', () => {
-  it('怎么折腾都不会算炸：乱加风、爆炸、挪窗口跑 600 步，浓淡和速度都是有限的数、浓淡不超出 0~1', () => {
+  it('怎么折腾都不会算炸：乱加风、推、掀、爆炸、挪窗口跑 600 步，浓淡和速度都是有限的数、浓淡不是负的、不会越堆越多', () => {
     const f = make();
     const rng = new Rng(9);
     for (let n = 0; n < 600; n++) {
+      const a = rng.range(0, Math.PI * 2);
       f.dragAlong(rng.range(2, 46), rng.range(2, 38), 3, rng.range(-60, 60), rng.range(-60, 60), 0.9);
+      f.shove(rng.range(2, 46), rng.range(2, 38), 4, Math.cos(a), Math.sin(a), rng.range(0, 60), 0.5, 0.8);
       if (n % 40 === 0) {
         f.burst(rng.range(5, 43), rng.range(5, 35), 8, rng.range(-30, 90));
-        f.clear(rng.range(5, 43), rng.range(5, 35), 8, 1);
+        f.pushOut(rng.range(5, 43), rng.range(5, 35), 8, rng.range(20, 200), 1);
+        f.push(rng.range(5, 43), rng.range(5, 35), 4, rng.range(-90, 90), rng.range(-90, 90), 1);
       }
       if (n % 7 === 0) f.shift(n % 14 === 0 ? 1 : -1, n % 21 === 0 ? 1 : 0);
-      f.step(dt);
+      f.step(n % 5 === 0 ? 1 / 30 : dt);
     }
     for (let i = 0; i < f.d.length; i++) {
       expect(Number.isFinite(f.d[i]) && Number.isFinite(f.u[i]) && Number.isFinite(f.v[i])).toBe(true);
       expect(f.d[i]).toBeGreaterThanOrEqual(-1e-6);
-      expect(f.d[i]).toBeLessThanOrEqual(1 + 1e-6);
+      expect(f.d[i]).toBeLessThan(4);
     }
+    expect(f.total()).toBeLessThan(0.6 * (f.w - 2) * (f.h - 2) * 1.2);
   });
 
-  it('一个东西在雾里走：脚边的雾被往它走的方向带，走过的地方变薄，之后慢慢长回来', () => {
-    const f = make();
-    for (let n = 0; n < 40; n++) {
-      const x = 10 + n * 0.6;
-      f.dragAlong(x, 20, 3, 36, 0, 0.9);
-      f.clear(x, 20, 4, 0.5);
+  it('第四版：雾量守恒——推、掀、搅、回流都只是把雾挪地方，窗口里的雾一点都不凭空多出来或少掉', () => {
+    const f = new FogFluid(60, 40, { ...CFG, regen: 0, wind: [] });
+    f.base.fill(0.6);
+    f.reset();
+    const m0 = f.total();
+    for (let n = 0; n < 30; n++) {
+      f.dragAlong(15 + n * 0.5, 20, 2, 30, 0, 0.3);
+      f.shove(15 + n * 0.5, 20, 3, 1, 0, 20, 0.4, 0.5);
+      if (n === 10) f.pushOut(35, 20, 5, 40, 1);
       f.step(dt);
     }
-    const at = (x: number, y: number): number => f.d[y * f.w + x];
-    // 身后那一格的风朝右（它走的方向）
-    expect(f.u[20 * f.w + 30]).toBeGreaterThan(1);
-    // 走过的路比远处薄（风会把旁边的雾带进来一些，所以不是全空）
-    const thin = at(24, 20);
-    expect(thin).toBeLessThan(0.45);
-    expect(at(24, 34)).toBeGreaterThan(0.55);
-    // 过 3 / regen 秒（约回九成五）：基本长回原来的浓淡
-    for (let n = 0; n < Math.ceil((3 / CFG.regen) * 60); n++) f.step(dt);
-    expect(at(24, 20)).toBeGreaterThan(thin + 0.1);
-    expect(at(24, 20)).toBeGreaterThan(0.55);
+    for (let n = 0; n < 60; n++) f.step(dt);
+    expect(Math.abs(f.total() / m0 - 1)).toBeLessThan(0.001);
+  });
+
+  it('第四版：一个东西在雾里走——身体把雾挤到两边（两边比原来浓），走过的路变空；之后两边的雾流回来，很快填上、再慢慢铺平', () => {
+    const f = new FogFluid(80, 40, { ...CFG, wind: [] });
+    f.base.fill(0.7);
+    f.reset();
+    const v = 23;
+    let x = 6;
+    while (x < 60) {
+      f.dragAlong(x, 20, 2, v, 0, 0.3);
+      f.shove(x, 20, 3, 1, 0, v * 0.8, 0.4, 0.5);
+      f.step(dt);
+      x += v * dt;
+    }
+    const col = Math.round(x - v * 0.1);
+    const at = (y: number): number => f.d[y * f.w + col];
+    // 0.1 秒前走过的地方：路中间快空了，两边堆得比原来浓
+    expect(at(20)).toBeLessThan(0.3);
+    const bank = Math.max(at(16), at(17), at(18));
+    const bank2 = Math.max(at(22), at(23), at(24));
+    expect(bank).toBeGreaterThan(0.8);
+    expect(bank2).toBeGreaterThan(0.8);
+    // 没停下来往前推着走：它前面没有一路越积越浓
+    let ahead = 0;
+    for (let k = 1; k < 8; k++) ahead = Math.max(ahead, f.d[20 * f.w + Math.round(x) + k]);
+    expect(ahead).toBeLessThan(1);
+    // 半秒：路中间回来一半以上，两边也落下去了
+    for (let n = 0; n < 30; n++) f.step(dt);
+    expect(at(20)).toBeGreaterThan(0.38);
+    expect(Math.max(at(17), at(23))).toBeLessThan(bank);
+    // 两秒：基本铺平
+    for (let n = 0; n < 90; n++) f.step(dt);
+    for (let y = 14; y <= 26; y++) expect(Math.abs(at(y) - 0.7)).toBeLessThan(0.06);
+  });
+
+  it('第四版：回流是周围的雾流进来，不是原地长出来——填洞的时候旁边一圈先变稀；交替的花纹会被抹平', () => {
+    const f = new FogFluid(40, 40, { ...CFG, regen: 0, wind: [] });
+    f.base.fill(0.6);
+    f.reset();
+    for (let y = 17; y <= 23; y++) for (let x = 17; x <= 23; x++) f.d[y * 40 + x] = 0;
+    const m0 = f.total();
+    for (let n = 0; n < 20; n++) f.step(dt);
+    // 洞边上的雾流进洞里：洞里多了，紧挨着洞的外圈比原来稀
+    expect(f.d[20 * 40 + 17]).toBeGreaterThan(0.05);
+    expect(f.d[20 * 40 + 15]).toBeLessThan(0.59);
+    expect(Math.abs(f.total() / m0 - 1)).toBeLessThan(0.001);
+    // 一格浓一格稀的竖条纹：一秒以后差不多平了
+    const g = new FogFluid(40, 40, { ...CFG, regen: 0, wind: [] });
+    g.base.fill(0.6);
+    g.reset();
+    for (let y = 1; y < 39; y++) for (let x = 1; x < 39; x++) g.d[y * 40 + x] = x % 2 ? 0.8 : 0.4;
+    for (let n = 0; n < 60; n++) g.step(dt);
+    expect(Math.abs(g.d[20 * 40 + 20] - g.d[20 * 40 + 21])).toBeLessThan(0.05);
+  });
+
+  it('第四版：爆炸把中间的雾掀到圈外，堆成一圈浓雾，过后流回来', () => {
+    const f = new FogFluid(60, 50, { ...CFG, wind: [] });
+    f.base.fill(0.7);
+    f.reset();
+    f.pushOut(30, 25, 8, 0.7 * 13 * (CFG.pushDecay ?? 8), 1);
+    for (let n = 0; n < 8; n++) f.step(dt);
+    const d = (x: number): number => f.d[25 * 60 + x];
+    expect(d(30)).toBeLessThan(0.1);
+    let ring = 0;
+    for (let x = 36; x < 50; x++) ring = Math.max(ring, d(x));
+    expect(ring).toBeGreaterThan(0.95);
+    for (let n = 0; n < 240; n++) f.step(dt);
+    expect(d(30)).toBeGreaterThan(0.3);
   });
 
   it('爆炸：往外冒的地方，周围的风朝外；回吸（负数）时朝里', () => {
@@ -87,7 +153,7 @@ describe('贴地流体雾（2026-11-28）', () => {
 
   it('窗口跟着镜头挪：里面的雾留在世界上原来的位置，新露出来的边是原始浓淡', () => {
     const f = make();
-    f.clear(20, 20, 3, 1);
+    f.d[20 * f.w + 20] = 0.01;
     const hole = f.d[20 * f.w + 20];
     expect(hole).toBeLessThan(0.05);
     f.shift(5, -3);
@@ -141,7 +207,7 @@ describe('贴地流体雾（2026-11-28）', () => {
     expect(left).toBeLessThan(near * 0.1);
   });
 
-  it('第二版：雾自己的气流——没人碰时一片一片的雾也在慢慢流动、变形，浓淡不出 0~1', () => {
+  it('第二版：雾自己的气流——没人碰时一片一片的雾也在慢慢流动、变形；光靠这股风挤不出第五档那么浓的雾（第四版守恒以后会有一点点挤压）', () => {
     const f = new FogFluid(80, 60, CFG);
     const noise = makeFogNoise(64, new Rng(3));
     fillFogBase(f, noise, 64, 0, 0, 0.3, 0.8);
@@ -155,7 +221,7 @@ describe('贴地流体雾（2026-11-28）', () => {
     for (let i = 0; i < f.d.length; i++) {
       moved += Math.abs(f.d[i] - before[i]);
       expect(f.d[i]).toBeGreaterThanOrEqual(-1e-6);
-      expect(f.d[i]).toBeLessThanOrEqual(1 + 1e-6);
+      expect(f.d[i]).toBeLessThan(FOG_FLUID.look.top.gate);
     }
     expect(moved / f.d.length).toBeGreaterThan(0.01);
     // 不给世界位置（at）就没有自己的气流：浓淡不动
@@ -169,17 +235,15 @@ describe('贴地流体雾（2026-11-28）', () => {
     expect(still / g.d.length).toBeLessThan(1e-4);
   });
 
-  it('打包给画面：浓淡 0~255，速度 128 = 不动', () => {
+  it('打包给画面：浓淡按 dMax 撑满（挤堆起来的能比 1 浓）', () => {
     const f = make(8, 8, 0.5);
-    f.u[9] = 32;
-    f.v[9] = -64;
+    f.d[9] = 1.5;
+    f.d[10] = 2.5;
     const out = new Uint8Array(8 * 8 * 4);
-    f.pack(out, 64);
-    expect(out[0]).toBe(127);
-    expect(out[1]).toBe(128);
+    f.pack(out, 2);
+    expect(out[0]).toBe(63);
     expect(out[3]).toBe(255);
-    expect(out[9 * 4 + 1]).toBe(191);
-    // 往左 / 往上撑满是 1（0 留着不用）
-    expect(out[9 * 4 + 2]).toBe(1);
+    expect(out[9 * 4]).toBe(191);
+    expect(out[10 * 4]).toBe(255);
   });
 });

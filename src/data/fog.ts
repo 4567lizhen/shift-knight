@@ -23,9 +23,14 @@ export const FOG_FLUID = {
    * 可能只有我挥刀和周围的一些会产生气流，会扰乱这个雾，但是可能其他的地方它都压根不会有影响」）：
    * 压力迭代 8 → 3（推一下只影响附近，不再整片雾一起让位）、风停得快 2 → 6、不补漩涡 8 → 0（它会把晃动放大）、长回来慢一点 0.35 → 0.2。
    * wind：雾自己缓缓打旋的气流（「它不会自己流动」），三道长波，波长约 40～55 格，风速每道 0.3～0.5 格 / 秒
+   * 第四版（Jacky：「受到玩家影响的雾气都是直接消失了，而不是……被吹到一边，和其他的雾气形成更浓的雾」
+   * 「周围的雾气又会很快地回到它们原来的位置上……当气流稳定下来，雾气就又会慢慢铺开」）：雾量守恒、被推开的堆到旁边，再往稀处流回去。
+   * settle 10 / settleMax 8：离线小样（骑士 280 像素 / 秒横穿浓度 0.7 的雾）身后 0.1 秒路中间 0.09、两边堆到 0.93；
+   * 0.5 秒路中间回到 0.44、两边落回 0.76；1 秒 0.61；2 秒基本铺平。pushDecay 8：推完八分之一秒左右就停。
+   * regen 0.2 → 0.05：原地长回来只是兜底，主要靠流回来
    */
   sim: {
-    iters: 3, drag: 6, regen: 0.2, vort: 0, srcDecay: 12,
+    iters: 3, drag: 6, regen: 0.05, vort: 0, srcDecay: 12, settle: 10, settleMax: 8, pushDecay: 8,
     wind: [
       [0.157, 0.06, 3.0, 0.11, 0],
       [-0.07, 0.17, 2.5, -0.08, 1.7],
@@ -34,7 +39,7 @@ export const FOG_FLUID = {
   } satisfies FogFluidCfg,
   /**
    * 原始浓淡：一张 size 格见方的噪声（2 的整数次幂，拉满到 0~1），低于 lo 的地方没雾、高于 hi 的最浓，整体乘 amount；
-   * 每秒往右 / 往下飘 driftX / driftY 格（「淡淡的飘荡」）。
+   * 每秒往左 / 往上飘 driftX / driftY 格（「淡淡的飘荡」；第四版起雾本身也跟着一起飘，不再是原地长出来）。
    * 第二版：0.4 / 0.85（原来 -0.6 / 0.9 几乎铺满整屏，Jacky：「分布的太均匀」），一片一片、中间有空地；整体飘得慢一点（1.1 → 0.5）
    */
   base: { seed: 11, size: 128, lo: 0.4, hi: 0.85, amount: 1, driftX: 0.5, driftY: 0.18 },
@@ -46,6 +51,11 @@ export const FOG_FLUID = {
    *   两张各自按 drift1 / drift2（美术像素 / 秒）慢慢飘，第二张放大 1 / scale2 倍，叠出来的纹路会慢慢变形。
    *   第一版是让细纹顺着各处的风速滑、0.9 秒重来一轮，哪里有一点风那一片就来回晃——这是「果冻」的主要原因，第二版不再跟风速走
    * depth：地面光照图之上、火带和所有角色之下
+   * 第四版：被挤堆起来的雾要看得出更浓（「和其他的雾气形成更浓的雾」）——
+   *   dMax：打包时浓淡按 dMax 撑满（雾被挤到一起会比 1 浓）；
+   *   top：在最浓那一档上面再加一档（level 以上、不透明度 alpha），只有网格上的浓度过了 gate 的地方才到得了。
+   *   平常的雾最浓是 1（原始浓淡的上限），离线小样里光靠雾自己的气流 90 秒最浓 1.07，所以 gate 1.1 只有被挤堆起来的雾才过得去
+   *   （「比原始浓淡多出多少」分不出来：雾自己的气流把雾挪开，也能多出 0.26，和骑士挤出来的差不多）
    */
   look: {
     color: 0x8e9aa6,
@@ -56,7 +66,8 @@ export const FOG_FLUID = {
       seed: 5, size: 128, octaves: [[4, 0.4], [8, 0.33], [16, 0.27]] as readonly (readonly [number, number])[],
       base: 0.2, amount: 1.6, drift1: [3.2, 1.1] as [number, number], drift2: [-1.9, 2.4] as [number, number], scale2: 0.71,
     },
-    velMax: 64,
+    dMax: 2,
+    top: { level: 1.2, alpha: 0.36, gate: 1.1 },
     depth: DEPTH.actors - 0.008,
     /**
      * 被光照亮（2026-11-28 Jacky 试玩第二版：「这个雾现在就是有点不太可见，有点太淡了……最主要的问题就是它对游戏内的光源没有反应……
@@ -78,27 +89,33 @@ export const FOG_FLUID = {
    */
   legs: { kneeArt: 10, upperFrac: 0.45, upperAlpha: 0.5, passes: 1, minDensity: 0.08, depth: DEPTH.actors + 1.05 },
   /**
-   * 骑士在雾里跑：脚边 radius 以内的雾被往他跑的方向带（k = 带得多紧）；跑得越快犁得越开——
-   * 每秒吹薄 clearRate × 速度 / refSpeed（范围是 radius × clearMul）。第二版都调小了（原来 28 / 0.5 / 1.8 / 18）
+   * 骑士在雾里跑：脚边 radius 以内的雾被往他跑的方向带（k = 带得多紧，打出身后的小漩涡）；
+   * shove：身体把雾往两边挤开（radius × radiusMul 以内，往两边 side × 跑的速度、最快 sideMax 像素 / 秒，前面的再往前顶 fwd 倍，k 同上），
+   * 挤走的雾堆在路两边，过后流回来。第四版换掉了原来的「直接吹薄」（clearRate 那一套）
    */
-  knight: { radius: 24, k: 0.3, clearMul: 1.4, clearRate: 10, refSpeed: 280 },
-  /** 怪在雾里走：范围 = 怪的半径 × radiusMul（最小 minRadius），其余同上。第二版只留一点点（Jacky：别的地方「压根不会有影响」） */
-  mover: { radiusMul: 0.5, minRadius: 10, k: 0.12, clearRate: 1, refSpeed: 105 },
+  knight: { radius: 24, k: 0.3, shove: { radiusMul: 1.5, side: 0.8, sideMax: 360, fwd: 0.4, k: 0.5 } },
+  /**
+   * 怪在雾里走：范围 = 怪的半径 × radiusMul（最小 minRadius），其余同上。
+   * 第二版起只留一点点（Jacky：别的地方「压根不会有影响」），第四版也一样挤得轻
+   */
+  mover: { radiusMul: 0.5, minRadius: 10, k: 0.12, shove: { radiusMul: 1.5, side: 0.5, sideMax: 120, fwd: 0.3, k: 0.25 } },
   /**
    * 挥刀：以骑士为圆心、刀光那么大的扇形里，雾被往外扇。扇形里每隔 stepDeg 度、在半径的 rings 这几圈上各加一阵风
-   * （speed，往外），每阵风的范围 radius，同时吹薄 clear。第二版 300 → 170
+   * （speed，往外，打旋用），每阵风的范围 radius；同时把那里的雾往外推出 travel 像素左右（堆在刀光外面，过后流回来）。
+   * 第二版 300 → 170；第四版「吹薄 clear」换成 travel
    */
-  slash: { speed: 170, radius: 22, clear: 0.35, rings: [0.45, 0.8] as readonly number[], stepDeg: 12 },
-  /** 零档射击、直线的招：沿弹道每隔 stepPx 加一阵往前的风（speed），范围 radius，吹薄 clear */
-  shot: { speed: 140, radius: 10, clear: 0.2, stepPx: 36 },
+  slash: { speed: 170, radius: 22, travel: 40, rings: [0.45, 0.8] as readonly number[], stepDeg: 12 },
+  /** 零档射击、直线的招：沿弹道每隔 stepPx 加一阵往前的风（speed），范围 radius；子弹把雾往两边分开（side 像素 / 秒，前面的往前顶 fwd 倍） */
+  shot: { speed: 140, radius: 12, side: 150, fwd: 0.5, k: 0.6, stepPx: 36 },
   /**
    * 爆炸（过热、油桶、铁柱、BOSS 的招……所有原来「吹开一个洞」的地方）：半径 R、力度 s（0~1）。
-   * 中间 clearFrac × R 以内直接吹薄 s；burstFrac × R 以内往外冒（rate × s）；一圈上随机 jets 股强弱不一的气流（jetSpeed，范围 jetRadius，
+   * 中间 pushFrac × R 以内的雾被往外掀出 travel × R × s 左右（第四版：原来是直接吹薄，现在掀到圈外堆成一圈浓雾，过后流回来）；
+   * burstFrac × R 以内往外冒（rate × s）；一圈上随机 jets 股强弱不一的气流（jetSpeed，范围 jetRadius，
    * 落在 jetRing × R 之间），圈边才不是一个正圆；inrushSec 秒后空气回吸一下（inrush = 0 时不吸）。maxRadius：再大的也按这个算。
    * 第二版：推得轻一点（rate 45 → 18、气流 120~440 → 60~200）、去掉回吸（会来回荡，像果冻）
    */
   blast: {
-    clearFrac: 0.6, burstFrac: 0.4, rate: 18, jets: 10, jetSpeed: [60, 200] as [number, number], jetRadius: 24,
+    pushFrac: 0.6, travel: 0.7, burstFrac: 0.4, rate: 18, jets: 10, jetSpeed: [60, 200] as [number, number], jetRadius: 24,
     jetRing: [0.55, 0.8] as [number, number], inrushSec: 0.45, inrush: 0, inrushFrac: 0.6, maxRadius: 360,
   },
 } as const;

@@ -35,7 +35,8 @@ GitHub Game Off 2026 参赛作品（主题 SHIFT，**截止 2026-12-01 13:37 PST
 
 ## 比赛硬约束
 - 游戏必须在比赛期间新做（11/1 起），农场增量等旧项目的代码和素材不能搬。
-- GitHub 公开仓库（建仓库前先问 Jacky），截止前推完代码，再到 itch 比赛页单独提交。
+- GitHub 公开仓库：https://github.com/4567lizhen/shift-knight （2026-11-28 Jacky 让建的），推 `main`；推送前跑 `npm test`。截止前推完代码，再到 itch 比赛页单独提交（Jacky：itch 页面最后一天再交）。
+- **提交信息不写 Claude / AI 署名**（不加 `Co-Authored-By` 行）：Jacky 要求 GitHub 贡献者只写他一个人。所有会话都照这条。
 - AI 用途要在提交时披露：代码、图片、音乐、音效、旁白都是 AI 辅助。
 - 授权：代码许可证待 Jacky 定；**美术和音频一律「保留所有权利」**，不随代码开源（ElevenLabs 条款禁止把输出做成供他人再用的素材库）。
 

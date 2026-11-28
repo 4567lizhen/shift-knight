@@ -47,7 +47,8 @@ describe('贴地流体雾（2026-11-28）', () => {
     const thin = at(24, 20);
     expect(thin).toBeLessThan(0.45);
     expect(at(24, 34)).toBeGreaterThan(0.55);
-    for (let n = 0; n < 60 * 8; n++) f.step(dt);
+    // 过 3 / regen 秒（约回九成五）：基本长回原来的浓淡
+    for (let n = 0; n < Math.ceil((3 / CFG.regen) * 60); n++) f.step(dt);
     expect(at(24, 20)).toBeGreaterThan(thin + 0.1);
     expect(at(24, 20)).toBeGreaterThan(0.55);
   });
@@ -65,8 +66,10 @@ describe('贴地流体雾（2026-11-28）', () => {
     expect(g.u[20 * g.w + 34]).toBeLessThan(-0.2);
   });
 
-  it('压力投影：没有爆炸时，一股乱风算过一步以后「流进流出不平衡」的量明显变小', () => {
-    const f = make();
+  it('压力投影（算法本身，迭代给足 20 次）：没有爆炸时，一股乱风算过一步以后「流进流出不平衡」的量明显变小', () => {
+    const f = new FogFluid(48, 40, { ...CFG, iters: 20 });
+    f.base.fill(0.6);
+    f.reset();
     const rng = new Rng(4);
     for (let i = 0; i < 12; i++) f.impulse(rng.range(8, 40), rng.range(8, 32), 5, rng.range(-40, 40), rng.range(-40, 40));
     const divSum = (): number => {
@@ -112,6 +115,58 @@ describe('贴地流体雾（2026-11-28）', () => {
     // 负的位置（世界左上方）也能填
     fillFogBase(f, noise, 64, -500.5, -77.25, 0.05, 0.7);
     for (const v of f.base) expect(Number.isFinite(v)).toBe(true);
+  });
+
+  it('第二版：搅动只影响附近（Jacky：「整个屏幕的雾都开始疯狂的震动」）——一处挥刀，二十格外的风几乎是 0', () => {
+    const f = new FogFluid(100, 70, { ...CFG, wind: [] });
+    f.base.fill(0.6);
+    f.reset();
+    for (let n = 0; n < 3; n++) {
+      f.impulse(30, 35, 4, 30, 0);
+      f.step(dt);
+    }
+    let far = 0;
+    let near = 0;
+    for (let y = 1; y < 69; y++) for (let x = 1; x < 99; x++) {
+      const sp = Math.hypot(f.u[y * 100 + x], f.v[y * 100 + x]);
+      if (Math.hypot(x - 30, y - 35) > 20) far = Math.max(far, sp);
+      else near = Math.max(near, sp);
+    }
+    expect(near).toBeGreaterThan(5);
+    expect(far).toBeLessThan(near * 0.03);
+    // 半秒后风基本停了
+    for (let n = 0; n < 30; n++) f.step(dt);
+    let left = 0;
+    for (let i = 0; i < f.u.length; i++) left = Math.max(left, Math.hypot(f.u[i], f.v[i]));
+    expect(left).toBeLessThan(near * 0.1);
+  });
+
+  it('第二版：雾自己的气流——没人碰时一片一片的雾也在慢慢流动、变形，浓淡不出 0~1', () => {
+    const f = new FogFluid(80, 60, CFG);
+    const noise = makeFogNoise(64, new Rng(3));
+    fillFogBase(f, noise, 64, 0, 0, 0.3, 0.8);
+    f.reset();
+    const before = Float32Array.from(f.d);
+    for (let n = 0; n < 180; n++) {
+      fillFogBase(f, noise, 64, 0, 0, 0.3, 0.8);
+      f.step(dt, { ox: 0, oy: 0, t: n * dt });
+    }
+    let moved = 0;
+    for (let i = 0; i < f.d.length; i++) {
+      moved += Math.abs(f.d[i] - before[i]);
+      expect(f.d[i]).toBeGreaterThanOrEqual(-1e-6);
+      expect(f.d[i]).toBeLessThanOrEqual(1 + 1e-6);
+    }
+    expect(moved / f.d.length).toBeGreaterThan(0.01);
+    // 不给世界位置（at）就没有自己的气流：浓淡不动
+    const g = new FogFluid(80, 60, CFG);
+    fillFogBase(g, noise, 64, 0, 0, 0.3, 0.8);
+    g.reset();
+    const b2 = Float32Array.from(g.d);
+    for (let n = 0; n < 60; n++) g.step(dt);
+    let still = 0;
+    for (let i = 0; i < g.d.length; i++) still += Math.abs(g.d[i] - b2[i]);
+    expect(still / g.d.length).toBeLessThan(1e-4);
   });
 
   it('打包给画面：浓淡 0~255，速度 128 = 不动', () => {

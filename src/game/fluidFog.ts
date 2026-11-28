@@ -30,14 +30,14 @@ uniform vec2 uOrigin;
 uniform vec2 uGrid;
 uniform float uCell;
 uniform vec2 uWorld;
-uniform float uPhase;
+uniform vec2 uWorld2;
 uniform vec2 uDetailOff;
+uniform vec2 uDetailOff2;
 uniform vec4 uLevels;
 uniform vec4 uAlphas;
 uniform vec3 uColor;
 uniform float uDither;
 uniform vec4 uDetailK;
-uniform float uVelArt;
 uniform vec3 uClip;
 
 float bayer2(vec2 a) { a = floor(a); return fract(a.x / 2.0 + a.y * a.y * 0.75); }
@@ -48,14 +48,11 @@ void main() {
   vec2 px = floor(gl_FragCoord.xy);
   if (uClip.z > 0.0 && distance(px + 0.5, uClip.xy) > uClip.z) { gl_FragColor = vec4(0.0); return; }
   vec4 t = texture2D(uFog, (px + 0.5 + uOrigin) / (uCell * uGrid));
-  vec2 vel = (t.gb * 255.0 - 128.0) / 127.0 * uVelArt;
   vec2 wp = px + uWorld;
-  float det = 0.0;
-  for (int i = 0; i < 2; i++) {
-    float ph = fract(uPhase + float(i) * 0.5);
-    vec2 q = wp - vel * ph * uDetailK.z + uDetailOff + float(i) * vec2(97.0, 53.0);
-    det += texture2D(uDetail, (floor(q) + 0.5) / uDetailK.w).r * (1.0 - abs(2.0 * ph - 1.0));
-  }
+  // 两张细纹各自慢慢飘（第二张放大一点），叠出来的纹路会慢慢变形；不跟各处的风速走
+  float d1 = texture2D(uDetail, (floor(wp + uDetailOff) + 0.5) / uDetailK.w).r;
+  float d2 = texture2D(uDetail, (floor(px * uDetailK.z + uWorld2 + uDetailOff2) + 0.5) / uDetailK.w).r;
+  float det = (d1 + d2) * 0.5;
   float d = t.r * (uDetailK.x + uDetailK.y * det);
   float th = bayer4(mod(wp, 4.0)) + 0.03125;
   float n = band(d, 0.0, uLevels.x, th) + band(d, uLevels.x, uLevels.y, th) + band(d, uLevels.y, uLevels.z, th) + band(d, uLevels.z, uLevels.w, th);
@@ -143,14 +140,14 @@ export class FluidFog {
       uGrid: { type: '2f', value: { x: this.gw, y: this.gh } },
       uCell: { type: '1f', value: F.cellArt },
       uWorld: { type: '2f', value: { x: 0, y: 0 } },
-      uPhase: { type: '1f', value: 0 },
+      uWorld2: { type: '2f', value: { x: 0, y: 0 } },
       uDetailOff: { type: '2f', value: { x: 0, y: 0 } },
+      uDetailOff2: { type: '2f', value: { x: 0, y: 0 } },
       uLevels: { type: '4f', value: { x: L.levels[0], y: L.levels[1], z: L.levels[2], w: L.levels[3] } },
       uAlphas: { type: '4f', value: { x: L.alphas[0], y: L.alphas[1], z: L.alphas[2], w: L.alphas[3] } },
       uColor: { type: '3f', value: { x: c.red / 255, y: c.green / 255, z: c.blue / 255 } },
       uDither: { type: '1f', value: L.dither },
-      uDetailK: { type: '4f', value: { x: D.base, y: D.amount, z: D.flowSec * D.flowK, w: D.size } },
-      uVelArt: { type: '1f', value: L.velMax * F.cellArt },
+      uDetailK: { type: '4f', value: { x: D.base, y: D.amount, z: D.scale2, w: D.size } },
       uClip: { type: '3f', value: { x: 0, y: 0, z: 0 } },
     });
     // 着色器画进自己的贴图（美术分辨率），再用一张图放大 2 倍显示（和别的像素图层一样）
@@ -270,7 +267,7 @@ export class FluidFog {
       const rr = R * this.rng.range(B.jetRing[0], B.jetRing[1]);
       this.sim.impulse(this.cx(x + Math.cos(rad) * rr), this.cy(y + Math.sin(rad) * rr), B.jetRadius / c, Math.cos(rad) * m, Math.sin(rad) * m);
     }
-    this.pending.push({ t: B.inrushSec, x, y, r: R * B.inrushFrac, rate: -B.rate * k * B.inrush });
+    if (B.inrush > 0) this.pending.push({ t: B.inrushSec, x, y, r: R * B.inrushFrac, rate: -B.rate * k * B.inrush });
   }
 
   /** 每帧在镜头定下来之后调用一次（世界 dt：卡帧和慢动作时雾也慢下来） */
@@ -302,7 +299,8 @@ export class FluidFog {
       this.sim.burst(this.cx(p.x), this.cy(p.y), p.r / c, p.rate);
       this.pending.splice(i, 1);
     }
-    if (step > 0) this.sim.step(step);
+    // 雾自己的气流按世界上的格子算（镜头动的时候气流不跟着跑）
+    if (step > 0) this.sim.step(step, { ox, oy, t: this.t });
     this.sim.pack(this.bytes, F.look.velMax);
     const gl = this.renderer.gl;
     this.tex.update(this.bytes, this.gw, this.gh, false, gl.CLAMP_TO_EDGE, gl.CLAMP_TO_EDGE, gl.LINEAR, gl.LINEAR, gl.RGBA);
@@ -315,9 +313,13 @@ export class FluidFog {
     U.uOrigin.value.y = ay - oy * F.cellArt;
     U.uWorld.value.x = mod(ax, D.size);
     U.uWorld.value.y = mod(ay, D.size);
-    U.uPhase.value = (this.t / D.flowSec) % 1;
-    U.uDetailOff.value.x = mod(Math.floor(this.t * D.driftX), D.size);
-    U.uDetailOff.value.y = mod(Math.floor(this.t * D.driftY), D.size);
+    // 第二张放大过：世界坐标先乘缩放再取模，镜头跨过一整张图的时候纹路才接得上
+    U.uWorld2.value.x = mod(ax * D.scale2, D.size);
+    U.uWorld2.value.y = mod(ay * D.scale2, D.size);
+    U.uDetailOff.value.x = mod(Math.floor(this.t * D.drift1[0]), D.size);
+    U.uDetailOff.value.y = mod(Math.floor(this.t * D.drift1[1]), D.size);
+    U.uDetailOff2.value.x = mod(Math.floor(this.t * D.drift2[0]), D.size);
+    U.uDetailOff2.value.y = mod(Math.floor(this.t * D.drift2[1]), D.size);
     if (this.clip) {
       U.uClip.value.x = (this.clip.cx - cam.scrollX) / s;
       U.uClip.value.y = (this.clip.cy - cam.scrollY) / s;

@@ -20,6 +20,12 @@ export interface FogFluidCfg {
   vort: number;
   /** 爆炸的「往外冒」每秒衰减 */
   srcDecay: number;
+  /**
+   * 雾自己的气流（2026-11-28 Jacky 试玩：「它分布的太均匀，就不像正常的雾，它不会自己流动」）：几道很长的波叠起来的打旋的慢风，
+   * 只用来带着雾走（不进压力、不衰减），所以没人碰时雾也在缓缓流动、变形。每道波 = [横向波数, 纵向波数, 幅度, 每秒转多少（弧度）, 起始相位]，
+   * 风速 ≈ 幅度 × 波数（格 / 秒）。不给 = 没有
+   */
+  wind?: readonly (readonly [number, number, number, number, number])[];
 }
 
 /** 速度比这个还小（格 / 秒）的格子当它不动：一秒挪不到五十分之一格 */
@@ -38,6 +44,13 @@ export class FogFluid {
   private readonly src: Float32Array;
   private readonly curl: Float32Array;
   private readonly tmp: Float32Array;
+  /** 这一帧雾自己的气流（格 / 秒），只带浓淡走 */
+  private readonly wu: Float32Array;
+  private readonly wv: Float32Array;
+  private readonly ca: Float32Array;
+  private readonly sa: Float32Array;
+  private readonly cb: Float32Array;
+  private readonly sb: Float32Array;
 
   constructor(
     readonly w: number,
@@ -57,6 +70,57 @@ export class FogFluid {
     this.src = new Float32Array(n);
     this.curl = new Float32Array(n);
     this.tmp = new Float32Array(n);
+    this.wu = new Float32Array(n);
+    this.wv = new Float32Array(n);
+    this.ca = new Float32Array(w);
+    this.sa = new Float32Array(w);
+    this.cb = new Float32Array(h);
+    this.sb = new Float32Array(h);
+  }
+
+  /**
+   * 算这一帧雾自己的气流（流函数 ψ = Σ 幅度 × sin(kx·X + ky·Y + 相位 + 转速 × t) 的旋度，天然不会挤成一团）。
+   * (ox, oy) = 窗口左上角那一格在世界上是第几格（气流钉在世界上，镜头动的时候不跟着跑）；t = 秒
+   */
+  private windAt(ox: number, oy: number, t: number): boolean {
+    const W = this.cfg.wind;
+    if (!W || W.length === 0) return false;
+    const w = this.w;
+    const h = this.h;
+    const wu = this.wu;
+    const wv = this.wv;
+    wu.fill(0);
+    wv.fill(0);
+    const ca = this.ca;
+    const sa = this.sa;
+    const cb = this.cb;
+    const sb = this.sb;
+    for (const [kx, ky, amp, omega, phase] of W) {
+      // cos(a + b) = cos a · cos b − sin a · sin b，按列、按行各算一次
+      for (let x = 0; x < w; x++) {
+        const a = kx * (x + ox) + phase + omega * t;
+        ca[x] = Math.cos(a);
+        sa[x] = Math.sin(a);
+      }
+      for (let y = 0; y < h; y++) {
+        const b = ky * (y + oy);
+        cb[y] = Math.cos(b);
+        sb[y] = Math.sin(b);
+      }
+      const au = amp * ky;
+      const av = -amp * kx;
+      for (let y = 0; y < h; y++) {
+        const c0 = cb[y];
+        const s0 = sb[y];
+        let i = y * w;
+        for (let x = 0; x < w; x++, i++) {
+          const c = ca[x] * c0 - sa[x] * s0;
+          wu[i] += au * c;
+          wv[i] += av * c;
+        }
+      }
+    }
+    return true;
   }
 
   /** 浓淡一下子回到原始浓淡、风全停（开局、镜头瞬移时用） */
@@ -68,11 +132,12 @@ export class FogFluid {
     this.src.fill(0);
   }
 
-  /** 往前算 dt 秒 */
-  step(dt: number): void {
+  /** 往前算 dt 秒；at = 窗口在世界上的位置（格）和时间（秒），算雾自己的气流用（不给 = 没有自己的气流） */
+  step(dt: number, at?: { ox: number; oy: number; t: number }): void {
     const w = this.w;
     const h = this.h;
     const C = this.cfg;
+    const windy = at ? this.windAt(at.ox, at.oy, at.t) : false;
     // ① 涡量增强
     if (C.vort > 0) {
       const u = this.u;
@@ -180,11 +245,14 @@ export class FogFluid {
       const d0 = this.d0;
       const base = this.base;
       const kr = 1 - Math.exp(-C.regen * dt);
+      const wu = this.wu;
+      const wv = this.wv;
       for (let j = 1; j < h - 1; j++) {
         let i = j * w + 1;
         for (let x = 1; x < w - 1; x++, i++) {
-          const uu = u[i];
-          const vv = v[i];
+          // 带着雾走的 = 搅起来的风 + 雾自己的气流
+          const uu = windy ? u[i] + wu[i] : u[i];
+          const vv = windy ? v[i] + wv[i] : v[i];
           if (uu < STILL && uu > -STILL && vv < STILL && vv > -STILL) {
             const q0 = d0[i];
             d[i] = q0 + (base[i] - q0) * kr;

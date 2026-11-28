@@ -51,7 +51,8 @@ function pale(color: number, k: number): number {
  * 场地圆以外的光晕擦黑，光和雾不漏到墙外。
  */
 export class Lighting {
-  private readonly main: Phaser.GameObjects.RenderTexture;
+  /** 主光照图（环境色 + 淡灯色，乘法压暗整个画面）；流体雾读它决定哪里被照亮（src/game/fluidFog.ts） */
+  readonly main: Phaser.GameObjects.RenderTexture;
   private readonly ground: Phaser.GameObjects.RenderTexture | null = null;
   /** 加法光晕（黑底 + 浓灯色）；雾按它染色（Atmosphere 读） */
   readonly glow: Phaser.GameObjects.RenderTexture | null = null;

@@ -50,7 +50,7 @@ export const FOG_FLUID = {
   look: {
     color: 0xb4c2cc,
     levels: [0.2, 0.4, 0.6, 0.8] as [number, number, number, number],
-    alphas: [0.06, 0.11, 0.16, 0.21] as [number, number, number, number],
+    alphas: [0.05, 0.11, 0.18, 0.27] as [number, number, number, number],
     dither: 0.75,
     detail: {
       seed: 5, size: 128, octaves: [[4, 0.4], [8, 0.33], [16, 0.27]] as readonly (readonly [number, number])[],
@@ -58,6 +58,15 @@ export const FOG_FLUID = {
     },
     velMax: 64,
     depth: DEPTH.actors - 0.008,
+    /**
+     * 被光照亮（2026-11-28 Jacky 试玩第二版：「这个雾现在就是有点不太可见，有点太淡了……最主要的问题就是它对游戏内的光源没有反应……
+     * 玩家几乎看不到这个雾，可能只以为那是一片白色的东西，甚至以为我们游戏的 shader 出问题了。能不能让这个雾和环境当中的光源产生反应？」）。
+     * 着色器读同一个像素的主光照图：lit = 这里的光比环境光（ambient，和 LIGHTING.ambient 一样）亮多少，0~1。
+     * 不透明度 ×（darkMul + litMul × √lit）：暗处淡、灯下浓；颜色从 dark（暗处，暗蓝灰）渐变到 color（灯下），再加 glowTint × 光晕图的灯色
+     * （骑士旁边偏橙、毒液旁边偏绿）。之后还会被主光照图乘一遍（雾画在光照图下面），所以灯下又亮又暖、暗处暗。
+     * flipY：光照图上下颠倒时翻过来（实测定）
+     */
+    lit: { ambient: 0x8c8ea0, darkMul: 0.45, litMul: 1.25, glowTint: 0.6, dark: 0x5a6878, flipY: false },
   },
   /**
    * 没过小腿（Jacky：「这个雾只存在于这个角色和敌人，或者说一些场景环境物的一定的这个像素之下，在这个像素高度之上，它就不会遮挡」）：

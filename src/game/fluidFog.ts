@@ -5,6 +5,7 @@ import { FogFluid, fillFogBase, makeFogNoise } from '../rules/fogFluid';
 import { Rng } from '../rules/rng';
 import { even } from './pixelLayer';
 import { frameFeet } from './frameFeet';
+import type { Lighting } from './lighting';
 
 /** 站在雾里的东西（和会动的影子用同一份名单）：现在显示的这一帧图、脚底在哪 */
 export interface FogWader {
@@ -39,6 +40,12 @@ uniform vec3 uColor;
 uniform float uDither;
 uniform vec4 uDetailK;
 uniform vec3 uClip;
+uniform sampler2D uLight;
+uniform sampler2D uGlow;
+uniform vec2 uScreen;
+uniform vec4 uLit;
+uniform vec3 uDark;
+uniform float uLightFlip;
 
 float bayer2(vec2 a) { a = floor(a); return fract(a.x / 2.0 + a.y * a.y * 0.75); }
 float bayer4(vec2 a) { return bayer2(0.5 * a) * 0.25 + bayer2(a); }
@@ -57,7 +64,18 @@ void main() {
   float th = bayer4(mod(wp, 4.0)) + 0.03125;
   float n = band(d, 0.0, uLevels.x, th) + band(d, uLevels.x, uLevels.y, th) + band(d, uLevels.y, uLevels.z, th) + band(d, uLevels.z, uLevels.w, th);
   float a = n < 0.5 ? 0.0 : (n < 1.5 ? uAlphas.x : (n < 2.5 ? uAlphas.y : (n < 3.5 ? uAlphas.z : uAlphas.w)));
-  gl_FragColor = vec4(uColor * a, a);
+  if (a <= 0.0) { gl_FragColor = vec4(0.0); return; }
+  // 被光照亮（Jacky：「能不能让这个雾和环境当中的光源产生反应」）：读同一个像素的主光照图和光晕图。
+  // lit = 这里的光比环境光亮多少（0 = 只有环境光，1 = 灯下最亮）；灯下的雾更浓、更亮、染上灯的颜色，暗处的雾淡、发暗蓝
+  vec2 suv = (px + 0.5) / uScreen;
+  if (uLightFlip > 0.5) suv.y = 1.0 - suv.y;
+  vec3 lm = texture2D(uLight, suv).rgb;
+  vec3 lg = texture2D(uGlow, suv).rgb;
+  float lit = clamp((dot(lm, vec3(0.299, 0.587, 0.114)) - uLit.x) / (1.0 - uLit.x), 0.0, 1.0);
+  lit = sqrt(lit);
+  a = min(a * (uLit.y + uLit.z * lit), 0.85);
+  vec3 col = min(mix(uDark, uColor, lit) + lg * uLit.w, vec3(1.0));
+  gl_FragColor = vec4(col * a, a);
 }
 `;
 
@@ -100,6 +118,7 @@ export class FluidFog {
   constructor(
     private readonly scene: Phaser.Scene,
     private readonly clip: { cx: number; cy: number; r: number } | null,
+    lighting: Lighting | null = null,
   ) {
     const F = FOG_FLUID;
     const L = F.look;
@@ -133,6 +152,12 @@ export class FluidFog {
 
     const key = `fog_fluid_${serial++}`;
     const c = Phaser.Display.Color.IntegerToColor(L.color);
+    const LT = L.lit;
+    const dark = Phaser.Display.Color.IntegerToColor(LT.dark);
+    const lum = (v: number): number => {
+      const q = Phaser.Display.Color.IntegerToColor(v);
+      return (0.299 * q.red + 0.587 * q.green + 0.114 * q.blue) / 255;
+    };
     const base = new Phaser.Display.BaseShader(key, FRAG, undefined, {
       uFog: { type: 'sampler2D', value: null },
       uDetail: { type: 'sampler2D', value: null },
@@ -149,11 +174,22 @@ export class FluidFog {
       uDither: { type: '1f', value: L.dither },
       uDetailK: { type: '4f', value: { x: D.base, y: D.amount, z: D.scale2, w: D.size } },
       uClip: { type: '3f', value: { x: 0, y: 0, z: 0 } },
+      uLight: { type: 'sampler2D', value: null },
+      uGlow: { type: 'sampler2D', value: null },
+      uScreen: { type: '2f', value: { x: aw, y: ah } },
+      uLit: { type: '4f', value: { x: lum(LT.ambient), y: LT.darkMul, z: LT.litMul, w: LT.glowTint } },
+      uDark: { type: '3f', value: { x: dark.red / 255, y: dark.green / 255, z: dark.blue / 255 } },
+      uLightFlip: { type: '1f', value: LT.flipY ? 1 : 0 },
     });
     // 着色器画进自己的贴图（美术分辨率），再用一张图放大 2 倍显示（和别的像素图层一样）
     this.shader = scene.add.shader(base, 0, 0, aw, ah).setDepth(L.depth - 0.0005);
     this.shader.uniforms.uFog.value = this.tex;
     this.shader.uniforms.uDetail.value = this.detailTex;
+    // 光照图（和雾同样大小、按美术像素画的两张渲染贴图）：没有光照时就当处处只有环境光
+    const glTex = (rt: Phaser.GameObjects.RenderTexture | null | undefined) => rt?.frame.source.glTexture ?? null;
+    this.shader.uniforms.uLight.value = glTex(lighting?.main) ?? this.detailTex;
+    this.shader.uniforms.uGlow.value = glTex(lighting?.glow) ?? this.detailTex;
+    if (!lighting) this.shader.uniforms.uLit.value.z = 0;
     this.shader.setRenderToTexture(`${key}_out`);
     this.image = scene.add.image(0, 0, `${key}_out`).setOrigin(0).setScrollFactor(0).setScale(s).setDepth(L.depth);
     // 没过小腿：inv = 「不是小腿的地方」（白），legs = 雾里只留小腿那一截

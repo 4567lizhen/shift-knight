@@ -611,6 +611,13 @@ TEMPLATE = r"""<!doctype html>
         [0, 300, 500].forEach((d, i) => shot('sfx_tut_flag', t0 + i * 0.9, d, 1, true)); shot('sfx_tut_step', t0 + 3 * 0.9, 0, 1, true); });
       seq('最后一步 → 教学完成', ['sfx_tut_step', 'sfx_tut_done'], t0 => {
         shot('sfx_tut_step', t0, 0, 1, true); shot('sfx_tut_done', t0 + 0.8, 0, 1, true); }); }
+    if (items.some(s => s.id === 'sfx_forge_welder')) {
+      seq('焊工：瞄 0.5 秒 → 喷火（两个焊工）', ['sfx_forge_welder'], t0 => { shot('sfx_forge_welder', t0); shot('sfx_forge_welder', t0 + 1.4); });
+      seq('无人机连着抓零件（1.5 秒里 4 次）', ['sfx_forge_drone_grab'], t0 => { [0, 0.35, 0.8, 1.2].forEach(t => shot('sfx_forge_drone_grab', t0 + t)); });
+      seq('锅炉炸弹：升压 1 秒 → 在身边炸开', ['sfx_forge_bomb_fuse', 'sfx_forge_bomb_boom'], t0 => {
+        shot('sfx_forge_bomb_fuse', t0); shot('sfx_forge_bomb_boom', t0 + 1.0); });
+      seq('打死一个锅炉炸弹 → 连锁泄压 5 个', ['sfx_forge_bomb_pop'], t0 => { for (let i = 0; i < 5; i++) shot('sfx_forge_bomb_pop', t0 + i * 0.09); });
+      seq('冲车撞墙，愣 1 秒', ['sfx_forge_ram_crash'], t0 => shot('sfx_forge_ram_crash', t0)); }
     if (items.some(s => s.id === 'sfx_forge_hammer_warn')) {
       // 时间照锻造室的 src/data/forge.ts：锤预警 1.0 秒 → 落下 0.12 秒砸到底；蒸汽嘶 1.0 秒 → 喷；地板预警 3 秒 → 沉
       seq('锻造锤：预警 1 秒 → 砸到底（三台轮流）', ['sfx_forge_hammer_warn', 'sfx_forge_hammer_slam'], t0 => {
@@ -675,6 +682,7 @@ TEMPLATE = r"""<!doctype html>
     <li>音效和音乐的音量平衡没在游戏里听过。</li>
     <li>循环音（引擎、冷却）游戏代码还没接；过热警报代码现在是一次性播放，所以我做成了一次性的。</li>
     <li>档位表的嘎哒声要一直当背景响：连着听 15 秒烦不烦、叠在音乐上（先点上面的主战斗曲再点嘎哒的按钮）抢不抢戏，要你听。点火声很低调，和升档声叠在一起还听不听得出来，也要你听。</li>
+    <li>锻造室的 6 种机械敌人（2026-11-28 第十三批）：没人听过。焊工 0.5 秒处喷火、锅炉升压正好 1 秒是按锻造室代码里的数对的；「连起来听」里抓零件和连锁泄压的间隔是我假设的。</li>
     <li>第二关锻造室的机关（2026-11-28 第十二批，8 个编号）：没人听过。时长按锻造室代码里的数对过（锤预警 1 秒、蒸汽嘶 1 秒、地板预警 3 秒、低雾嘶 1.5 秒），「连起来听」的按钮照这些时间、按代码里乘的音量放。</li>
     <li>第一关 BOSS 污泥巨蛇（2026-11-27 第十一批）：两版战斗曲和 10 个音效都没人听过。两版曲子的节拍、接缝、分轨我量过（见卡片），哪一版更像「下水道里的巨蛇」要你挑；挑完告诉我，我把它定成 music_boss_serpent。音效的「连起来听」按钮里先后顺序和间隔是我假设的，代码还没接。</li>
     <li>第十批（2026-11-27：零档冷却、关卡选择卷轴、图鉴、漫画、最高分，9 个编号）：一条都没人听过。我量了起音、长度、频段、响度，最高分那条量了音高走向（A → D，D 大调）。零档那组照游戏里同时放的几声一起放了一个按钮，冷却声和挂零档声挤不挤要你听。</li>

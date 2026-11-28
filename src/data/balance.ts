@@ -92,7 +92,7 @@ export const MODS = {
     /**
      * 2026-11-27 Jacky：「三级射出的子弹总数分别为 40/60/100，在 3 秒钟内完成射击，射击的速度线性提升，让玩家感受到射速逐渐飙升的快感」。
      * shots：1 / 2 / 3 级这一轮一共打几发（fireSec 秒内打完）；rampMul：最后一刻的射速是开头的几倍（射速从开头线性涨到这么多，规则在 rules/mods.ts 的 zeroShotsDue）。
-     * 原来是固定每秒 24 发（2026-11-25「再翻三倍」）。每发画成 4 档那种粗的突刺光；身边没怪也照样打（往前方打空），发数和热量都算
+     * 原来是固定每秒 24 发（2026-11-25「再翻三倍」）。每发画成 4 档那种粗的突刺光；射程圈里没怪那一发不打、不加热（2026-11-28 Jacky：只打射程内的）
      */
     shots: [40, 60, 100] as readonly number[],
     rampMul: 3,
@@ -343,6 +343,8 @@ export interface EnemySpec {
   /** 逐渐退场：从 fadeFrom 秒起权重线性降到 fadeTo 秒时为 0（不写就一直刷） */
   fadeFrom?: number;
   fadeTo?: number;
+  /** 普通模式场上同时最多几只（大怪用，2026-11-28 Jacky：「野猪、甲虫这种高级的怪刷的数量一定要少」）；不写不限 */
+  maxAlive?: number;
 }
 
 export const ENEMIES: Record<EnemyId, EnemySpec> = {
@@ -351,11 +353,14 @@ export const ENEMIES: Record<EnemyId, EnemySpec> = {
   cog_rat: { hp: 8, speed: 105, radius: 14, contactDamage: 5, move: 'chase', energy: 1, appearAt: 0, weight: 10 },
   // 自然哥布林（Jacky 2026-11-23 加的：没改造过的普通哥布林）。定位 Jacky 2026-11-23 定了：
   // 开局的弱哥布林，0:30 起；4:00 起逐渐被改造哥布林取代，6:00 后不再出现。具体数值和权重是假设，没试玩过。
-  goblin_wild: { hp: 16, speed: 72, radius: 20, contactDamage: 6, move: 'wobble', energy: 1, appearAt: 30, weight: 6, fadeFrom: 240, fadeTo: 360 },
-  rivet_goblin: { hp: 25, speed: 76, radius: 22, contactDamage: 8, move: 'wobble', energy: 2, appearAt: 60, weight: 6 },
-  steel_bat: { hp: 12, speed: 150, radius: 14, contactDamage: 6, move: 'orbit', energy: 1, appearAt: 150, weight: 5 },
-  iron_boar: { hp: 70, speed: 80, radius: 32, contactDamage: 15, move: 'charger', energy: 5, appearAt: 240, weight: 2 },
-  mortar_beetle: { hp: 90, speed: 50, radius: 32, contactDamage: 6, move: 'ranged', energy: 6, appearAt: 360, weight: 1.5 },
+  // 2026-11-28 Jacky 试玩打不过第一关：「一开始多刷点小蝙蝠、小老鼠啥的，这种一刀能砍死的小怪」「野猪、甲虫这种高级的怪刷的数量一定要少」→
+  // 蝙蝠开局就出、血 12 → 10（1 档一刀）；哥布林往后推（野哥布林 30 → 60、铆钉 60 → 120）；野猪 240 → 300、权重 2 → 1、同时最多 4 只；
+  // 甲虫 360 → 420、权重 1.5 → 0.8、同时最多 3 只。出场时间是 10 分钟时间线上的秒数，普通模式 × 1/2。数是假设
+  goblin_wild: { hp: 16, speed: 72, radius: 20, contactDamage: 6, move: 'wobble', energy: 1, appearAt: 60, weight: 6, fadeFrom: 240, fadeTo: 360 },
+  rivet_goblin: { hp: 25, speed: 76, radius: 22, contactDamage: 8, move: 'wobble', energy: 2, appearAt: 120, weight: 6 },
+  steel_bat: { hp: 10, speed: 150, radius: 14, contactDamage: 6, move: 'orbit', energy: 1, appearAt: 0, weight: 5 },
+  iron_boar: { hp: 70, speed: 80, radius: 32, contactDamage: 15, move: 'charger', energy: 5, appearAt: 300, weight: 1, maxAlive: 4 },
+  mortar_beetle: { hp: 90, speed: 50, radius: 32, contactDamage: 6, move: 'ranged', energy: 6, appearAt: 420, weight: 0.8, maxAlive: 3 },
 };
 
 /**
@@ -380,11 +385,15 @@ export const SERPENT = {
   headHp: 300,
   headR: 108,
   segR: 78,
-  /** 节距：一节身体约 190 屏幕像素宽，节距 215 让每两节之间留一道缝（原来 50，节和节叠在一起） */
-  spacing: 215,
-  headGap: 270,
-  /** 尾巴尖（只做样子，打不到）跟在最后一节后面多远；张嘴吐完酸后嘴再张多久 */
-  tailGap: 170,
+  /**
+   * 节距：一节身体画出来约 166 屏幕像素宽（图里 83 美术像素 × 2）。2026-11-28 先拉到 215 留缝，Jacky 试玩：「离得太远了……像是一个一个手串……
+   * 按理说它们应该是连在一块儿的」→ 150，相邻两节叠上一小条（约 16 像素），转弯时外侧也不露缝。原来 50 是叠成一团
+   */
+  spacing: 150,
+  /** 蛇头（约 250 宽）中心到第一节中心：贴上、略叠（原来 270） */
+  headGap: 195,
+  /** 尾巴尖（只做样子，打不到）跟在最后一节后面多远（尾巴约 120 宽，贴上，原来 170）；张嘴吐完酸后嘴再张多久 */
+  tailGap: 130,
   /**
    * 画多大（美术像素，正式图按这个尺寸画）：蛇头一帧、身体一节、尾巴一帧。图比这个小（3 倍重画的图没到之前的旧图）就按比例放大显示，
    * 到了就按原尺寸显示
@@ -444,6 +453,12 @@ export const SPAWN = {
   baseRate: 3.4,
   perMinute: 3.2,
   maxRate: 32,
+  /**
+   * 普通模式的刷怪（2026-11-28 Jacky 试玩：「我自己都打不过第一关」「把刷怪的速度降下来，尤其是一开始刷怪的速度」，同屏上限「降低到四百个」）：
+   * 每秒 = (base + perMinute × 这一关开打后的分钟数) × 这一层的 rateMul（MAP.difficulty），封顶 max；同屏最多 maxAlive。
+   * 每关都从 base 起刷（原来第二关开局就按第 3 分钟的密度、每秒 13 只）。上面的 baseRate / perMinute / maxRate / maxAlive 只给无尽模式用，节奏不动。数是假设
+   */
+  normal: { base: 1.5, perMinute: 1.6, max: 20, maxAlive: 400 },
   /** 刷在镜头外这么远的一圈 */
   ringPadding: 80,
   /**
@@ -478,8 +493,8 @@ export const ACID = {
 };
 
 export const BOSS = {
-  /** 调试直接开局（没有关卡）时 BOSS 第几秒进场；和关卡一起改成两分钟（2026-11-28 Jacky，原来 540） */
-  appearAt: 120,
+  /** 调试直接开局（没有关卡）时 BOSS 第几秒进场；和关卡一起改（2026-11-28 Jacky：先两分钟、后五分钟，原来 540） */
+  appearAt: 300,
   hp: 3000,
   radius: 90,
   speed: 70,
@@ -505,9 +520,33 @@ export const BOSS = {
  * 同样的打法约 5 / 8 / 9 / 11 级（再加精英关的奖励级），机械改造在第 3、6、9、12 级。真人杀得多会快一些。数是假设
  */
 export const LEVELING = {
-  first: 12,
-  step: 8,
-  curve: 1.2,
+  /**
+   * 2026-11-28 Jacky：「让玩家前面几级的经验值稍微低一点，让玩家前面快速升级」→ 原来 12 / 8 / 1.2（升 2 级要 12、3 级 21、4 级 33……），
+   * 改成 5 / 5 / 1.4：5、11、21、33、47、65、85、109……前四级要的能量少了四成，后面几级和原来差不多。假设
+   */
+  first: 5,
+  step: 5,
+  curve: 1.4,
+};
+
+/**
+ * 血瓶（2026-11-28 Jacky：「骑士要有回复型的技能……有一些怪会掉血瓶，然后捡到这个血瓶会回血，但是这个血瓶的概率不能太高，不然的话就是在玩无双，
+ * 但也不能太低，不然的话玩家前期或者后期很难活下来」）。怪死时按它掉多少能量算概率：perEnergy × 能量（齿轮鼠 1 → 1.5%，野猪 5 → 7.5%，甲虫 6 → 9%），
+ * 精英必掉（eliteDrop）。一瓶回 healFrac × 最大生命；满血捡不起来（留在地上）；lifeSec 秒后消失，最后 blinkSec 秒一闪一闪；
+ * 骑士离它 pickR 以内捡起（× 拾取范围加成）。图编号 id（美术会话出），没到前画占位块（placeholderColor）；脚下一盏小灯 light。
+ * 按一关 5 分钟约收 600 能量估，一关约 14 瓶（含精英 5 瓶）。数是假设
+ */
+export const POTION = {
+  id: 'pickup_potion',
+  /** 2026-11-28 Jacky 看了实测（4 分钟 2 瓶）：「血瓶的数量应该稍微加多一点，四分钟两瓶肯定不够」→ 0.006 → 0.015 */
+  perEnergy: 0.015,
+  eliteDrop: true,
+  healFrac: 0.2,
+  lifeSec: 30,
+  blinkSec: 5,
+  pickR: 40,
+  placeholderColor: 0xd8384a,
+  light: { radius: 56, intensity: 0.45 },
 };
 
 /** 一局总长（秒），超过 BOSS 出现时间后由 BOSS 战决定结束 */

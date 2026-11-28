@@ -106,6 +106,11 @@ export const BESTIARY: Record<string, { name: string; blurb: string }> = {
  * sheet：展开的铁板比屏幕正中往下挪 dy、标题牌压在铁板上沿往上 titleDy、展开用 openSec 秒；tile：敌人方块边长、间距、一排几个。数是假设
  */
 export const LEVEL_UI = {
+  /**
+   * 第几关以内不用先打过前一关就能进（2026-11-28 Jacky：「你顺便把第二关给我打开，我现在第一关打不过去，玩不了第二关」）。
+   * 0 = 照常按通关解锁。打包交比赛之前问 Jacky 要不要改回 0
+   */
+  openUpTo: 2,
   dim: 0.55,
   title: { id: 'ui_lvl_title', y: 4 },
   scroll: { id: 'ui_lvl_scroll', y: 52, gap: 24, lift: 4 },
@@ -119,6 +124,13 @@ export const LEVEL_UI = {
   card: { id: 'ui_lvl_card' },
   lock: { id: 'ui_lvl_lock' },
   button: { id: 'ui_menu_button', gap: 8 },
+  /**
+   * 放不下的说明文字：框外不画、右边一根滚动条（2026-11-28 Jacky，src/game/scrollBox.ts）。美术像素：
+   * bar 宽、离字 gap；轨道暗色半透明，滑块黄铜色、悬停 / 拖动时亮金；minThumb 滑块最短；step 滚轮一格滚几格。
+   * textInset：详情卡文字区往里收几格（左、上），原来贴着图框和名牌
+   */
+  scrollBar: { bar: 2, gap: 3, track: 0x140e0c, trackAlpha: 0.9, thumb: 0xc8913a, thumbHot: 0xffd27a, minThumb: 8, step: 8 },
+  cardTextInset: [3, 2] as [number, number],
   /** 敌人图鉴用哪张图（默认 enemy_<种类>） */
   enemyTex: { dummy: 'enemy_px_dummy', boss: 'boss_malvex', serpent: 'serpent_head' } as Record<string, string>,
   ink: 0xf0e2c0, dimInk: 0x8a7a68,

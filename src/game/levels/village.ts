@@ -223,7 +223,12 @@ export class VillageMap implements Level {
     } else if (st.id === 'attack') done = T.kills >= TUTORIAL.attackNeed;
     else if (st.id === 'upshift') done = this.g.drive.gear >= TUTORIAL.upGear;
     else if (st.id === 'downshift') done = this.g.drive.gear <= TUTORIAL.downGear;
-    else if (st.id === 'exit') done = at;
+    else if (st.id === 'exit' && at) {
+      // 走进出口圈：人当场定住（不再往北门外跑），等这一步收尾后回关卡选择
+      done = true;
+      this.g.parked = true;
+      this.g.controls.enabled = false;
+    }
     if (done) this.completeTutorialStep();
   }
   /** 教完以后的自由练习：练武场里随机位置不停补木头人，场上最多 TUTORIAL.practice.max 个 */
@@ -285,7 +290,7 @@ export class VillageMap implements Level {
       this.g.time.delayedCall(600, () => this.completeTutorialStep());
     }
   }
-  /** 练完：记下来（下次 START 直接进第一层），直接进第一层 */
+  /** 练完：记下来（下次 START 不再进教学关），人定在出口圈里，回关卡选择（2026-11-28 Jacky） */
   private finishTutorial(): void {
     this.tut = null;
     try {
@@ -296,7 +301,7 @@ export class VillageMap implements Level {
     this.g.events.emit('tutorial', null);
     this.g.announce('READY!', COLORS.heat0, 48);
     this.g.sfxOr('sfx_tut_done', 'sfx_stage_clear');
-    this.g.time.delayedCall(1200, () => this.g.nextStage());
+    this.g.time.delayedCall(1200, () => this.g.leaveToLevels());
   }
   private clearTutMarks(): void {
     for (const m of this.tutMarks.values()) {

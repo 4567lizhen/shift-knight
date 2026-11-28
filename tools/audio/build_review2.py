@@ -45,6 +45,7 @@ def main() -> None:
     menu = load("loop_menu.json")
     village = load("loop_village.json")
     serpents = [x for x in (load("loop_boss_serpent.json"), load("loop_boss_serpent_b.json")) if x]
+    mk2s = [x for x in (load("loop_boss_mk2.json"), load("loop_boss_mk2_p2.json"), load("loop_boss_mk2_p3.json")) if x]
     stingers = load("stingers.json") or []
     main_loop = load("loop.json", REVIEW / "data")
 
@@ -76,6 +77,11 @@ def main() -> None:
         w = P.WORK / "b2" / "music"
         embed["stems"][pre] = {k: small_ogg(w / f"{pre}_{k}_loop.wav", f"{pre}_{k}") for k in ("drums", "bass", "other")}
         tracks[pre] = {"title": "巨蛇 " + sp["title"], "bpm": sp["bpm"], "bars": sp["bars"], "firstBeatMs": sp["beat"]["first_beat_ms"]}
+    for sp in mk2s:
+        pre = next(k for k in sp["files"] if not k.endswith(("_drums", "_bass", "_other")))  # boss_mk2 / _p2 / _p3
+        w = P.WORK / "b2" / "music"
+        embed["stems"][pre] = {k: small_ogg(w / f"{pre}_{k}_loop.wav", f"{pre}_{k}") for k in ("drums", "bass", "other")}
+        tracks[pre] = {"title": sp["title"], "bpm": sp["bpm"], "bars": sp["bars"], "firstBeatMs": sp["beat"]["first_beat_ms"]}
     if menu:
         embed["loops"]["menu"] = small_ogg(P.WORK / "b2" / "music" / "menu_loop.wav", "menu", q=4)
     if village:
@@ -87,7 +93,7 @@ def main() -> None:
     (DATA / "embed.js").write_text("window.SK_EMBED = " + json.dumps(embed) + ";\n", encoding="utf-8")
 
     page = {"vo": vo, "sfx": sfx, "boss": boss, "boss_full": boss_full, "menu": menu, "village": village, "serpents": serpents,
-            "stingers": stingers,
+            "stingers": stingers, "mk2": mk2s,
             "tracks": tracks, "cost": cost, "sfx_volume": D.SFX_VOLUME,
             "voice": D.VOICE["name"], "vo_model": D.VO_MODEL}
     html = TEMPLATE.replace("/*__DATA__*/", "window.SK = " + json.dumps(page, ensure_ascii=False) + ";")
@@ -202,6 +208,14 @@ TEMPLATE = r"""<!doctype html>
       <h3>第一关 BOSS 污泥巨蛇：两版战斗曲，挑一版 <span class="tag new">新</span></h3>
       <div class="small">上面「档位试听台」的曲子里多了这两版，可以切档位、过热听。这里是接缝试听和量出来的数。</div>
       <div id="serpentCards"></div>
+    </div>
+    <div class="card">
+      <h3>第二关 BOSS MK II：三段战斗曲，跟着阶段换 <span class="tag new">新</span></h3>
+      <div class="small">上面「档位试听台」里多了这三段，可以切档位、过热听。三段同一个速度、同一套乐器，换阶段时换下一段。</div>
+      <div class="small">换阶段连起来听（照代码的做法：爆炸那一刻旧的一段 0.4 秒淡出、新的一段从头开始）：
+        阶段一最后 8 小节 → 双腿炸开 → 阶段二 8 小节 → 最后一片护甲碎 → 阶段三 8 小节</div>
+      <audio controls preload="none" id="mk2Phases"></audio>
+      <div id="mk2Cards"></div>
     </div>
     <div class="card">
       <h3>村庄音乐（新手教学关）<span class="tag new">新</span></h3>
@@ -465,6 +479,24 @@ TEMPLATE = r"""<!doctype html>
     setSrc($('audio', box), `b2/music/${pre}_loop_seam_preview`);
     $('#serpentCards').append(box);
   }
+  if ((SK.mk2 || []).length) setSrc($('#mk2Phases'), 'b2/music/boss_mk2_phases_preview');
+  for (const S of SK.mk2 || []) {
+    const pre = Object.keys(S.files).find(k => !/_(drums|bass|other)$/.test(k));
+    const box = el('div', {class: 'item'});
+    const st = S.six_stems || {}, s = S.seam;
+    box.innerHTML = `<div class="what"><div><b>${S.title}</b> <code>${pre}</code></div>
+      <div class="small">接缝试听：最后 4 小节接回开头 4 小节，接缝在 ${f1(S.seam_preview.seam_at_s, 2)} 秒处</div>
+      <audio controls preload="none"></audio>
+      <table>
+        <tr><th>节拍</th><td class="num">${f1(S.beat.bpm, 2)} BPM · 第一拍 ${f1(S.beat.first_beat_ms)} ms · 相位最大偏 ${f1(S.beat.max_phase_dev_ms)} ms · ${S.beat.stable ? '稳' : '检测不稳（见记录）'}</td></tr>
+        <tr><th>循环</th><td class="num">${S.bars} 小节 = ${f1(S.loop_ms, 3)} ms（原曲第 ${S.section.first_bar} 小节起）</td></tr>
+        <tr><th>接缝</th><td class="num">起音强度 ${f1(s.onset_at_seam)}（曲内小节线 ${f1(s.onset_at_inner_barlines.min)}–${f1(s.onset_at_inner_barlines.max)}）· 接缝前电平 ${f1(s.level_30ms_before_seam_db)} dB（其他 ${f1(s.level_30ms_before_inner_barlines_db.min)} 到 ${f1(s.level_30ms_before_inner_barlines_db.max)}）</td></tr>
+        <tr><th>分轨</th><td class="num">鼓 ${f1(st.drums)} · 贝斯 ${f1(st.bass)} · 吉他 ${f1(st.guitar)} · 其他 ${f1(st.other)} dB（相对整曲）；六轨相加和原曲差 ${f1(S.six_stems_residual_db)} dB</td></tr>
+        <tr><th>响度 / 积分</th><td class="num">${f1(S.files[pre].loudness.lufs)} LUFS · 生成 ${S.credits.music} · 分轨 ${S.credits.stems}</td></tr>
+      </table></div>`;
+    setSrc($('audio', box), `b2/music/${pre}_loop_seam_preview`);
+    $('#mk2Cards').append(box);
+  }
   const V = SK.village;
   if (V) {
     $('#villageLoop').onclick = () => loopToggle($('#villageLoop'), 'loops/village', EMB.loops.village, MUSIC_GAIN * MASTER * 1.6);
@@ -611,6 +643,33 @@ TEMPLATE = r"""<!doctype html>
         [0, 300, 500].forEach((d, i) => shot('sfx_tut_flag', t0 + i * 0.9, d, 1, true)); shot('sfx_tut_step', t0 + 3 * 0.9, 0, 1, true); });
       seq('最后一步 → 教学完成', ['sfx_tut_step', 'sfx_tut_done'], t0 => {
         shot('sfx_tut_step', t0, 0, 1, true); shot('sfx_tut_done', t0 + 0.8, 0, 1, true); }); }
+    if (items.some(s => s.id === 'sfx_mk2_step')) {
+      // 时间照 sk-forge 会话的 src/data/mk2.ts（数是假设，代码还在写）
+      seq('MK II 阶段一：走 4 步', ['sfx_mk2_step'], t0 => { for (let i = 0; i < 4; i++) shot('sfx_mk2_step', t0 + i * 0.75); });
+      seq('踩踏：抬脚 0.8 秒 → 砸下', ['sfx_mk2_stomp_lift', 'sfx_mk2_stomp'], t0 => { shot('sfx_mk2_stomp_lift', t0); shot('sfx_mk2_stomp', t0 + 0.8); });
+      seq('锤扫（两下）', ['sfx_mk2_hammer'], t0 => { shot('sfx_mk2_hammer', t0); shot('sfx_mk2_hammer', t0 + 1.2); });
+      seq('整舱导弹：齐射 → 预警 2.5 秒 → 落满', ['sfx_mk2_missile_launch', 'sfx_mk2_missile_rain'], t0 => {
+        shot('sfx_mk2_missile_launch', t0); shot('sfx_mk2_missile_rain', t0 + 2.5); });
+      seq('架枪扫射：转起来 1 秒 → 每秒 8 发打 2.4 秒 → 换弹 1.5 秒 → 再打', ['sfx_mk2_gun_windup', 'sfx_mk2_gun', 'sfx_mk2_reload'], t0 => {
+        shot('sfx_mk2_gun_windup', t0);
+        for (let t = 1.0; t < 3.4; t += 0.125) shot('sfx_mk2_gun', t0 + t);
+        shot('sfx_mk2_reload', t0 + 3.4);
+        for (let t = 4.9; t < 7.0; t += 0.125) shot('sfx_mk2_gun', t0 + t); });
+      seq('两只脚打空：跪下 2 秒 → 双腿炸开', ['sfx_mk2_kneel', 'sfx_mk2_legs_explode'], t0 => { shot('sfx_mk2_kneel', t0); shot('sfx_mk2_legs_explode', t0 + 2.0); });
+      seq('阶段二：爬 → 蓄力 0.6 秒 → 冲出去撞墙（愣 1.2 秒）', ['sfx_mk2_crawl', 'sfx_mk2_dash_rev', 'sfx_mk2_wall_crash'], t0 => {
+        shot('sfx_mk2_crawl', t0); shot('sfx_mk2_dash_rev', t0 + 1.4); shot('sfx_mk2_crawl', t0 + 2.0, 450); shot('sfx_mk2_wall_crash', t0 + 2.6); });
+      seq('同一个工段撞两次 → 预警 3 秒 → 塌进熔炉', ['sfx_mk2_wall_crash', 'sfx_forge_floor_warn', 'sfx_mk2_bay_collapse'], t0 => {
+        shot('sfx_mk2_wall_crash', t0); shot('sfx_mk2_wall_crash', t0 + 2.5); shot('sfx_forge_floor_warn', t0 + 2.6); shot('sfx_mk2_bay_collapse', t0 + 5.6); });
+      seq('火箭弹 3 发 → 落地炸开；接一下扇射', ['sfx_mk2_rocket', 'sfx_mk2_rocket_hit', 'sfx_mk2_fan'], t0 => {
+        for (let i = 0; i < 3; i++) { shot('sfx_mk2_rocket', t0 + i * 0.3); shot('sfx_mk2_rocket_hit', t0 + 1.3 + i * 0.35); }
+        shot('sfx_mk2_fan', t0 + 2.8); });
+      seq('4 片护甲一片片碎掉', ['sfx_mk2_armor_break'], t0 => { for (let i = 0; i < 4; i++) shot('sfx_mk2_armor_break', t0 + i * 1.0); });
+      seq('护甲碎完：剩下 4 个工段每 0.8 秒塌一块（叠着响）', ['sfx_mk2_bay_collapse'], t0 => { for (let i = 0; i < 4; i++) shot('sfx_mk2_bay_collapse', t0 + i * 0.8); });
+      seq('阶段三：激光蓄力 1 秒 → 转（这里只放 2 秒）→ 八向爆射两轮', ['sfx_mk2_laser_charge', 'sfx_mk2_laser', 'sfx_mk2_laser_burst'], t0 => {
+        shot('sfx_mk2_laser_charge', t0); shot('sfx_mk2_laser', t0 + 1.0);
+        shot('sfx_mk2_laser_charge', t0 + 3.6); shot('sfx_mk2_laser_burst', t0 + 4.4); shot('sfx_mk2_laser_burst', t0 + 5.4); });
+      seq('内核脉冲（两次）', ['sfx_mk2_core_pulse'], t0 => { shot('sfx_mk2_core_pulse', t0); shot('sfx_mk2_core_pulse', t0 + 2.4); });
+      seq('内核大爆炸（通关）', ['sfx_mk2_core_explode'], t0 => shot('sfx_mk2_core_explode', t0)); }
     if (items.some(s => s.id === 'sfx_kill_confirm')) {
       // 和游戏里一样：命中声 + 砍死了再叠确认音（代码音量 0.8 + 每多杀一只 0.05）
       seq('连砍 6 刀：只有命中 / 命中 + 击杀确认 交替', ['sfx_hit', 'sfx_kill_confirm'], t0 => {
@@ -690,6 +749,7 @@ TEMPLATE = r"""<!doctype html>
     <li>音效和音乐的音量平衡没在游戏里听过。</li>
     <li>循环音（引擎、冷却）游戏代码还没接；过热警报代码现在是一次性播放，所以我做成了一次性的。</li>
     <li>档位表的嘎哒声要一直当背景响：连着听 15 秒烦不烦、叠在音乐上（先点上面的主战斗曲再点嘎哒的按钮）抢不抢戏，要你听。点火声很低调，和升档声叠在一起还听不听得出来，也要你听。</li>
+    <li>第二关 BOSS MK II（2026-11-28 第十五批）：三段战斗曲和 24 个音效都没人听过。曲子的节拍、接缝、分轨我量过（见卡片）；阶段一和阶段二、三是分开生成的（一次生成里模型不肯换鼓型），换阶段时的衔接要你听。音效「连起来听」的先后和间隔照 sk-forge 会话的 mk2.ts，那边的代码还在写，没由游戏触发过。</li>
     <li>打击感第二轮（2026-11-28 第十四批）：击杀确认和低频冲击都没人听过。低频冲击的 40–60 Hz 那层笔记本喇叭放不出来，要戴耳机或者接音箱听；100–200 Hz 那层笔记本上应该听得到，要你确认。</li>
     <li>锻造室的 6 种机械敌人（2026-11-28 第十三批）：没人听过。焊工 0.5 秒处喷火、锅炉升压正好 1 秒是按锻造室代码里的数对的；「连起来听」里抓零件和连锁泄压的间隔是我假设的。</li>
     <li>第二关锻造室的机关（2026-11-28 第十二批，8 个编号）：没人听过。时长按锻造室代码里的数对过（锤预警 1 秒、蒸汽嘶 1 秒、地板预警 3 秒、低雾嘶 1.5 秒），「连起来听」的按钮照这些时间、按代码里乘的音量放。</li>

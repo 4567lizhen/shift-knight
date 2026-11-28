@@ -1629,6 +1629,292 @@ SFX = [
      "seconds": 0.4, "built": True, "batch": 14, "head_db": -60, "hp_hz": 25, "max_ms": 400, "hold_ms": 300, "fade_out_ms": 30,
      "text": "（不是单独生成的：tools/audio/b14_impact.py 合成）"},
 
+    # ---- 2026-11-28 第十五批：第二关 BOSS「MK II」（方案 docs/调研/锻造室-MKII.md，Jacky 已点头）。
+    # 时间照 sk-forge 会话 worktree 里的 src/data/mk2.ts（只读）：踩踏抬脚 warn 0.8、钉住 plant 1.0；锤扫 warn 0.7；
+    # 整舱导弹 warn 2.5 后 1.0 秒内落 16 发；机枪亮 windup 1.0、每秒 8 发、每 2.4 秒换弹停 1.5；跪下 kneelSec 2 后爆腿；
+    # 阶段二冲刺瞄 0.6、撞墙愣 1.2、两次冲刺之间爬（crawl 150）；火箭发射口开 0.5、3–5 发；扇射预警 0.4、7 发；
+    # 阶段三转圈激光预警 1.0、转 5 秒；八向爆射预警 0.8、亮 0.3；脉冲预警 1.0、扩散 0.35；护甲碎完剩下的工段每 0.8 秒塌一块。
+    # 先出素材（都是 hold / layer_only），量完再挑、做成品。
+    {"file": "mk2_step_1", "id": "sfx_mk2_step", "group": "BOSS MK II", "what": "阶段一 · 沉重脚步（第 1 个变体）",
+     "seconds": 1.0, "batch": 15, "head_db": -30, "hp_hz": 35, "max_ms": 600, "hold_ms": 350,
+     "text": "A giant steampunk walking machine taking one heavy step: a deep, ground-shaking iron foot thud on a steel floor, a short hydraulic hiss and servo whine as the leg settles, starting instantly. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "mk2_step_2", "id": "sfx_mk2_step", "group": "BOSS MK II", "what": "阶段一 · 沉重脚步（第 2 个变体）",
+     "seconds": 1.0, "batch": 15, "gain_db": -1.5, "head_db": -30, "hp_hz": 35, "max_ms": 600, "hold_ms": 350,
+     "text": "One footstep of a colossal iron mech: a massive metallic clank and deep boom on the floor, armor plates rattling, a short pneumatic sigh, starting instantly. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "mk2_step_3", "id": "sfx_mk2_step", "group": "BOSS MK II", "what": "阶段一 · 沉重脚步（第 3 个变体）",
+     "seconds": 1.0, "batch": 15, "gain_db": -3.1, "head_db": -30, "hp_hz": 35, "max_ms": 600, "hold_ms": 350,
+     "text": "A huge robot foot landing on a metal factory floor: a heavy low thump with a sharp metal clang on top, a piston hiss after, under one second, starting instantly. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "mk2_stomp_1", "id": "sfx_mk2_stomp", "group": "BOSS MK II", "what": "备选，没进游戏 · 踩踏（77% 在 150 Hz 以下，笔记本上只剩一点点）",
+     "seconds": 1.5, "batch": 15, "hold": True, "head_db": -30,
+     "text": "A giant war machine stomping down with full force: a colossal ground-shaking slam of an iron foot, the steel floor buckling and cracking, debris bouncing, a deep boom, starting instantly. No voice, no music."},
+    {"file": "mk2_stomp_2", "id": "sfx_mk2_stomp", "group": "BOSS MK II", "what": "阶段一 · 踩踏砸下：铁脚砸弯地板、碎屑弹起来",
+     # 56% 在 150 Hz–1 kHz：笔记本上也听得到砸地板的那一下。
+     "seconds": 1.5, "batch": 15, "gain_db": -3.6, "head_db": -20, "hp_hz": 30, "max_ms": 1200, "hold_ms": 700,
+     "text": "An enormous mechanical foot smashing into a metal floor: a massive crunching impact with a deep low boom, plates denting, rivets and rubble scattering, starting instantly. No voice, no music."},
+    {"file": "mk2_stomp_3", "id": "sfx_mk2_stomp", "group": "BOSS MK II", "what": "阶段一 · 踩踏砸下：更沉、腿上的活塞喷一口汽（第二个变体）",
+     # 前 140 ms 是起势，head_db −10 卡到快最响的地方，砸下那一下对得上画面。
+     "seconds": 1.5, "batch": 15, "head_db": -10, "hp_hz": 30, "max_ms": 1200, "hold_ms": 700,
+     "text": "A titanic robot stomp: a huge heavy thud and metallic crash that shakes the ground, a burst of steam from the leg pistons, gravel rattling after, starting instantly. No voice, no music."},
+    {"file": "mk2_stomp_lift_1", "id": "sfx_mk2_stomp_lift", "group": "BOSS MK II", "what": "备选，没进游戏 · 抬脚（0.3 秒后就往下掉，73% 在 150 Hz 以下）",
+     "seconds": 1.0, "batch": 15, "hold": True, "head_db": -30,
+     "text": "A giant mech lifting one enormous leg high: hydraulic pistons straining, a rising servo whine and hiss, metal joints creaking, building for under one second, no impact. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "mk2_stomp_lift_2", "id": "sfx_mk2_stomp_lift", "group": "BOSS MK II", "what": "阶段一 · 抬脚预警（额外）：液压嘶嘶、伺服越抬越紧，正好 0.8 秒",
+     # 代码 stomp.warn 0.8 秒。素材 0.5 秒以后就往下掉，自己做：速度 0.8 滑到 1.1（越来越尖）、从 −12 dB 鼓上去，截在 0.8 秒接踩下。
+     "seconds": 1.0, "batch": 15, "head_db": -30, "glide": {"from": 0.8, "to": 1.1}, "swell_db": -12, "max_ms": 800, "hold_ms": 700, "exact_ms": 800, "fade_out_ms": 30, "hp_hz": 60,
+     "text": "Huge hydraulic legs of a walking machine raising up: a pneumatic hiss growing and a strained mechanical groan rising in pitch, under one second, no impact. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "mk2_hammer_1", "id": "sfx_mk2_hammer", "group": "BOSS MK II", "what": "阶段一 · 锤扫：一下很沉的「呼」，带关节咔的一声",
+     # 71% 在 150 Hz–1 kHz，80 ms 就到最响：锤扫那一刻（预警 0.7 秒之后）放。
+     "seconds": 1.0, "batch": 15, "head_db": -30, "hp_hz": 50, "max_ms": 700, "hold_ms": 400,
+     "text": "A huge iron forge hammer swung in a wide sideways arc by a giant machine: a heavy, deep whoosh of a massive object cutting the air, a mechanical joint clunk at the start, no impact, starting instantly. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "mk2_hammer_2", "id": "sfx_mk2_hammer", "group": "BOSS MK II", "what": "阶段一 · 锤扫：更长的一股风声 + 伺服摩擦（第二个变体）",
+     "seconds": 1.0, "batch": 15, "gain_db": -3.3, "head_db": -12, "hp_hz": 50, "max_ms": 700, "hold_ms": 400,
+     "text": "A colossal mechanical arm sweeping a giant hammer: a low, powerful swoosh with a rushing roar of air and a servo grind, no impact, starting instantly. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "mk2_hammer_3", "id": "sfx_mk2_hammer", "group": "BOSS MK II", "what": "备选，没进游戏 · 锤扫（88% 在 150 Hz 以下，像闷雷不像挥锤）",
+     "seconds": 1.0, "batch": 15, "hold": True, "head_db": -30,
+     "text": "A massive metal club swung fast by a war robot: a thick, heavy whoosh with chains rattling and a hydraulic burst, no impact, starting instantly. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "mk2_missile_launch_1", "id": "sfx_mk2_missile_launch", "group": "BOSS MK II", "what": "阶段一 · 导弹齐射：一串发射的「噗」+ 火箭嘶嘶飞上天",
+     "seconds": 2.0, "batch": 15, "gain_db": -0.9, "head_db": -30, "hp_hz": 60, "max_ms": 1500, "hold_ms": 1000,
+     "text": "A volley of small missiles fired in rapid succession from a war machine's shoulder pods: a ripple of sharp launch pops and hissing rocket whooshes flying up and away, about two seconds. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "mk2_missile_launch_2", "id": "sfx_mk2_missile_launch", "group": "BOSS MK II", "what": "备选，没进游戏 · 齐射（最响在 0.38 秒，开头太软）",
+     "seconds": 2.0, "batch": 15, "hold": True, "head_db": -30,
+     "text": "A rocket pod firing a salvo of a dozen missiles one after another very quickly: thumping launches and screaming rocket trails rising into the sky, about two seconds. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "mk2_missile_launch_3", "id": "sfx_mk2_missile_launch", "group": "BOSS MK II", "what": "阶段一 · 导弹齐射：一串发射的「噗」+ 火箭嘶嘶飞上天（第二个变体）",
+     "seconds": 2.0, "batch": 15, "head_db": -30, "hp_hz": 60, "max_ms": 1500, "hold_ms": 1000,
+     "text": "Steampunk missile launchers unloading a full barrage upward: rapid whooshing launches with crackling exhaust, fading as they climb, about two seconds. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "mk2_missile_rain_1", "id": "sfx_mk2_missile_rain", "group": "BOSS MK II", "what": "备选，没进游戏 · 落满（一声大爆炸慢慢落，不是一串；拿它的开头当拼的素材）",
+     "seconds": 2.0, "batch": 15, "hold": True, "head_db": -30,
+     "text": "A barrage of missiles raining down on a steel floor: a rapid ripple of many explosions within one second, booming and crackling over each other, metal debris and fire, then fading out. No voice, no music."},
+    {"file": "mk2_missile_rain_2", "id": "sfx_mk2_missile_rain", "group": "BOSS MK II", "what": "备选，没进游戏 · 落满（只有三四下，47% 在 150 Hz 以下）",
+     "seconds": 2.0, "batch": 15, "hold": True, "head_db": -30,
+     "text": "Carpet bombing of a factory floor: a dense, fast series of a dozen punchy explosions in one second, the ground shaking, shrapnel clattering, then dying down. No voice, no music."},
+    {"file": "mk2_missile_rain_3", "id": "sfx_mk2_missile_rain", "group": "BOSS MK II", "what": "备选，没进游戏 · 落满（98% 在 1 kHz 以上的噼啪，像鞭炮）",
+     "seconds": 2.0, "batch": 15, "hold": True, "head_db": -30,
+     "text": "Many small rockets hitting an iron floor all at once: a rolling chain of explosions in quick succession, fiery bangs and crackles overlapping, one second of chaos and a short smoky tail. No voice, no music."},
+    {"file": "mk2_gun_1", "id": "sfx_mk2_gun", "group": "BOSS MK II", "what": "备选，没进游戏 · 机枪（掉 20 dB 要 170 ms，每秒 8 发会叠成一片）",
+     "seconds": 0.5, "batch": 15, "hold": True, "head_db": -30,
+     "text": "One single shot of a heavy mounted machine gun: a sharp, punchy mechanical bang with a metallic clack, very short, starting instantly. Only one shot. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "mk2_gun_2", "id": "sfx_mk2_gun", "group": "BOSS MK II", "what": "阶段一 · 机枪单发",
+     # 代码每秒 8 发（隔 125 ms），每发放一次：收到 180 ms，90 ms 以后压下去，连着打不糊。
+     "seconds": 0.5, "batch": 15, "gain_db": -0.8, "head_db": -30, "hp_hz": 60, "max_ms": 180, "hold_ms": 90,
+     "text": "A steampunk autocannon firing one round: a hard, chunky gunshot with a brassy ring, very short, starting instantly. Only one shot. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "mk2_gun_3", "id": "sfx_mk2_gun", "group": "BOSS MK II", "what": "阶段一 · 机枪单发（第 2 个变体）",
+     "seconds": 0.5, "batch": 15, "gain_db": -3.4, "head_db": -30, "hp_hz": 60, "max_ms": 180, "hold_ms": 90,
+     "text": "One bullet fired from a large robot's chest gun: a tight, powerful pop with a mechanical clunk of the bolt, very short, starting instantly. Only one shot. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "mk2_gun_4", "id": "sfx_mk2_gun", "group": "BOSS MK II", "what": "阶段一 · 机枪单发（第 3 个变体）",
+     "seconds": 0.5, "batch": 15, "head_db": -30, "hp_hz": 60, "max_ms": 180, "hold_ms": 90,
+     "text": "A single heavy industrial rivet gun shot: a loud, sharp crack with a metallic thump, very short, starting instantly. Only one shot. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "mk2_gun_windup_1", "id": "sfx_mk2_gun_windup", "group": "BOSS MK II", "what": "阶段一 · 机枪转起来（额外）：电机越转越快越尖，正好 1.0 秒",
+     # 代码 gun.windup 1.0 秒（胸口机枪亮起）。素材是一直一样响的转动声，自己做：速度 0.75 滑到 1.2、从 −10 dB 鼓上去，截在 1.0 秒接第一发。
+     "seconds": 1.2, "batch": 15, "head_db": -40, "glide": {"from": 0.75, "to": 1.2}, "swell_db": -10, "exact_ms": 1000, "fade_out_ms": 15, "hp_hz": 80,
+     "text": "A heavy rotary machine gun spinning up: a mechanical whir accelerating with a rising whine and rattling barrels, about one second, no shots. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "mk2_gun_windup_2", "id": "sfx_mk2_gun_windup", "group": "BOSS MK II", "what": "备选，没进游戏 · 机枪转起来（0.5 秒就到顶、后面往下掉）",
+     "seconds": 1.2, "batch": 15, "hold": True, "head_db": -30,
+     "text": "A big chest-mounted gatling gun powering on: gears engaging, a motor whine rising quickly and the barrels whirring faster, about one second, no shots. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "mk2_reload_1", "id": "sfx_mk2_reload", "group": "BOSS MK II", "what": "阶段一 · 机枪换弹：弹链哗啦、锁上（第二个变体，更脆）",
+     "seconds": 1.5, "batch": 15, "head_db": -30, "hp_hz": 80, "max_ms": 1450, "hold_ms": 1300,
+     "text": "A giant machine gun being reloaded: the ammunition belt rattling through, heavy metal latches clunking, a servo whir, and a final loud locking clack, about one and a half seconds. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "mk2_reload_2", "id": "sfx_mk2_reload", "group": "BOSS MK II", "what": "备选，没进游戏 · 换弹（只有一下、62% 在 150 Hz 以下）",
+     "seconds": 1.5, "batch": 15, "hold": True, "head_db": -30,
+     "text": "A huge robot reloading its mounted gun: a magazine ejected with a heavy clank, a new one slammed in, a bolt racked back with a loud mechanical chunk, about one and a half seconds. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "mk2_reload_3", "id": "sfx_mk2_reload", "group": "BOSS MK II", "what": "阶段一 · 机枪换弹：退弹匣「哐」、装上、拉栓「咔」",
+     # 两下（0–0.4 秒、0.6–0.9 秒），四个频段都有：代码换弹停 1.5 秒，收在 1.45 秒。
+     "seconds": 1.5, "batch": 15, "gain_db": -0.4, "head_db": -30, "hp_hz": 80, "max_ms": 1450, "hold_ms": 1300,
+     "text": "Heavy mechanical reloading of a steampunk autocannon: chains and gears ratcheting, a hiss of steam, and a solid metal clunk as it locks, about one and a half seconds. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "mk2_kneel_drop_1", "id": "sfx_mk2_kneel", "group": "BOSS MK II", "what": "阶段一 · 跪下（垫层：倒下跪地）（素材 1）",
+     "seconds": 1.5, "batch": 15, "layer_only": True,
+     "text": "A giant iron robot collapsing onto its knees: servos powering down with a falling whine, joints groaning, then a massive crash of metal knees hitting the steel floor, debris rattling. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "mk2_kneel_drop_2", "id": "sfx_mk2_kneel", "group": "BOSS MK II", "what": "阶段一 · 跪下（垫层：倒下跪地）（素材 2）",
+     "seconds": 1.5, "batch": 15, "layer_only": True,
+     "text": "A huge walking machine buckling and dropping to its knees: a falling mechanical groan and a heavy double crash on a metal floor, plates rattling. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "mk2_kneel_drop_3", "id": "sfx_mk2_kneel", "group": "BOSS MK II", "what": "阶段一 · 跪下（垫层：倒下跪地）（素材 3）",
+     "seconds": 1.5, "batch": 15, "layer_only": True,
+     "text": "A colossal mech losing power and kneeling down hard: a hydraulic hiss, a descending motor whine, and a deep booming metal impact on the ground. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "mk2_overload_1", "id": "sfx_mk2_kneel", "group": "BOSS MK II", "what": "阶段一 · 跪下（垫层：过载、越来越尖，接爆腿）（素材 1）",
+     "seconds": 2.0, "batch": 15, "layer_only": True,
+     "text": "An overloaded machine about to blow: electrical sparks crackling, a high whine rising in pitch faster and faster, metal ticking and groaning under stress, two seconds, no explosion. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "mk2_overload_2", "id": "sfx_mk2_kneel", "group": "BOSS MK II", "what": "阶段一 · 跪下（垫层：过载、越来越尖，接爆腿）（素材 2）",
+     "seconds": 2.0, "batch": 15, "layer_only": True,
+     "text": "A damaged robot's power core going critical: an alarm-like electric whine climbing higher and higher, sparks spitting and pistons sputtering, two seconds, no explosion. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "mk2_overload_3", "id": "sfx_mk2_kneel", "group": "BOSS MK II", "what": "阶段一 · 跪下（垫层：过载、越来越尖，接爆腿）（素材 3）",
+     "seconds": 2.0, "batch": 15, "layer_only": True,
+     "text": "Pressure and electricity building inside broken mechanical legs: hissing steam, crackling arcs and a rising metallic shriek, getting frantic, two seconds, no explosion. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "mk2_legs_explode_1", "id": "sfx_mk2_legs_explode", "group": "BOSS MK II", "what": "备选，没进游戏 · 双腿炸开（六成以上在 150 Hz 以下，笔记本上发闷）",
+     "seconds": 3.0, "batch": 15, "hold": True, "head_db": -30,
+     "text": "Both legs of a giant war robot blowing apart: a huge double explosion, steel shrapnel flying, the heavy body crashing down onto the floor with a deep metallic thud, debris clattering, about three seconds. No voice, no music."},
+    {"file": "mk2_legs_explode_2", "id": "sfx_mk2_legs_explode", "group": "BOSS MK II", "what": "备选，没进游戏 · 双腿炸开（六成以上在 150 Hz 以下，笔记本上发闷）",
+     "seconds": 3.0, "batch": 15, "hold": True, "head_db": -30,
+     "text": "A massive mechanical explosion tearing a walking machine's legs off: a deep, violent blast, metal parts ripping and flying, a heavy iron ball slamming to the ground, burning debris raining down. No voice, no music."},
+    {"file": "mk2_legs_explode_3", "id": "sfx_mk2_legs_explode", "group": "BOSS MK II", "what": "阶段一 → 二 · 双腿炸开：两声大爆炸、铁片飞、驾驶舱「咚」地砸地",
+     # 三条里中频最多的（36% 在 150 Hz–1 kHz）。一场只放一次，不要变体。
+     "seconds": 3.0, "batch": 15, "head_db": -30, "hp_hz": 30, "max_ms": 2500, "hold_ms": 1800,
+     "text": "Two powerful explosions in quick succession blowing up a robot's legs: booming blasts, screeching torn metal, a colossal thud as the body drops, then rattling wreckage and hissing steam. No voice, no music."},
+    {"file": "mk2_crawl_1", "id": "sfx_mk2_crawl", "group": "BOSS MK II", "what": "备选，没进游戏 · 爬行（97% 在 4 kHz 以上的细碎嗒嗒，没有重量）",
+     "seconds": 2.0, "batch": 15, "hold": True, "loop": True,
+     "text": "A six-legged mechanical spider robot scuttling fast across a steel floor: rapid, rhythmic metal leg taps and clicks, servo buzzing, continuous. No voice, no music."},
+    {"file": "mk2_crawl_2", "id": "sfx_mk2_crawl", "group": "BOSS MK II", "what": "备选，没进游戏 · 爬行（前 0.5 秒小 20 dB、中间几次再起音）",
+     "seconds": 2.0, "batch": 15, "hold": True, "loop": True,
+     "text": "Many sharp iron legs of a robot skittering quickly over a metal grate: a fast clattering tick-tick-tick with a low motor hum, continuous. No voice, no music."},
+    {"file": "mk2_crawl_3", "id": "sfx_mk2_crawl", "group": "BOSS MK II", "what": "备选，没进游戏 · 爬行（中间 1.4 秒几乎没声）",
+     "seconds": 2.0, "batch": 15, "hold": True, "loop": True,
+     "text": "A heavy armored robot ball running on six short mechanical legs: quick thumping steps on metal, gears whirring and plates rattling, continuous. No voice, no music."},
+    # 六足爬行第一轮三条都不能当循环：_1 全是 4 kHz 以上的细碎嗒嗒（97%），_2 前 0.5 秒小 20 dB、中间几次再起音，_3 中间 1.4 秒几乎没声。
+    # 补两条，写明「从头到尾一样密、中频的金属脚步」。
+    {"file": "mk2_crawl_4", "id": "sfx_mk2_crawl", "group": "BOSS MK II", "what": "备选，没进游戏 · 爬行（重脚步，拼成品用）",
+     "seconds": 2.0, "batch": 15, "hold": True, "loop": True,
+     "text": "A heavy armored robot ball running on six short mechanical legs across a steel floor: a fast, steady, even rhythm of metallic leg thumps and clanks from start to end, gears whirring underneath, no pauses, continuous. No voice, no music."},
+    {"file": "mk2_crawl_5", "id": "sfx_mk2_crawl", "group": "BOSS MK II", "what": "备选，没进游戏 · 爬行（金属嗒嗒，拼成品用）",
+     "seconds": 2.0, "batch": 15, "hold": True, "loop": True,
+     "text": "Six iron legs of a big mechanical crab scuttling quickly over metal plates: a constant, evenly spaced clatter of mid-range metal footsteps with a steady servo buzz, same loudness all the way through, continuous. No voice, no music."},
+    {"file": "mk2_dash_rev_1", "id": "sfx_mk2_dash_rev", "group": "BOSS MK II", "what": "阶段二 · 冲刺前蓄力（额外）：引擎轰起来、齿轮咬合，正好 0.6 秒",
+     # 代码 dash.aim 0.6 秒（洋红箭头）。速度 0.9 滑到 1.15、从 −8 dB 鼓上去，截在 0.6 秒接冲出去。
+     "seconds": 0.8, "batch": 15, "head_db": -30, "glide": {"from": 0.9, "to": 1.15}, "swell_db": -8, "exact_ms": 600, "fade_out_ms": 20, "hp_hz": 60,
+     "text": "A heavy armored robot ball revving up to charge: a mechanical engine roar building quickly, gears grinding, a burst of steam, under one second. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "mk2_dash_rev_2", "id": "sfx_mk2_dash_rev", "group": "BOSS MK II", "what": "备选，没进游戏 · 冲刺蓄力（99% 在 1 kHz 以上，只有嘶嘶）",
+     "seconds": 0.8, "batch": 15, "hold": True, "head_db": -30,
+     "text": "A steam-powered machine winding up for a sprint: pistons pumping faster, a rising motor growl and a sharp hiss, under one second. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "mk2_wall_crash_1", "id": "sfx_mk2_wall_crash", "group": "BOSS MK II", "what": "阶段二 · 撞墙：「哐」地撞上铁墙、铆钉崩飞，后面冒火花愣住",
+     # 四个频段最匀的一条（40% 在 150 Hz–1 kHz、20% 在 1–4 kHz）。代码撞墙后愣 1.2 秒，收在 1.3 秒。
+     "seconds": 1.8, "batch": 15, "head_db": -30, "hp_hz": 35, "max_ms": 1300, "hold_ms": 900,
+     "text": "A huge armored iron ball robot ramming into a thick steel wall at full speed: a colossal metal crash and crunch, the wall buckling, rivets popping, then the robot sputtering and sparking, stunned, starting instantly. No voice, no music."},
+    {"file": "mk2_wall_crash_2", "id": "sfx_mk2_wall_crash", "group": "BOSS MK II", "what": "备选，没进游戏 · 撞墙（0.4 秒就没了，没有愣住那一段）",
+     "seconds": 1.8, "batch": 15, "hold": True, "head_db": -30,
+     "text": "A heavy steel machine slamming headfirst into an iron bulkhead: a deafening clang and crunch, the wall groaning, loose plates falling, then a dazed mechanical whine winding down, starting instantly. No voice, no music."},
+    {"file": "mk2_wall_crash_3", "id": "sfx_mk2_wall_crash", "group": "BOSS MK II", "what": "阶段二 · 撞墙：更闷更重的一下（第二个变体）",
+     "seconds": 1.8, "batch": 15, "gain_db": -3.4, "head_db": -30, "hp_hz": 35, "max_ms": 1300, "hold_ms": 900,
+     "text": "A battering-ram robot crashing into a factory wall: a massive booming metallic impact, debris and bolts scattering, a hiss of steam and sparking servos after, starting instantly. No voice, no music."},
+    {"file": "mk2_bay_collapse_1", "id": "sfx_mk2_bay_collapse", "group": "BOSS MK II", "what": "阶段二 · 工段塌进熔炉：钢梁断裂、轰隆塌下去、铁水溅起一大片火",
+     # 43% 在 1–4 kHz：塌、溅、火一直响到 2.2 秒。护甲碎完时剩下的工段每 0.8 秒塌一块，会叠着放（试过，见记录）。
+     "seconds": 3.5, "batch": 15, "gain_db": -3.7, "head_db": -30, "hp_hz": 35, "max_ms": 3000, "hold_ms": 2400,
+     "text": "A large section of an iron factory floor breaking off and collapsing into molten metal below: steel girders snapping and groaning, a long rumbling crash, then a huge hissing splash and roar of fire as it sinks. No voice, no music."},
+    {"file": "mk2_bay_collapse_2", "id": "sfx_mk2_bay_collapse", "group": "BOSS MK II", "what": "阶段二 · 工段塌进熔炉：先断开塌下去，1.8 秒处「哗」地掉进铁水（第二个变体）",
+     "seconds": 3.5, "batch": 15, "head_db": -30, "hp_hz": 35, "max_ms": 3000, "hold_ms": 2400,
+     "text": "A massive metal platform giving way and plunging into a lava furnace: a loud cracking snap, a deep grinding collapse, then a violent sizzling splash and a burst of roaring flames. No voice, no music."},
+    {"file": "mk2_bay_collapse_3", "id": "sfx_mk2_bay_collapse", "group": "BOSS MK II", "what": "备选，没进游戏 · 塌（1 秒就完了，太薄）",
+     "seconds": 3.5, "batch": 15, "hold": True, "head_db": -30,
+     "text": "A whole steel floor bay tearing loose and falling into a pool of liquid iron: metal screeching and buckling, a heavy rumbling fall, a deep fiery splash and boiling hiss fading out. No voice, no music."},
+    {"file": "mk2_rocket_1", "id": "sfx_mk2_rocket", "group": "BOSS MK II", "what": "阶段二 · 火箭弹发射一发：点火「噗」+ 火箭轰轰地飞走",
+     "seconds": 1.2, "batch": 15, "head_db": -30, "hp_hz": 60, "max_ms": 1000, "hold_ms": 700,
+     "text": "A single slow, heavy rocket launched from a war machine's back: an ignition pop and a roaring, sputtering rocket whoosh flying away, about one second. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "mk2_rocket_2", "id": "sfx_mk2_rocket", "group": "BOSS MK II", "what": "备选，没进游戏 · 火箭（0.4 秒就没了，没有飞走那一段）",
+     "seconds": 1.2, "batch": 15, "hold": True, "head_db": -30,
+     "text": "One big steampunk rocket firing from a launch tube: a hollow thump and a hissing, crackling exhaust trail moving off, about one second. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "mk2_rocket_3", "id": "sfx_mk2_rocket", "group": "BOSS MK II", "what": "阶段二 · 火箭弹发射一发：点火「噗」+ 火箭轰轰地飞走（第二个变体）",
+     "seconds": 1.2, "batch": 15, "gain_db": -2.2, "head_db": -30, "hp_hz": 60, "max_ms": 1000, "hold_ms": 700,
+     "text": "A heavy missile leaving its launcher: a punchy launch bang followed by a rumbling rocket burn fading into the distance, about one second. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "mk2_rocket_hit_1", "id": "sfx_mk2_rocket_hit", "group": "BOSS MK II", "what": "阶段二 · 火箭弹落地炸开（额外）：一下结实的爆炸 + 火的噼啪",
+     # 主体六成在 150 Hz 以下，叠低 8 dB 的 rocket_hit_3（1 kHz 以上的噼啪），小喇叭上也听得到。
+     "seconds": 1.0, "batch": 15, "head_db": -30, "hp_hz": 40, "max_ms": 800, "hold_ms": 450,
+     "layers": [{"raw": "mk2_rocket_hit_3", "head_db": -30, "gain_db": -8}],
+     "text": "A rocket exploding on a steel floor: a punchy, compact fiery explosion with metal fragments, under one second, starting instantly. No voice, no music."},
+    {"file": "mk2_rocket_hit_2", "id": "sfx_mk2_rocket_hit", "group": "BOSS MK II", "what": "阶段二 · 火箭弹落地炸开（额外）：一下结实的爆炸 + 火的噼啪（第二个变体）",
+     "seconds": 1.0, "batch": 15, "gain_db": -1.1, "head_db": -30, "hp_hz": 40, "max_ms": 800, "hold_ms": 450,
+     "layers": [{"raw": "mk2_rocket_hit_3", "head_db": -30, "gain_db": -8}],
+     "text": "A small missile blast: a sharp boom with a burst of flame and clattering debris, under one second, starting instantly. No voice, no music."},
+    {"file": "mk2_rocket_hit_3", "id": "sfx_mk2_rocket_hit", "group": "BOSS MK II", "what": "备选，没进游戏 · 火箭落地（98% 在 1 kHz 以上，只当垫层）",
+     "seconds": 1.0, "batch": 15, "hold": True, "head_db": -30,
+     "text": "A rocket hitting an iron floor and bursting: a tight, heavy explosion and a crackle of fire, under one second, starting instantly. No voice, no music."},
+    {"file": "mk2_fan_1", "id": "sfx_mk2_fan", "group": "BOSS MK II", "what": "阶段二 · 子弹扇射：七根枪管一起「轰」",
+     "seconds": 0.7, "batch": 15, "head_db": -30, "hp_hz": 60, "max_ms": 450, "hold_ms": 250,
+     "text": "A multi-barrel steampunk gun firing seven heavy bullets at once in a fan: a single loud, wide, punchy blast with a metallic rattle, very short, starting instantly. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "mk2_fan_2", "id": "sfx_mk2_fan", "group": "BOSS MK II", "what": "阶段二 · 子弹扇射：七根枪管一起「轰」（第二个变体，更宽更炸）",
+     "seconds": 0.7, "batch": 15, "gain_db": -1.3, "head_db": -30, "hp_hz": 60, "max_ms": 450, "hold_ms": 250,
+     "text": "A robot's spread cannon discharging a volley all at once: one thick shotgun-like boom with a ringing metal clank, very short, starting instantly. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "mk2_fan_3", "id": "sfx_mk2_fan", "group": "BOSS MK II", "what": "备选，没进游戏 · 扇射（最响在 0.2 秒，开头软）",
+     "seconds": 0.7, "batch": 15, "hold": True, "head_db": -30,
+     "text": "Seven gun barrels on a war machine firing simultaneously: a sharp, chunky burst of gunfire in one instant, very short, starting instantly. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "mk2_armor_break_1", "id": "sfx_mk2_armor_break", "group": "BOSS MK II", "what": "阶段二 · 护甲片碎掉：铁甲「咔嚓」裂开、铆钉崩飞、甲片砸地",
+     # 4 片护甲，三个变体轮着放。
+     "seconds": 1.2, "batch": 15, "gain_db": -2.7, "head_db": -30, "hp_hz": 60, "max_ms": 800, "hold_ms": 500,
+     "text": "A thick riveted iron armor plate being smashed and torn off a robot: a sharp cracking clang, bolts popping and the heavy plate clattering to the floor, about one second, starting instantly. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "mk2_armor_break_2", "id": "sfx_mk2_armor_break", "group": "BOSS MK II", "what": "阶段二 · 护甲片碎掉：铁甲「咔嚓」裂开、铆钉崩飞、甲片砸地（第 2 个变体）",
+     "seconds": 1.2, "batch": 15, "gain_db": -0.2, "head_db": -30, "hp_hz": 60, "max_ms": 800, "hold_ms": 500,
+     "text": "A heavy steel shield plate shattering on a machine: a loud metallic crunch and snap, fragments scattering and ringing, starting instantly. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "mk2_armor_break_3", "id": "sfx_mk2_armor_break", "group": "BOSS MK II", "what": "阶段二 · 护甲片碎掉：铁甲「咔嚓」裂开、铆钉崩飞、甲片砸地（第 3 个变体）",
+     "seconds": 1.2, "batch": 15, "head_db": -30, "hp_hz": 60, "max_ms": 800, "hold_ms": 500,
+     "text": "Armor breaking off a mechanical boss: a violent metal rip and crack, rivets pinging away and a heavy plate banging on the ground, starting instantly. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "mk2_laser_charge_1", "id": "sfx_mk2_laser_charge", "group": "BOSS MK II", "what": "阶段三 · 激光蓄力：电流嗡嗡越来越高越来越响，正好 1.0 秒",
+     # 代码 spin.warn 1.0 秒（八向爆射是 0.8 秒，也用它：0.8 秒时被爆射那一声盖过去）。素材 0.9 秒以后往下掉，自己做：速度 0.8 滑到 1.2、从 −10 dB 鼓上去，截在 1.0 秒。
+     "seconds": 1.2, "batch": 15, "gain_db": -0.2, "head_db": -40, "glide": {"from": 0.8, "to": 1.2}, "swell_db": -10, "exact_ms": 1000, "fade_out_ms": 10, "hp_hz": 80,
+     "text": "A powerful energy laser charging up: a rising electric hum and whine climbing in pitch, crackling energy building to its peak, about one second, no blast. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "mk2_laser_charge_2", "id": "sfx_mk2_laser_charge", "group": "BOSS MK II", "what": "阶段三 · 激光蓄力：电流嗡嗡越来越高越来越响，正好 1.0 秒（第二个变体）",
+     "seconds": 1.2, "batch": 15, "head_db": -40, "glide": {"from": 0.8, "to": 1.2}, "swell_db": -10, "exact_ms": 1000, "fade_out_ms": 10, "hp_hz": 80,
+     "text": "A sci-fi energy weapon powering up: a fast ascending electronic whine with buzzing and fizzing, building to a bright peak, about one second, no blast. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "mk2_laser_charge_3", "id": "sfx_mk2_laser_charge", "group": "BOSS MK II", "what": "备选，没进游戏 · 激光蓄力（74% 在 150 Hz 以下，不像激光）",
+     "seconds": 1.2, "batch": 15, "hold": True, "head_db": -30,
+     "text": "A glowing reactor gathering energy for a beam: a deep hum sweeping upward into a high charging tone with crackling sparks, about one second, no blast. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "mk2_laser_1", "id": "sfx_mk2_laser", "group": "BOSS MK II", "what": "备选，没进游戏 · 激光（93% 在 4 kHz 以上的嘶嘶，拼成品时当灼烧层）",
+     "seconds": 3.0, "batch": 15, "hold": True, "loop": True,
+     "text": "A continuous high-energy laser beam: a steady, intense electric buzz and searing hum with crackling sizzle, constant. No voice, no music."},
+    {"file": "mk2_laser_2", "id": "sfx_mk2_laser", "group": "BOSS MK II", "what": "备选，没进游戏 · 激光（0.85–2.65 秒那段稳的拿去拼循环）",
+     "seconds": 3.0, "batch": 15, "hold": True, "loop": True,
+     "text": "A powerful energy beam firing nonstop: a loud, thick electronic drone with a burning sizzle and fizzing sparks, constant. No voice, no music."},
+    {"file": "mk2_laser_3", "id": "sfx_mk2_laser", "group": "BOSS MK II", "what": "备选，没进游戏 · 激光（前 1.4 秒几乎没声）",
+     "seconds": 3.0, "batch": 15, "hold": True, "loop": True,
+     "text": "A sci-fi laser cutting through metal continuously: a bright, buzzing beam tone with a crackling plasma hiss, constant. No voice, no music."},
+    {"file": "mk2_laser_burst_1", "id": "sfx_mk2_laser_burst", "group": "BOSS MK II", "what": "阶段三 · 八向激光一闪（额外）：「滋——啪」一下",
+     # 代码 burst.flash 0.3 秒，亮两轮：每轮放一次。
+     "seconds": 0.6, "batch": 15, "gain_db": -5.8, "head_db": -30, "hp_hz": 80, "max_ms": 450, "hold_ms": 250,
+     "text": "Eight energy laser beams firing at once for a split second: a sharp, bright electric zap and searing crack, very short, starting instantly. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "mk2_laser_burst_2", "id": "sfx_mk2_laser_burst", "group": "BOSS MK II", "what": "备选，没进游戏 · 八向激光（前面 50 ms 小 20 dB 的预响）",
+     "seconds": 0.6, "batch": 15, "hold": True, "head_db": -30,
+     "text": "A burst of energy beams flashing out in all directions: a quick, powerful electric snap with a fizzing sizzle, very short, starting instantly. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "mk2_laser_burst_3", "id": "sfx_mk2_laser_burst", "group": "BOSS MK II", "what": "阶段三 · 八向激光一闪（额外）：「滋——啪」一下（第二个变体，带一下低的电击）",
+     "seconds": 0.6, "batch": 15, "head_db": -30, "hp_hz": 80, "max_ms": 450, "hold_ms": 250,
+     "text": "A sci-fi laser blast that flashes and cuts off: one bright, crackling zap with a deep electric thump, very short, starting instantly. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "mk2_core_charge_1", "id": "sfx_mk2_core_pulse", "group": "BOSS MK II", "what": "阶段三 · 内核脉冲（垫层：1 秒蓄能）（素材 1）",
+     "seconds": 1.2, "batch": 15, "layer_only": True,
+     "text": "A green energy core powering up: a deep electric hum swelling and brightening, pulsing faster and faster, about one second, no blast. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "mk2_core_charge_2", "id": "sfx_mk2_core_pulse", "group": "BOSS MK II", "what": "阶段三 · 内核脉冲（垫层：1 秒蓄能）（素材 2）",
+     "seconds": 1.2, "batch": 15, "layer_only": True,
+     "text": "A glowing reactor core building pressure: throbbing low energy pulses rising in intensity and pitch, about one second, no blast. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "mk2_core_wave_1", "id": "sfx_mk2_core_pulse", "group": "BOSS MK II", "what": "阶段三 · 内核脉冲（垫层：冲击波）（素材 1）",
+     "seconds": 1.2, "batch": 15, "layer_only": True,
+     "text": "A powerful energy shockwave blasting outward: a deep, heavy whoomp with an electric crackle and a rush of air, starting instantly. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "mk2_core_wave_2", "id": "sfx_mk2_core_pulse", "group": "BOSS MK II", "what": "阶段三 · 内核脉冲（垫层：冲击波）（素材 2）",
+     "seconds": 1.2, "batch": 15, "layer_only": True,
+     "text": "A ring of force exploding out from a reactor: a punchy low boom with a sweeping electric whoosh, starting instantly. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "mk2_core_wave_3", "id": "sfx_mk2_core_pulse", "group": "BOSS MK II", "what": "阶段三 · 内核脉冲（垫层：冲击波）（素材 3）",
+     "seconds": 1.2, "batch": 15, "layer_only": True,
+     "text": "An energy pulse knocking everything back: a thick bass thump and a fast crackling wave rushing past, starting instantly. Dry one-shot game sound, no voice, no music, no reverb."},
+    {"file": "mk2_core_explode_1", "id": "sfx_mk2_core_explode", "group": "BOSS MK II", "what": "阶段三 · 内核大爆炸：一上来就炸、带电的冲击、碎铁哗啦啦落下、长长的轰隆",
+     # 一上来就最响（127 ms），四个频段最匀（38 / 23 / 27 / 12%）：和爆炸画面同一帧放。一场只放一次。
+     "seconds": 5.0, "batch": 15, "head_db": -30, "hp_hz": 25, "max_ms": 4500, "hold_ms": 3000, "fade_out_ms": 400,
+     "text": "A massive energy reactor core overloading and exploding: a colossal blast with an electric discharge, a deep rolling boom, metal debris raining down, a long rumbling tail fading out, about four seconds. No voice, no music."},
+    {"file": "mk2_core_explode_2", "id": "sfx_mk2_core_explode", "group": "BOSS MK II", "what": "备选，没进游戏 · 内核爆炸（前 0.9 秒是小声的过载，最响在 0.95 秒——代码想先过载再炸的话可以用它）",
+     "seconds": 5.0, "batch": 15, "hold": True, "head_db": -30,
+     "text": "The final explosion of a giant steampunk war machine: a huge booming detonation with crackling energy, metal parts flying and clanging down, fire roaring, slowly dying away, about four seconds. No voice, no music."},
+    {"file": "mk2_core_explode_3", "id": "sfx_mk2_core_explode", "group": "BOSS MK II", "what": "备选，没进游戏 · 内核爆炸（68% 在 150 Hz 以下）",
+     "seconds": 5.0, "batch": 15, "hold": True, "head_db": -30,
+     "text": "A glowing power core bursting in a gigantic explosion: a thunderous blast, a sizzling energy shockwave, then a long deep rumble and falling wreckage, about four seconds. No voice, no music."},
+
+    # ---- 第十五批：按代码时间拼的几条（tools/audio/b15_build.py）
+    {"file": "mk2_rain_1", "id": "sfx_mk2_missile_rain", "group": "BOSS MK II", "what": "阶段一 · 导弹落满一整个工段：一秒里 12 下爆炸",
+     # 代码：预警 2.5 秒后 spread 1.0 秒里落 16 发。放一次（第一发落地时），不要每发放一次。
+     "seconds": 1.5, "built": True, "batch": 15, "head_db": -60, "hp_hz": 35, "fade_out_ms": 100,
+     "text": "（不是单独生成的：tools/audio/b15_build.py 拼的）"},
+    {"file": "mk2_rain_2", "id": "sfx_mk2_missile_rain", "group": "BOSS MK II", "what": "阶段一 · 导弹落满（第二个变体，另一种随机排法）",
+     "seconds": 1.4, "built": True, "batch": 15, "gain_db": -0.4, "head_db": -60, "hp_hz": 35, "fade_out_ms": 100,
+     "text": "（不是单独生成的：tools/audio/b15_build.py 拼的）"},
+    {"file": "mk2_kneel_1", "id": "sfx_mk2_kneel", "group": "BOSS MK II", "what": "阶段一 · 跪下：轰地跪倒，过载的尖啸越来越尖，正好 2.0 秒接爆腿",
+     # 代码 kneelSec 2：跪下那一刻放，2.0 秒后放 sfx_mk2_legs_explode。
+     "seconds": 2.0, "built": True, "batch": 15, "head_db": -60, "hp_hz": 30, "exact_ms": 2000, "fade_out_ms": 5,
+     "text": "（不是单独生成的：tools/audio/b15_build.py 拼的）"},
+    {"file": "mk2_crawl_loop_1", "id": "sfx_mk2_crawl", "group": "BOSS MK II", "what": "阶段二 · 六足爬行（循环 2 秒）：重脚步 + 金属嗒嗒",
+     # 代码爬的时候 setLoop 开着；冲刺时可以 rate 调到 1.3 左右（脚步更快、更尖）。
+     "seconds": 2.0, "built": True, "batch": 15, "loop": True,
+     "text": "（不是单独生成的：tools/audio/b15_build.py 拼的）"},
+    {"file": "mk2_laser_loop_1", "id": "sfx_mk2_laser", "group": "BOSS MK II", "what": "阶段三 · 激光持续（循环 1.8 秒）：光束嗡嗡 + 灼烧的嘶嘶",
+     # 代码转 5 秒时 setLoop 开着、停的时候关。
+     "seconds": 1.8, "built": True, "batch": 15, "loop": True,
+     "text": "（不是单独生成的：tools/audio/b15_build.py 拼的）"},
+    {"file": "mk2_core_pulse_1", "id": "sfx_mk2_core_pulse", "group": "BOSS MK II", "what": "阶段三 · 内核脉冲：蓄能 1.0 秒越来越高，第 1.0 秒「轰」地放出冲击波",
+     # 代码 pulse.warn 1.0 秒：预警开始那一刻放。
+     "seconds": 1.9, "built": True, "batch": 15, "head_db": -60, "hp_hz": 30, "fade_out_ms": 100,
+     "text": "（不是单独生成的：tools/audio/b15_build.py 拼的）"},
+    {"file": "mk2_core_pulse_2", "id": "sfx_mk2_core_pulse", "group": "BOSS MK II", "what": "阶段三 · 内核脉冲（第二个变体：更低沉的蓄能、更闷的冲击波）",
+     "seconds": 1.9, "built": True, "batch": 15, "gain_db": -0.2, "head_db": -60, "hp_hz": 30, "fade_out_ms": 100,
+     "text": "（不是单独生成的：tools/audio/b15_build.py 拼的）"},
+
     # ---- BOSS
     {"file": "boss_intro", "id": "sfx_boss_intro", "group": "BOSS", "what": "登场", "seconds": 3.5,
      "text": "A giant war machine powering up and stepping into an arena: a massive boiler igniting, a deep metallic groan, a heavy footstep slam and a menacing blast from a steam horn. Epic, ominous, cinematic game boss entrance sound, no voice."},
@@ -1740,6 +2026,34 @@ SFX_VOLUME = {
     # 低频冲击按响度（声级对次低频没意义，A 计权把 50 Hz 压掉 30 dB）：三个变体拉平到 −16.9 LUFS；0.5 时约 −22.9 LUFS，
     # 比过热爆炸、大怪击杀（−16 到 −17 LUFS × 清单音量）低 5 dB 上下——它是垫在下面的一层，不该比大事件本身响。
     "sfx_impact_low": 0.5,
+    # 第十五批（BOSS MK II，2026-11-28）：全是假设。按游戏里的响度（清单音量折进去）对照现有的声音定：
+    # 一场只响一次的大事件（爆腿、内核爆炸）对齐过热爆炸 / 大怪击杀 / 巨蛇破土（−16 到 −18 LUFS）；
+    # 普通招式（踩踏、撞墙、工段塌、护甲碎、导弹落满）对齐锅炉炸弹 / 油桶 / 冲车撞墙（约 −20 到 −22）；
+    # 预警音、换弹、脚步、六足爬行再往下压（−23 到 −25）；激光循环一响 5 秒，压到 −22；机枪每秒 8 发，单发按快档 −24。
+    "sfx_mk2_step": 0.7,            # −24 LUFS：每一步都响，不能盖过刀声
+    "sfx_mk2_stomp": 0.95,          # −20
+    "sfx_mk2_stomp_lift": 0.4,      # −23（预警）
+    "sfx_mk2_hammer": 0.7,          # −20
+    "sfx_mk2_missile_launch": 0.75, # −21
+    "sfx_mk2_missile_rain": 0.75,   # −19：盖满一整个工段，比单发的火箭落地响
+    "sfx_mk2_gun": 0.85,            # 单发快档 −24；每秒 8 发
+    "sfx_mk2_gun_windup": 0.65,     # −23（预警）
+    "sfx_mk2_reload": 0.7,          # −23
+    "sfx_mk2_kneel": 0.8,           # −19：越来越响，接爆腿
+    "sfx_mk2_legs_explode": 0.9,    # −17.7：阶段一 → 二
+    "sfx_mk2_crawl": 0.4,           # −25（循环，爬的时候一直响）
+    "sfx_mk2_dash_rev": 0.45,       # −23（预警）
+    "sfx_mk2_wall_crash": 0.8,      # −20
+    "sfx_mk2_bay_collapse": 0.75,   # −20：最后剩下的工段每 0.8 秒塌一块，会叠着响
+    "sfx_mk2_rocket": 0.6,          # −22：一次 3–5 发
+    "sfx_mk2_rocket_hit": 1.0,      # −22
+    "sfx_mk2_fan": 0.5,             # −21
+    "sfx_mk2_armor_break": 0.85,    # −20
+    "sfx_mk2_laser_charge": 0.45,   # −21（预警，但激光要比别的预警醒目）
+    "sfx_mk2_laser": 0.3,           # −22（循环，转 5 秒）
+    "sfx_mk2_laser_burst": 0.95,    # −21
+    "sfx_mk2_core_pulse": 0.8,      # −20
+    "sfx_mk2_core_explode": 1.0,    # −19.4 LUFS（4.5 秒的长尾巴把平均拉低了），快档 −15.4：全游戏最响的一下，通关
     "sfx_gear_clank": 0.6,  # 贴脸时峰值和横扫挥砍相当、整体响度低约 6 dB，比 1 档引擎声高约 1 dB；代码还会按距离乘 0.2–1
     "sfx_acid_sizzle": 0.5,  # 按响度算：成品 −18.2 LUFS，冷却声 −11.5 LUFS；0.5 时在游戏里比冷却声（0.4）低约 5 dB
     "sfx_ui_move": 0.4, "sfx_ui_confirm": 0.5,

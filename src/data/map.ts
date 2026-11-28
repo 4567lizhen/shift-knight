@@ -11,12 +11,15 @@ export const MAP = {
    */
   // 2026-11-27 Jacky 取消了世界地图（按顺序一层层打），没法再左右选，精英关一起拿掉：eliteChance 0.7 → 0
   plan: { floors: [1, 1, 1] as readonly number[], eliteChance: 0 },
-  /** 每一关开打后第几秒 BOSS 进场、刷怪停（2026-11-28 Jacky：「把每一关 BOSS 出现的时间给我改到两分钟」，原来 600） */
-  floorSec: 120,
+  /**
+   * 每一关开打后第几秒 BOSS 进场、刷怪停。2026-11-28 Jacky 先改成两分钟（原来 600），
+   * 试玩后又改成五分钟：「把这个游戏时间改成五分钟吧，我发现两分钟确实发育时间太短了」
+   */
+  floorSec: 300,
   /**
    * 出怪时间线原来按一关 10 分钟写（怪表的 appearAt / fadeFrom / fadeTo、各层 timeOffset 都是这条线上的秒数）。
-   * 2026-11-28 Jacky：普通模式 BOSS 两分钟进场，出怪顺序按比例压进这两分钟（「为了让其他玩家和评委尽快能玩到游戏的核心内容」），
-   * 即出场时间 × floorSec / timelineSec（1/5）；刷怪密度和精英间隔照真实时间不压。
+   * 2026-11-28 Jacky：普通模式 BOSS 提前进场，出怪顺序按比例压进 floorSec（「为了让其他玩家和评委尽快能玩到游戏的核心内容」），
+   * 即出场时间 × floorSec / timelineSec（五分钟 = 1/2）；刷怪密度和精英间隔照真实时间不压。
    * 无尽模式的节奏不动：关卡选择直接开的无尽照原来的时间线；打完 BOSS 接着打无尽，从这条线的第 timelineSec 秒接上（和改之前一样）
    */
   timelineSec: 600,
@@ -24,11 +27,12 @@ export const MAP = {
    * 每层多难（下标 = 第几层 − 1）：刷怪时间线从 timeOffset 秒起（后面的层开局就有后期的怪种、刷得更快），小怪生命 × hpMul，
    * BOSS 生命 × bossHpMul（现在三层都是同一个 BOSS 机械狂人，以后换成每层自己的）。数都是假设
    */
+  // rateMul：普通模式这一层刷怪速度的倍数（SPAWN.normal，2026-11-28 每关都从低速起刷，后面的层整体快一点）
   difficulty: [
-    { timeOffset: 0, hpMul: 1, bossHpMul: 0.5 },
-    { timeOffset: 180, hpMul: 1.8, bossHpMul: 0.8 },
-    { timeOffset: 300, hpMul: 3, bossHpMul: 1.2 },
-  ] as readonly { timeOffset: number; hpMul: number; bossHpMul: number }[],
+    { timeOffset: 0, hpMul: 1, bossHpMul: 0.5, rateMul: 1 },
+    { timeOffset: 180, hpMul: 1.8, bossHpMul: 0.8, rateMul: 1.25 },
+    { timeOffset: 300, hpMul: 3, bossHpMul: 1.2, rateMul: 1.5 },
+  ] as readonly { timeOffset: number; hpMul: number; bossHpMul: number; rateMul: number }[],
   /**
    * 每层的 BOSS（下标 = 第几层，0 是村庄没有）：2026-11-27 Jacky 定第一关是污泥巨蛇（SERPENT），第二、三关还没设计，先照旧是机械狂人
    */

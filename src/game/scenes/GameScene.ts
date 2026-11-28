@@ -1,10 +1,10 @@
 import Phaser from 'phaser';
-import { BREAK, MISSILE, MODS, gearSpec, ARENA, BOSS, CHARGER, ELITE, ENEMIES, HEAT, OVERHEAT, PLAYER, RANGED, SERPENT, SHIFT, SHOVE, SPAWN, WORLD, type AttackSpec, type EnemyId, type EnemySpec } from '../../data/balance';
+import { BREAK, MISSILE, MODS, gearSpec, ARENA, BOSS, CHARGER, ELITE, ENEMIES, HEAT, OVERHEAT, PLAYER, RANGED, SERPENT, SHIFT, SHOVE, SPAWN, WORLD, POTION, type AttackSpec, type EnemyId, type EnemySpec } from '../../data/balance';
 import { COLORS, ENEMY_TEXTURE } from '../../data/placeholders';
 import { type ArenaShape } from '../../rules/arenaShape';
 import { Drivetrain } from '../../rules/drivetrain';
 import { MAP } from '../../data/map';
-import { advance } from '../runState';
+import { RUN, advance } from '../runState';
 import { SpinFx } from '../spinFx';
 import { spinRuns } from '../../rules/spinRaster';
 import { pointerLock } from '../pointerLock';
@@ -24,7 +24,7 @@ import { Combo, Progression } from '../../rules/progression';
 import { Rng } from '../../rules/rng';
 import { slashFrameAt, slashRuns, slashTotalFrames, type SlashRun, type SlashSpec } from '../../rules/slashRaster';
 import { SpatialGrid } from '../../rules/spatialGrid';
-import { SpawnDirector } from '../../rules/spawn';
+import { SpawnDirector, type SpawnCurve } from '../../rules/spawn';
 import { baseStats, type PlayerStats } from '../../rules/stats';
 import { UpgradeBook, picksForLevel, type UpgradeChoice } from '../../rules/upgrades';
 import { FEEL } from '../../data/feel';
@@ -33,6 +33,7 @@ import { ENEMY_ACTIONS, ENEMY_DEATH, ENEMY_SHADOW, KNIGHT_DIRS, ORB_SPRITE, PICK
 import { ATMOSPHERE, DEPTH, ENEMY_GLOW, LIGHTING, PIXEL, PROPS } from '../../data/pixel';
 import { Lighting, OLD_LIGHT, snap, ysort } from '../lighting';
 import { CastShadows, type Caster } from '../castShadows';
+import { feetY } from '../frameFeet';
 import { setCursorMode } from '../cursor';
 import { TurnTracker, type TurnSnapshot } from '../../rules/turning';
 import { BreakProps, type Prop } from '../breakProps';
@@ -318,6 +319,8 @@ export class GameScene extends Phaser.Scene {
   private enemies: Enemy[] = [];
   active: Enemy[] = [];
   orbs: Orb[] = [];
+  /** 地上的血瓶（POTION）：怪死时按概率掉，骑士走过去捡起来回血 */
+  private potions: { x: number; y: number; t: number; img: Phaser.GameObjects.Sprite }[] = [];
   private fx: Fx[] = [];
   private hazards: Hazard[] = [];
   private boss: BossBrain | null = null;
@@ -380,7 +383,7 @@ export class GameScene extends Phaser.Scene {
   /** 打蛇头「当」一声的节流（秒，真实时间） */
   private clangAt = -1;
   /** 这一层的难度（MAP.difficulty）；null = 调试直接开局的老规矩 */
-  private floorDiff: { timeOffset: number; hpMul: number; bossHpMul: number } | null = null;
+  private floorDiff: (typeof MAP.difficulty)[number] | null = null;
   clearing: { t: number; rewarded: boolean } | null = null;
   intro: { t: number; dashed: boolean; art: boolean } | null = null;
   /** 零档（零档射击改造）：现在的速度（降到 0 档后慢慢停）；按住 Shift 多久了、扫射了多久（-1 = 没在扫，真实秒）；子弹时间开着没 */
@@ -498,6 +501,7 @@ export class GameScene extends Phaser.Scene {
     // 换关是整个场景重开（同一个场景对象再跑一遍 create），上一关切走时立的标记要清掉
     this.leaving = false;
     this.away = false;
+    this.parked = false;
     this.score = new ScoreKeeper(SCORE);
     this.killKinds = {};
     this.endlessAt = 0;
@@ -520,12 +524,13 @@ export class GameScene extends Phaser.Scene {
     this.combo = new Combo(PLAYER.comboWindowSec);
     this.book = new UpgradeBook();
     this.rng = new Rng(DEBUG.seed);
-    this.director = new SpawnDirector(0, this.level.enemies);
+    this.director = new SpawnDirector(0, this.level.enemies, this.normalCurve(0, 1));
     this.floorDiff = null;
     this.grid = new SpatialGrid<Enemy>(WORLD.width, WORLD.height, WORLD.gridCell, MAX_ENEMY_R);
     this.enemies = [];
     this.active = [];
     this.orbs = [];
+    this.potions = [];
     this.fx = [];
     this.hazards = [];
     this.pendingHits = [];
@@ -720,6 +725,7 @@ export class GameScene extends Phaser.Scene {
     this.level.update(dt, realDt);
     if (this.ended) return;
     if (!this.dying) this.updateOrbs(dt);
+    if (!this.dying) this.updatePotions(dt);
     this.updateSpawning(dt);
     this.combo.update(dt);
     this.maxCombo = Math.max(this.maxCombo, this.combo.count);
@@ -888,6 +894,7 @@ export class GameScene extends Phaser.Scene {
       this.zeroV0 = speed;
       this.zeroSlideT = 0;
     }
+    if (this.parked) speed = 0;
     let nx = this.kx + Math.cos(this.heading) * speed * moveDt;
     let ny = this.ky + Math.sin(this.heading) * speed * moveDt;
     // 场地带着走（锻造室的传送带、被锤子砸飞；只推着走，不改朝向）
@@ -1546,7 +1553,7 @@ export class GameScene extends Phaser.Scene {
   startStage(node: MapNode): void {
     this.stage = node;
     this.clearing = null;
-    // 每层从 0 计时，MAP.floorSec（2:00）这一层的 BOSS 进场；刷怪时间线从这一层的 timeOffset 起
+    // 每层从 0 计时，MAP.floorSec（5:00）这一层的 BOSS 进场；刷怪时间线从这一层的 timeOffset 起
     this.floorDiff = MAP.difficulty[Math.max(0, Math.min(MAP.difficulty.length - 1, node.floor - 1))];
     this.elapsed = DEBUG.boss && node.kind !== 'start' ? MAP.floorSec - 3 : 0;
     // 计时归零了：按 elapsed 记时间的东西一起清掉（不然旧时间戳比现在大，滑轮火带一直是刚喷出来的白芯、
@@ -1558,7 +1565,12 @@ export class GameScene extends Phaser.Scene {
     this.bossSpawned = false;
     this.boss = null;
     this.winning = false;
-    this.director = new SpawnDirector(this.floorDiff.timeOffset, this.level.enemies);
+    // 普通模式用 SPAWN.normal 的曲线（每关从低速起刷、同屏上限、大怪限量）；关卡选择直接开的无尽照原来那套
+    this.director = new SpawnDirector(
+      this.floorDiff.timeOffset,
+      this.level.enemies,
+      this.mode === 'endless' ? undefined : this.normalCurve(this.floorDiff.timeOffset, this.floorDiff.rateMul),
+    );
     // 这一关开场时要做的（教学关从这里开始教）
     this.level.begin?.();
     // 开场：骑士躺着 → 站起来 → 起跑。这段时间不刷怪、不能操作
@@ -1654,6 +1666,8 @@ export class GameScene extends Phaser.Scene {
 
   /** 正在黑屏切到下一层（这段时间不刷怪） */
   private leaving = false;
+  /** 骑士被定在原地（教学关走进出口圈以后）：不再往前跑，换成停稳的姿势 */
+  parked = false;
 
   /**
    * 打完一层（或村庄教学关）直接进下一层（2026-11-27 Jacky：「我们这个游戏取消地图」）：停掉循环音和音乐、黑一下屏，
@@ -1688,6 +1702,32 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
+  /**
+   * 教学关练完回关卡选择（2026-11-28 Jacky：「新手教学离开场地的时候，玩家进入圈里面就应该直接把人物锁定住，
+   * 然后让玩家返回到关卡选择界面，而不是直接让玩家这个人跑出地图，然后直接进入这个第一关」）：
+   * 记下教学关通过，停掉循环音和音乐、黑一下屏，切到关卡选择
+   */
+  leaveToLevels(): void {
+    if (this.leaving) return;
+    this.leaving = true;
+    this.flushKills(false);
+    updateProgress((p) => {
+      if (!p.cleared.includes(0)) p.cleared.push(0);
+    });
+    this.clearing = null;
+    this.controls.cancelHold();
+    this.audio.stopLoops();
+    this.music.stop(MUSIC_FADE.end);
+    if (this.levelDef.music.single) this.audio.stopMusic();
+    const cam = this.cameras.main;
+    cam.fadeOut(260, 0, 0, 0);
+    cam.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => {
+      RUN.active = false;
+      this.scene.stop('hud');
+      this.scene.start('levels');
+    });
+  }
+
   /** 这一关的曲子：单轨的（村庄）直接放，没有图就退回分层的主曲子；环境音循环 */
   private startLevelMusic(): void {
     const M = this.levelDef.music;
@@ -1716,7 +1756,7 @@ export class GameScene extends Phaser.Scene {
 
   /** 零档停稳了（有没有改造都算）：骑士换成刹停的静止姿势，不再原地踏步 */
   private zeroStopped(): boolean {
-    return this.drive.gear === 0 && this.zeroV <= MODS.zero.stopSpeed;
+    return this.parked || (this.drive.gear === 0 && this.zeroV <= MODS.zero.stopSpeed);
   }
 
   /**
@@ -1799,26 +1839,21 @@ export class GameScene extends Phaser.Scene {
     this.sfxOr(on ? 'sfx_bullet_time_in' : 'sfx_bullet_time_out', 'sfx_downshift', { volume: 0.9 });
   }
 
-  /** 一发：在射程里最近的几只里随机挑一只，直接打中（曳光 + 枪口火 + 火花），加一点热 */
+  /**
+   * 一发：在射程里最近的几只里随机挑一只，直接打中（曳光 + 枪口火 + 火花），加一点热。
+   * 只打射程圈里的（2026-11-28 Jacky：「现在零档射击好像会向自己范围外的敌人射击，不要这样，只射击在这个自己射程内的」）：
+   * 怪的中心要在圈里；圈里没怪这一发就不打（原来往前方空打一道光，前面圈外有怪时看着像在打圈外的），也不加热
+   */
   private zeroShoot(): void {
     const Z = MODS.zero;
     const range = zeroRange(Z.range * this.stats.rangeMul, this.zeroFireT, Z.fireSec, this.stats.zeroLv, Z.maxRangeMul);
     const near: Enemy[] = [];
     this.grid.forEachNear(this.kx, this.ky, range + MAX_ENEMY_R, (e) => {
-      if (e.active && !e.entering && Math.hypot(e.x - this.kx, e.y - this.ky) <= range + e.r) near.push(e);
+      if (e.active && !e.entering && Math.hypot(e.x - this.kx, e.y - this.ky) <= range) near.push(e);
     });
+    if (near.length === 0) return;
     const mx = this.kx;
     const my = this.ky - FEEL.slash.liftPx;
-    if (near.length === 0) {
-      // 身边没怪：照样打（往前方打空），发数、热量照算
-      const dir = this.heading + (Math.random() - 0.5) * 0.5;
-      this.slashAt(mx, my, dir, range * (0.5 + Math.random() * 0.4), 0, Z.beamWidth, true, 3);
-      this.feel.embers(mx + Math.cos(dir) * 14, my + Math.sin(dir) * 14, dir, 2);
-      this.drive.heat = Math.min(HEAT.max, this.drive.heat + Z.heatPerShot);
-      this.zeroShotSfx(0.45);
-      this.events.emit('strike', 'thrust');
-      return;
-    }
     near.sort((a, b) => Math.hypot(a.x - this.kx, a.y - this.ky) - Math.hypot(b.x - this.kx, b.y - this.ky));
     const e = near[Math.floor(Math.random() * Math.min(4, near.length))];
     const dir = Math.atan2(e.y - e.r * 0.5 - my, e.x - mx);
@@ -2751,6 +2786,8 @@ export class GameScene extends Phaser.Scene {
     if (this.clearing) return;
     // 教完以后自由练习刷的木头人不掉零件：木头人刷不完，掉的话就能在村里刷等级带进地牢
     if (noDrops) return;
+    // 血瓶（POTION）：按这只怪掉多少能量算概率，精英必掉
+    if ((e.elite && POTION.eliteDrop) || this.rng.next() < POTION.perEnergy * e.energy) this.dropPotion(e.x, e.y);
     // 掉能量：小于 5 拆成多颗小球，大于等于 5 掉一颗大球
     const big = e.energy >= 5;
     const count = big ? 1 : e.energy;
@@ -3065,6 +3102,53 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  private dropPotion(x: number, y: number): void {
+    const real = this.textures.exists(POTION.id);
+    const tex = real ? POTION.id : this.potionPlaceholder();
+    const img = this.add.sprite(snap(x), snap(y), tex).setOrigin(...(real ? originOf(POTION.id) : [0.5, 1])).setScale(real ? displayScale(this, POTION.id) : 1).setDepth(ysort(y));
+    // 美术的图带 4 帧待机闪光（manifest 的循环动画）
+    const anim = `${POTION.id}:loop`;
+    if (real && this.anims.exists(anim)) img.play({ key: anim, startFrame: Math.floor(Math.random() * 4) });
+    this.potions.push({ x, y, t: 0, img });
+  }
+
+  /** 血瓶的图没到前的占位块（一块带 1 格黑边的色块，美术会话的图到了自动换掉） */
+  private potionPlaceholder(): string {
+    const id = 'pickup_potion__placeholder';
+    if (this.textures.exists(id)) return id;
+    const s = PIXEL.scale;
+    const g = this.make.graphics({}, false);
+    g.fillStyle(0x000000, 1).fillRect(0, 0, 10 * s, 12 * s);
+    g.fillStyle(POTION.placeholderColor, 1).fillRect(s, s, 8 * s, 10 * s);
+    g.generateTexture(id, 10 * s, 12 * s);
+    g.destroy();
+    return id;
+  }
+
+  /** 血瓶：到时间消失（最后几秒一闪一闪）；没满血时骑士走到旁边就捡起来回血 */
+  private updatePotions(dt: number): void {
+    const P = POTION;
+    const reach = P.pickR * this.stats.pickupMul + PLAYER.radius;
+    for (let i = this.potions.length - 1; i >= 0; i--) {
+      const p = this.potions[i];
+      p.t += dt;
+      const left = P.lifeSec - p.t;
+      if (left <= 0) {
+        p.img.destroy();
+        this.potions.splice(i, 1);
+        continue;
+      }
+      p.img.setVisible(left > P.blinkSec || Math.floor(left * 6) % 2 === 0);
+      if (this.hp <= 0 || this.hp >= this.stats.maxHp) continue;
+      if (Math.hypot(this.kx - p.x, this.ky - p.y) > reach) continue;
+      this.hp = Math.min(this.stats.maxHp, this.hp + this.stats.maxHp * P.healFrac);
+      this.feel.sparkle(p.x, p.y - 12, 12, [0xffffff, P.placeholderColor]);
+      this.sfxOr('sfx_potion', 'sfx_heal_tick', { volume: 0.9 });
+      p.img.destroy();
+      this.potions.splice(i, 1);
+    }
+  }
+
   private updateOrbs(dt: number): void {
     if (this.orbStreakT > 0) {
       this.orbStreakT -= dt;
@@ -3180,11 +3264,17 @@ export class GameScene extends Phaser.Scene {
     }
     this.pendingLevels = 0;
     this.pickQueue = [];
-    this.controls.enabled = true;
+    this.controls.enabled = !this.parked;
     this.scene.resume();
   }
 
   // ———————————————————————————— 刷怪与 BOSS ————————————————————————————
+
+  /** 普通模式的刷怪曲线（SPAWN.normal）：from = 这一关在时间线上从第几秒起（按开打后的分钟数涨），mul = 这一层的 rateMul */
+  private normalCurve(from: number, mul: number): SpawnCurve {
+    const N = SPAWN.normal;
+    return { base: N.base, perMinute: N.perMinute, max: N.max, maxAlive: N.maxAlive, from, mul };
+  }
 
   /** 这一关第几秒 BOSS 进场（关卡 = MAP.floorSec；调试直接开局 = BOSS.appearAt） */
   private floorLen(): number {
@@ -3215,10 +3305,13 @@ export class GameScene extends Phaser.Scene {
       else this.spawnAtEdge('boss', false);
     }
     if (!this.bossSpawned) {
-      // 普通模式：出怪顺序按比例压进这一关的时长（原来 10 分钟的时间线 → 两分钟，MAP.timelineSec）；刷怪密度、精英照真实时间
+      // 普通模式：出怪顺序按比例压进这一关的时长（原来 10 分钟的时间线 → 五分钟，MAP.timelineSec）；刷怪密度、精英照真实时间
       const off = this.floorDiff?.timeOffset ?? 0;
       const tAppear = off + (this.elapsed * MAP.timelineSec) / this.floorLen();
-      const orders = this.director.update(this.elapsed + off, dt, this.active.length, this.rng, tAppear);
+      // 场上每种现在几只（大怪限量用，ENEMIES 的 maxAlive）
+      const aliveOf: Record<string, number> = {};
+      for (const e of this.active) if (e.active) aliveOf[e.kind] = (aliveOf[e.kind] ?? 0) + 1;
+      const orders = this.director.update(this.elapsed + off, dt, this.active.length, this.rng, tAppear, aliveOf);
       for (const o of orders) {
         // 精英关：刷出来的怪有一部分变精英
         if (this.stage?.kind === 'elite' && this.rng.next() < MAP.elite.eliteRate) o.elite = true;
@@ -3400,7 +3493,7 @@ export class GameScene extends Phaser.Scene {
     this.winning = false;
     this.mode = 'endless';
     this.endlessAt = this.elapsed;
-    // 无尽节奏不动（2026-11-28 Jacky）：普通关压成两分钟了，无尽从原来 10 分钟那一刻的时间线接上，怪种、刷怪密度和改之前一样
+    // 无尽节奏不动（2026-11-28 Jacky）：普通关压短了（MAP.floorSec），无尽从原来 10 分钟那一刻的时间线接上，怪种、刷怪密度和改之前一样
     this.timelineShift = Math.max(0, MAP.timelineSec - this.floorLen());
     this.director = new SpawnDirector(this.elapsed + (this.floorDiff?.timeOffset ?? 0) + this.timelineShift, this.level.enemies);
     this.controls.enabled = true;
@@ -3439,13 +3532,16 @@ export class GameScene extends Phaser.Scene {
       const w = Math.max(4, r * AS.widthMul * (1 - Math.min(0.6, h / 160)));
       gg.fillStyle(0x000000, AS.alpha).fillEllipse(snap(x), snap(y), snap(w * 2), snap(w * 0.7));
     });
-    // 站在地上的怪：脚下的接地影子（ENEMY_SHADOW）
+    // 站在地上的怪：脚下的接地影子（ENEMY_SHADOW）。贴着这一帧画出来的脚（有的动作帧身子画得比锚点高），
+    // 野猪、甲虫这种大身子再往身子底下挪一点、窄一点（ENEMY_SHADOW.body，2026-11-28 Jacky：「像是飘在空中一样」）
     const ES = ENEMY_SHADOW;
     for (const e of this.active) {
       if (!e.active || e.hop > 1) continue;
       const fly = ES.flying.includes(e.kind);
-      const w = e.r * (fly ? ES.flyWidthMul : ES.widthMul);
-      gg.fillStyle(0x000000, (fly ? ES.flyAlpha : ES.alpha) * this.appearAlpha(e)).fillEllipse(snap(e.x), snap(e.y + ES.dy), snap(w * 2), snap(w * 2 * ES.hMul));
+      const body = fly ? undefined : ES.body[e.kind];
+      const w = e.r * (fly ? ES.flyWidthMul : body?.widthMul ?? ES.widthMul);
+      const gy = fly ? e.y + ES.dy : feetY(e.sprite, e.y) + ES.dy - (body ? body.lift * Math.abs(e.sprite.scaleY) : 0);
+      gg.fillStyle(0x000000, (fly ? ES.flyAlpha : ES.alpha) * this.appearAlpha(e)).fillEllipse(snap(e.x), snap(gy), snap(w * 2), snap(w * 2 * ES.hMul));
     }
     // 被冲击波推得跳起来的活怪：同样一块影子
     for (const e of this.active) {
@@ -3840,7 +3936,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** 会动的影子：骑士、站在地上的怪（飞的、被炸到空中的不算）、立着的物件，按这一帧的灯投 */
-  private renderCastShadows(L: Lighting): void {
+  private renderCastShadows(L: Lighting, dt: number): void {
     const CS = this.castShadows;
     if (!CS || !CS.enabled) return;
     const casters: Caster[] = [{ sprite: this.knight, x: this.kx, y: this.ky }];
@@ -3849,7 +3945,7 @@ export class GameScene extends Phaser.Scene {
       casters.push({ sprite: e.sprite, x: e.x, y: e.y });
     }
     for (const p of this.breakProps.all) if (p.sprite.visible) casters.push({ sprite: p.sprite });
-    CS.render(L.frameLights, casters);
+    CS.render(L.frameLights, casters, dt);
   }
 
   /** 这一帧的光源：骑士、热量、发光道具、出入口、地面预警、过热闪光 */
@@ -3942,7 +4038,7 @@ export class GameScene extends Phaser.Scene {
       L.add(f.x + Math.cos(f.dir) * f.r * PL.slash.along, f.y + Math.sin(f.dir) * f.r * PL.slash.along, f.r * PL.slash.radiusMul, tones[Math.min(tones.length - 1, 2)], PL.slash.intensity * k);
     }
     L.render();
-    this.renderCastShadows(L);
+    this.renderCastShadows(L, realDt);
     // 雾按这一帧的光染色（改版后）
     this.atmosphere.colorize();
   }

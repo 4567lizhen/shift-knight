@@ -13,16 +13,17 @@ export type ForgeEnemyId = 'cog_roller' | 'welder' | 'hook_drone' | 'ram_cart' |
 const T0 = MAP.difficulty[1].timeOffset;
 
 /**
- * appearAt 这里写「这一关开打后第几秒开始出」：滚轮 0:00、焊工 0:30、无人机 1:30、冲车 3:00、锅炉 4:00、炉渣炮 5:00。
+ * appearAt 这里写「这一关开打后第几秒开始出」：滚轮 0:00、焊工 0:30、无人机 1:30、冲车 4:00、锅炉 4:00、炉渣炮 6:00（10 分钟时间线，普通模式 × 1/2）。
  * 生命再乘这一层的 MAP.difficulty hpMul（1.8）。move = level 的由锻造室模块自己管怎么走；冲车照冲锋的走、炉渣炮照远程的走
  */
 const SPECS: Record<ForgeEnemyId, EnemySpec> = {
   cog_roller: { hp: 10, speed: 150, radius: 13, contactDamage: 5, move: 'level', energy: 1, appearAt: 0, weight: 10 },
   welder: { hp: 28, speed: 80, radius: 21, contactDamage: 8, move: 'level', energy: 2, appearAt: 30, weight: 7 },
   hook_drone: { hp: 14, speed: 165, radius: 14, contactDamage: 6, move: 'level', energy: 1, appearAt: 90, weight: 4 },
-  ram_cart: { hp: 80, speed: 70, radius: 32, contactDamage: 15, move: 'charger', energy: 5, appearAt: 180, weight: 2 },
+  // 2026-11-28 和第一关的野猪、甲虫一样少刷（Jacky：高级怪「刷的数量一定要少」）：冲车 180 → 240、权重 2 → 1、同时最多 4；炉渣炮 300 → 360、1.5 → 0.8、最多 3
+  ram_cart: { hp: 80, speed: 70, radius: 32, contactDamage: 15, move: 'charger', energy: 5, appearAt: 240, weight: 1, maxAlive: 4 },
   boiler_bomb: { hp: 20, speed: 105, radius: 18, contactDamage: 4, move: 'level', energy: 2, appearAt: 240, weight: 2.5 },
-  slag_mortar: { hp: 95, speed: 45, radius: 32, contactDamage: 6, move: 'ranged', energy: 6, appearAt: 300, weight: 1.5 },
+  slag_mortar: { hp: 95, speed: 45, radius: 32, contactDamage: 6, move: 'ranged', energy: 6, appearAt: 360, weight: 0.8, maxAlive: 3 },
 };
 
 /** 刷怪用的怪表：出场时间换成整条时间线上的秒数 */

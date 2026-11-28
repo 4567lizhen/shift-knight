@@ -343,6 +343,8 @@ export interface EnemySpec {
   /** 逐渐退场：从 fadeFrom 秒起权重线性降到 fadeTo 秒时为 0（不写就一直刷） */
   fadeFrom?: number;
   fadeTo?: number;
+  /** 普通模式场上同时最多几只（大怪用，2026-11-28 Jacky：「野猪、甲虫这种高级的怪刷的数量一定要少」）；不写不限 */
+  maxAlive?: number;
 }
 
 export const ENEMIES: Record<EnemyId, EnemySpec> = {
@@ -351,11 +353,14 @@ export const ENEMIES: Record<EnemyId, EnemySpec> = {
   cog_rat: { hp: 8, speed: 105, radius: 14, contactDamage: 5, move: 'chase', energy: 1, appearAt: 0, weight: 10 },
   // 自然哥布林（Jacky 2026-11-23 加的：没改造过的普通哥布林）。定位 Jacky 2026-11-23 定了：
   // 开局的弱哥布林，0:30 起；4:00 起逐渐被改造哥布林取代，6:00 后不再出现。具体数值和权重是假设，没试玩过。
-  goblin_wild: { hp: 16, speed: 72, radius: 20, contactDamage: 6, move: 'wobble', energy: 1, appearAt: 30, weight: 6, fadeFrom: 240, fadeTo: 360 },
-  rivet_goblin: { hp: 25, speed: 76, radius: 22, contactDamage: 8, move: 'wobble', energy: 2, appearAt: 60, weight: 6 },
-  steel_bat: { hp: 12, speed: 150, radius: 14, contactDamage: 6, move: 'orbit', energy: 1, appearAt: 150, weight: 5 },
-  iron_boar: { hp: 70, speed: 80, radius: 32, contactDamage: 15, move: 'charger', energy: 5, appearAt: 240, weight: 2 },
-  mortar_beetle: { hp: 90, speed: 50, radius: 32, contactDamage: 6, move: 'ranged', energy: 6, appearAt: 360, weight: 1.5 },
+  // 2026-11-28 Jacky 试玩打不过第一关：「一开始多刷点小蝙蝠、小老鼠啥的，这种一刀能砍死的小怪」「野猪、甲虫这种高级的怪刷的数量一定要少」→
+  // 蝙蝠开局就出、血 12 → 10（1 档一刀）；哥布林往后推（野哥布林 30 → 60、铆钉 60 → 120）；野猪 240 → 300、权重 2 → 1、同时最多 4 只；
+  // 甲虫 360 → 420、权重 1.5 → 0.8、同时最多 3 只。出场时间是 10 分钟时间线上的秒数，普通模式 × 1/2。数是假设
+  goblin_wild: { hp: 16, speed: 72, radius: 20, contactDamage: 6, move: 'wobble', energy: 1, appearAt: 60, weight: 6, fadeFrom: 240, fadeTo: 360 },
+  rivet_goblin: { hp: 25, speed: 76, radius: 22, contactDamage: 8, move: 'wobble', energy: 2, appearAt: 120, weight: 6 },
+  steel_bat: { hp: 10, speed: 150, radius: 14, contactDamage: 6, move: 'orbit', energy: 1, appearAt: 0, weight: 5 },
+  iron_boar: { hp: 70, speed: 80, radius: 32, contactDamage: 15, move: 'charger', energy: 5, appearAt: 300, weight: 1, maxAlive: 4 },
+  mortar_beetle: { hp: 90, speed: 50, radius: 32, contactDamage: 6, move: 'ranged', energy: 6, appearAt: 420, weight: 0.8, maxAlive: 3 },
 };
 
 /**
@@ -448,6 +453,12 @@ export const SPAWN = {
   baseRate: 3.4,
   perMinute: 3.2,
   maxRate: 32,
+  /**
+   * 普通模式的刷怪（2026-11-28 Jacky 试玩：「我自己都打不过第一关」「把刷怪的速度降下来，尤其是一开始刷怪的速度」，同屏上限「降低到四百个」）：
+   * 每秒 = (base + perMinute × 这一关开打后的分钟数) × 这一层的 rateMul（MAP.difficulty），封顶 max；同屏最多 maxAlive。
+   * 每关都从 base 起刷（原来第二关开局就按第 3 分钟的密度、每秒 13 只）。上面的 baseRate / perMinute / maxRate / maxAlive 只给无尽模式用，节奏不动。数是假设
+   */
+  normal: { base: 1.5, perMinute: 1.6, max: 20, maxAlive: 400 },
   /** 刷在镜头外这么远的一圈 */
   ringPadding: 80,
   /**
@@ -509,9 +520,32 @@ export const BOSS = {
  * 同样的打法约 5 / 8 / 9 / 11 级（再加精英关的奖励级），机械改造在第 3、6、9、12 级。真人杀得多会快一些。数是假设
  */
 export const LEVELING = {
-  first: 12,
-  step: 8,
-  curve: 1.2,
+  /**
+   * 2026-11-28 Jacky：「让玩家前面几级的经验值稍微低一点，让玩家前面快速升级」→ 原来 12 / 8 / 1.2（升 2 级要 12、3 级 21、4 级 33……），
+   * 改成 5 / 5 / 1.4：5、11、21、33、47、65、85、109……前四级要的能量少了四成，后面几级和原来差不多。假设
+   */
+  first: 5,
+  step: 5,
+  curve: 1.4,
+};
+
+/**
+ * 血瓶（2026-11-28 Jacky：「骑士要有回复型的技能……有一些怪会掉血瓶，然后捡到这个血瓶会回血，但是这个血瓶的概率不能太高，不然的话就是在玩无双，
+ * 但也不能太低，不然的话玩家前期或者后期很难活下来」）。怪死时按它掉多少能量算概率：perEnergy × 能量（齿轮鼠 1 → 0.6%，野猪 5 → 3%，甲虫 6 → 3.6%），
+ * 精英必掉（eliteDrop）。一瓶回 healFrac × 最大生命；满血捡不起来（留在地上）；lifeSec 秒后消失，最后 blinkSec 秒一闪一闪；
+ * 骑士离它 pickR 以内捡起（× 拾取范围加成）。图编号 id（美术会话出），没到前画占位块（placeholderColor）；脚下一盏小灯 light。
+ * 按一关 5 分钟约收 600 能量估，一关约 8 瓶（含精英 5 瓶）。数是假设
+ */
+export const POTION = {
+  id: 'pickup_potion',
+  perEnergy: 0.006,
+  eliteDrop: true,
+  healFrac: 0.2,
+  lifeSec: 30,
+  blinkSec: 5,
+  pickR: 40,
+  placeholderColor: 0xd8384a,
+  light: { radius: 56, intensity: 0.45 },
 };
 
 /** 一局总长（秒），超过 BOSS 出现时间后由 BOSS 战决定结束 */

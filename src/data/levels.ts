@@ -106,6 +106,11 @@ export const BESTIARY: Record<string, { name: string; blurb: string }> = {
  * sheet：展开的铁板比屏幕正中往下挪 dy、标题牌压在铁板上沿往上 titleDy、展开用 openSec 秒；tile：敌人方块边长、间距、一排几个。数是假设
  */
 export const LEVEL_UI = {
+  /**
+   * 第几关以内不用先打过前一关就能进（2026-11-28 Jacky：「你顺便把第二关给我打开，我现在第一关打不过去，玩不了第二关」）。
+   * 0 = 照常按通关解锁。打包交比赛之前问 Jacky 要不要改回 0
+   */
+  openUpTo: 2,
   dim: 0.55,
   title: { id: 'ui_lvl_title', y: 4 },
   scroll: { id: 'ui_lvl_scroll', y: 52, gap: 24, lift: 4 },

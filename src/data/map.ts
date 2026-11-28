@@ -27,11 +27,12 @@ export const MAP = {
    * 每层多难（下标 = 第几层 − 1）：刷怪时间线从 timeOffset 秒起（后面的层开局就有后期的怪种、刷得更快），小怪生命 × hpMul，
    * BOSS 生命 × bossHpMul（现在三层都是同一个 BOSS 机械狂人，以后换成每层自己的）。数都是假设
    */
+  // rateMul：普通模式这一层刷怪速度的倍数（SPAWN.normal，2026-11-28 每关都从低速起刷，后面的层整体快一点）
   difficulty: [
-    { timeOffset: 0, hpMul: 1, bossHpMul: 0.5 },
-    { timeOffset: 180, hpMul: 1.8, bossHpMul: 0.8 },
-    { timeOffset: 300, hpMul: 3, bossHpMul: 1.2 },
-  ] as readonly { timeOffset: number; hpMul: number; bossHpMul: number }[],
+    { timeOffset: 0, hpMul: 1, bossHpMul: 0.5, rateMul: 1 },
+    { timeOffset: 180, hpMul: 1.8, bossHpMul: 0.8, rateMul: 1.25 },
+    { timeOffset: 300, hpMul: 3, bossHpMul: 1.2, rateMul: 1.5 },
+  ] as readonly { timeOffset: number; hpMul: number; bossHpMul: number; rateMul: number }[],
   /**
    * 每层的 BOSS（下标 = 第几层，0 是村庄没有）：2026-11-27 Jacky 定第一关是污泥巨蛇（SERPENT），第二、三关还没设计，先照旧是机械狂人
    */

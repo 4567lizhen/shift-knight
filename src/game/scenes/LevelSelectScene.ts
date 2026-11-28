@@ -101,9 +101,10 @@ export class LevelSelectScene extends Phaser.Scene {
     const sw = this.textures.get(L.scroll.id).getSourceImage().width as number;
     const total = LEVELS.length * sw + (LEVELS.length - 1) * L.scroll.gap;
     const x0 = Math.round((W - total) / 2);
-    LEVELS.forEach((lv, i) => this.scrolls.push(this.buildScroll(lv, x0 + i * (sw + L.scroll.gap), levelPlayable(lv.id, p))));
+    const open = (id: number): boolean => id <= LEVEL_UI.openUpTo || levelPlayable(id, p);
+    LEVELS.forEach((lv, i) => this.scrolls.push(this.buildScroll(lv, x0 + i * (sw + L.scroll.gap), open(lv.id))));
     // 默认选第一个还没打通、能玩的关
-    const firstOpen = LEVELS.find((lv) => levelPlayable(lv.id, p) && !p.cleared.includes(lv.id));
+    const firstOpen = LEVELS.find((lv) => open(lv.id) && !p.cleared.includes(lv.id));
     this.cursor = firstOpen ? firstOpen.id : 1;
     this.refreshScrolls();
 

@@ -496,11 +496,33 @@ describe('feel：震屏 / 顿帧 / 慢动作', () => {
 });
 
 describe('SpawnDirector', () => {
-  it('开局只刷齿轮鼠，后期解锁更多种类，刷怪速度随时间上升', () => {
+  it('开局只刷一刀死的小怪（齿轮鼠、蝙蝠），后期解锁更多种类，刷怪速度随时间上升', () => {
     const d = new SpawnDirector();
-    expect(d.available(0)).toEqual(['cog_rat']);
-    expect(d.available(400).length).toBe(5);
+    expect(d.available(0)).toEqual(['cog_rat', 'steel_bat']);
+    // 7:00（时间线）：野哥布林已经退场，甲虫还没来
+    expect(d.available(400)).toEqual(['cog_rat', 'rivet_goblin', 'steel_bat', 'iron_boar']);
     expect(d.rate(300)).toBeGreaterThan(d.rate(0));
+  });
+
+  it('普通模式曲线：每关从低速起刷、乘这一层的倍数；同屏上限按曲线', () => {
+    const N = SPAWN.normal;
+    const d = new SpawnDirector(180, ENEMIES, { ...N, from: 180, mul: 1.25 });
+    expect(d.rate(180)).toBeCloseTo(N.base * 1.25);
+    expect(d.rate(180 + 120)).toBeCloseTo((N.base + N.perMinute * 2) * 1.25);
+    const out = d.update(200, 5, N.maxAlive, new Rng(3));
+    expect(out.filter((o) => !o.elite).length).toBe(0);
+  });
+
+  it('大怪限量：场上野猪满了就不再刷野猪（精英也不挑它）', () => {
+    const cap = ENEMIES.iron_boar.maxAlive ?? 0;
+    expect(cap).toBeGreaterThan(0);
+    const d = new SpawnDirector(0, ENEMIES, { ...SPAWN.normal, from: 0, mul: 1 });
+    const rng = new Rng(5);
+    let boars = 0;
+    for (let i = 0; i < 600; i++) {
+      for (const o of d.update(500 + i * 0.1, 0.1, 0, rng, 500, { iron_boar: cap })) if (o.id === 'iron_boar') boars++;
+    }
+    expect(boars).toBe(0);
   });
 
   it('到上限不再刷普通怪', () => {

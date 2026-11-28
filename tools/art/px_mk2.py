@@ -36,7 +36,7 @@ CHARS = {
         'huge two-legged combat walker robot boss, thick bent legs with big piston knees and very wide clawed feet planted apart, '
         'a barrel-shaped boiler torso with a big round furnace core window glowing toxic green in the middle of the chest, '
         'the right arm ends in a giant blocky forge hammer head instead of a hand, the left arm is a short wide mortar cannon with glowing orange molten slag in its mouth, '
-        'two chimney stacks on the back, a yellow and black hazard stripe on the hip, ' + LOOK)),
+        'two chimney stacks on the back, a thick riveted rusty iron band around the hip, ' + LOOK)),
     'cockpit': dict(size=112, template='custom', desc=(
         'round armored cockpit sphere of a war machine whose big legs were blown off, a big round glowing toxic green core window '
         'in the middle, standing low on six short stubby mechanical insect legs, all six legs clearly visible, ' + LOOK)),

@@ -1265,10 +1265,10 @@ export class Mk2Boss {
     g.fillStyle(0x000000, 1).fillCircle(cx2, bodyY + 20, 42);
     g.fillStyle(0x575250, 1).fillCircle(cx2, bodyY + 20, 36);
     g.fillStyle(0xf08a2a, 1).fillCircle(cx2, bodyY + 20, 18);
-    // 黄黑警示条
-    for (let k = -3; k <= 3; k++) {
-      g.fillStyle(k % 2 === 0 ? 0xe2c27a : 0x1e1517, 1).fillRect(x + k * 16 - 8, bodyY + 78, 16, 14);
-    }
+    // 腰上一圈铆钉铁箍（2026-11-28 Jacky：中世纪的机械改造师不会有黄黑警示条的意识，原来的警示条去掉）
+    g.fillStyle(0x1e1517, 1).fillRect(x - 58, bodyY + 76, 116, 18);
+    g.fillStyle(0x575250, 1).fillRect(x - 56, bodyY + 78, 112, 14);
+    for (let k = -3; k <= 3; k++) g.fillStyle(0x96908a, 1).fillRect(x + k * 16 - 2, bodyY + 83, 4, 4);
     if (this.act?.kind === 'gun' && this.act.step >= 1) {
       const glow = this.act.step === 1 ? 0.5 + 0.5 * Math.sin(this.g.elapsed * 30) : 1;
       g.fillStyle(0xffd27a, glow).fillCircle(x + Math.cos(this.facing) * 60, bodyY + 30, 14);

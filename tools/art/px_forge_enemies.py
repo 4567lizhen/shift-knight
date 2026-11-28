@@ -37,7 +37,7 @@ CHARS = {
         'claw dangling underneath, one glowing toxic green lens, flying, ' + LOOK)),
     'ramcart': dict(size=68, template='custom', desc=(
         'big heavy boxy armored cart robot enemy on thick iron wheels, a huge steel battering ram piston sticking out of its front, '
-        'exhaust pipes on top, two glowing toxic green headlights, a yellow and black hazard stripe on its side, ' + LOOK)),
+        'exhaust pipes on top, two glowing toxic green headlights, a riveted rusty iron band along its side, ' + LOOK)),
     'mortar': dict(size=68, template='custom', desc=(
         'big squat tracked turret robot enemy on caterpillar tracks, a short wide mortar barrel pointing up at an angle with glowing '
         'molten slag inside it, one glowing toxic green sensor eye, ' + LOOK)),

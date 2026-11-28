@@ -3981,7 +3981,11 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  /** 会动的影子：骑士、站在地上的怪（飞的、被炸到空中的不算）、立着的物件，按这一帧的灯投 */
+  /**
+   * 会动的影子：骑士、站在地上的怪（飞的、被炸到空中的不算），按这一帧的灯投。
+   * 环境物（箱子、油桶……）不投（2026-11-28 Jacky：「去掉所有环境物的阴影……实时的光影全部都去掉，因为实在是太难看了，而且有特别多逻辑上的问题」）；
+   * 它们脚下的接地影子（PROPS.grounding，drawGrounding）照留
+   */
   private renderCastShadows(L: Lighting, dt: number): void {
     const CS = this.castShadows;
     const fluid = this.atmosphere.fluid;
@@ -3991,10 +3995,10 @@ export class GameScene extends Phaser.Scene {
       if (!e.active || e.hop > 1 || ENEMY_SHADOW.flying.includes(e.kind)) continue;
       casters.push({ sprite: e.sprite, x: e.x, y: e.y });
     }
-    for (const p of this.breakProps.all) if (p.sprite.visible) casters.push({ sprite: p.sprite });
     if (CS && CS.enabled) CS.render(L.frameLights, casters, dt);
-    // 流体雾没过小腿：同一份名单（站在地上的骑士、怪、物件），再加上立着的血瓶（不投影子，但要被雾没过瓶底）
+    // 流体雾没过小腿：骑士、怪，再加上立着的物件和血瓶（不投影子，但要被雾没过脚 / 瓶底）
     if (fluid) {
+      for (const p of this.breakProps.all) if (p.sprite.visible) casters.push({ sprite: p.sprite });
       for (const p of this.potions) if (p.img.visible) casters.push({ sprite: p.img, x: p.x, y: p.y });
       fluid.wade(casters);
     }

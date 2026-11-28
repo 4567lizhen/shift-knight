@@ -250,8 +250,9 @@ export class ComicScene extends Phaser.Scene {
   }
 }
 
-/** 这一组漫画有没有图（manifest 里登记过整页，或者旧的单格至少一格） */
+/** 这一组漫画要不要放：漫画开着（COMICS.enabled），而且 manifest 里登记过整页（或者旧的单格至少一格） */
 export function comicReady(group: number): boolean {
+  if (!COMICS.enabled) return false;
   if (pagesOf(group).length > 0) return true;
   for (let k = 1; k <= COMICS.panels; k++) if (ART.has(`comic_${group}_${k}`)) return true;
   return false;

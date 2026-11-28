@@ -67,6 +67,11 @@ export const LEVELS: readonly LevelDef[] = [
  * 读不到用 paperFallback），往外多盖 coverPad 页面像素连黑框一起盖住；页码小点离屏幕底 pageDotsBottom 美术像素（落在页边的纸上）。数是假设
  */
 export const COMICS = {
+  /**
+   * 2026-11-28 Jacky：「四个漫画先从游戏的里面踢出去。现在四个漫画的画风以及细节完全达不到我的标准」→ 关掉：开场、通关后都不放。
+   * 图和播放器都留着（不加载），以后重画了把这里改回 true
+   */
+  enabled: false,
   opening: 1, panels: 4, fadeSec: 0.25, skipHoldSec: 0.6,
   pagePrefix: 'comic_page_', panelFadeSec: 0.35, coverPad: 8, paperAt: [10, 10] as [number, number], paperFallback: 0xebe5d6, pageDotsBottom: 6,
 };

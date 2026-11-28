@@ -39,7 +39,15 @@ export const LEVELS: readonly LevelDef[] = [
  * 第 2–4 组是第 1–3 关普通模式通关后。每格停多久不限，点一下 / 空格 / 回车翻下一格，Esc 或按住跳过整组；
  * fadeSec：换格时黑一下多久；panels：每组几格
  */
-export const COMICS = { opening: 1, panels: 4, fadeSec: 0.25, skipHoldSec: 0.6 };
+/**
+ * 漫画（src/game/scenes/ComicScene.ts）。panels：旧的单格图每组几格（comic_<组>_<格>）。
+ * 整页（2026-11-28 改版）：comic_page_<组>_<页>，一格格亮——每格亮 panelFadeSec 秒；没亮的格子盖纸色（取页面 paperAt 那一点，
+ * 读不到用 paperFallback），往外多盖 coverPad 页面像素连黑框一起盖住；页码小点离屏幕底 pageDotsBottom 美术像素（落在页边的纸上）。数是假设
+ */
+export const COMICS = {
+  opening: 1, panels: 4, fadeSec: 0.25, skipHoldSec: 0.6,
+  pagePrefix: 'comic_page_', panelFadeSec: 0.35, coverPad: 8, paperAt: [10, 10] as [number, number], paperFallback: 0xebe5d6, pageDotsBottom: 6,
+};
 
 /**
  * 图鉴（英文）：每种敌人的名字和一句话介绍。数值（生命、速度、伤害）从 ENEMIES / BOSS 读。

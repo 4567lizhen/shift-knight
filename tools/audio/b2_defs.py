@@ -1582,6 +1582,53 @@ SFX = [
      "seconds": 1.3, "batch": 13, "layer_only": True,
      "text": "A steam-powered battering ram smashing into a steel wall: a deep, thudding metal impact, a burst of steam from its engine and a dazed, sputtering hiss. About one second, starting instantly. Dry one-shot game sound, no voice, no music, no reverb."},
 
+    # ---- 2026-11-28 第十四批：打击感第二轮的两个音效（依据 docs/调研/打击感改版/05_震屏以外的打击感手段.md 第 5 节）。
+    # sfx_kill_confirm：一刀砍死了怪才响，叠在 sfx_hit 上（代码 GameScene：音量 0.8 + 每多杀一只 0.05，最多 1.2）。
+    #   要短、脆、明亮，60–120 ms，像骨头或铁皮被一刀砍断的「咔」；不要低频、不要拖尾；要和 sfx_hit、击杀声一起响也分得开。
+    #   现有的命中声 hit_1–3 主要在 4 kHz 以上（重心 4.3–5.7 kHz），所以确认音放在 1–4 kHz 的「咔」上：900 Hz 高通、7 kHz 低通，
+    #   和命中声的「呲」错开一个频段；长度靠我自己收到 110 ms。
+    # sfx_impact_low：大事件的低频冲击（过热爆炸、打死精英、BOSS 死、巨蛇破土、自己受伤；同时音乐压低一下）。
+    #   调研建议两层：40–60 Hz 往下滑的「咚」+ 100–200 Hz 的胸腔感（笔记本喇叭放不出 60 Hz 以下）。250–400 ms，起音要快。
+    #   40–60 Hz 那层用正弦自己合成（滑音、起音、包络都要准，模型给不了这么干净的次低频）；100–200 Hz 那层用生成的闷响
+    #   滤出来，有真实的质感。合成在 tools/audio/b14_impact.py。
+    {"file": "kill_confirm_1", "id": "sfx_kill_confirm", "group": "打击感第二轮", "what": "击杀确认 · 干骨头咔地折断",
+     # 52% 在 1–4 kHz、39% 在 4 kHz 以上，约 66 ms 掉 20 dB；275 ms 处还有一下，收到 110 ms 就没了。
+     "seconds": 0.5, "batch": 14, "gain_db": -1.8, "head_db": -30, "max_ms": 110, "hold_ms": 35, "hp_hz": 900, "lp_hz": 7000,
+     "text": "A single sharp, dry crack of a bone snapping in half, very short and bright, starting instantly. Dry, one hit only, no reverb, no voice, no music."},
+    {"file": "kill_confirm_2", "id": "sfx_kill_confirm", "group": "打击感第二轮", "what": "击杀确认 · 一刀切开薄铁皮，带一点铁的音（第二个变体）",
+     # 前 100 ms 是小声的预响，head_db −3 卡到最响那一下上；带一点 843 Hz 的铁皮音（清晰度 0.33），比另外两条「铮」一点。
+     "seconds": 0.5, "batch": 14, "gain_db": -7.2, "head_db": -3, "max_ms": 110, "hold_ms": 35, "hp_hz": 900, "lp_hz": 7000,
+     "text": "A blade slicing clean through a thin sheet of tin: one crisp, bright metallic snap, very short, starting instantly. Dry, one hit only, no reverb, no voice, no music."},
+    {"file": "kill_confirm_3", "id": "sfx_kill_confirm", "group": "打击感第二轮", "what": "备选，没进游戏 · 木棍断（8 ms 的一下，64% 在 4 kHz 以上，太细，和命中声挤在一个频段）",
+     "seconds": 0.5, "batch": 14, "hold": True, "head_db": -30, "max_ms": 110, "hold_ms": 35, "hp_hz": 900, "lp_hz": 7000,
+     "text": "A dry wooden stick breaking with one sharp, clean, bright crack, very short, starting instantly. Dry, one hit only, no reverb, no voice, no music."},
+    {"file": "kill_confirm_4", "id": "sfx_kill_confirm", "group": "打击感第二轮", "what": "备选，没进游戏 · 铁链斩断（99% 在 4 kHz 以上，就是命中声那一段）",
+     "seconds": 0.5, "batch": 14, "hold": True, "head_db": -30, "max_ms": 110, "hold_ms": 35, "hp_hz": 900, "lp_hz": 7000,
+     "text": "A steel chain link cut through by an axe: one tight, bright, cracking metal snap, very short, starting instantly. Dry, one hit only, no reverb, no voice, no music."},
+    {"file": "kill_confirm_5", "id": "sfx_kill_confirm", "group": "打击感第二轮", "what": "击杀确认 · 甲壳一下劈开（第三个变体）",
+     # 16 ms 就掉 20 dB 的一下脆响，53% 在 1–4 kHz。
+     "seconds": 0.5, "batch": 14, "head_db": -30, "max_ms": 110, "hold_ms": 35, "hp_hz": 900, "lp_hz": 7000,
+     "text": "A hard beetle shell or armor plate cracked open by one strike: a quick, crunchy, bright crack, very short, starting instantly. Dry, one hit only, no reverb, no voice, no music."},
+    {"file": "impact_body_1", "id": "sfx_impact_low", "group": "打击感第二轮", "what": "（只当垫层用）很沉的一下闷锤 1",
+     "seconds": 0.5, "batch": 14, "layer_only": True,
+     "text": "One deep, heavy, punchy thud, like a giant bass drum or a sledgehammer hitting packed earth, very short, no ringing, starting instantly. Dry, one hit only, no reverb, no voice, no music."},
+    {"file": "impact_body_2", "id": "sfx_impact_low", "group": "打击感第二轮", "what": "（只当垫层用）很沉的一下闷锤 2",
+     "seconds": 0.5, "batch": 14, "layer_only": True,
+     "text": "A massive low punch of a heavy impact into a thick padded wall: one solid, deep, chesty thump, very short, starting instantly. Dry, one hit only, no reverb, no voice, no music."},
+    {"file": "impact_body_3", "id": "sfx_impact_low", "group": "打击感第二轮", "what": "（只当垫层用）很沉的一下闷锤 3",
+     "seconds": 0.5, "batch": 14, "layer_only": True,
+     "text": "A huge cinematic impact hit: one fast, deep, dull boom with weight in the low mids, very short, no tail, starting instantly. Dry, one hit only, no reverb, no voice, no music."},
+    # 成品三个变体：tools/audio/b14_impact.py 合成（次低频正弦滑音 + impact_body_3 的 90–260 Hz 胸腔层；第 3 个再垫一点 impact_body_1）。
+    {"file": "impact_low_1", "id": "sfx_impact_low", "group": "打击感第二轮", "what": "低频冲击 · 62→42 Hz 往下滑的「咚」+ 胸腔层",
+     "seconds": 0.4, "built": True, "batch": 14, "gain_db": -2.1, "head_db": -60, "hp_hz": 25, "max_ms": 400, "hold_ms": 300, "fade_out_ms": 30,
+     "text": "（不是单独生成的：tools/audio/b14_impact.py 合成）"},
+    {"file": "impact_low_2", "id": "sfx_impact_low", "group": "打击感第二轮", "what": "低频冲击 · 56→38 Hz，更沉、更长一点（第二个变体）",
+     "seconds": 0.4, "built": True, "batch": 14, "gain_db": -2.1, "head_db": -60, "hp_hz": 25, "max_ms": 400, "hold_ms": 300, "fade_out_ms": 30,
+     "text": "（不是单独生成的：tools/audio/b14_impact.py 合成）"},
+    {"file": "impact_low_3", "id": "sfx_impact_low", "group": "打击感第二轮", "what": "低频冲击 · 50→40 Hz + 一点真实的闷响（第三个变体）",
+     "seconds": 0.4, "built": True, "batch": 14, "head_db": -60, "hp_hz": 25, "max_ms": 400, "hold_ms": 300, "fade_out_ms": 30,
+     "text": "（不是单独生成的：tools/audio/b14_impact.py 合成）"},
+
     # ---- BOSS
     {"file": "boss_intro", "id": "sfx_boss_intro", "group": "BOSS", "what": "登场", "seconds": 3.5,
      "text": "A giant war machine powering up and stepping into an arena: a massive boiler igniting, a deep metallic groan, a heavy footstep slam and a menacing blast from a steam horn. Epic, ominous, cinematic game boss entrance sound, no voice."},
@@ -1686,6 +1733,13 @@ SFX_VOLUME = {
     "sfx_forge_bomb_boom": 0.9,   # −20.0：和油桶爆炸差不多
     "sfx_forge_bomb_pop": 0.75,   # −26.9：20 秒 40 次、会连锁，轻
     "sfx_forge_ram_crash": 0.75,  # −20.9
+    # 第十四批（打击感第二轮，2026-11-28）：全是假设，主线在游戏里试过再调。
+    # 击杀确认按声级（A 计权快档）：三个变体拉平到 −24.6 dB；音量 1.0，代码再乘 0.8–1.2。命中声在游戏里约 −22 到 −26，
+    # 确认音和它差不多响、但在另一个频段（1–4 kHz 对 4 kHz 以上），叠在一起分得开。
+    "sfx_kill_confirm": 1.0,
+    # 低频冲击按响度（声级对次低频没意义，A 计权把 50 Hz 压掉 30 dB）：三个变体拉平到 −16.9 LUFS；0.5 时约 −22.9 LUFS，
+    # 比过热爆炸、大怪击杀（−16 到 −17 LUFS × 清单音量）低 5 dB 上下——它是垫在下面的一层，不该比大事件本身响。
+    "sfx_impact_low": 0.5,
     "sfx_gear_clank": 0.6,  # 贴脸时峰值和横扫挥砍相当、整体响度低约 6 dB，比 1 档引擎声高约 1 dB；代码还会按距离乘 0.2–1
     "sfx_acid_sizzle": 0.5,  # 按响度算：成品 −18.2 LUFS，冷却声 −11.5 LUFS；0.5 时在游戏里比冷却声（0.4）低约 5 dB
     "sfx_ui_move": 0.4, "sfx_ui_confirm": 0.5,

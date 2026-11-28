@@ -611,6 +611,14 @@ TEMPLATE = r"""<!doctype html>
         [0, 300, 500].forEach((d, i) => shot('sfx_tut_flag', t0 + i * 0.9, d, 1, true)); shot('sfx_tut_step', t0 + 3 * 0.9, 0, 1, true); });
       seq('最后一步 → 教学完成', ['sfx_tut_step', 'sfx_tut_done'], t0 => {
         shot('sfx_tut_step', t0, 0, 1, true); shot('sfx_tut_done', t0 + 0.8, 0, 1, true); }); }
+    if (items.some(s => s.id === 'sfx_kill_confirm')) {
+      // 和游戏里一样：命中声 + 砍死了再叠确认音（代码音量 0.8 + 每多杀一只 0.05）
+      seq('连砍 6 刀：只有命中 / 命中 + 击杀确认 交替', ['sfx_hit', 'sfx_kill_confirm'], t0 => {
+        for (let i = 0; i < 6; i++) { const t = t0 + i * 0.45; shot('sfx_hit', t, 0, 0.85); if (i % 2) shot('sfx_kill_confirm', t, 0, 0.85); } });
+      seq('一刀砍死一片：命中 + 确认音 + 击杀声', ['sfx_hit', 'sfx_kill_confirm', 'sfx_kill_big', 'sfx_kill_small'], t0 => {
+        shot('sfx_hit', t0, 0, 1.2); shot('sfx_kill_confirm', t0, 0, 1.1); shot('sfx_kill_big', t0, 0, 1.15); shot('sfx_kill_small', t0, -1200, 0.8); });
+      seq('大事件：过热爆炸 + 低频冲击', ['sfx_overheat_boom', 'sfx_impact_low'], t0 => { shot('sfx_overheat_boom', t0); shot('sfx_impact_low', t0); });
+      seq('只听低频冲击（三个变体，戴耳机听）', ['sfx_impact_low'], t0 => { for (let i = 0; i < 3; i++) shot('sfx_impact_low', t0 + i * 0.8); }); }
     if (items.some(s => s.id === 'sfx_forge_welder')) {
       seq('焊工：瞄 0.5 秒 → 喷火（两个焊工）', ['sfx_forge_welder'], t0 => { shot('sfx_forge_welder', t0); shot('sfx_forge_welder', t0 + 1.4); });
       seq('无人机连着抓零件（1.5 秒里 4 次）', ['sfx_forge_drone_grab'], t0 => { [0, 0.35, 0.8, 1.2].forEach(t => shot('sfx_forge_drone_grab', t0 + t)); });
@@ -682,6 +690,7 @@ TEMPLATE = r"""<!doctype html>
     <li>音效和音乐的音量平衡没在游戏里听过。</li>
     <li>循环音（引擎、冷却）游戏代码还没接；过热警报代码现在是一次性播放，所以我做成了一次性的。</li>
     <li>档位表的嘎哒声要一直当背景响：连着听 15 秒烦不烦、叠在音乐上（先点上面的主战斗曲再点嘎哒的按钮）抢不抢戏，要你听。点火声很低调，和升档声叠在一起还听不听得出来，也要你听。</li>
+    <li>打击感第二轮（2026-11-28 第十四批）：击杀确认和低频冲击都没人听过。低频冲击的 40–60 Hz 那层笔记本喇叭放不出来，要戴耳机或者接音箱听；100–200 Hz 那层笔记本上应该听得到，要你确认。</li>
     <li>锻造室的 6 种机械敌人（2026-11-28 第十三批）：没人听过。焊工 0.5 秒处喷火、锅炉升压正好 1 秒是按锻造室代码里的数对的；「连起来听」里抓零件和连锁泄压的间隔是我假设的。</li>
     <li>第二关锻造室的机关（2026-11-28 第十二批，8 个编号）：没人听过。时长按锻造室代码里的数对过（锤预警 1 秒、蒸汽嘶 1 秒、地板预警 3 秒、低雾嘶 1.5 秒），「连起来听」的按钮照这些时间、按代码里乘的音量放。</li>
     <li>第一关 BOSS 污泥巨蛇（2026-11-27 第十一批）：两版战斗曲和 10 个音效都没人听过。两版曲子的节拍、接缝、分轨我量过（见卡片），哪一版更像「下水道里的巨蛇」要你挑；挑完告诉我，我把它定成 music_boss_serpent。音效的「连起来听」按钮里先后顺序和间隔是我假设的，代码还没接。</li>

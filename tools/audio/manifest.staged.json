@@ -1150,6 +1150,30 @@
       "note": "2026-11-28 新增（第十三批，锻造室的机械敌人）：冲车撞墙，1.1 秒，两个变体：「哐」地撞上、铁片哗啦，后面是冒汽愣住的一段（对的是 ram.wallStunSec 1.0）。已拉平响度。Jacky 还没听。音量是假设。"
     },
     {
+      "id": "sfx_kill_confirm",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/kill_confirm_1",
+        "audio/sfx/kill_confirm_2",
+        "audio/sfx/kill_confirm_5"
+      ],
+      "volume": 1.0,
+      "status": "sample",
+      "note": "2026-11-28 新增（第十四批，打击感第二轮）：击杀确认，110 ms，三个变体（骨头折断、薄铁皮切开、甲壳劈开）：1–4 kHz 的一下「咔」，900 Hz 以下全切掉、7 kHz 以上收掉，和 sfx_hit（4 kHz 以上的「呲」）错开一个频段。已拉平响度。Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_impact_low",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/impact_low_1",
+        "audio/sfx/impact_low_2",
+        "audio/sfx/impact_low_3"
+      ],
+      "volume": 0.5,
+      "status": "sample",
+      "note": "2026-11-28 新增（第十四批，打击感第二轮）：大事件的低频冲击，400 ms，三个变体：40–60 Hz 往下滑的「咚」（合成的正弦）+ 100–200 Hz 的胸腔层（生成的闷锤滤出来的，占一半以上的能量，笔记本喇叭上也有）。起音 1–11 ms。已按响度拉平。Jacky 还没听。音量是假设。"
+    },
+    {
       "id": "sfx_boss_intro",
       "type": "sfx",
       "variants": [

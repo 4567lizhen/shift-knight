@@ -188,11 +188,13 @@ def proc_sfx(only: str = "") -> None:
         wav = P.WORK / SUB / "sfx" / f"{s['file']}.src.wav"
         wav.parent.mkdir(parents=True, exist_ok=True)
         if s.get("built"):
-            # 拼出来的成品（如 amb_village）：没有自己的原始 MP3，直接用拼好的 <名字>.loop.wav
-            if not (RAW / "sfx" / f"{s['file']}.loop.wav").exists():
-                print("缺", f"{s['file']}.loop.wav")
+            # 拼出来的成品：没有自己的原始 MP3。循环音（如 amb_village）用拼好的 <名字>.loop.wav，
+            # 一次性的（如 impact_low_*，b14_impact.py 合成的）用 <名字>.built.wav
+            src_wav = RAW / "sfx" / f"{s['file']}.{'loop' if s.get('loop') else 'built'}.wav"
+            if not src_wav.exists():
+                print("缺", src_wav.name)
                 continue
-            ff.write(wav, ff.read(RAW / "sfx" / f"{s['file']}.loop.wav")[0], SR)
+            ff.write(wav, ff.read(src_wav)[0], SR)
         elif not mp3.exists():
             print("缺", mp3.name)
             continue

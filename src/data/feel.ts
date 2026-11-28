@@ -860,6 +860,62 @@ export const FEEL = {
  * 手柄震动（2026-11-28 打击感第二轮 ②，src/game/rumble.ts）：每个事件 = 几段震动（at 毫秒后开始、ms 长、强 / 弱两个马达 0–1）、优先级（正在震更高的时不打断）。
  * 升档是两段「咔哒」；过热一次长震。时长分级参考战神（2018）设计师的分享（调研 05 第 6 节）。强度跟设置里的 SCREEN SHAKE 一起调。数都是假设
  */
+/**
+ * 血（2026-11-28 重做，Jacky：「怪物被击中时的血液不真实，最好重做，加上更真实和暴力的血液粒子特效」；方案他点了头）。
+ * 规则 src/rules/blood.ts，画面 src/game/bloodFx.ts。原来是每刀 1～2、击杀 5～8 颗 1～2 像素的点，往屏幕下方掉、半秒就没、地上不留。
+ * 现在：顺着刀砍过去的方向喷——一股血线（越往前越大越快）+ 散开的血滴 + 一团血雾；血滴从怪身体的高度飞出去、按抛物线落到地上对应的点、
+ * 溅开留迹；击杀在倒下的地方洇开一摊。地上的血先湿（本色 + 几格亮的）、再变暗、再干（发褐），然后分几档淡掉。
+ * 血画在光照下面（暗处就暗），任何时候不比怪亮（调研 04：装饰性粒子永远不许比怪亮）。颜色还是 FEEL.blood.colors（哥布林绿、其他暗红）。
+ * 速度单位：世界像素 / 秒；格子：美术像素。数都是假设，等 Jacky 看。
+ */
+export const BLOOD = {
+  /** 往下拉高度的重力、水平速度每秒的空气阻力 */
+  gravity: 1100,
+  drag: 1.6,
+  /** 从多高喷出来：怪的半径 × bodyZ，夹在 zRange 之间 */
+  bodyZ: 0.9,
+  zRange: [10, 40] as [number, number],
+  /** 普通一刀 */
+  hit: {
+    jet: { n: 4, speed: [160, 330] as [number, number], spreadDeg: 6, up: [40, 120] as [number, number] },
+    spray: { n: 5, speed: [70, 240] as [number, number], spreadDeg: 38, up: [60, 190] as [number, number] },
+    mist: { n: 6, speed: [120, 300] as [number, number], spreadDeg: 30, life: [0.07, 0.14] as [number, number] },
+    sizeWeights: [5, 3, 1] as [number, number, number],
+  },
+  /** 击杀（和最后那一刀的喷血叠在一起） */
+  kill: {
+    jet: { n: 7, speed: [200, 460] as [number, number], spreadDeg: 6, up: [60, 170] as [number, number] },
+    spray: { n: 12, speed: [80, 320] as [number, number], spreadDeg: 50, up: [80, 260] as [number, number] },
+    mist: { n: 12, speed: [140, 380] as [number, number], spreadDeg: 40, life: [0.08, 0.18] as [number, number] },
+    sizeWeights: [4, 4, 2] as [number, number, number],
+  },
+  /** 精英：喷的数量 × eliteMul，那一摊 × elitePool；4、5 档（突刺）喷得更远：速度 × heavyMul */
+  eliteMul: 1.8,
+  elitePool: 1.35,
+  heavyMul: 1.25,
+  heavyGear: 4,
+  /** 击杀那一摊：半径 = 怪的半径（世界像素）× poolPerR 格，夹在 poolRange；grow 秒内从中间洇开 */
+  poolPerR: 0.22,
+  poolRange: [3, 9] as [number, number],
+  poolGrow: 0.35,
+  /** 落地拖长：落地时水平速度每 streakPer 多拖一格 */
+  streakPer: 90,
+  /** 地上的血：wet 秒内是湿的、到 dry 秒变暗、再停 hold 秒、fade 秒内分 steps 档淡掉 */
+  stain: { wet: 1.2, dry: 3.5, hold: 7, fade: 2.5, steps: 3 },
+  /** 血雾的不透明度；在空中的大滴（2 格以上、离地 shadowZ 以上）地上一格小影子 */
+  mistAlpha: 0.7,
+  shadowAlpha: 0.3,
+  shadowZ: 6,
+  /**
+   * 满屏血太多时：在飞的超过 softDrops 开始按比例减量（最少 minCount），到 maxDrops 不再加；地上的血超过 maxCells 格，最老的先没。
+   * 实测（500 只怪、一下砍死 150 只）：在飞的顶到 900、地上 6000 格时，血画一帧 0.15 毫秒；6000 一下就满了，放到 9000
+   */
+  softDrops: 450,
+  maxDrops: 900,
+  minCount: 0.3,
+  maxCells: 9000,
+} as const;
+
 export const RUMBLE = {
   hit: { pri: 1, pulses: [{ ms: 40, strong: 0, weak: 0.25 }] },
   kill: { pri: 2, pulses: [{ ms: 60, strong: 0.25, weak: 0.35 }] },

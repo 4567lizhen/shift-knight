@@ -27,7 +27,8 @@ import { SpatialGrid } from '../../rules/spatialGrid';
 import { SpawnDirector, type SpawnCurve } from '../../rules/spawn';
 import { baseStats, type PlayerStats } from '../../rules/stats';
 import { UpgradeBook, picksForLevel, type UpgradeChoice } from '../../rules/upgrades';
-import { FEEL } from '../../data/feel';
+import { BLOOD, FEEL } from '../../data/feel';
+import { BloodFx } from '../bloodFx';
 import { UI } from '../../data/hud';
 import { ENEMY_ACTIONS, ENEMY_DEATH, ENEMY_SHADOW, KNIGHT_DIRS, ORB_SPRITE, PICKUPS } from '../../data/sprites';
 import { ATMOSPHERE, DEPTH, ENEMY_GLOW, LIGHTING, PIXEL, PROPS } from '../../data/pixel';
@@ -372,6 +373,8 @@ export class GameScene extends Phaser.Scene {
   /** 这一局杀了哪些怪（结束时并进图鉴存档，src/game/progress.ts） */
   private killKinds: Record<string, number> = {};
   /** 第一关 BOSS 污泥巨蛇（src/rules/serpent.ts）：规则、蛇头和每一节的敌人对象；钻出来之前地面震动的那几秒（洞的位置） */
+  /** 血（src/game/bloodFx.ts） */
+  private blood!: BloodFx;
   private serpent: Serpent | null = null;
   private serpentHead: Enemy | null = null;
   private serpentSegs: Enemy[] = [];
@@ -620,6 +623,9 @@ export class GameScene extends Phaser.Scene {
     this.flameLight = 0;
     this.overheatFlashT = 0;
     this.feel = new FeelDirector(this, this.kx, this.ky);
+    // 血：在飞的血滴画在光照下面、角色上面；地上的血迹画进地面那层（draw 里）
+    this.blood = new BloodFx(this);
+    this.feel.addLayer(new PixelLayer(this, this.blood.graphics, LIGHTING.depth - 1));
     this.feel.glowLayer.add(this.flames.emitter);
     // 朝屏幕下方跑时的火：画在骑士下面一点（被身体挡住），同样叠加发光。骑士的前后每帧按位置排，这一层每帧跟着（见 faceKnight 前面那行）
     this.flamesBehind = this.feel.addLayer(new PixelLayer(this, this.flames.behind, this.knight.depth).setBlendMode(Phaser.BlendModes.ADD));
@@ -2654,8 +2660,9 @@ export class GameScene extends Phaser.Scene {
       e.flashT = Math.max(e.flashT, J.impact.sec + FEEL.target.flash);
       e.sprite.setTintFill(J.impact.color);
     }
-    const B = FEEL.blood;
-    this.feel.bleed(e.x, e.y - e.r * 0.5, dir, Phaser.Math.Between(...B.hit), this.bloodColor(e));
+    // 血（BLOOD，2026-11-28 重做）：顺着刀砍过去的方向喷一股；木头人还是崩草屑（老的小点）
+    if (e.kind === 'dummy') this.feel.bleed(e.x, e.y - e.r * 0.5, dir, Phaser.Math.Between(...FEEL.blood.hit), this.bloodColor(e));
+    else this.blood.hit(e.x, e.y, e.r, dir, this.bloodColor(e), this.drive.gear >= BLOOD.heavyGear);
     if (e.kind === 'dummy') {
       // 木头人：每下崩几根草和木屑，铁桶头「当」一声
       this.feel.burst(e.x, e.y - e.r, 5, [0xd8b45a, 0xe8c870, 0x8a5a30]);
@@ -2786,7 +2793,8 @@ export class GameScene extends Phaser.Scene {
       ...(e.kind === 'dummy' ? { slide: 0, launch: null, keepColor: true } : {}),
     });
     this.feel.death(e.x, e.y, dir, e.elite);
-    this.feel.bleed(e.x, e.y - e.r * 0.5, dir, e.elite ? FEEL.blood.eliteKill : Phaser.Math.Between(...FEEL.blood.kill), this.bloodColor(e), 80);
+    if (e.kind === 'dummy') this.feel.bleed(e.x, e.y - e.r * 0.5, dir, Phaser.Math.Between(...FEEL.blood.kill), this.bloodColor(e), 80);
+    else this.blood.kill(e.x, e.y, e.r, dir, this.bloodColor(e), e.elite, this.drive.gear >= BLOOD.heavyGear);
     if (e.elite) {
       this.feel.bigTrauma(FEEL.trauma.eliteKill);
       this.feel.hitstop('eliteKill', true);
@@ -3550,6 +3558,10 @@ export class GameScene extends Phaser.Scene {
 
     this.level.drawGround?.(gg);
     this.drawSkids(gg);
+    const view = this.cameras.main.worldView;
+    this.blood.update(dt);
+    this.blood.drawGround(gg, view);
+    this.blood.drawDrops(view);
     this.drawGrounding(gg);
     // 被炸飞的怪在空中时，地上一块影子（越高越小）
     const AS = ENEMY_DEATH.airShadow;

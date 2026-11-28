@@ -3968,7 +3968,10 @@ export class GameScene extends Phaser.Scene {
   private updateSerpent(dt: number): void {
     const R = this.serpentRumble;
     if (R) {
-      // 地面震：一阵阵小震屏、洞口冒碎石
+      // 地面震：洞口跟着骑士走（停在骑士前方 holeDy），钻出来时在画面里；一阵阵小震屏、洞口冒碎石
+      const hc = this.arena.clamp(this.kx + Math.cos(this.heading) * SERPENT.holeDy, this.ky + Math.sin(this.heading) * SERPENT.holeDy, 400);
+      R.x = hc.x;
+      R.y = hc.y;
       R.t -= dt;
       R.dustT -= dt;
       if (R.dustT <= 0) {

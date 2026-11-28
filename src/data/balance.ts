@@ -406,7 +406,8 @@ export const SERPENT = {
   contactHead: 20,
   contactSeg: 8,
   rumbleSec: 2,
-  holeDy: 700,
+  /** 洞口在骑士前方多远（屏幕像素）。地面震的那两秒洞口跟着骑士走，钻出来时一定在画面里（700 时实测破土在画面外，只看到一个角尖） */
+  holeDy: 380,
   lunge: { everySec: 6, finalEverySec: 3, aimSec: 0.8, aimSpeedMul: 0.25, dashSpeed: 760, dashSec: 0.8, damage: 22 },
   spit: { everySec: 7, aimSec: 0.5, count: 3, countP2: 5, spread: 140, flightSec: 1.0, radius: 60, damage: 12, puddleR: 52, puddleSec: 4, puddleDps: 10 },
   coil: { everySec: 12, sec: 4.5, r0: 760, r1: 400, angSpeed: 0.9, turnMul: 2.5 },

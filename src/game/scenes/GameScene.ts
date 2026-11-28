@@ -383,6 +383,9 @@ export class GameScene extends Phaser.Scene {
   private serpentHead: Enemy | null = null;
   private serpentSegs: Enemy[] = [];
   private serpentRumble: { t: number; x: number; y: number; dustT: number } | null = null;
+  /** 尾巴尖（只做样子，跟在最后一节后面，打不到）；张嘴还要张几秒 */
+  private serpentTail: Phaser.GameObjects.Sprite | null = null;
+  private serpentMouthT = 0;
   /** 打蛇头「当」一声的节流（秒，真实时间） */
   private clangAt = -1;
   /** 这一层的难度（MAP.difficulty）；null = 调试直接开局的老规矩 */
@@ -501,6 +504,8 @@ export class GameScene extends Phaser.Scene {
     this.serpentHead = null;
     this.serpentSegs = [];
     this.serpentRumble = null;
+    this.serpentTail = null;
+    this.serpentMouthT = 0;
     this.markEntered();
     this.clearing = null;
     this.intro = null;
@@ -5188,12 +5193,16 @@ export class GameScene extends Phaser.Scene {
       e.entering = true;
       e.scoreKind = kind;
       e.invuln = false;
-      if (this.anims.exists(`${t}:loop`)) e.sprite.play(`${t}:loop`);
+      // 蛇头的帧是「朝向 × 2 + 张嘴」，由 updateSerpent 按朝向选，不当循环动画播
+      e.sprite.setFrame(0);
       return e;
     };
     this.serpentHead = make('serpent_head', S.headR, S.headHp * hpMul, S.contactHead, 'serpent');
     this.serpentHead.invuln = true;
     this.serpentSegs = Array.from({ length: S.segs }, () => make('serpent_seg', S.segR, S.segHp * hpMul, S.contactSeg, 'serpent_seg'));
+    if (this.textures.exists('serpent_tail')) {
+      this.serpentTail = this.add.sprite(hx, hy, 'serpent_tail', 0).setOrigin(...originOf('serpent_tail')).setScale(displayScale(this, 'serpent_tail')).setVisible(false);
+    }
     // 吼一声：场上的小怪全震死（Jacky：「其他的小怪就不再生成了，或者直接被 boss 打死就可以了」）
     let n = 0;
     for (const e of [...this.active]) {
@@ -5258,6 +5267,7 @@ export class GameScene extends Phaser.Scene {
           this.sfxOr('sfx_serpent_lunge', 'sfx_upshift');
           break;
         case 'spit':
+          this.serpentMouthT = P.mouthHoldSec;
           this.sfxOr('sfx_serpent_spit', 'sfx_mortar_fire');
           for (const t of ev.targets) {
             this.hazards.push({ kind: 'spit', x: t.x, y: t.y, r: P.spit.radius, t: P.spit.flightSec, life: P.spit.flightSec, damage: P.spit.damage, ox: ev.from.x, oy: ev.from.y });
@@ -5278,25 +5288,44 @@ export class GameScene extends Phaser.Scene {
           break;
       }
     }
-    // 蛇头：朝向只左右翻（还没有八方向的图）；冲出去时撞到伤害更高
+    // 蛇头：八个朝向（serpent_head 帧 = 朝向 × 2 + 张嘴；东起顺时针），扑咬、吐酸时张嘴；画在身体前面。冲出去时撞到伤害更高
+    this.serpentMouthT = Math.max(0, this.serpentMouthT - dt);
+    const open = sp.mode === 'aimLunge' || sp.mode === 'lunge' || sp.mode === 'aimSpit' || this.serpentMouthT > 0;
+    const dir8 = (a: number): number => ((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8;
     head.x = sp.x;
     head.y = sp.y;
     head.entering = false;
     head.contact = sp.mode === 'lunge' ? P.lunge.damage : P.contactHead;
-    head.sprite.setVisible(head.active).setPosition(snap(head.x), snap(head.y)).setDepth(ysort(head.y) + 0.0005).setFlipX(Math.cos(sp.heading) < 0);
+    head.sprite.setVisible(head.active).setPosition(snap(head.x), snap(head.y)).setDepth(ysort(head.y) + 0.004).setFlipX(false);
+    if (head.sprite.texture.key === 'serpent_head') head.sprite.setFrame(dir8(sp.heading) * 2 + (open ? 1 : 0));
+    this.syncGlow(head);
     sp.segs.forEach((s, i) => {
       const e = this.serpentSegs[i];
       if (!e || !e.active) return;
       e.x = s.x;
       e.y = s.y;
       e.entering = s.submerged;
-      e.sprite.setVisible(!s.submerged).setPosition(snap(e.x), snap(e.y)).setDepth(ysort(e.y));
-      // 鼓包：快炸的那一节一闪一闪发绿光（挨打的白闪优先）
-      if (s.warnT > 0 && e.flashT <= 0) {
+      e.sprite.setVisible(!s.submerged).setPosition(snap(e.x), snap(e.y)).setDepth(ysort(e.y)).setFlipX(false);
+      // 鼓包：快炸的那一节换成发亮的图（有图时），没图就一闪一闪发绿光；挨打的白闪优先
+      const pustule = s.warnT > 0;
+      if (this.textures.exists('serpent_seg_pustule')) {
+        const want = pustule ? 'serpent_seg_pustule' : 'serpent_seg';
+        if (e.sprite.texture.key !== want && this.textures.exists(want)) e.sprite.setTexture(want);
+      } else if (pustule && e.flashT <= 0) {
         if (Math.floor(s.warnT * 12) % 2 === 0) e.sprite.setTintFill(0xc8ff9a);
         else e.sprite.clearTint();
       }
+      this.syncGlow(e);
     });
+    // 尾巴尖：跟在最后一节后面，朝着蛇游的方向（从尾巴指向最后一节）
+    const tail = this.serpentTail;
+    if (tail) {
+      const d = sp.tailD();
+      const p = sp.pointAt((d > 0 ? d : P.headGap * 0.5) + P.tailGap);
+      const q = d > 0 ? sp.pointAt(d) : { x: sp.x, y: sp.y };
+      tail.setVisible(!p.over && head.active).setPosition(snap(p.x), snap(p.y)).setDepth(ysort(p.y) - 0.0005);
+      tail.setFrame(dir8(Math.atan2(q.y - p.y, q.x - p.x)));
+    }
   }
 
   /** 巨蛇的一个部件死了：一节身体 → 断开补位、掉零件，返回 true（不走普通 BOSS 的死法）；蛇头 → 收拾干净，返回 false（照 BOSS 死法通关） */
@@ -5314,9 +5343,14 @@ export class GameScene extends Phaser.Scene {
     }
     if (e === this.serpentHead) {
       this.sfxOr('sfx_serpent_death', 'sfx_boss_down');
+      if (this.serpentTail) {
+        this.feel.burst(this.serpentTail.x, this.serpentTail.y, 10, [0x5a4a3a, COLORS.toxic]);
+        this.serpentTail.destroy();
+      }
       this.serpent = null;
       this.serpentHead = null;
       this.serpentSegs = [];
+      this.serpentTail = null;
     }
     return false;
   }

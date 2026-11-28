@@ -370,10 +370,14 @@ export const SERPENT = {
   segs: 14,
   segHp: 90,
   headHp: 300,
-  headR: 34,
-  segR: 24,
-  spacing: 34,
-  headGap: 42,
+  headR: 36,
+  segR: 26,
+  /** 2026-11-28 换正式美术（身体一节 36 美术像素 = 72 屏幕像素宽）：节距 34 → 50，一节节分得开 */
+  spacing: 50,
+  headGap: 54,
+  /** 尾巴尖（只做样子，打不到）跟在最后一节后面多远；张嘴吐完酸后嘴再张多久 */
+  tailGap: 30,
+  mouthHoldSec: 0.35,
   closeRate: 4,
   speed: 150,
   phase2Speed: 190,

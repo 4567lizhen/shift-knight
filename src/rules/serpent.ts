@@ -346,6 +346,18 @@ export class Serpent {
     return ev;
   }
 
+  /** 沿着蛇走过的路、离蛇头 d 处的点（尾巴尖之类只做样子的东西用）；over = 还在洞里 */
+  pointAt(d: number): Pt & { over: boolean } {
+    return this.trail.at(d);
+  }
+
+  /** 最后一节活着的身体离蛇头多远（一节不剩 = 0，尾巴就跟在蛇头后面） */
+  tailD(): number {
+    let d = 0;
+    for (const s of this.segs) if (s.alive) d = Math.max(d, s.d);
+    return d;
+  }
+
   /** 每一节放到路上：活着的第 k 节目标在 headGap + k × spacing，往那靠（打爆一节后后面的慢慢补上来） */
   private layout(dt: number): void {
     const S = this.S;

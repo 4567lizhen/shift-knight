@@ -24,7 +24,11 @@ export const UI = {
    * 看的 8 款 BOSS 条里一半放底部，写了名字的都在条的正上方或正下方）。bottom = 条离屏幕底边多远。
    */
   /** BOSS 血条（底部中间）：总血量一条（height 高）；巨蛇上面还有一排格子（cellH 高，每节一格） */
-  boss: { bottom: 40, width: 520, height: 8, labelGap: 12, cellH: 14 },
+  boss: {
+    bottom: 40, width: 520, height: 8, labelGap: 12, cellH: 14,
+    /** 巨蛇的专属血条框（美术会话 2026-11-28，278×26）：离屏幕底多远（美术像素）；slot = 框里画格子的槽（x, y, 宽, 高，美术像素） */
+    serpentBar: { id: 'serpent_bar', bottom: 14, slot: [14, 10, 248, 10] as readonly [number, number, number, number] },
+  },
   /**
    * 升级三选一弹出后先锁这么多秒再收输入，而且不默认选中任何一张（2026-11-24 实测：弹出 0 帧就能按确认，连按空格时卡片只露 1 帧）。
    * 时长是假设。

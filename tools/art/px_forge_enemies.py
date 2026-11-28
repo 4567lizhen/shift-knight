@@ -2,6 +2,8 @@
 
     python tools/art/px_forge_enemies.py chars [名字 ...]           建角色（8 朝向，只用朝右；每个约 2 次）
     python tools/art/px_forge_enemies.py anim <名字> <动作> [朝向]    给角色加一个动作（一个朝向约 1 次）
+    python tools/art/px_forge_enemies.py redo <名字> <动作> <朝向> [种子 ...]   质检不过的动作换种子重出
+    python tools/art/px_forge_enemies.py remake <名字> <朝向> [种子 ...]       底图自带洞的角色换种子重建（每个种子约 2 次）
     python tools/art/px_forge_enemies.py fetch <名字>                重新下载（不花次数）
 
 角色状态记在 raw/art/pixellab/production/forge_enemies/state.json；记账走 px_production.step。
@@ -50,20 +52,32 @@ DEATH = {
              'parts lying flat on the ground, and stays there as a broken wreck',
     'death2': 'is destroyed: a small burst of sparks and smoke pops out of its body, plates fly off, it tips over sideways and lies '
               'on the ground as a smoking broken wreck',
+    # 2026-11-28 质检：上面两种按描述就会画出飞出去的火星、甲片——散点（≤6 格的碎块）质检一律不放，逐帧补也补不掉。
+    # 这一种所有零件都连在身上（火光、碎片让代码的倒地特效来出）
+    'death3': 'is destroyed: it jolts and shudders, its glowing light flickers and goes dark, then it slumps and collapses onto the '
+              'ground as one dented broken heap; every part stays attached to the body, no flying pieces, no sparks, no smoke puffs, '
+              'no loose particles',
+    # 无人机、炉渣炮倒下时旋翼 / 炮管和身子之间常留 1–2 格的缝（小洞）、或者掉下来成散点：这一种让它整个缩成一坨
+    'death4': 'is destroyed: its light goes dark and it sinks down and folds in on itself into one compact solid dented heap pressed '
+              'flat against the ground; all of its parts stay pressed tightly together with no gaps between them, nothing falls off, '
+              'no flying pieces, no sparks, no smoke',
 }
 ACTIONS = {
     'roller': {'walk': V3('rolling forward fast, the cog wheel turns, the little body in the hub stays upright, a smooth seamless loop')},
     'welder': {'walk': dict(template_action='walking'),
-               'torch': V3('stops and leans forward, the welding torch arm flares into a short bright flame jet in front of it, '
-                           'then the flame dies and it settles back to the starting pose')},
+               # 第一版写的「喷一股火」会带出飞散的火星（散点）：改成一整股连在焊枪嘴上的火（2026-11-28）
+               'torch': V3('stops and leans forward, the welding torch arm flares into one short solid bright flame jet attached to '
+                           'the torch nozzle, the flame is a single connected shape with no loose sparks, then the flame dies and it '
+                           'settles back to the starting pose')},
     'drone': {'walk': V3('hovering in the air, the two rotors spinning, the body bobbing gently up and down, the claw swaying, '
                          'a smooth seamless loop')},
     'ramcart': {'walk': V3('driving forward slowly, the thick wheels turning, exhaust puffing, a smooth seamless loop'),
                 'charge': V3('charging forward at full speed, wheels spinning fast, the battering ram thrust forward, the cart leaning '
                              'forward, exhaust smoke, a smooth seamless loop')},
     'mortar': {'walk': V3('crawling forward slowly on its caterpillar tracks, the treads turning, a smooth seamless loop'),
-               'fire': V3('stands still and fires the mortar once: the barrel kicks down from the recoil and a burst of glowing slag '
-                          'flashes at the muzzle, then it settles back to the starting pose')},
+               'fire': V3('stands still and fires the mortar once: the barrel kicks down from the recoil and one solid round flash of '
+                          'glowing slag appears attached to the muzzle, a single connected shape with no loose particles, then it '
+                          'settles back to the starting pose')},
     'bomb': {'walk': V3('waddling forward on its stubby legs, rocking from side to side, a smooth seamless loop'),
              'fuse': V3('trembling and swelling with pressure, the gauge needle spins, steam whistles out of the chimney, '
                         'the belly glows hotter and hotter, a smooth seamless loop')},
@@ -79,6 +93,33 @@ def save(st):
     STATE.write_text(json.dumps(st, ensure_ascii=False, indent=2), encoding='utf-8')
 
 
+def edit_json(path, fn):
+    """几条出图进程同时跑时，state.json / chosen.json 只许「加锁 → 现读 → 改 → 写」，
+    不许开头读一份、跑完再整份写回（2026-11-28 踩过：重建焊工的进程把我改好的滚轮仔编号写回了旧的，后面两段动作出在了错的角色上）"""
+    import os
+    import time
+    lock = Path(str(path) + '.lock')
+    for _ in range(600):
+        try:
+            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            break
+        except FileExistsError:
+            if time.time() - lock.stat().st_mtime > 60:      # 别的进程死在锁里
+                lock.unlink(missing_ok=True)
+            time.sleep(0.1)
+    else:
+        raise SystemExit(f'{lock} 一直被占着')
+    try:
+        d = json.loads(Path(path).read_text(encoding='utf-8')) if Path(path).exists() else {}
+        out = fn(d)
+        d = d if out is None else out
+        Path(path).write_text(json.dumps(d, ensure_ascii=False, indent=2), encoding='utf-8')
+        return d
+    finally:
+        os.close(fd)
+        lock.unlink(missing_ok=True)
+
+
 def do_chars(s, *keys):
     st = load()
     jobs = {}
@@ -87,8 +128,7 @@ def do_chars(s, *keys):
         r = P.create_character(c['desc'], size=c['size'], view='low top-down', seed=7000 + 41 * i,
                                name=f'forge {key}', template_id=c['template'], detail='low detail',
                                outline='single color black outline', note=f'锻造室敌人：{key}')
-        st[key] = {'id': r['character_id']}
-        save(st)
+        edit_json(STATE, lambda d, k=key, v={'id': r['character_id']}: d.__setitem__(k, v))
         jobs[r['background_job_id']] = key
     done = P.wait_jobs(list(jobs))
     got = {}
@@ -145,7 +185,6 @@ def do_redo(s, key, kind, direction, *seeds):
     done = P.wait_jobs([j for _, _, js in jobs for j in js])
     c = P.get_character(cid)
     by_gid = {a.get('animation_group_id'): a for a in (c.get('animations') or [])}
-    chosen = json.loads(CHOSEN.read_text(encoding='utf-8')) if CHOSEN.exists() else {}
     best = None
     for sd, gid, js in jobs:
         a = by_gid.get(gid)
@@ -166,11 +205,78 @@ def do_redo(s, key, kind, direction, *seeds):
             best = (score, str(folder.relative_to(OUT)), n_ok, len(res))
     if best:
         k = f'{key}:{kind}:{direction}'
-        old = chosen.get(k)
-        if old is None or tuple(best[0]) > tuple(old.get('score', (False, -99))):
-            chosen[k] = {'folder': best[1], 'ok': best[2], 'frames': best[3], 'score': list(best[0])}
-            CHOSEN.write_text(json.dumps(chosen, ensure_ascii=False, indent=2), encoding='utf-8')
+
+        def put(chosen):
+            old = chosen.get(k)
+            # 旧记录指向的文件夹不在了（角色重建后旧版挪去 _old）就不算数
+            if old is None or not (OUT / old['folder']).exists() or tuple(best[0]) > tuple(old.get('score', (False, -99))):
+                chosen[k] = {'folder': best[1], 'ok': best[2], 'frames': best[3], 'score': list(best[0])}
+        edit_json(CHOSEN, put)
     return {'redo': f'{key}:{kind}', 'best': best[1:] if best else None}
+
+
+# 重建角色时补的话（2026-11-28 质检：滚轮仔、焊工、无人机的底图自带小洞——齿轮环和轮毂之间、焊枪和火之间、旋翼上的缝；
+# 动作从底图长出来，换动作种子修不好，只能换角色）
+SOLID = {
+    'roller': 'the cog wheel is one solid filled disc with teeth around it, the hub body fills the middle completely, no spokes, '
+              'no see-through gaps anywhere inside the wheel',
+    'welder': 'the welding torch flame is attached directly to the torch nozzle with no gap',
+    'drone': 'the two rotors are drawn as solid filled brass discs, no gaps or see-through slits in the rotors or anywhere in the body',
+}
+
+
+def _base_ok(folder, direction):
+    """角色底图（要用的那个朝向）质检：小洞 / 散点 / 断块都是 0 才算过"""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    import sprite_qc as Q  # noqa: E402
+    from PIL import Image
+    r, _ = Q.check(Image.open(Path(folder) / 'rotations' / f'{direction}.png'))
+    return r['small_holes'], r['strays'], r['parts']
+
+
+def do_remake(s, key, direction, *seeds):
+    """底图有洞的角色换种子重建：每个种子建一个候选（约 2 次），下载后查要用的那个朝向；第一个全过的顶替原角色
+    （原角色的文件夹整个挪到 _old/<名字>，chosen.json 里它的记录删掉——旧动作不能跟新角色混用）"""
+    import shutil
+    st = load()
+    c = CHARS[key]
+    desc = c['desc'].replace(', ' + LOOK, ', ' + SOLID.get(key, '') + ', ' + LOOK)
+    jobs = {}
+    for sd in seeds or ('7301', '7302', '7303'):
+        r = P.create_character(desc, size=c['size'], view='low top-down', seed=int(sd), name=f'forge {key} {sd}',
+                               template_id=c['template'], detail='low detail', outline='single color black outline',
+                               note=f'锻造室敌人重建：{key} 种子 {sd}')
+        jobs[r['background_job_id']] = (sd, r['character_id'])
+    done = P.wait_jobs(list(jobs))
+    pick = None
+    tried = {}
+    for j, (sd, cid) in jobs.items():
+        if done[j].get('status') != 'completed':
+            print('失败', key, sd)
+            continue
+        folder = OUT / '_cand' / f'{key}_{sd}'
+        P.fetch_character(cid, folder)
+        q = _base_ok(folder, direction)
+        tried[sd] = q
+        print(f'  {key} 种子 {sd}：洞 {q[0]} 散点 {q[1]} 断块 {q[2]}' + ('  ← 过' if q == (0, 0, 0) else ''), flush=True)
+        if q == (0, 0, 0) and pick is None:
+            pick = (sd, cid, folder)
+    if pick:
+        sd, cid, folder = pick
+        old = OUT / key
+        if old.exists():
+            dst = OUT / '_old' / key
+            if dst.exists():
+                shutil.rmtree(dst)
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(old), str(dst))
+        shutil.copytree(folder, old)
+        def put(d):
+            d.setdefault('_old', {})[key] = d.get(key)
+            d[key] = {'id': cid, 'seed': sd}
+        edit_json(STATE, put)
+        edit_json(CHOSEN, lambda ch: {k: v for k, v in ch.items() if not k.startswith(key + ':')})
+    return {'remake': key, 'tried': tried, 'picked': pick[0] if pick else None}
 
 
 def do_fetch(s, key):
@@ -178,7 +284,7 @@ def do_fetch(s, key):
     return {'fetch': key}
 
 
-STEPS = {'chars': (20, do_chars), 'anim': (3, do_anim), 'redo': (10, do_redo), 'fetch': (0, do_fetch)}
+STEPS = {'chars': (20, do_chars), 'anim': (3, do_anim), 'redo': (10, do_redo), 'remake': (8, do_remake), 'fetch': (0, do_fetch)}
 
 if __name__ == '__main__':
     sys.stdout.reconfigure(encoding='utf-8')

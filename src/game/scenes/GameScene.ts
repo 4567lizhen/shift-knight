@@ -6,7 +6,9 @@ import {
 } from '../../data/balance';
 import { COLORS, ENEMY_TEXTURE } from '../../data/placeholders';
 import { Corrosion, acidAt, acidSpans, layoutAcid, maskAt, maskInset, maskSpans, type AcidPool, type AlphaMask } from '../../rules/acid';
-import { clampToCircle, edgeSpawnPoint } from '../../rules/arena';
+import { CircleShape, type ArenaShape } from '../../rules/arenaShape';
+import { ForgeLevel } from '../forgeLevel';
+import { FORGE } from '../../data/forge';
 import { Drivetrain } from '../../rules/drivetrain';
 import { MAP } from '../../data/map';
 import { advance } from '../runState';
@@ -302,6 +304,10 @@ export class GameScene extends Phaser.Scene {
   private knightPrefix: string | null = null;
   private flames!: Flames;
   private atmosphere!: Atmosphere;
+  /** 场地形状：第二关锻造室是长方形拼接（forge），其余是圆 */
+  private arena!: ArenaShape;
+  /** 第二关锻造室：场地、传送带、锻造锤、蒸汽（src/game/forgeLevel.ts）；别的关是 null */
+  private forge: ForgeLevel | null = null;
   /** 脚下火光的半径，0 = 不发光 */
   private flameLight = 0;
 
@@ -501,6 +507,9 @@ export class GameScene extends Phaser.Scene {
     this.mode = data?.mode ?? 'normal';
     this.startMode = this.mode;
     this.stage = data?.node ?? (this.levelId !== null ? levelNode(this.levelId) : null);
+    // 第二关锻造室：长方形拼接的场地 + 传送带、锻造锤、蒸汽；其余照旧是圆
+    this.forge = (this.stage?.floor ?? 0) === 2 ? new ForgeLevel(this, WORLD.cx, WORLD.cy, DEBUG.seed) : null;
+    this.arena = this.forge?.shape ?? new CircleShape(WORLD.cx, WORLD.cy, ARENA.radius);
     this.score = new ScoreKeeper(SCORE);
     this.killKinds = {};
     this.endlessAt = 0;
@@ -562,10 +571,10 @@ export class GameScene extends Phaser.Scene {
     this.boostT = 0;
     this.dashT = 0;
     this.hp = this.stats.maxHp;
-    this.kx = WORLD.cx;
-    this.ky = WORLD.cy;
+    this.kx = this.forge?.startX ?? WORLD.cx;
+    this.ky = this.forge?.startY ?? WORLD.cy;
     this.heading = -Math.PI / 2;
-    this.acid = layoutAcid(new Rng(ACID.seed), {
+    this.acid = this.forge ? [] : layoutAcid(new Rng(ACID.seed), {
       cx: WORLD.cx,
       cy: WORLD.cy,
       arenaRadius: ARENA.radius,
@@ -597,7 +606,8 @@ export class GameScene extends Phaser.Scene {
     const maskShape = this.make.graphics({ x: 0, y: 0 }, false);
     maskShape.fillStyle(0xffffff).fillCircle(WORLD.cx, WORLD.cy, ARENA.radius + 4);
     // 像素地面自己按美术像素裁成圆（完美像素）；退回旧地面时才用屏幕分辨率的遮罩
-    if (!this.makePixelFloor()) {
+    if (this.forge) this.forge.buildStatic();
+    else if (!this.makePixelFloor()) {
       this.add.tileSprite(0, 0, WORLD.width, WORLD.height, 'tile_ground_stone')
         .setOrigin(0, 0)
         .setTileScale(displayScale(this, 'tile_ground_stone'))
@@ -607,21 +617,32 @@ export class GameScene extends Phaser.Scene {
     this.liquidLayers = [];
     this.setupLiquids();
     this.reflections = new Reflections(this, REFLECT.depth);
-    this.scatterDecals();
+    // 地面零碎是地牢的（排水格、苔藓），锻造室不撒
+    if (!this.forge) this.scatterDecals();
     this.scatterProps();
     this.groundG = this.add.graphics().setDepth(-5);
     this.groundLayer = new PixelLayer(this, this.groundG, -5);
     // 围墙不会动：画一次，烤成像素格上的贴图
-    const wall = this.add.graphics();
-    this.drawWalls(wall);
-    this.placeWallSprites();
-    this.placeHighWall();
-    this.placeBackWall();
-    this.placeGears();
-    this.placeCeiling();
-    this.placeRimLights();
-    const ext = ARENA.radius + ARENA.wallThickness + ARENA.spawnOutside + 160 + ARENA.gateWidth;
-    bakePixel(this, wall, WORLD.cx - ext, WORLD.cy - ext, ext * 2, ext * 2, 12);
+    // 锻造室的墙在 forge.buildStatic() 里画了；这些是地牢（圆）的墙、齿轮、天花板水管
+    if (this.forge) {
+      this.ceilPipes = [];
+      this.drops = [];
+      this.splashes = [];
+      this.rimLights = [];
+      this.gearSpots = [];
+      this.gearAxles = [];
+    } else {
+      const wall = this.add.graphics();
+      this.drawWalls(wall);
+      this.placeWallSprites();
+      this.placeHighWall();
+      this.placeBackWall();
+      this.placeGears();
+      this.placeCeiling();
+      this.placeRimLights();
+      const ext = ARENA.radius + ARENA.wallThickness + ARENA.spawnOutside + 160 + ARENA.gateWidth;
+      bakePixel(this, wall, WORLD.cx - ext, WORLD.cy - ext, ext * 2, ext * 2, 12);
+    }
 
     this.knightPrefix = KNIGHT_DIRS.prefixes.find((p) => this.textures.exists(p + 'east')) ?? null;
     this.knightFacing = this.knightPrefix ? facingSector(this.heading, KNIGHT_DIRS.names.length, null, 0) : null;
@@ -641,6 +662,11 @@ export class GameScene extends Phaser.Scene {
     this.fxG = this.add.graphics().setDepth(20);
     this.fxLayer = new PixelLayer(this, this.fxG, 20);
     this.lighting = LIGHTING.enabled && !DEBUG.view ? new Lighting(this) : null;
+    if (this.lighting && this.forge) {
+      this.lighting.noClip = true;
+      this.lighting.ambient = FORGE.ambient.main;
+      this.lighting.groundAmbient = FORGE.ambient.ground;
+    }
     // 骑士的灯（蛋形、会扩缩一档）几种半径 × 各个朝向的图先画好，免得第一次转身时卡一下
     const KS = LIGHTING.pixel.stepArt * PIXEL.scale;
     // 平滑灯（LIGHTING.knight.smooth）用一张平滑贴图转着画，不用先画像素朝向图
@@ -736,6 +762,7 @@ export class GameScene extends Phaser.Scene {
       this.feel.renderParticles();
       this.groundLayer.render();
       this.fxLayer.render();
+      this.forge?.render(this.kx, this.ky);
       this.renderLights(realDt);
       return;
     }
@@ -758,6 +785,7 @@ export class GameScene extends Phaser.Scene {
     if (!this.dying) this.updateAttack(dt);
     this.breakProps.update(dt, this.elapsed, this.kx, this.ky);
     this.updateHazards(dt);
+    if (this.forge) this.updateForge(dt);
     this.updateGears(dt);
     if (!this.dying) this.updateOrbs(dt);
     this.updateSpawning(dt);
@@ -782,6 +810,7 @@ export class GameScene extends Phaser.Scene {
     this.feel.renderParticles();
     this.groundLayer.render();
     this.fxLayer.render();
+    this.forge?.render(this.kx, this.ky);
     this.trailFx.layer.render();
     this.renderLights(realDt);
     this.music.apply({ gear: this.drive.gear, heatFrac: this.drive.heatFrac, locked: this.drive.locked, timeScale: this.feel.timeScale, ducked: false });
@@ -916,9 +945,15 @@ export class GameScene extends Phaser.Scene {
       this.zeroV0 = speed;
       this.zeroSlideT = 0;
     }
-    const nx = this.kx + Math.cos(this.heading) * speed * moveDt;
-    const ny = this.ky + Math.sin(this.heading) * speed * moveDt;
-    const c = clampToCircle(nx, ny, PLAYER.radius, WORLD.cx, WORLD.cy, ARENA.radius);
+    let nx = this.kx + Math.cos(this.heading) * speed * moveDt;
+    let ny = this.ky + Math.sin(this.heading) * speed * moveDt;
+    // 锻造室：传送带带着走、被锤子砸飞（只推着走，不改朝向）
+    if (this.forge && !this.intro) {
+      const f = this.forge.carry(this.kx, this.ky, moveDt);
+      nx += f.x;
+      ny += f.y;
+    }
+    const c = this.arena.clamp(nx, ny, PLAYER.radius);
     this.kx = c.x;
     this.ky = c.y;
     if (this.village) {
@@ -2035,7 +2070,7 @@ export class GameScene extends Phaser.Scene {
     this.winning = false;
     this.director = new SpawnDirector(this.floorDiff.timeOffset);
     // 村庄（起点节点）= 新手教学关：没有腐蚀液、不刷怪，摆木头人
-    this.setAcidOff(node.kind === 'start');
+    this.setAcidOff(node.kind === 'start' || !!this.forge);
     this.tut = null;
     this.setVillage(node.kind === 'start');
     this.setVillageAudio(node.kind === 'start');
@@ -2355,7 +2390,7 @@ export class GameScene extends Phaser.Scene {
       const tx = e.x - Math.cos(C.dir) * e.r * 0.5;
       const ty = e.y - Math.sin(C.dir) * e.r * 0.5;
       const k = Math.min(1, C.t / S.hopSec);
-      const c = clampToCircle(C.fromX + (tx - C.fromX) * k, C.fromY + (ty - C.fromY) * k, PLAYER.radius, WORLD.cx, WORLD.cy, ARENA.radius);
+      const c = this.arena.clamp(C.fromX + (tx - C.fromX) * k, C.fromY + (ty - C.fromY) * k, PLAYER.radius);
       this.kx = c.x;
       this.ky = c.y;
       this.heading = C.dir;
@@ -2659,7 +2694,7 @@ export class GameScene extends Phaser.Scene {
     D.t += dt;
     const k = Math.min(1, D.t / P.slideSec);
     const dist = P.slidePx * (1 - (1 - k) * (1 - k));
-    const c = clampToCircle(D.x0 + Math.cos(D.dir) * dist, D.y0 + Math.sin(D.dir) * dist, PLAYER.radius, WORLD.cx, WORLD.cy, ARENA.radius);
+    const c = this.arena.clamp(D.x0 + Math.cos(D.dir) * dist, D.y0 + Math.sin(D.dir) * dist, PLAYER.radius);
     this.kx = c.x;
     this.ky = c.y;
     if (!D.art) {
@@ -2822,7 +2857,9 @@ export class GameScene extends Phaser.Scene {
       const dx = kx - e.x;
       const dy = ky - e.y;
       const d = Math.hypot(dx, dy) || 1;
-      const toK = Math.atan2(dy, dx);
+      // 锻造室：看不到骑士（隔着拐角）就先往拐角走（流场，src/rules/flowField.ts）；d 照旧是到骑士的直线距离
+      const st = this.forge?.steer(e.x, e.y) ?? null;
+      const toK = st && !st.direct ? Math.atan2(st.y - e.y, st.x - e.x) : Math.atan2(dy, dx);
       let vx = 0;
       let vy = 0;
       switch (spec.move) {
@@ -2837,7 +2874,8 @@ export class GameScene extends Phaser.Scene {
           break;
         }
         case 'orbit': {
-          const off = Phaser.Math.Clamp((d - 60) / 300, 0, 1) * 1.2 * (e.phase > Math.PI ? 1 : -1);
+          // 锻造室绕路时（看不到骑士）不侧着绕圈，免得被侧偏推进墙里
+          const off = st && !st.direct ? 0 : Phaser.Math.Clamp((d - 60) / 300, 0, 1) * 1.2 * (e.phase > Math.PI ? 1 : -1);
           const a = toK + off;
           const s = e.speed * (0.7 + 0.5 * Math.sin(t * 4 + e.phase));
           // 忽快忽慢：扇翅膀的快慢跟着飞行速度
@@ -2851,7 +2889,7 @@ export class GameScene extends Phaser.Scene {
           if (e.state === 'walk') {
             vx = Math.cos(toK) * e.speed;
             vy = Math.sin(toK) * e.speed;
-            if (d < CHARGER.triggerRange) {
+            if (d < CHARGER.triggerRange && (!st || st.direct)) {
               e.state = 'aim';
               e.stateT = CHARGER.aimSec;
               e.dir = toK;
@@ -2899,6 +2937,12 @@ export class GameScene extends Phaser.Scene {
           break;
         }
       }
+      // 锻造室：站在传送带上的怪也被带着走
+      if (this.forge) {
+        const b = this.forge.belt(e.x, e.y);
+        vx += b.vx;
+        vy += b.vy;
+      }
       // 击退衰减
       e.kvx *= Math.exp(-dt * 8);
       e.kvy *= Math.exp(-dt * 8);
@@ -2921,7 +2965,7 @@ export class GameScene extends Phaser.Scene {
         e.x += (dx / d) * push;
         e.y += (dy / d) * push;
       });
-      const c = clampToCircle(e.x, e.y, e.r, WORLD.cx, WORLD.cy, ARENA.radius);
+      const c = this.arena.clamp(e.x, e.y, e.r);
       e.x = c.x;
       e.y = c.y;
     }
@@ -3138,7 +3182,7 @@ export class GameScene extends Phaser.Scene {
       // 不飞出场地：落点夹回场地圆里，距离跟着缩
       const tx = e.x + Math.cos(fly) * launch.dist;
       const ty = e.y + Math.sin(fly) * launch.dist;
-      const c = clampToCircle(tx, ty, e.r, WORLD.cx, WORLD.cy, ARENA.radius);
+      const c = this.arena.clamp(tx, ty, e.r);
       if (c.hit) launch.dist = Math.max(0, Math.hypot(c.x - e.x, c.y - e.y));
     }
     this.deaths.spawn({
@@ -3818,7 +3862,7 @@ export class GameScene extends Phaser.Scene {
    */
   private spawnAtEdge(id: EnemyId | 'boss', elite: boolean): Enemy {
     const A = SPAWN.appear;
-    const p = edgeSpawnPoint(WORLD.cx, WORLD.cy, this.kx, this.ky, this.rng);
+    const p = this.arena.edgeSpawn(this.kx, this.ky, this.rng, ARENA.edgeInset, ARENA.avoidNearPlayer);
     const e = this.spawnEnemy(id, elite, p.x, p.y);
     e.entering = true;
     e.enterDir = p.angle + Math.PI;
@@ -3920,7 +3964,7 @@ export class GameScene extends Phaser.Scene {
         if (b.modeT <= 0) b.mode = 'chase';
         break;
     }
-    const c = clampToCircle(e.x, e.y, e.r, WORLD.cx, WORLD.cy, ARENA.radius);
+    const c = this.arena.clamp(e.x, e.y, e.r);
     e.x = c.x;
     e.y = c.y;
   }
@@ -4364,12 +4408,23 @@ export class GameScene extends Phaser.Scene {
     const placed: { x: number; y: number }[] = [];
     const gap2 = PROPS.minGap * PROPS.minGap;
     const [r0, r1] = PROPS.ring;
-    for (let tries = 0; placed.length < PROPS.count && tries < PROPS.count * 50; tries++) {
-      const a = rng.range(0, TAU);
-      const rr = ARENA.radius * Math.sqrt(rng.range(r0 * r0, r1 * r1));
-      if (rr < PROPS.centerClear) continue;
-      const x = snap(WORLD.cx + Math.cos(a) * rr);
-      const y = snap(WORLD.cy + Math.sin(a) * rr);
+    const want = this.forge ? Math.round(PROPS.count * FORGE.propsMul) : PROPS.count;
+    for (let tries = 0; placed.length < want && tries < PROPS.count * 50; tries++) {
+      let x: number;
+      let y: number;
+      if (this.forge) {
+        // 锻造室：场内随机一块空地（离墙、传送带、铁砧远一点），避开开局位置
+        const fp = this.forge.randomFloorPoint(rng, 160);
+        if (!fp || Math.hypot(fp.x - this.kx, fp.y - this.ky) < PROPS.centerClear) continue;
+        x = snap(fp.x);
+        y = snap(fp.y);
+      } else {
+        const a = rng.range(0, TAU);
+        const rr = ARENA.radius * Math.sqrt(rng.range(r0 * r0, r1 * r1));
+        if (rr < PROPS.centerClear) continue;
+        x = snap(WORLD.cx + Math.cos(a) * rr);
+        y = snap(WORLD.cy + Math.sin(a) * rr);
+      }
       if (placed.some((p) => (p.x - x) ** 2 + (p.y - y) ** 2 < gap2)) continue;
       if (this.acid.some((p) => Math.hypot(p.x - x, p.y - y) < p.reach + PROPS.acidClear)) continue;
       placed.push({ x, y });
@@ -4594,6 +4649,7 @@ export class GameScene extends Phaser.Scene {
       this.trailFx.lights(this.elapsed, (x, y, k) => L.add(x, y, tr, COLORS.heat0, TL.intensity * k, undefined, soft));
     }
     for (const p of this.propLights) L.add(p.x, p.y, p.r, p.color);
+    this.forge?.lights((x, y, r, c, k) => L.add(x, y, r, c, k));
     for (const p of this.breakProps.lights()) L.add(p.x, p.y, p.r, p.color);
     // 烧着的地自己发光，一跳一跳地闪
     const FL = FEEL.groundFire.light;
@@ -4940,6 +4996,11 @@ export class GameScene extends Phaser.Scene {
 
   /** 骑士靠近北墙时镜头往上抬多少（屏幕像素），让墙和墙后机械进画面 */
   private cameraLift(): number {
+    // 锻造室：离头顶上最近那面北墙越近镜头抬得越高，看得到墙后面的机器
+    if (this.forge) {
+      const F = FORGE.cameraLift;
+      return F.max * Phaser.Math.Clamp(1 - this.forge.northWallDist(this.kx, this.ky) / F.range, 0, 1);
+    }
     if (!this.hasHighWall()) return 0;
     const C = HIGH_WALL.cameraLift;
     const d = this.ky - this.wallFootY(this.kx);
@@ -5203,7 +5264,7 @@ export class GameScene extends Phaser.Scene {
     const S = SERPENT;
     let hx = this.kx + Math.cos(this.heading) * S.holeDy;
     let hy = this.ky + Math.sin(this.heading) * S.holeDy;
-    const c = clampToCircle(hx, hy, 400, WORLD.cx, WORLD.cy, ARENA.radius);
+    const c = this.arena.clamp(hx, hy, 400);
     hx = c.x;
     hy = c.y;
     this.serpentRumble = { t: S.rumbleSec, x: hx, y: hy, dustT: 0 };
@@ -5395,6 +5456,111 @@ export class GameScene extends Phaser.Scene {
 
   get enemyCount(): number {
     return this.active.length;
+  }
+
+  // ———————————————————————————— 第二关：锻造室（2026-11-28，src/game/forgeLevel.ts） ————————————————————————————
+
+  /** 锻造室每帧：流场、锤子、蒸汽往前走；锤子砸到底结算，预警和蒸汽放声 */
+  private updateForge(dt: number): void {
+    const F = this.forge!;
+    const speed = this.dying ? 0 : gearSpec(this.drive.gear).speed;
+    const ev = F.update(dt, this.kx, this.ky, speed, this.elapsed, PLAYER.radius);
+    if (ev.lever >= 0) this.sfxOr('sfx_forge_lever', 'sfx_gear_clank', { volume: 0.8 });
+    // BOSS 进场：铁水灌进地上的熔炼槽（Jacky：「等 BOSS 出场的时候，这些熔炼液直接进场」）
+    if (this.bossSpawned) F.startMolten();
+    if (ev.flood.includes('hiss')) this.sfxOr('sfx_forge_flood', 'sfx_cooldown', { volume: 0.9 });
+    for (const id of ev.floor.warn) {
+      const z = F.shape.zone(id);
+      if (z && this.nearCamera((z.x0 + z.x1) / 2, (z.y0 + z.y1) / 2)) this.sfxOr('sfx_forge_floor_warn', 'sfx_gear_clank', { volume: 0.9 });
+    }
+    for (const id of ev.floor.sink) this.forgeSink(id);
+    // 站在要沉的地板上：镜头一直轻轻抖，越到最后抖得越厉害（地板在抖）
+    const kz = F.shape.zoneAt(this.kx, this.ky);
+    if (kz && F.floors.phase(kz.id) === 'warn') this.feel.trauma(dt * (0.25 + 0.6 * F.floors.progress(kz.id)));
+    for (const h of ev.warns) if (this.nearCamera(h.x, h.y)) this.sfxOr('sfx_forge_hammer_warn', 'sfx_gear_clank', { volume: 0.6 });
+    for (const h of ev.slams) this.forgeSlam(h.x, h.y);
+    for (const v of ev.hiss) if (this.nearCamera(v.x, v.y)) this.sfxOr('sfx_forge_steam_hiss', 'sfx_cooldown', { volume: 0.5 });
+    for (const v of ev.bursts) {
+      if (!this.nearCamera(v.x, v.y)) continue;
+      this.sfxOr('sfx_forge_steam_burst', 'sfx_cooldown', { volume: 0.7 });
+    }
+  }
+
+  /**
+   * 一块地板沉进熔炉（2026-11-28 Jacky 点头的升降地板）：那块上的怪烧死（BOSS 另算）；骑士没跑掉掉血、被弹回最近的地板。
+   * 场地已经在 ForgeLevel 里关掉了，这里只结算人和怪
+   */
+  private forgeSink(id: string): void {
+    const F = this.forge!;
+    const z = F.shape.zone(id);
+    if (!z) return;
+    const inZone = (x: number, y: number) => x >= z.x0 && x <= z.x1 && y >= z.y0 && y <= z.y1;
+    let kills = 0;
+    for (const e of this.active) {
+      if (!e.active || e.kind === 'boss' || !inZone(e.x, e.y)) continue;
+      if (this.hitEnemy(e, 1e9, -Math.PI / 2, 0, false)) kills++;
+    }
+    if (kills > 0) this.feel.massKill('blast', kills);
+    // 地上的零件一起掉进去
+    for (const o of this.orbs) {
+      if (!o.active || !inZone(o.x, o.y)) continue;
+      o.active = false;
+      o.sprite.setVisible(false);
+    }
+    if (inZone(this.kx, this.ky) && !this.dying) {
+      this.damageKnight(FORGE.floor.knightDamage);
+      // 弹回最近的地板：朝「夹回场内」的那一点弹出去
+      const c = F.shape.clamp(this.kx, this.ky, PLAYER.radius);
+      const d = Math.hypot(c.x - this.kx, c.y - this.ky) || 1;
+      F.knock(((c.x - this.kx) / d) * FORGE.floor.bounce, ((c.y - this.ky) / d) * FORGE.floor.bounce);
+    }
+    if (this.nearCamera((z.x0 + z.x1) / 2, (z.y0 + z.y1) / 2) || inZone(this.kx, this.ky)) {
+      this.feel.bigTrauma(FEEL.trauma.eliteKill * 0.8);
+      this.sfxOr('sfx_forge_floor_sink', 'sfx_mortar_land', { volume: 1 });
+    }
+  }
+
+  /** 离镜头近（一屏半以内）才放声、才震屏 */
+  private nearCamera(x: number, y: number): boolean {
+    const cam = this.cameras.main;
+    return Math.abs(x - (cam.scrollX + cam.width / 2)) < cam.width * 1.5 && Math.abs(y - (cam.scrollY + cam.height / 2)) < cam.height * 1.5;
+  }
+
+  /**
+   * 锻造锤砸到底（Jacky：「时不时从天而降砸飞骑士和敌人的重型锻造锤」）：半径内骑士掉血、被砸飞（背离锤心），
+   * 怪吃伤害、按油桶爆炸的方式掀飞 / 推开（BOSS 不推）。冲击环、火星、震屏、一闪光
+   */
+  private forgeSlam(x: number, y: number): void {
+    const H = FORGE.hammer;
+    const F = this.forge!;
+    const dk = Math.hypot(this.kx - x, this.ky - y);
+    if (dk < H.radius + PLAYER.radius && !this.intro && !this.dying) {
+      const a = dk > 1 ? Math.atan2(this.ky - y, this.kx - x) : this.heading + Math.PI;
+      this.damageKnight(H.knightDamage);
+      F.knock(Math.cos(a) * H.knightKnock, Math.sin(a) * H.knightKnock);
+    }
+    this.deathWave = { x, y, r: H.radius, power: ENEMY_DEATH.barrelPower * H.launchMul, ringDelay: 0 };
+    let kills = 0;
+    this.grid.forEachNear(x, y, H.radius + MAX_ENEMY_R, (e) => {
+      if (!e.active || e.entering) return;
+      if (Math.hypot(e.x - x, e.y - y) > H.radius + e.r) return;
+      if (this.hitEnemy(e, H.enemyDamage, Math.atan2(e.y - y, e.x - x), 0)) kills++;
+      else this.shoveEnemy(e);
+    });
+    this.deathWave = null;
+    if (kills > 0) this.feel.massKill('blast', kills);
+    const ringSeed = ++this.fxSeed;
+    const RL = FEEL.overheatFx.ring;
+    this.rasterFx.add({ x, y, layer: 'fx', holds: RL.look.frames, tones: RL.tones, delay: 0, realtime: true, build: (f) => ringRuns({ r: H.radius / PIXEL.scale, seed: ringSeed }, f, RL.look) });
+    this.feel.burst(x, y, FEEL.particles.propBlastSparks, [0xffffff, 0xd8d8e0, COLORS.heat0]);
+    this.landDust(x, y, H.radius * 0.6, 0);
+    if (this.nearCamera(x, y)) {
+      const near = Math.max(0, 1 - Math.hypot(this.kx - x, this.ky - y) / 900);
+      this.feel.bigTrauma(FEEL.trauma.eliteKill * (0.35 + 0.65 * near));
+      this.sfxOr('sfx_forge_hammer_slam', 'sfx_mortar_land', { volume: 0.5 + 0.5 * near });
+    }
+    const FO = ATMOSPHERE.fog.overheat;
+    this.atmosphere.blow(x, y, H.radius * FO.radiusMul, FO.strength * 0.6, FO.life);
   }
 }
 

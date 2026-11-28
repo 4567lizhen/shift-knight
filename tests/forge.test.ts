@@ -1,0 +1,411 @@
+import { describe, expect, it } from 'vitest';
+import { CircleShape, RectShape, lastInside } from '../src/rules/arenaShape';
+import { FlowField, needsFlowField } from '../src/rules/flowField';
+import { Hammer, PhaseCycle, SteamFlood, SteamVent, beltPush, steamCover, troughField } from '../src/rules/forge';
+import { SinkingFloors } from '../src/rules/forgeFloor';
+import { Rng } from '../src/rules/rng';
+import { FORGE, FORGE_LAYOUTS } from '../src/data/forge';
+import { ARENA } from '../src/data/balance';
+
+const L = { x0: 0, y0: 0, x1: 1000, y1: 400 };
+// L 形：下面一条 1000×400，左上再接一块 400×600
+const lShape = () => new RectShape([L, { x0: 0, y0: -600, x1: 400, y1: 0 }]);
+
+describe('arenaShape：长方形拼接的场地', () => {
+  it('接缝不算墙：两块贴着的长方形，边界只有外面一圈（L 形 6 段）', () => {
+    const s = lShape();
+    expect(s.edges).toHaveLength(6);
+    const total = s.edges.reduce((a, e) => a + e.len, 0);
+    expect(total).toBe(1000 + 400 + 600 + 600 + 400 + 1000);
+  });
+
+  it('法线都指向场内', () => {
+    const s = lShape();
+    for (const e of s.edges) {
+      const mx = (e.ax + e.bx) / 2 + e.nx * 5;
+      const my = (e.ay + e.by) / 2 + e.ny * 5;
+      expect(s.inside(mx, my)).toBe(true);
+    }
+  });
+
+  it('场内不动；碰到墙推回到离墙正好 r', () => {
+    const s = lShape();
+    expect(s.clamp(500, 200, 20)).toEqual({ x: 500, y: 200, hit: false });
+    const c = s.clamp(990, 200, 20);
+    expect(c.hit).toBe(true);
+    expect(c.x).toBeCloseTo(980);
+    expect(c.y).toBeCloseTo(200);
+  });
+
+  it('房间的角：两面墙都推开', () => {
+    const c = lShape().clamp(995, 395, 20);
+    expect(c.x).toBeCloseTo(980);
+    expect(c.y).toBeCloseTo(380);
+  });
+
+  it('凹角（L 形拐进来的角）：按离角点的方向推开，不会卡进墙里', () => {
+    const s = lShape();
+    const c = s.clamp(405, -5, 20);
+    expect(Math.hypot(c.x - 400, c.y - 0)).toBeGreaterThanOrEqual(20 - 1e-6);
+    expect(s.inside(c.x, c.y)).toBe(true);
+    expect(s.clearance(c.x, c.y)).toBeGreaterThanOrEqual(20 - 1e-3);
+  });
+
+  it('跑到场外：拉回到最近那面墙里面', () => {
+    const s = lShape();
+    const c = s.clamp(1100, 200, 20);
+    expect(c.hit).toBe(true);
+    expect(c.x).toBeCloseTo(980);
+    // 从上面那块的右边冲出去，回到上面那块，不会被拉到下面那条
+    const d = s.clamp(450, -300, 20);
+    expect(d.x).toBeCloseTo(380);
+    expect(d.y).toBeCloseTo(-300);
+  });
+
+  it('回字形：中间挖掉的块也是墙，对面那段边不会把人推过去', () => {
+    const s = new RectShape([{ x0: -1000, y0: -1000, x1: 1000, y1: 1000 }], [{ x0: -300, y0: -300, x1: 300, y1: 300 }]);
+    expect(s.inside(0, 0)).toBe(false);
+    expect(s.inside(0, -500)).toBe(true);
+    expect(s.clamp(0, -500, 20)).toEqual({ x: 0, y: -500, hit: false });
+    const c = s.clamp(0, -290, 20);
+    expect(c.y).toBeCloseTo(-320);
+    // 外墙外面：拉回外墙，不是中间那块
+    const d = s.clamp(0, -1050, 20);
+    expect(d.y).toBeCloseTo(-980);
+  });
+
+  it('clearance：场内为正、场外为负', () => {
+    const s = lShape();
+    expect(s.clearance(500, 200)).toBeCloseTo(200);
+    expect(s.clearance(1100, 200)).toBeLessThan(0);
+  });
+
+  it('刷怪点：都在场内、离墙 inset、不贴着玩家，各段边都刷得到', () => {
+    const s = lShape();
+    const rng = new Rng(3);
+    const seen = new Set<number>();
+    for (let i = 0; i < 600; i++) {
+      const p = s.edgeSpawn(100, 300, rng, 60, 300);
+      expect(s.inside(p.x, p.y)).toBe(true);
+      expect(s.clearance(p.x, p.y)).toBeGreaterThanOrEqual(60 - 1e-6);
+      expect(Math.hypot(p.x - 100, p.y - 300)).toBeGreaterThanOrEqual(300);
+      // 朝外的方向 + π 走进场 = 往场内走
+      const ix = p.x - Math.cos(p.angle) * 30;
+      const iy = p.y - Math.sin(p.angle) * 30;
+      expect(s.inside(ix, iy)).toBe(true);
+      seen.add(Math.round(p.angle * 100));
+    }
+    expect(seen.size).toBe(4);
+  });
+
+  it('lastInside：大跳穿墙时停在墙里面', () => {
+    const s = lShape();
+    const p = lastInside(s, 200, 200, 2000, 200, 20);
+    expect(p.cut).toBe(true);
+    expect(p.x).toBeLessThanOrEqual(980 + 1e-6);
+    expect(lastInside(s, 200, 200, 600, 200, 20)).toEqual({ x: 600, y: 200, cut: false });
+  });
+
+  it('圆形场地和原来 clampToCircle 一样', () => {
+    const c = new CircleShape(0, 0, 100);
+    expect(c.clamp(10, 0, 5)).toEqual({ x: 10, y: 0, hit: false });
+    const h = c.clamp(200, 0, 5);
+    expect(h.hit).toBe(true);
+    expect(h.x).toBeCloseTo(95);
+  });
+
+  it('三个布局：外框装得下、开局点在场内、机关都在场内，面积和第一关的圆差不多', () => {
+    const circle = Math.PI * ARENA.radius * ARENA.radius;
+    for (const [key, lay] of Object.entries(FORGE_LAYOUTS)) {
+      const s = new RectShape(lay.rects, lay.holes);
+      expect(s.inside(lay.start[0], lay.start[1]), key).toBe(true);
+      for (const h of lay.hammers) expect(s.clearance(h.x, h.y), `${key} 锤`).toBeGreaterThan(FORGE.hammer.radius * 0.5);
+      for (const v of lay.steam) expect(s.inside(v.x, v.y), `${key} 蒸汽`).toBe(true);
+      for (const b of lay.belts) {
+        expect(s.inside(b.x0, b.y0) && s.inside(b.x1, b.y1), `${key} 传送带`).toBe(true);
+      }
+      // 面积：格子数一遍
+      let n = 0;
+      const b = s.bounds();
+      for (let x = b.x0 + 25; x < b.x1; x += 50) for (let y = b.y0 + 25; y < b.y1; y += 50) if (s.inside(x, y)) n++;
+      const area = n * 2500;
+      expect(area / circle, key).toBeGreaterThan(0.85);
+      expect(area / circle, key).toBeLessThan(1.15);
+    }
+  });
+});
+
+describe('flowField：怪绕路', () => {
+  it('凸的场地不用绕路', () => {
+    expect(needsFlowField(new CircleShape(0, 0, 100))).toBe(false);
+    expect(needsFlowField(new RectShape([L]))).toBe(false);
+    expect(needsFlowField(lShape())).toBe(true);
+  });
+
+  it('看得到骑士：直线追（跟原来一样）', () => {
+    const f = new FlowField(lShape(), 50, 20);
+    f.update(800, 200);
+    const s = f.steer(100, 200);
+    expect(s.direct).toBe(true);
+    expect(s).toMatchObject({ x: 800, y: 200 });
+  });
+
+  it('隔着拐角：先往拐角走，不会往墙里撞', () => {
+    const shape = lShape();
+    const f = new FlowField(shape, 50, 20);
+    f.update(900, 300); // 骑士在下面那条的右头
+    const s = f.steer(200, -500); // 怪在左上那块的顶上，直线过去要穿墙
+    expect(s.direct).toBe(false);
+    // 往下走（出左上那块），不是往右撞墙
+    expect(s.y).toBeGreaterThan(-500);
+    expect(s.x).toBeLessThan(400);
+    // 一路照着 steer 走，能走到骑士身边
+    let x = 200;
+    let y = -500;
+    for (let i = 0; i < 400; i++) {
+      const t = f.steer(x, y);
+      const d = Math.hypot(t.x - x, t.y - y);
+      if (d < 1) break;
+      const c = shape.clamp(x + ((t.x - x) / d) * 10, y + ((t.y - y) / d) * 10, 15);
+      x = c.x;
+      y = c.y;
+    }
+    expect(Math.hypot(x - 900, y - 300)).toBeLessThan(40);
+  });
+
+  it('三个布局都连通：每个能走的格子都走得到骑士', () => {
+    for (const lay of Object.values(FORGE_LAYOUTS)) {
+      const f = new FlowField(new RectShape(lay.rects, lay.holes), FORGE.flow.cell, FORGE.flow.clearance);
+      f.update(lay.start[0], lay.start[1]);
+      for (let i = 0; i < f.walk.length; i++) if (f.walk[i]) expect(Number.isFinite(f.dist[i])).toBe(true);
+    }
+  });
+});
+
+describe('forge：三样机关', () => {
+  it('传送带：只带站在上面的，方向对', () => {
+    const belts = [{ x0: 0, y0: 0, x1: 100, y1: 20, dir: 'E' as const }];
+    expect(beltPush(belts, 50, 10, 120)).toEqual({ vx: 120, vy: 0 });
+    expect(beltPush(belts, 50, 40, 120)).toEqual({ vx: 0, vy: 0 });
+    expect(beltPush([{ ...belts[0], dir: 'N' }], 50, 10, 120)).toEqual({ vx: 0, vy: -120 });
+  });
+
+  it('传送带速度在 1 档和 2 档之间：1 档逆着走几乎走不动、但不会倒退', () => {
+    expect(FORGE.belt.speed).toBeGreaterThan(100);
+    expect(FORGE.belt.speed).toBeLessThan(150);
+  });
+
+  it('阶段循环：按顺序走完回到 idle，一帧跨几个阶段也不漏', () => {
+    const c = new PhaseCycle([{ name: 'a', sec: 1 }, { name: 'b', sec: 1 }], { idle: [2, 2], first: [0.5, 0.5] }, new Rng(1));
+    expect(c.update(0.4)).toEqual([]);
+    expect(c.update(0.2)).toEqual(['a']);
+    expect(c.update(2.5)).toEqual(['b', 'idle']);
+    expect(c.phase).toBe('idle');
+  });
+
+  it('锤子：预警 → 砸下 → 停 → 升回，砸到底那一帧报一次', () => {
+    const cfg = { ...FORGE.hammer, first: [1, 1] as const, idle: [5, 5] as const };
+    const h = new Hammer({ x: 0, y: 0 }, cfg, new Rng(2));
+    let hits = 0;
+    const seen = new Set<string>();
+    let lowest = 1;
+    for (let t = 0; t < 1 + cfg.warnSec + cfg.dropSec + cfg.holdSec + cfg.riseSec + 0.5; t += 1 / 60) {
+      if (h.update(1 / 60)) hits++;
+      seen.add(h.cycle.phase);
+      lowest = Math.min(lowest, h.height);
+    }
+    expect(hits).toBe(1);
+    expect([...seen]).toEqual(['idle', 'warn', 'drop', 'down', 'rise']);
+    expect(lowest).toBe(0);
+    expect(h.height).toBe(1);
+  });
+
+  it('锤子：开局各台错开，不会全场一起砸', () => {
+    const rng = new Rng(4);
+    const hs = FORGE_LAYOUTS.A.hammers.map((d) => new Hammer(d, FORGE.hammer, rng));
+    const firstHit: number[] = [];
+    for (let i = 0; i < 60 * 12; i++) hs.forEach((h, k) => { if (h.update(1 / 60) && firstHit[k] === undefined) firstHit[k] = i; });
+    expect(new Set(firstHit).size).toBeGreaterThan(3);
+  });
+
+  it('蒸汽：嘶嘶 → 喷 → 满 → 散，满的时候中间全挡、圈外不挡', () => {
+    const cfg = { ...FORGE.steam, first: [0, 0] as const };
+    const v = new SteamVent({ x: 0, y: 0 }, cfg, new Rng(5));
+    v.update(cfg.hissSec + cfg.burstSec + 0.5);
+    expect(v.cycle.phase).toBe('linger');
+    expect(steamCover(v, 0, 0)).toBe(1);
+    expect(steamCover(v, cfg.radius + 5, 0)).toBe(0);
+    expect(steamCover(v, cfg.radius * 0.9, 0)).toBeGreaterThan(0);
+    expect(steamCover(v, cfg.radius * 0.9, 0)).toBeLessThan(1);
+    v.update(cfg.lingerSec + cfg.fadeSec);
+    expect(v.cloud.a).toBe(0);
+  });
+});
+
+describe('锻造室：五块区域和升降地板', () => {
+  const crossShape = () => new RectShape(FORGE_LAYOUTS.B.rects, FORGE_LAYOUTS.B.holes);
+
+  it('十字形是五块区域：中厅 + 北东南西', () => {
+    expect(crossShape().zones.map((z) => z.id)).toEqual(['c', 'n', 'e', 's', 'w']);
+  });
+
+  it('关掉一块：那块不能走、边界多出一段、version 变；再打开复原', () => {
+    const s = crossShape();
+    const v0 = s.version;
+    const e0 = s.edges.length;
+    expect(s.inside(0, -2500)).toBe(true);
+    expect(s.setZone('n', false)).toBe(true);
+    expect(s.setZone('n', false)).toBe(false);
+    expect(s.inside(0, -2500)).toBe(false);
+    expect(s.inside(0, -1200)).toBe(true);
+    expect(s.version).toBeGreaterThan(v0);
+    // 站在沉下去那块里：被夹回中厅
+    const c = s.clamp(0, -2500, 20);
+    expect(c.y).toBeCloseTo(-1280);
+    s.setZone('n', true);
+    expect(s.inside(0, -2500)).toBe(true);
+    expect(s.edges.length).toBe(e0);
+  });
+
+  it('刷怪只在外墙边上；沉下去那块的外墙不刷', () => {
+    const s = crossShape();
+    s.setZone('n', false);
+    const rng = new Rng(11);
+    for (let i = 0; i < 400; i++) {
+      const p = s.edgeSpawn(0, 0, rng, 60, 300);
+      expect(s.inside(p.x, p.y)).toBe(true);
+      // 不刷在中厅和北工段之间新出来的那条边上
+      expect(Math.abs(p.y - -1240) < 5 && Math.abs(p.x) < 1100).toBe(false);
+    }
+  });
+
+  it('流场跟着地形变：北工段沉下去，从西工段去东工段的路不穿过它，北工段的格子都不能走', () => {
+    const s = crossShape();
+    const f = new FlowField(s, 64, 24);
+    f.update(2500, 0);
+    const before = f.dist[f.cellOf(0, -2500)];
+    expect(Number.isFinite(before)).toBe(true);
+    s.setZone('n', false);
+    f.update(2500, 0);
+    expect(f.walk[f.cellOf(0, -2500)]).toBe(0);
+    expect(Number.isFinite(f.dist[f.cellOf(0, -2500)])).toBe(false);
+    expect(Number.isFinite(f.dist[f.cellOf(-2500, 0)])).toBe(true);
+    s.setZone('n', true);
+    f.update(2500, 0);
+    expect(Number.isFinite(f.dist[f.cellOf(0, -2500)])).toBe(true);
+  });
+
+  const cfg = { ...FORGE.floor, order: ['n', 'e', 's', 'w'] };
+
+  it('按时间轮流沉：到点开始预警 → 沉 → 升 → 回来，顺序是 order', () => {
+    const fl = new SinkingFloors(['c', 'n', 'e', 's', 'w'], cfg);
+    const seen: string[] = [];
+    const sunk: string[] = [];
+    const up: string[] = [];
+    let t = 0;
+    for (; t < cfg.firstAt + cfg.everySec * 3 + 20; t += 1 / 30) {
+      const ev = fl.update(1 / 30, t);
+      seen.push(...ev.warn);
+      sunk.push(...ev.sink);
+      up.push(...ev.up);
+    }
+    expect(seen.slice(0, 4)).toEqual(['n', 'e', 's', 'w']);
+    expect(sunk.slice(0, 4)).toEqual(['n', 'e', 's', 'w']);
+    expect(up.slice(0, 4)).toEqual(['n', 'e', 's', 'w']);
+    expect(seen).not.toContain('c');
+  });
+
+  it('预警、沉、升的时长对得上', () => {
+    const fl = new SinkingFloors(['n'], { ...cfg, order: [], firstAt: 1e9 });
+    expect(fl.trigger('n')).toBe(true);
+    expect(fl.trigger('n')).toBe(false);
+    let t = 0;
+    let sinkAt = -1;
+    let upAt = -1;
+    for (let i = 0; i < 30 * 20; i++) {
+      t += 1 / 30;
+      const ev = fl.update(1 / 30, t);
+      if (ev.sink.length && sinkAt < 0) sinkAt = t;
+      if (ev.up.length && upAt < 0) upAt = t;
+    }
+    expect(sinkAt).toBeCloseTo(cfg.warnSec, 1);
+    expect(upAt).toBeCloseTo(cfg.warnSec + cfg.sunkSec + cfg.riseSec, 1);
+  });
+
+  it('拉杆：撞到就让它管的那块开始沉；冷却中、或那块已经在沉就不理', () => {
+    const levers = [{ x: 0, y: 0, zone: 'n' }];
+    const fl = new SinkingFloors(['n'], { ...cfg, order: [], firstAt: 1e9 }, levers);
+    expect(fl.touchLever(200, 0, 40)).toBe(-1);
+    expect(fl.touchLever(10, 0, 40)).toBe(0);
+    expect(fl.phase('n')).toBe('warn');
+    expect(fl.touchLever(10, 0, 40)).toBe(-1);
+    // 等它沉完升回来，冷却也过了，又能拉
+    for (let i = 0; i < 30 * 40; i++) fl.update(1 / 30, i / 30);
+    expect(fl.phase('n')).toBe('up');
+    expect(fl.touchLever(10, 0, 40)).toBe(0);
+  });
+
+  it('轮到的那块正在沉（被拉杆拉了）就顺延给下一块', () => {
+    const fl = new SinkingFloors(['n', 'e'], { ...cfg, order: ['n', 'e'], firstAt: 5 });
+    fl.trigger('n');
+    const ev = fl.update(0.01, 5);
+    expect(fl.phase('e')).toBe('warn');
+    expect(ev.warn).toContain('e');
+  });
+
+  it('十字形：拉杆都在中厅、各管一个工段；会沉的工段里没有不该有的东西', () => {
+    const B = FORGE_LAYOUTS.B;
+    const s = crossShape();
+    expect(new Set(B.levers.map((l) => l.zone))).toEqual(new Set(['n', 'e', 's', 'w']));
+    for (const l of B.levers) expect(s.zoneAt(l.x, l.y)?.id).toBe('c');
+    expect(B.sinkOrder).not.toContain('c');
+    expect(s.zoneAt(B.start[0], B.start[1])?.id).toBe('c');
+  });
+});
+
+describe('锻造室：熔炼槽和满地低雾', () => {
+  it('熔炼槽：从源头沿槽数格子，方环和四条支沟都接得上', () => {
+    const B = FORGE_LAYOUTS.B;
+    const f = troughField(B.troughs, B.troughSources, FORGE.molten.cell);
+    expect(f.size).toBeGreaterThan(100);
+    // 源头是 0；环上的格子都有距离（四条支沟都通到环上）
+    for (const [sx, sy] of B.troughSources) expect(f.get(`${sx / 64},${sy / 64}`)).toBe(0);
+    for (let i = -12; i <= 12; i++) {
+      expect(f.has(`${i},-12`)).toBe(true);
+      expect(f.has(`${i},12`)).toBe(true);
+      expect(f.has(`-12,${i}`)).toBe(true);
+      expect(f.has(`12,${i}`)).toBe(true);
+    }
+    // 北支沟的前沿是一格格往南走的
+    expect(f.get('0,-47')).toBe(1);
+    expect(f.get('0,-46')).toBe(2);
+  });
+
+  it('熔炼槽不压在传送带、铁砧、拉杆上', () => {
+    const B = FORGE_LAYOUTS.B;
+    const f = troughField(B.troughs, B.troughSources, 64);
+    for (const k of f.keys()) {
+      const [ix, iy] = k.split(',').map(Number);
+      const x = ix * 64;
+      const y = iy * 64;
+      for (const b of B.belts) expect(x + 32 > b.x0 && x - 32 < b.x1 && y + 32 > b.y0 && y - 32 < b.y1, `槽 ${k} 压在传送带上`).toBe(false);
+      for (const h of B.hammers) expect(Math.hypot(h.x - x, h.y - y), `槽 ${k} 压在锤下`).toBeGreaterThan(FORGE.hammer.radius);
+      for (const l of B.levers) expect(Math.hypot(l.x - x, l.y - y)).toBeGreaterThan(100);
+    }
+  });
+
+  it('满地低雾：嘶嘶 → 涨 → 满 → 散，浓度 0 → 1 → 0；start 立刻开始', () => {
+    const fl = new SteamFlood({ ...FORGE.flood, first: [1000, 1000] }, new Rng(1));
+    expect(fl.level).toBe(0);
+    fl.start();
+    expect(fl.update(0.01)).toContain('hiss');
+    fl.update(FORGE.flood.hissSec + FORGE.flood.riseSec / 2);
+    expect(fl.level).toBeGreaterThan(0.3);
+    expect(fl.level).toBeLessThan(0.7);
+    fl.update(FORGE.flood.riseSec / 2 + 1);
+    expect(fl.level).toBe(1);
+    fl.update(FORGE.flood.holdSec + FORGE.flood.fadeSec);
+    expect(fl.level).toBe(0);
+    expect(fl.cycle.phase).toBe('idle');
+  });
+});

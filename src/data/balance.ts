@@ -1,6 +1,7 @@
 // 全部数值的唯一来源。标「假设」的都还没试玩过（见 docs/规范/设计规范.md）。
 
 import type { BreakableSpec } from '../rules/breakables';
+import { FORGE_HALF_EXTENT } from './forge';
 
 export type AttackKind = 'slash' | 'sweep' | 'combo' | 'thrust';
 
@@ -311,7 +312,8 @@ export const ARENA = {
   edgeInset: 60,
 };
 
-const WORLD_SIZE = (ARENA.radius + ARENA.wallThickness + ARENA.spawnOutside + 200) * 2;
+// 2026-11-28 第二关锻造室的长方形场地比第一关的圆宽（src/data/forge.ts），世界取两者里大的（所有东西都按 WORLD.cx / cy 相对摆，第一关只是整体平移）
+const WORLD_SIZE = Math.max((ARENA.radius + ARENA.wallThickness + ARENA.spawnOutside + 200) * 2, (FORGE_HALF_EXTENT + 600) * 2);
 
 export const WORLD = {
   width: WORLD_SIZE,

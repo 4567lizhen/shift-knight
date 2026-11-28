@@ -3,6 +3,10 @@ import { ATMOSPHERE, LIGHTING, PIXEL } from '../data/pixel';
 import { Rng } from '../rules/rng';
 import { even } from './pixelLayer';
 import { OLD_LIGHT, type Lighting } from './lighting';
+import { FluidFog } from './fluidFog';
+
+/** 网址带 ?oldfog：流体雾换回原来那两层滚动的噪声雾（前后对比用） */
+const OLD_FOG = typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('oldfog');
 
 /**
  * 地牢的空气：两层慢慢飘的雾，加一圈暗角（画在光照图上面，只压最外一圈）。2026-11-24 按地牢目标画面 A 加的。
@@ -25,14 +29,29 @@ export class Atmosphere {
   /** 新做法里真正显示的雾：光晕图的颜色，只留有雾的地方，加法叠上去（this.rt 这时存的是「没有雾的地方」） */
   private litFog: Phaser.GameObjects.RenderTexture | null = null;
 
-  /** opts：这一关要不要雾、要不要暗角（2026-11-28 各关独立：村庄白天两样都不要，直接不建，不是建了再藏） */
-  constructor(private readonly scene: Phaser.Scene, lighting: Lighting | null = null, opts: { fog: boolean; vignette: boolean } = { fog: true, vignette: true }) {
+  /**
+   * 贴地的流体雾（2026-11-28，src/game/fluidFog.ts）：这一关的雾写的是 'fluid' 才建；建了就不建下面那两层滚动的噪声雾。
+   * 人、怪、刀、子弹往里加风走它自己的接口（mover / gust / shot）；原来「吹开一个洞」的地方（blow）在它这里是一次爆炸
+   */
+  readonly fluid: FluidFog | null = null;
+
+  /**
+   * opts：这一关要不要雾、要不要暗角（2026-11-28 各关独立：村庄白天两样都不要，直接不建，不是建了再藏）。
+   * fog = 'fluid'：贴地的流体雾（要有暗处那套光照才建）；clip = 场地是圆的时候，圆外不画雾（世界坐标）
+   */
+  constructor(
+    private readonly scene: Phaser.Scene,
+    lighting: Lighting | null = null,
+    opts: { fog: boolean | 'fluid'; vignette: boolean; clip?: { cx: number; cy: number; r: number } | null } = { fog: true, vignette: true },
+  ) {
     const { width, height } = scene.scale;
     const F = ATMOSPHERE.fog;
     const pad = F.pad;
     this.glow = OLD_LIGHT ? null : lighting?.glow ?? null;
     const lit = this.glow !== null;
-    if (F.enabled && opts.fog) {
+    if (F.enabled && opts.fog === 'fluid' && !OLD_FOG && lighting && !OLD_LIGHT && scene.renderer instanceof Phaser.Renderer.WebGL.WebGLRenderer) {
+      this.fluid = new FluidFog(scene, opts.clip ?? null);
+    } else if (F.enabled && opts.fog) {
       F.layers.forEach((L, i) => {
         const key = `fog_noise_${i}`;
         makeFogTexture(scene, key, F.textureSize, L.seed, F.threshold, lit ? F.lit.levels : null);
@@ -79,17 +98,22 @@ export class Atmosphere {
 
   /** 在雾里吹开一个洞（世界坐标；radius 屏幕像素，strength 0–1 = 擦掉多少，life 秒内合上） */
   blow(x: number, y: number, radius: number, strength: number, life: number): void {
+    if (this.fluid) {
+      this.fluid.blast(x, y, radius, strength);
+      return;
+    }
     if (!this.rt) return;
     this.holes.push({ x, y, r: radius, a: Phaser.Math.Clamp(strength, 0, 1), t: 0, life });
   }
 
   /** 骑士身上那个常驻的清雾大洞要不要擦（改版后不擦：雾已经按光染色，尾迹要看得见） */
   get clearsAroundKnight(): boolean {
-    return this.litFog === null;
+    return this.litFog === null && this.fluid === null;
   }
 
   /** 每帧在镜头定下来之后调用（世界 dt：卡帧和慢动作时雾也慢下来） */
   update(dt: number): void {
+    this.fluid?.update(dt);
     this.t += dt;
     const cam = this.scene.cameras.main;
     for (const f of this.fog) {

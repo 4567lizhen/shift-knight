@@ -1,0 +1,385 @@
+import Phaser from 'phaser';
+import { FOG_FLUID } from '../data/fog';
+import { PIXEL } from '../data/pixel';
+import { FogFluid, fillFogBase, makeFogNoise } from '../rules/fogFluid';
+import { Rng } from '../rules/rng';
+import { even } from './pixelLayer';
+import { frameFeet } from './frameFeet';
+
+/** 站在雾里的东西（和会动的影子用同一份名单）：现在显示的这一帧图、脚底在哪 */
+export interface FogWader {
+  sprite: Phaser.GameObjects.Sprite | Phaser.GameObjects.Image;
+  x?: number;
+  y?: number;
+}
+
+/**
+ * 把粗网格的雾画成像素雾的那一遍着色器（按美术像素出图）：
+ * 浓淡平滑放大 → 乘一张顺着流速被拉长的细噪声 → 分四档 → 档和档之间用 4×4 网点过渡 → 出「雾色 × 不透明度」。
+ * 网点、细噪声都钉在世界上（镜头动的时候不跟着屏幕游）。gl_FragCoord 的第 0 行显示出来是画面最上面一行（2026-11-28 实测）。
+ */
+const FRAG = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+uniform sampler2D uFog;
+uniform sampler2D uDetail;
+uniform vec2 uOrigin;
+uniform vec2 uGrid;
+uniform float uCell;
+uniform vec2 uWorld;
+uniform float uPhase;
+uniform vec2 uDetailOff;
+uniform vec4 uLevels;
+uniform vec4 uAlphas;
+uniform vec3 uColor;
+uniform float uDither;
+uniform vec4 uDetailK;
+uniform float uVelArt;
+uniform vec3 uClip;
+
+float bayer2(vec2 a) { a = floor(a); return fract(a.x / 2.0 + a.y * a.y * 0.75); }
+float bayer4(vec2 a) { return bayer2(0.5 * a) * 0.25 + bayer2(a); }
+float band(float d, float lo, float hi, float th) { return step(hi - (hi - lo) * uDither * (1.0 - th), d); }
+
+void main() {
+  vec2 px = floor(gl_FragCoord.xy);
+  if (uClip.z > 0.0 && distance(px + 0.5, uClip.xy) > uClip.z) { gl_FragColor = vec4(0.0); return; }
+  vec4 t = texture2D(uFog, (px + 0.5 + uOrigin) / (uCell * uGrid));
+  vec2 vel = (t.gb * 255.0 - 128.0) / 127.0 * uVelArt;
+  vec2 wp = px + uWorld;
+  float det = 0.0;
+  for (int i = 0; i < 2; i++) {
+    float ph = fract(uPhase + float(i) * 0.5);
+    vec2 q = wp - vel * ph * uDetailK.z + uDetailOff + float(i) * vec2(97.0, 53.0);
+    det += texture2D(uDetail, (floor(q) + 0.5) / uDetailK.w).r * (1.0 - abs(2.0 * ph - 1.0));
+  }
+  float d = t.r * (uDetailK.x + uDetailK.y * det);
+  float th = bayer4(mod(wp, 4.0)) + 0.03125;
+  float n = band(d, 0.0, uLevels.x, th) + band(d, uLevels.x, uLevels.y, th) + band(d, uLevels.y, uLevels.z, th) + band(d, uLevels.z, uLevels.w, th);
+  float a = n < 0.5 ? 0.0 : (n < 1.5 ? uAlphas.x : (n < 2.5 ? uAlphas.y : (n < 3.5 ? uAlphas.z : uAlphas.w)));
+  gl_FragColor = vec4(uColor * a, a);
+}
+`;
+
+let serial = 0;
+const DEG = Math.PI / 180;
+const mod = (v: number, m: number): number => ((v % m) + m) % m;
+
+/**
+ * 贴地的流体雾（2026-11-28；数在 src/data/fog.ts 的 FOG_FLUID，规则在 src/rules/fogFluid.ts，调研 docs/调研/交互式地面雾.md）。
+ * 镜头周围铺一张粗网格，每格记雾有多浓、往哪流；每帧算一步，传给显卡，一遍着色器画成像素雾，放在地面之上、角色之下、主光照图之下
+ * （所以会被灯照亮、被环境光压暗）。每个站着的东西最下面那一截再盖一层同一张雾（没过小腿）。
+ * 人、怪、刀、子弹、爆炸通过 mover / gust / shot / blast 往里加风。位置都是世界坐标（屏幕像素）。
+ */
+export class FluidFog {
+  private readonly sim: FogFluid;
+  private readonly noise: Float32Array;
+  private readonly bytes: Uint8Array;
+  private readonly gw: number;
+  private readonly gh: number;
+  private readonly cellPx: number;
+  private readonly renderer: Phaser.Renderer.WebGL.WebGLRenderer;
+  private readonly tex: Phaser.Renderer.WebGL.Wrappers.WebGLTextureWrapper;
+  private readonly detailTex: Phaser.Renderer.WebGL.Wrappers.WebGLTextureWrapper;
+  private readonly shader: Phaser.GameObjects.Shader;
+  private readonly image: Phaser.GameObjects.Image;
+  private readonly inv: Phaser.GameObjects.RenderTexture;
+  private readonly legs: Phaser.GameObjects.RenderTexture;
+  private readonly stamp: Phaser.GameObjects.Image;
+  private readonly rng = new Rng(FOG_FLUID.base.seed * 7 + 1);
+  private readonly prev = new WeakMap<object, { x: number; y: number }>();
+  /** 过一会儿才生效的回吸（爆炸以后空气往回吸一下） */
+  private readonly pending: { t: number; x: number; y: number; r: number; rate: number }[] = [];
+  private ox = 0;
+  private oy = 0;
+  private started = false;
+  private t = 0;
+  /** 上一帧算流体花了多少毫秒（?debug 和实测用） */
+  lastMs = 0;
+
+  constructor(
+    private readonly scene: Phaser.Scene,
+    private readonly clip: { cx: number; cy: number; r: number } | null,
+  ) {
+    const F = FOG_FLUID;
+    const L = F.look;
+    const s = PIXEL.scale;
+    const { width, height } = scene.scale;
+    const aw = even(width / s);
+    const ah = even(height / s);
+    this.cellPx = F.cellArt * s;
+    this.gw = Math.ceil(width / this.cellPx) + F.margin * 2;
+    this.gh = Math.ceil(height / this.cellPx) + F.margin * 2;
+    this.sim = new FogFluid(this.gw, this.gh, F.sim);
+    this.noise = makeFogNoise(F.base.size, new Rng(F.base.seed));
+    this.bytes = new Uint8Array(this.gw * this.gh * 4);
+    this.renderer = scene.renderer as Phaser.Renderer.WebGL.WebGLRenderer;
+    const r = this.renderer;
+    const gl = r.gl;
+    // 雾的网格：平滑放大（LINEAR）、不平铺；不是 2 的整数次幂的贴图在 WebGL 1 里必须 CLAMP
+    this.tex = r.createTexture2D(0, gl.LINEAR, gl.LINEAR, gl.CLAMP_TO_EDGE, gl.CLAMP_TO_EDGE, gl.RGBA, this.bytes, this.gw, this.gh, false);
+    // 细噪声：1 格 = 1 个美术像素，平铺
+    const D = L.detail;
+    const dn = makeFogNoise(D.size, new Rng(D.seed), D.octaves);
+    const db = new Uint8Array(D.size * D.size * 4);
+    for (let i = 0; i < dn.length; i++) {
+      const v = Math.round(dn[i] * 255);
+      db[i * 4] = v;
+      db[i * 4 + 1] = v;
+      db[i * 4 + 2] = v;
+      db[i * 4 + 3] = 255;
+    }
+    this.detailTex = r.createTexture2D(0, gl.LINEAR, gl.LINEAR, gl.REPEAT, gl.REPEAT, gl.RGBA, db, D.size, D.size, false);
+
+    const key = `fog_fluid_${serial++}`;
+    const c = Phaser.Display.Color.IntegerToColor(L.color);
+    const base = new Phaser.Display.BaseShader(key, FRAG, undefined, {
+      uFog: { type: 'sampler2D', value: null },
+      uDetail: { type: 'sampler2D', value: null },
+      uOrigin: { type: '2f', value: { x: 0, y: 0 } },
+      uGrid: { type: '2f', value: { x: this.gw, y: this.gh } },
+      uCell: { type: '1f', value: F.cellArt },
+      uWorld: { type: '2f', value: { x: 0, y: 0 } },
+      uPhase: { type: '1f', value: 0 },
+      uDetailOff: { type: '2f', value: { x: 0, y: 0 } },
+      uLevels: { type: '4f', value: { x: L.levels[0], y: L.levels[1], z: L.levels[2], w: L.levels[3] } },
+      uAlphas: { type: '4f', value: { x: L.alphas[0], y: L.alphas[1], z: L.alphas[2], w: L.alphas[3] } },
+      uColor: { type: '3f', value: { x: c.red / 255, y: c.green / 255, z: c.blue / 255 } },
+      uDither: { type: '1f', value: L.dither },
+      uDetailK: { type: '4f', value: { x: D.base, y: D.amount, z: D.flowSec * D.flowK, w: D.size } },
+      uVelArt: { type: '1f', value: L.velMax * F.cellArt },
+      uClip: { type: '3f', value: { x: 0, y: 0, z: 0 } },
+    });
+    // 着色器画进自己的贴图（美术分辨率），再用一张图放大 2 倍显示（和别的像素图层一样）
+    this.shader = scene.add.shader(base, 0, 0, aw, ah).setDepth(L.depth - 0.0005);
+    this.shader.uniforms.uFog.value = this.tex;
+    this.shader.uniforms.uDetail.value = this.detailTex;
+    this.shader.setRenderToTexture(`${key}_out`);
+    this.image = scene.add.image(0, 0, `${key}_out`).setOrigin(0).setScrollFactor(0).setScale(s).setDepth(L.depth);
+    // 没过小腿：inv = 「不是小腿的地方」（白），legs = 雾里只留小腿那一截
+    this.inv = scene.make.renderTexture({ width: aw, height: ah }, false).setOrigin(0);
+    this.legs = scene.add.renderTexture(0, 0, aw, ah).setOrigin(0).setScrollFactor(0).setScale(s).setDepth(F.legs.depth);
+    this.stamp = scene.make.image({ key: '__WHITE' }, false);
+    scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.destroy());
+  }
+
+  /**
+   * 换关 / 重开时收掉自己建的贴图（着色器、显示用的图跟着场景一起销毁）。
+   * 注意：Phaser 销毁「画到贴图的着色器」时会留下一个 WebGL 错误码 1280（它查了一个不存在的深度附件，2026-11-28 实测，
+   * 随便建一个再销毁都这样），不影响画面；以后查 WebGL 错误时别被它带偏
+   */
+  private destroy(): void {
+    this.renderer.deleteTexture(this.tex);
+    this.renderer.deleteTexture(this.detailTex);
+    this.inv.destroy();
+    this.stamp.destroy();
+  }
+
+  private cx(wx: number): number {
+    return wx / this.cellPx - this.ox;
+  }
+
+  private cy(wy: number): number {
+    return wy / this.cellPx - this.oy;
+  }
+
+  private inWindow(cx: number, cy: number, pad: number): boolean {
+    return cx > -pad && cy > -pad && cx < this.gw + pad && cy < this.gh + pad;
+  }
+
+  /**
+   * 一个东西在雾里走（每帧调一次，key = 这个东西本身，用来记它上一帧在哪）：脚边的雾被往它走的方向带，走得越快犁得越开。
+   * 站着不动的不搅。radius 屏幕像素
+   */
+  mover(key: object, x: number, y: number, radius: number, P: { k: number; clearRate: number; refSpeed: number; clearMul?: number }, dt: number): void {
+    if (dt <= 0) return;
+    const p = this.prev.get(key);
+    if (!p) {
+      this.prev.set(key, { x, y });
+      return;
+    }
+    const vx = (x - p.x) / dt;
+    const vy = (y - p.y) / dt;
+    p.x = x;
+    p.y = y;
+    const sp = Math.hypot(vx, vy);
+    // 不动的不管；一帧窜出去老远的（传送、重开）也不算
+    if (sp < 1 || sp > 4000) return;
+    const cx = this.cx(x);
+    const cy = this.cy(y);
+    if (!this.inWindow(cx, cy, 0)) return;
+    const c = this.cellPx;
+    const r = radius / c;
+    this.sim.dragAlong(cx, cy, r, vx / c, vy / c, P.k);
+    this.sim.clear(cx, cy, r * (P.clearMul ?? 1), 1 - Math.exp(-(sp / P.refSpeed) * P.clearRate * dt));
+  }
+
+  /** 挥刀：以 (x, y) 为圆心、朝 dir、半径 reach、张角 arcDeg 的扇形里，雾被往外扇 */
+  gust(x: number, y: number, dir: number, reach: number, arcDeg: number): void {
+    const S = FOG_FLUID.slash;
+    const c = this.cellPx;
+    const half = arcDeg / 2;
+    for (let a = -half; a <= half + 0.01; a += S.stepDeg) {
+      const rad = dir + a * DEG;
+      const ux = Math.cos(rad);
+      const uy = Math.sin(rad);
+      for (const k of S.rings) {
+        const cx = this.cx(x + ux * reach * k);
+        const cy = this.cy(y + uy * reach * k);
+        this.sim.impulse(cx, cy, S.radius / c, (ux * S.speed) / c, (uy * S.speed) / c);
+        this.sim.clear(cx, cy, S.radius / c, S.clear);
+      }
+    }
+  }
+
+  /** 一发子弹 / 一道直线的招：沿 (x0, y0) → (x1, y1) 一路带起往前的风 */
+  shot(x0: number, y0: number, x1: number, y1: number): void {
+    const S = FOG_FLUID.shot;
+    const c = this.cellPx;
+    const len = Math.hypot(x1 - x0, y1 - y0);
+    if (len < 1) return;
+    const ux = (x1 - x0) / len;
+    const uy = (y1 - y0) / len;
+    const n = Math.max(1, Math.ceil(len / S.stepPx));
+    for (let i = 1; i <= n; i++) {
+      const cx = this.cx(x0 + ((x1 - x0) * i) / n);
+      const cy = this.cy(y0 + ((y1 - y0) * i) / n);
+      this.sim.impulse(cx, cy, S.radius / c, (ux * S.speed) / c, (uy * S.speed) / c);
+      this.sim.clear(cx, cy, S.radius / c, S.clear);
+    }
+  }
+
+  /** 爆炸：中间吹空、往外推一圈（圈边有几股强弱不一的气流），过一会儿回吸、雾打着旋流回来。strength 0~1 */
+  blast(x: number, y: number, radius: number, strength: number): void {
+    const B = FOG_FLUID.blast;
+    const c = this.cellPx;
+    const R = Math.min(radius, B.maxRadius);
+    const k = Phaser.Math.Clamp(strength, 0, 1);
+    if (R <= 0 || k <= 0) return;
+    const cx = this.cx(x);
+    const cy = this.cy(y);
+    if (!this.inWindow(cx, cy, R / c)) return;
+    this.sim.clear(cx, cy, (R * B.clearFrac) / c, k);
+    this.sim.burst(cx, cy, (R * B.burstFrac) / c, B.rate * k);
+    for (let i = 0; i < B.jets; i++) {
+      const rad = (i / B.jets) * Math.PI * 2 + this.rng.next() * 0.3;
+      const m = (this.rng.range(B.jetSpeed[0], B.jetSpeed[1]) * k) / c;
+      const rr = R * this.rng.range(B.jetRing[0], B.jetRing[1]);
+      this.sim.impulse(this.cx(x + Math.cos(rad) * rr), this.cy(y + Math.sin(rad) * rr), B.jetRadius / c, Math.cos(rad) * m, Math.sin(rad) * m);
+    }
+    this.pending.push({ t: B.inrushSec, x, y, r: R * B.inrushFrac, rate: -B.rate * k * B.inrush });
+  }
+
+  /** 每帧在镜头定下来之后调用一次（世界 dt：卡帧和慢动作时雾也慢下来） */
+  update(dt: number): void {
+    const F = FOG_FLUID;
+    const s = PIXEL.scale;
+    const cam = this.scene.cameras.main;
+    const c = this.cellPx;
+    const t0 = performance.now();
+    const ox = Math.floor(cam.scrollX / c) - F.margin;
+    const oy = Math.floor(cam.scrollY / c) - F.margin;
+    const step = Math.min(Math.max(0, dt), F.maxDt);
+    this.t += step;
+    // 原始浓淡跟着世界走、慢慢飘；窗口跟着镜头按整格挪
+    const B = F.base;
+    fillFogBase(this.sim, this.noise, B.size, ox + this.t * B.driftX, oy + this.t * B.driftY, B.lo, B.hi, B.amount);
+    if (!this.started) {
+      this.started = true;
+      this.sim.reset();
+    } else {
+      this.sim.shift(ox - this.ox, oy - this.oy);
+    }
+    this.ox = ox;
+    this.oy = oy;
+    for (let i = this.pending.length - 1; i >= 0; i--) {
+      const p = this.pending[i];
+      p.t -= step;
+      if (p.t > 0) continue;
+      this.sim.burst(this.cx(p.x), this.cy(p.y), p.r / c, p.rate);
+      this.pending.splice(i, 1);
+    }
+    if (step > 0) this.sim.step(step);
+    this.sim.pack(this.bytes, F.look.velMax);
+    const gl = this.renderer.gl;
+    this.tex.update(this.bytes, this.gw, this.gh, false, gl.CLAMP_TO_EDGE, gl.CLAMP_TO_EDGE, gl.LINEAR, gl.LINEAR, gl.RGBA);
+    // 着色器这一帧要用的数：屏幕左上角在网格里 / 世界上的位置（都取过模，数不会越来越大）
+    const U = this.shader.uniforms;
+    const D = F.look.detail;
+    const ax = Math.floor(cam.scrollX / s);
+    const ay = Math.floor(cam.scrollY / s);
+    U.uOrigin.value.x = ax - ox * F.cellArt;
+    U.uOrigin.value.y = ay - oy * F.cellArt;
+    U.uWorld.value.x = mod(ax, D.size);
+    U.uWorld.value.y = mod(ay, D.size);
+    U.uPhase.value = (this.t / D.flowSec) % 1;
+    U.uDetailOff.value.x = mod(Math.floor(this.t * D.driftX), D.size);
+    U.uDetailOff.value.y = mod(Math.floor(this.t * D.driftY), D.size);
+    if (this.clip) {
+      U.uClip.value.x = (this.clip.cx - cam.scrollX) / s;
+      U.uClip.value.y = (this.clip.cy - cam.scrollY) / s;
+      U.uClip.value.z = this.clip.r / s;
+    }
+    this.lastMs = performance.now() - t0;
+  }
+
+  /**
+   * 没过小腿（每帧在所有角色都摆好以后调用）：每个站着的东西最下面那一截，再盖一层地上的雾。
+   * 做法只用「叠画」和「整批擦除」（这两样是验证过能用的）：先铺一张全白、把小腿那一截擦掉 = 「不是小腿的地方」；
+   * 再把雾画一份、拿它去擦，剩下的就是小腿上的雾
+   */
+  wade(casters: readonly FogWader[]): void {
+    const K = FOG_FLUID.legs;
+    const s = PIXEL.scale;
+    const cam = this.scene.cameras.main;
+    const view = cam.worldView;
+    const inv = this.inv;
+    const legs = this.legs;
+    const stamp = this.stamp;
+    let n = 0;
+    inv.fill(0xffffff, 1);
+    inv.beginDraw();
+    for (const c of casters) {
+      const sp = c.sprite;
+      if (!sp.visible || !sp.active) continue;
+      const fx = c.x ?? sp.x;
+      const fy = c.y ?? sp.y;
+      if (fx < view.x - 80 || fx > view.right + 80 || fy < view.y - 40 || fy > view.bottom + 160) continue;
+      if (this.sim.densityAt(this.cx(fx), this.cy(fy)) < K.minDensity) continue;
+      const fr = sp.frame;
+      const sx = Math.abs(sp.scaleX) / s;
+      const sy = Math.abs(sp.scaleY) / s;
+      if (sy <= 0) continue;
+      const feet = frameFeet(fr);
+      // 贴图里的几行 = 美术像素的几行 ÷ 这张图放大了几倍
+      const knee = Math.max(2, Math.round(K.kneeArt / sy));
+      const up = Math.round(knee * K.upperFrac);
+      const px = Math.round((sp.x - cam.scrollX) / s);
+      const py = Math.round((sp.y - cam.scrollY) / s);
+      stamp.setTexture(sp.texture.key, fr.name).setOrigin(sp.originX, sp.originY).setFlipX(sp.flipX).setTintFill(0xffffff).setScale(sx, sy);
+      // 靠下那一段整个盖住，靠上那一段盖一半（越往上越淡）
+      stamp.setCrop(0, feet - (knee - up), fr.width, knee - up).setAlpha(1);
+      inv.batchDraw(stamp, px, py);
+      if (up > 0) {
+        stamp.setCrop(0, feet - knee, fr.width, up).setAlpha(K.upperAlpha);
+        inv.batchDraw(stamp, px, py);
+      }
+      n++;
+    }
+    inv.endDraw(true);
+    legs.clear();
+    if (n === 0) return;
+    const img = this.image;
+    legs.beginDraw();
+    img.setScale(1);
+    for (let i = 0; i < K.passes; i++) legs.batchDraw(img, 0, 0);
+    img.setScale(s);
+    legs.endDraw(false);
+    legs.beginDraw();
+    legs.batchDraw(inv, 0, 0);
+    legs.endDraw(true);
+  }
+}

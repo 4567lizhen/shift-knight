@@ -27,9 +27,12 @@ export interface LevelDef {
   map: LevelMap;
   /** 曲子：single = 单轨放（村庄），否则走分层音乐引擎；ambience = 环境音循环（没有就 null） */
   music: { id: string; single: boolean; ambience: string | null };
-  /** 打不打暗处那套光照（村庄是白天，不打）、要不要雾和暗角 */
+  /**
+   * 打不打暗处那套光照（村庄是白天，不打）、要不要雾和暗角。
+   * fog：false = 没有；true = 原来那两层滚动的噪声雾；'fluid' = 贴地的流体雾（2026-11-28，数在 src/data/fog.ts）
+   */
   lit: boolean;
-  fog: boolean;
+  fog: boolean | 'fluid';
   vignette: boolean;
   /** 这一关自己的怪（关卡选择列「会出哪些怪」用；游戏里由关卡模块的 Level.enemies 给）；不写 = 第一关那批 ENEMIES */
   enemies?: Readonly<Record<string, EnemySpec>>;
@@ -40,9 +43,10 @@ export type LevelMap = 'village' | 'dungeon' | 'forge';
 /** 各关自己的场地、曲子、光照（按关卡编号） */
 const LEVEL_LOOK: Record<number, Pick<LevelDef, 'map' | 'music' | 'lit' | 'fog' | 'vignette' | 'enemies'>> = {
   0: { map: 'village', music: { id: 'music_village', single: true, ambience: 'amb_village' }, lit: false, fog: false, vignette: false },
-  1: { map: 'dungeon', music: { id: 'music_main', single: false, ambience: null }, lit: true, fog: true, vignette: true },
+  // 2026-11-28 Jacky 点头：第一关先换成贴地的流体雾（第三关暂时借地牢的场地，跟着一起）；锻造室有自己的蒸汽，先不动
+  1: { map: 'dungeon', music: { id: 'music_main', single: false, ambience: null }, lit: true, fog: 'fluid', vignette: true },
   2: { map: 'forge', music: { id: 'music_main', single: false, ambience: null }, lit: true, fog: true, vignette: true, enemies: FORGE_ENEMIES },
-  3: { map: 'dungeon', music: { id: 'music_main', single: false, ambience: null }, lit: true, fog: true, vignette: true },
+  3: { map: 'dungeon', music: { id: 'music_main', single: false, ambience: null }, lit: true, fog: 'fluid', vignette: true },
 };
 
 export const LEVELS: readonly LevelDef[] = [

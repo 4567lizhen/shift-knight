@@ -45,6 +45,7 @@ import { craterGlowRuns, craterRuns, dustRuns } from '../../rules/groundMarks';
 import { SkateTrailFx } from '../skateTrailFx';
 import { Flames } from '../flames';
 import { Atmosphere } from '../atmosphere';
+import { FOG_FLUID } from '../../data/fog';
 import { PixelLayer } from '../pixelLayer';
 import { ART, AUDIO, displayScale, originOf } from '../assets';
 import { AudioBus } from '../audioBus';
@@ -609,7 +610,13 @@ export class GameScene extends Phaser.Scene {
     this.flames = new Flames(this, LIGHTING.depth + 1);
     // 火带：地面光照图之上、所有角色之下
     this.trailFx = new SkateTrailFx(this, DEPTH.actors - 0.005);
-    this.atmosphere = new Atmosphere(this, this.lighting, { fog: this.levelDef.fog, vignette: this.levelDef.vignette });
+    // 场地是圆的：圆外不画雾（流体雾用）
+    const ab = this.arena.kind === 'circle' ? this.arena.bounds() : null;
+    this.atmosphere = new Atmosphere(this, this.lighting, {
+      fog: this.levelDef.fog,
+      vignette: this.levelDef.vignette,
+      clip: ab ? { cx: (ab.x0 + ab.x1) / 2, cy: (ab.y0 + ab.y1) / 2, r: (ab.x1 - ab.x0) / 2 } : null,
+    });
     this.flameLight = 0;
     this.overheatFlashT = 0;
     this.feel = new FeelDirector(this, this.kx, this.ky);
@@ -1208,6 +1215,17 @@ export class GameScene extends Phaser.Scene {
 
   /** 骑士跑过的地方把雾吹开：速度越快，洞越大越深 */
   private blowFog(dt: number): void {
+    // 流体雾：骑士和每一只在地上走的怪，都把脚边的雾往自己走的方向带（飞的、被掀到半空的不算）
+    const fluid = this.atmosphere.fluid;
+    if (fluid) {
+      if (!this.intro && !this.dying) fluid.mover(this.knight, this.kx, this.ky, FOG_FLUID.knight.radius, FOG_FLUID.knight, dt);
+      const M = FOG_FLUID.mover;
+      for (const e of this.active) {
+        if (!e.active || e.hop > 1 || ENEMY_SHADOW.flying.includes(e.kind)) continue;
+        fluid.mover(e, e.x, e.y, Math.max(M.minRadius, e.r * M.radiusMul), M, dt);
+      }
+      return;
+    }
     const W = ATMOSPHERE.fog.wake;
     this.wakeT += dt;
     if (this.wakeT < W.everySec) return;
@@ -1863,6 +1881,8 @@ export class GameScene extends Phaser.Scene {
     this.slashAt(mx, my, dir, Math.hypot(hx - mx, hy - my) + 10, 0, Z.beamWidth, true, 3);
     this.feel.hitSparks(hx, hy, dir, true);
     this.feel.embers(mx + Math.cos(dir) * 14, my + Math.sin(dir) * 14, dir, 2);
+    // 子弹从脚边的雾里穿过去，带起一道风
+    this.atmosphere.fluid?.shot(this.kx, this.ky, e.x, e.y);
     if (this.hitEnemy(e, gearSpec(Z.damageGear).attack.damage * this.stats.damageMul, dir, Z.knockback)) this.feel.punch(dir, FEEL.punch.kill1);
     this.drive.heat = Math.min(HEAT.max, this.drive.heat + Z.heatPerShot);
     this.zeroShotSfx(0.55);
@@ -2929,9 +2949,10 @@ export class GameScene extends Phaser.Scene {
     this.events.emit('strike', atk.kind);
     // 骑士挥刀（上一刀、换挡过渡没播完就不打断）；playSlash 关着时骑士只播移动动画
     if (KNIGHT_DIRS.poses.playSlash && !this.knightClip && this.turn.kind === 'none') this.playKnightClip(KNIGHT_DIRS.poses.slash);
-    // 刀风把刀光那一块的雾吹开
+    // 刀风把刀光那一块的雾吹开（流体雾：整个扇形里的雾被往外扇）
     const FS = ATMOSPHERE.fog.slash;
-    this.atmosphere.blow(this.kx + Math.cos(dir) * reach * 0.6, this.ky + Math.sin(dir) * reach * 0.6, reach * FS.radiusMul, FS.strength, FS.life);
+    if (this.atmosphere.fluid) this.atmosphere.fluid.gust(this.kx, this.ky, dir, reach, atk.arcDeg);
+    else this.atmosphere.blow(this.kx + Math.cos(dir) * reach * 0.6, this.ky + Math.sin(dir) * reach * 0.6, reach * FS.radiusMul, FS.strength, FS.life);
     // 一次挥刀不管打中几只，只播一声命中，打中越多越响
     if (hits > 0) this.audio.sfx('sfx_hit', { volume: Math.min(1.4, 0.8 + hits * 0.05) });
     // 击杀确认音（打击感第二轮 ③）：这一刀砍死了东西再脆脆地响一声，砍死得多稍响一点；音效没到就不放
@@ -3938,14 +3959,17 @@ export class GameScene extends Phaser.Scene {
   /** 会动的影子：骑士、站在地上的怪（飞的、被炸到空中的不算）、立着的物件，按这一帧的灯投 */
   private renderCastShadows(L: Lighting, dt: number): void {
     const CS = this.castShadows;
-    if (!CS || !CS.enabled) return;
+    const fluid = this.atmosphere.fluid;
+    if (!(CS && CS.enabled) && !fluid) return;
     const casters: Caster[] = [{ sprite: this.knight, x: this.kx, y: this.ky }];
     for (const e of this.active) {
       if (!e.active || e.hop > 1 || ENEMY_SHADOW.flying.includes(e.kind)) continue;
       casters.push({ sprite: e.sprite, x: e.x, y: e.y });
     }
     for (const p of this.breakProps.all) if (p.sprite.visible) casters.push({ sprite: p.sprite });
-    CS.render(L.frameLights, casters, dt);
+    if (CS && CS.enabled) CS.render(L.frameLights, casters, dt);
+    // 流体雾没过小腿：同一份名单（站在地上的骑士、怪、物件）
+    fluid?.wade(casters);
   }
 
   /** 这一帧的光源：骑士、热量、发光道具、出入口、地面预警、过热闪光 */

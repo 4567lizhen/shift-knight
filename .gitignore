@@ -11,3 +11,7 @@ Thumbs.db
 builds/
 # 拆解别的游戏时自己写的笔记：只留本机，不进仓库
 _reference/
+
+# 排行榜部署用的本地配置（里面有真实的 D1 database_id，不进公开仓库）和 wrangler 的本地缓存
+server/leaderboard/wrangler.local.toml
+.wrangler/

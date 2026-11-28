@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { WORLD } from '../../data/balance';
 import { COLORS } from '../../data/placeholders';
-import { TUTORIAL } from '../../data/tutorial';
+import { TUTORIAL, WORKBENCH } from '../../data/tutorial';
 import { Village } from '../village';
 import { hash } from '../../rules/pixelNoise';
 import { VillageFx } from '../villageFx';
@@ -21,7 +21,8 @@ import type { Level } from './level';
 export class VillageMap implements Level {
   readonly arena = new CircleShape(WORLD.cx, WORLD.cy, ARENA.radius);
   readonly startX = WORLD.cx;
-  readonly startY = WORLD.cy;
+  /** 正中是改装台：骑士开局站在它北边、朝北（背对台子跑出去） */
+  readonly startY = WORLD.cy + WORKBENCH.startDy;
   readonly propCount = 0;
   /** 不走正常的刷怪和 BOSS：木头人由教学步骤自己摆 */
   readonly ownSpawns = true;
@@ -37,6 +38,9 @@ export class VillageMap implements Level {
   private tutFlags: Phaser.GameObjects.Graphics | null = null;
   /** 美术的地上标记（白粉圈 + 小旗杆）：每个目标一套，穿过的旗杆倒在地上、圈变淡 */
   private tutMarks = new Map<string, { ring: Phaser.GameObjects.Image; flag: Phaser.GameObjects.Sprite | null; fallen: boolean }>();
+  /** 改装台（WORKBENCH）：地上的圈；开进圈弹过一次以后要先离开（armed = false），再开进来才会再弹 */
+  private benchRing: Phaser.GameObjects.Graphics | null = null;
+  private benchArmed = true;
 
   constructor(readonly g: GameScene) {}
 
@@ -44,6 +48,84 @@ export class VillageMap implements Level {
     this.village = new Village(this.g, WORLD.cx, WORLD.cy);
     this.villageFx = new VillageFx(this.g, WORLD.cx, WORLD.cy, this.village.innerR);
     this.ensureDummyTexture();
+    this.placeWorkbench();
+  }
+
+  /** 改装台立在场地正中（美术图到了用美术图，没到前画一张占位的木台子） */
+  private placeWorkbench(): void {
+    const id = this.g.textures.exists(WORKBENCH.id) ? WORKBENCH.id : this.workbenchPlaceholder();
+    const real = id === WORKBENCH.id;
+    this.g.add.image(snap(WORLD.cx), snap(WORLD.cy), id)
+      .setOrigin(...(real ? originOf(id) : [0.5, 1]))
+      .setScale(real ? displayScale(this.g, id) : 1)
+      .setDepth(ysort(WORLD.cy));
+    this.benchRing = this.g.add.graphics().setDepth(-9.34);
+    this.benchArmed = true;
+  }
+
+  /** 没有美术图时的占位：木台面 + 四条腿 + 后面一块工具板（2 倍像素） */
+  private workbenchPlaceholder(): string {
+    const id = `${WORKBENCH.id}__placeholder`;
+    if (this.g.textures.exists(id)) return id;
+    const S = PIXEL.scale;
+    const P = WORKBENCH.placeholder;
+    const g = this.g.make.graphics({ x: 0, y: 0 }, false);
+    const r = (x: number, y: number, w: number, h: number, c: number): void => {
+      g.fillStyle(c, 1).fillRect(x * S, y * S, w * S, h * S);
+    };
+    const top = P.board - P.table;
+    r(6, 0, P.w - 12, top + 4, 0x000000);
+    r(7, 1, P.w - 14, top + 2, 0x6a4424);
+    r(0, top, P.w, 10, 0x000000);
+    r(1, top + 1, P.w - 2, 8, 0x8a5a30);
+    r(1, top + 1, P.w - 2, 2, 0xb07a44);
+    r(0, top + 9, P.w, P.board - top - 9, 0x000000);
+    r(1, top + 10, P.w - 2, 4, 0x5a3a1e);
+    r(2, top + 14, 5, P.board - top - 15, 0x4a2e18);
+    r(P.w - 7, top + 14, 5, P.board - top - 15, 0x4a2e18);
+    r(P.w - 12, top - 3, 8, 6, 0xc8913a);
+    g.generateTexture(id, P.w * S, P.board * S);
+    g.destroy();
+    return id;
+  }
+
+  /** 开进改装台的圈：游戏停住、弹改装面板；关掉时骑士转向背对台子，离开圈再开进来才会再弹 */
+  private updateWorkbench(): void {
+    const g = this.g;
+    if (g.intro || g.parked || g.dying || !g.controls.enabled) return;
+    const W = WORKBENCH;
+    const dx = g.kx - WORLD.cx;
+    const dy = (g.ky - WORLD.cy) / W.squash;
+    const d = Math.hypot(dx, dy);
+    if (!this.benchArmed) {
+      if (d > W.rearmR) this.benchArmed = true;
+      return;
+    }
+    if (d > W.ringR) return;
+    this.benchArmed = false;
+    g.openWorkbench(() => {
+      g.heading = Math.atan2(g.ky - WORLD.cy, g.kx - WORLD.cx);
+    });
+  }
+
+  /** 改装台的圈：深褐色的断续点（和教学目标的白粉圈区分开），一呼一吸 */
+  private drawWorkbenchRing(): void {
+    const gr = this.benchRing;
+    if (!gr) return;
+    gr.clear();
+    if (this.g.intro) return;
+    const W = WORKBENCH;
+    const S = PIXEL.scale;
+    const k = 0.5 + 0.5 * Math.sin(this.g.elapsed * Math.PI * 2 * W.ring.breatheHz);
+    gr.fillStyle(W.ring.color, W.ring.alpha[0] + (W.ring.alpha[1] - W.ring.alpha[0]) * k);
+    const r = W.ringR;
+    // 一段段短划（每段 3 格长、空 1 段），沿着椭圆走
+    const n = Math.round((r * Math.PI * 2) / (S * 2));
+    for (let i = 0; i < n; i++) {
+      if (i % 5 >= 3) continue;
+      const a = (i / n) * Math.PI * 2;
+      gr.fillRect(snap(WORLD.cx + Math.cos(a) * r), snap(WORLD.cy + Math.sin(a) * r * W.squash), S * 2, S * 2);
+    }
   }
 
   /** 开场（骑士站起来）时开始教学 */
@@ -53,6 +135,7 @@ export class VillageMap implements Level {
 
   update(dt: number, realDt: number): void {
     if (this.tut && !this.g.intro) this.updateTutorial(dt);
+    this.updateWorkbench();
     this.villageFx?.update(realDt);
   }
 
@@ -61,6 +144,7 @@ export class VillageMap implements Level {
   /** 地上的目标圈、旗子、指路箭头 */
   drawFx(g: Phaser.GameObjects.Graphics): void {
     this.drawTutorial(g);
+    this.drawWorkbenchRing();
   }
 
   lights(): void {}
@@ -79,7 +163,19 @@ export class VillageMap implements Level {
 
   /** 练武场的栅栏（北门那条路能出去） */
   confine(x: number, y: number, r: number): { x: number; y: number } {
-    return this.village ? this.village.confine(x, y, r) : { x, y };
+    const p = this.village ? this.village.confine(x, y, r) : { x, y };
+    // 改装台本身挡路：脚底一个椭圆，推到椭圆边上
+    const S = WORKBENCH.solid;
+    const cy = WORLD.cy + S.dy;
+    const ex = p.x - WORLD.cx;
+    const ey = p.y - cy;
+    const ax = S.rx + r;
+    const ay = S.ry + r * 0.5;
+    const q = (ex / ax) ** 2 + (ey / ay) ** 2;
+    if (q >= 1) return p;
+    if (q < 1e-6) return { x: WORLD.cx + ax, y: cy };
+    const k = 1 / Math.sqrt(q);
+    return { x: WORLD.cx + ex * k, y: cy + ey * k };
   }
 
   /** 木头人倒了：教学计数。教完以后自由练习刷的不掉零件（木头人刷不完，掉的话就能在村里刷等级）。返回 true = 不掉零件 */
@@ -247,6 +343,8 @@ export class VillageMap implements Level {
       const x = WORLD.cx + Math.cos(a) * d;
       const y = WORLD.cy + Math.sin(a) * d;
       if (Math.hypot(x - this.g.kx, y - this.g.ky) < P.awayFromKnight) continue;
+      // 不刷在改装台上、圈里
+      if (Math.hypot(x - WORLD.cx, (y - WORLD.cy) / WORKBENCH.squash) < WORKBENCH.rearmR) continue;
       if (dummies.some((e) => Math.hypot(e.x - x, e.y - y) < P.gap)) continue;
       this.g.deaths.clearNear(x, y, 40);
       this.g.spawnEnemy('dummy', false, x, y);

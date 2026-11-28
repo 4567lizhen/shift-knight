@@ -26,7 +26,7 @@ import { slashFrameAt, slashRuns, slashTotalFrames, type SlashRun, type SlashSpe
 import { SpatialGrid } from '../../rules/spatialGrid';
 import { SpawnDirector, type SpawnCurve } from '../../rules/spawn';
 import { baseStats, type PlayerStats } from '../../rules/stats';
-import { UpgradeBook, picksForLevel, type UpgradeChoice } from '../../rules/upgrades';
+import { UpgradeBook, picksForLevel, statsFor, type UpgradeChoice } from '../../rules/upgrades';
 import { BLOOD, FEEL, type BloodKind } from '../../data/feel';
 import { BloodFx } from '../bloodFx';
 import { UI } from '../../data/hud';
@@ -3279,6 +3279,47 @@ export class GameScene extends Phaser.Scene {
   /** 这一次出哪一类的三选一（队列打头那一类） */
   private rollChoices(): UpgradeChoice[] {
     return this.book.roll(this.rng, 3, this.pickQueue[0] === 'mod');
+  }
+
+  /** 改装台关掉、游戏接着跑之前要做的（关卡给的：比如把骑士转开，免得一关掉又开进圈里） */
+  private workbenchClose: (() => void) | null = null;
+
+  /**
+   * 练武场改装台（村庄关卡开进圈时调；2026-11-28 Jacky：「玩家可以在这个控制台上自由改装自己的背包，包括所有的技能和升级」）：
+   * 游戏停住、HUD 弹改装面板（src/game/workbenchPanel.ts）。只在这一局有效：换关整个场景重开，升级从零开始
+   */
+  openWorkbench(onClose?: () => void): void {
+    if (this.ended || this.dying || this.intro || this.parked) return;
+    this.workbenchClose = onClose ?? null;
+    this.controls.cancelHold();
+    this.controls.enabled = false;
+    this.setDucked(true);
+    this.scene.pause();
+    this.events.emit('workbench');
+  }
+
+  /** 改装台：现在每条几级 */
+  upgradeLevels(): Record<string, number> {
+    return this.book.levels();
+  }
+
+  /** 改装台：把一条调到 lv 级，属性从零重算（能往下调）；练武场里顺手回满血，档位夹回现在能挂的范围 */
+  setUpgradeLevel(id: string, lv: number): void {
+    this.book.set(id, lv);
+    Object.assign(this.stats, statsFor(this.book));
+    this.hp = this.stats.maxHp;
+    const d = this.drive;
+    if (d.gear > this.stats.maxGear) d.gear = this.stats.maxGear;
+    if (d.gear < d.minGear) d.gear = d.minGear;
+  }
+
+  /** 改装台关掉：接着跑 */
+  closeWorkbench(): void {
+    this.workbenchClose?.();
+    this.workbenchClose = null;
+    this.setDucked(false);
+    this.controls.enabled = !this.parked;
+    this.scene.resume();
   }
 
   /** HUD 选中升级后调用 */

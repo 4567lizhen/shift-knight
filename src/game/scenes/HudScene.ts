@@ -11,6 +11,7 @@ import { BoilerGauge } from '../boilerGauge';
 import { ComboMeter } from '../comboMeter';
 import { TutorialBoard, type BoardStep } from '../tutorialBoard';
 import { PxText } from '../pixelFont';
+import { WorkbenchPanel } from '../workbenchPanel';
 import type { UpgradeChoice } from '../../rules/upgrades';
 import type { GameScene, RunSummary } from './GameScene';
 import { SettingsPanel } from '../settingsPanel';
@@ -148,6 +149,13 @@ export class HudScene extends Phaser.Scene {
     ev.on('gaugedeny', onDeny);
     this.events.once('shutdown', () => ev.off('gaugedeny', onDeny));
     ev.on('levelup', onLevel);
+    // 练武场改装台：开进圈时弹改装面板
+    const onWorkbench = () => this.showWorkbench();
+    ev.on('workbench', onWorkbench);
+    this.events.once('shutdown', () => {
+      ev.off('workbench', onWorkbench);
+      this.workbench = null;
+    });
     // 四个角一起闪：顺序是左下档位、左上血条、右上连击、右下经验
     this.hudPulse = new HudPulse(this, () => [
       'pulseTargets' in this.gauge ? this.gauge.pulseTargets : [],
@@ -179,11 +187,16 @@ export class HudScene extends Phaser.Scene {
     // 鼠标锁在画面里时按 Esc：浏览器先把锁解了，我们在解锁那一下已经暂停了（见下），这一下 Esc 就别再把暂停切回去
     kb.on('keydown-ESC', () => {
       if (performance.now() - pointerLock.lostAt < 500) return;
+      // 改装面板开着：Esc = DONE
+      if (this.workbench) {
+        this.workbench.close();
+        return;
+      }
       this.togglePause();
     });
     // 游戏进行中被浏览器强制解锁（Esc、切出窗口）：自动暂停，不然鼠标又能跑出画面、转向乱掉
     pointerLock.onLost = () => {
-      if (!this.paused && !this.endShown && this.choices.length === 0 && this.scene.isActive('game')) this.togglePause();
+      if (!this.paused && !this.endShown && this.choices.length === 0 && !this.workbench && this.scene.isActive('game')) this.togglePause();
     };
     this.events.once('shutdown', () => { pointerLock.onLost = null; });
     kb.on('keydown-P', () => this.togglePause());
@@ -515,8 +528,25 @@ export class HudScene extends Phaser.Scene {
 
   // ———————————————————————————— 暂停与结算 ————————————————————————————
 
+  /** 练武场改装台的面板（开着时不让暂停菜单弹） */
+  private workbench: WorkbenchPanel | null = null;
+
+  private showWorkbench(): void {
+    this.workbench?.destroy();
+    const game = this.game_;
+    this.workbench = new WorkbenchPanel(this, {
+      levels: () => game.upgradeLevels(),
+      set: (id, lv) => game.setUpgradeLevel(id, lv),
+      done: () => {
+        this.workbench = null;
+        game.closeWorkbench();
+      },
+      sfx: (k) => game.audio.sfx(k),
+    });
+  }
+
   private togglePause(): void {
-    if (this.endShown || this.choices.length > 0) return;
+    if (this.endShown || this.choices.length > 0 || this.workbench) return;
     const { width, height } = this.scale;
     if (!this.paused) {
       this.paused = true;

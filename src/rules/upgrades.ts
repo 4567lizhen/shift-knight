@@ -1,4 +1,4 @@
-import type { PlayerStats } from './stats';
+import { baseStats, type PlayerStats } from './stats';
 import type { Rng } from './rng';
 
 export type UpgradeRoute = 'gearbox' | 'cooler' | 'blast' | 'base' | 'mod';
@@ -129,6 +129,23 @@ export class UpgradeBook {
     return picks;
   }
 
+  /** 每一条现在几级（没拿过的是 0） */
+  levels(): Record<string, number> {
+    return Object.fromEntries(UPGRADES.map((u) => [u.id, this.levelOf(u.id)]));
+  }
+
+  /**
+   * 直接把一条调到 lv 级（夹在 0 ~ 满级），不改属性——改完用 statsFor 从零重算。
+   * 练武场的改装台用（2026-11-28 Jacky：「玩家可以在这个控制台上自由改装自己的背包，包括所有的技能和升级」）
+   */
+  set(id: string, lv: number): void {
+    const u = UPGRADES.find((x) => x.id === id);
+    if (!u) return;
+    const v = Math.max(0, Math.min(u.levels.length, Math.round(lv)));
+    if (v === 0) this.owned.delete(id);
+    else this.owned.set(id, v);
+  }
+
   /** 选中一个升级，改写属性。返回是否成功。 */
   take(id: string, stats: PlayerStats): boolean {
     const u = UPGRADES.find((x) => x.id === id);
@@ -139,4 +156,17 @@ export class UpgradeBook {
     this.owned.set(id, lv + 1);
     return true;
   }
+}
+
+/**
+ * 按现在每条几级，从基础属性重新算一遍（每一级的效果按顺序叠上去）。升级卡是一级级往上叠的，
+ * 改装台能往下调，所以不能在旧属性上减，只能从零重算；和一级级 take 出来的结果一样
+ */
+export function statsFor(book: UpgradeBook): PlayerStats {
+  const s = baseStats();
+  for (const u of UPGRADES) {
+    const lv = book.levelOf(u.id);
+    for (let i = 0; i < lv; i++) u.levels[i].apply(s);
+  }
+  return s;
 }

@@ -187,3 +187,25 @@ export const TUTORIAL_UI = {
   pip: { done: 0xffd27a, cur: 0xfff4c8, dim: 0x4a3a2a },
   stamp: { color: 0x9ad84a, edge: 0x1e3a12 },
 } as const;
+
+/**
+ * 练武场正中的改装台（2026-11-28 Jacky：「教学的场地正中央加一个控制台，玩家可以在这个控制台上自由改装自己的背包，包括所有的技能和升级」）。
+ * 定了的：改装只在练武场里有效，进正式关卡从零开始；开进台子周围的圈就暂停、弹改装面板（面板见 UI.workbench、src/game/workbenchPanel.ts）；
+ * 台子是铁匠工作台（美术 village_px_workbench，Jacky 选的第 2 版概念图 docs/调研/练武场控制台/concept_a_2.png；没到前代码画占位）。
+ * 坐标、半径是屏幕像素，相对场地中心。数是假设
+ */
+export const WORKBENCH = {
+  id: 'village_px_workbench',
+  /** 台子脚底在场地中心；骑士开局挪到它北边 startDy（开局朝北，背对台子跑出去，不会一开场就弹） */
+  startDy: -180,
+  /** 开进这个圈就弹（圈画成横 1、竖 squash 的椭圆，和地上的白粉圈一样）；关掉面板后要离开到 rearmR 以外，再开进来才会再弹 */
+  ringR: 96,
+  squash: 0.8,
+  rearmR: 140,
+  /** 台子本身挡路：脚底往上 dy 处一个椭圆（半宽 rx、半高 ry），骑士和木头人绕着走 */
+  solid: { dy: -10, rx: 54, ry: 20 },
+  /** 地上的圈：深褐色的断续点（像用炭条画的，和教学目标的白粉圈区分开；黄铜色在沙地上看不见），一呼一吸 */
+  ring: { color: 0x3a2214, alpha: [0.55, 0.9] as [number, number], breatheHz: 0.8 },
+  /** 没有美术图时代码画的占位台子（美术像素：宽、台面高、工具板高） */
+  placeholder: { w: 50, table: 22, board: 38 },
+} as const;

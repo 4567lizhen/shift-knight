@@ -1,0 +1,13 @@
+Concept art for a pixel-art top-down action game (Shift Knight). Draw ONE new prop placed in the game scene: the middle of the sandy village training yard (see the yard screenshot reference), with the knight standing next to it for scale (the knight is about 60 px tall on a 1280x720 screen; the workbench should be about 2.5 knight-widths wide).
+
+Camera and style must match the reference sprites exactly: same 3/4 top-down view (about 45 degrees; table top seen from above, front face visible), chunky native pixel art (no smooth gradients, no anti-aliasing), every object outlined with a 1-pixel pure black outline, warm daylight palette like the sword rack, bench, target and well references.
+
+The prop: a medieval village blacksmith's workbench where the knight's steam-boiler backpack gets refitted.
+- thick, rough wooden tabletop on heavy wooden legs, with dark iron bands and rivets
+- a brass bench vise clamped on one end of the table
+- a wooden tool board standing at the back edge, with a hanging wrench, hammer and pliers
+- on the tabletop: a few backpack parts laid out (brass gears, a short copper pipe, a round pressure gauge, a small oil can)
+- slight soot and oil stains on the wood
+
+World: medieval world of a mad mechanical tinkerer. NO modern elements: no hazard stripes, no screens, no plastic, no text or labels.
+Show the workbench in the yard with the knight beside it. Keep the HUD out of the image.

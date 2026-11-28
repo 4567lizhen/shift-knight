@@ -430,6 +430,39 @@ export const UI = {
     },
   },
   /**
+   * 练武场改装台的面板（2026-11-28 Jacky 点头的第二版样图 docs/调研/练武场控制台/panel_sample_v2.png；画在 src/game/workbenchPanel.ts）。
+   * 全用现成的东西拼：暂停菜单的大黄铜框 frameId、升级卡的背包剖面 / 改造图标 / 核心徽章 / 类别色 / 等级灯。
+   * 左边 SHIFT：整个背包，三个部件（齿轮 / 散热片 / 烟囱阀门）各一颗亮点 + 折线引到自己的等级灯和加减；有等级的部件在背包上亮起来。
+   * 中间 MECH MOD、右边 CORE：图标 + 等级灯 + 加减。鼠标停在图标或背包部件上冒名字、几级、这一级的说明（框可以伸出面板）。
+   * 底下 MAX ALL / CLEAR 在框底齿轮两边，DONE 在框下面。单位：美术像素，相对框的左上角（框 360×304，居中）
+   */
+  workbench: {
+    frameId: 'ui_pause_showcase',
+    titleY: 59,
+    /** 框里能放东西的那一块（左、上、右、下）和三个区的宽（换挡区、改造区；剩下的给核心） */
+    inner: [34, 88, 326, 268] as [number, number, number, number],
+    shiftW: 158,
+    modW: 62,
+    /** 背包：离换挡区顶多远；三个部件上亮点的位置（背包图里的坐标） */
+    packTop: 50,
+    anchor: { gearbox: [19, 46], cooler: [61, 46], blast: [40, 5] } as Record<'gearbox' | 'cooler' | 'blast', [number, number]>,
+    /** 齿轮、散热片那两组在背包下面的高度（离区顶） */
+    lowerY: 138,
+    /** 改造一行多高、核心一行多高 */
+    modRow: 54,
+    coreRow: 32,
+    /** 底下的按钮：中心（相对框）、宽 */
+    plates: { maxAll: [100, 290], clear: [260, 290], done: [180, 318], w: 64 },
+    rule: 0x4a3a30,
+    title: 0xf4e6c8,
+    /** 0 级的图标压暗成这个颜色（乘上去） */
+    dimTint: 0x5a5a5a,
+    button: { face: 0xc8913a, hi: 0xf0c870, lo: 0x7a4a1a, sym: 0x2a1810, off: 0x5a5048, offHi: 0x6e645c, offLo: 0x40382f, offSym: 0x2e2824 },
+    tipBg: 0x1a1214,
+    tipText: 0xe8e2d6,
+    tipW: 150,
+  },
+  /**
    * 升级卡（2026-11-27 Jacky 选 B 版框 + 背包剖面图标）。画在 src/game/upgradeCard.ts；三张图缺一张就退回代码画的旧卡。
    * 卡框上各个空位（窗口、说明面板、宝石座、灯座、表针轴心）记在 manifest 的 ui_card_frame 里。单位：美术像素。数是假设
    * top：卡框顶边离屏幕顶；gap：两张卡之间；headY：「LEVEL UP」那行字的中线；keyGap：卡下面 [1] [2] [3] 离卡底多远。

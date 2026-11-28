@@ -47,7 +47,7 @@ export class SpawnDirector {
 
   /**
    * 推进 dt 秒，返回这一帧要刷的怪。alive 达到上限时不刷。
-   * tAppear：按哪个时间算「出了哪些怪」（不给 = t）。普通模式出怪顺序压进两分钟（MAP.timelineSec），
+   * tAppear：按哪个时间算「出了哪些怪」（不给 = t）。普通模式出怪顺序压进一关的时长（MAP.floorSec / MAP.timelineSec），
    * 这里给压过的时间；刷多快、精英几秒一只照 t 算
    */
   update(t: number, dt: number, alive: number, rng: Rng, tAppear = t): SpawnOrder[] {

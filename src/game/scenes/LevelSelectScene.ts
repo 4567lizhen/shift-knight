@@ -13,6 +13,7 @@ import { hoverCursor, setCursorMode } from '../cursor';
 import { artBox } from '../hudLayout';
 import { MenuBackdrop } from '../menuBackdrop';
 import { Tooltip } from '../tooltip';
+import { ScrollBox } from '../scrollBox';
 
 type Box = [number, number, number, number];
 
@@ -54,6 +55,9 @@ export class LevelSelectScene extends Phaser.Scene {
   private rollers: Phaser.GameObjects.Image[] = [];
   private sheetBox: Box = [0, 0, 0, 0];
   private card: Phaser.GameObjects.Container | null = null;
+  /** 展开的卷轴、详情卡里能滚的说明文字（方向键上下滚） */
+  private sheetScroll: ScrollBox | null = null;
+  private cardScroll: ScrollBox | null = null;
   private buttons: Btn[] = [];
   private bus!: AudioBus;
   private tip!: Tooltip;
@@ -253,7 +257,15 @@ export class LevelSelectScene extends Phaser.Scene {
       const [wx, wy, ww, wh] = slot<Box>(TF, 'window', [11, 24, 152, 72]);
       text(tx + wx + ww / 2, ty + wy + wh / 2, '?', { font: 'title', color: 0x5a5048, origin: [0.5, 0.5], capCenter: true });
     }
-    text(tx + 2, ty + tfh + 5, known ? lv.terrain : 'Enter this floor once to learn more about it.', { maxWidth: (tfw - 4) * s, lineSpacing: 1, color: known ? ink : LEVEL_UI.dimInk });
+    // 说明：框到右下按钮上沿为止，放不下就挡住、出滚动条（2026-11-28 Jacky）
+    const textTop = ty + tfh + 5;
+    const btnH = this.textures.get(LEVEL_UI.button.id).get(0).height;
+    const boxH = cy + ch - btnH - 4 - textTop;
+    const terrText = text(tx + 2, textTop, known ? lv.terrain : 'Enter this floor once to learn more about it.', {
+      maxWidth: (tfw - 4) * s, lineSpacing: 1, color: known ? ink : LEVEL_UI.dimInk, clip: [(tfw - 4) * s, boxH * s],
+    });
+    this.sheetScroll = new ScrollBox(this, terrText, [(tx + 2) * s, textTop * s, (tfw - 4) * s, boxH * s], LEVEL_UI.scrollBar);
+    parts.push(...this.sheetScroll.parts);
 
     // 右栏：敌人方块（一排 perRow 个）、BOSS 方块 + 最高分
     const T = LEVEL_UI.tile;
@@ -348,6 +360,7 @@ export class LevelSelectScene extends Phaser.Scene {
     this.rollers = [];
     this.sheet = null;
     this.sheetMask = null;
+    this.sheetScroll = null;
     this.buttons = [];
   }
 
@@ -445,7 +458,12 @@ export class LevelSelectScene extends Phaser.Scene {
     const tooLong = nameText.width > nw * s;
     if (tooLong) nameText.set(full.split(' ').pop() ?? full);
     parts.push(nameText.obj);
-    const [tx, ty, tw] = slot<Box>(id, 'text', [110, 30, 93, 112]);
+    const [tx0, ty0, tw0, th0] = slot<Box>(id, 'text', [110, 30, 93, 112]);
+    const [inX, inY] = LEVEL_UI.cardTextInset;
+    const tx = tx0 + inX;
+    const ty = ty0 + inY;
+    const tw = tw0 - inX;
+    const th = th0 - inY;
     const diff = lv.tutorial ? null : MAP.difficulty[lv.floor - 1];
     const serp = kind === 'serpent';
     // 这一关自己的怪表（锻造室的机器在 LEVELS 的 enemies 里），不写就是第一关那批
@@ -456,13 +474,18 @@ export class LevelSelectScene extends Phaser.Scene {
     const dmg = spec ? spec.contactDamage : serp ? SERPENT.contactHead : BOSS.contactDamage;
     const killed = progress().kills[kind] ?? 0;
     const body = `${tooLong ? `${full}\n` : ''}${info.blurb}\n\nHP ${hp}\nSPEED ${speed}\nDAMAGE ${dmg}\nDEFEATED ${killed}`;
-    parts.push(new PxText(this, (x + tx) * s, (y + ty) * s, body, { font: 'body', color: LEVEL_UI.ink, origin: [0, 0], maxWidth: tw * s, lineSpacing: 1 }).obj);
+    // 放不下就挡住、出滚动条（2026-11-28 Jacky：原来字从卡底下漏出去，压到按钮上）
+    const bodyText = new PxText(this, (x + tx) * s, (y + ty) * s, body, { font: 'body', color: LEVEL_UI.ink, origin: [0, 0], maxWidth: tw * s, lineSpacing: 1, clip: [tw * s, th * s] });
+    parts.push(bodyText.obj);
+    this.cardScroll = new ScrollBox(this, bodyText, [(x + tx) * s, (y + ty) * s, tw * s, th * s], LEVEL_UI.scrollBar);
+    parts.push(...this.cardScroll.parts);
     this.card = this.add.container(0, 0, parts).setDepth(40);
   }
 
   private closeCard(): void {
     this.card?.destroy();
     this.card = null;
+    this.cardScroll = null;
   }
 
   // ———————————————————————————— 按钮、输入 ————————————————————————————
@@ -516,12 +539,16 @@ export class LevelSelectScene extends Phaser.Scene {
       else this.toMenu();
       return;
     }
+    // 说明文字放不下时：方向键上下 / W S 滚
+    const scrollDir = k === 'ArrowUp' || k === 'w' || k === 'W' ? -1 : k === 'ArrowDown' || k === 's' || k === 'S' ? 1 : 0;
     if (this.card) {
       if (k === 'Enter' || k === ' ') this.closeCard();
+      else if (scrollDir) this.cardScroll?.scrollBy(scrollDir);
       return;
     }
     if (this.sheet) {
-      if (k === 'Enter' || k === ' ') this.pressButton(this.buttons[0]);
+      if (scrollDir) this.sheetScroll?.scrollBy(scrollDir);
+      else if (k === 'Enter' || k === ' ') this.pressButton(this.buttons[0]);
       else if ((k === 'e' || k === 'E') && this.buttons.length > 2) this.pressButton(this.buttons[1]);
       return;
     }

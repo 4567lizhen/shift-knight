@@ -4,7 +4,7 @@ import { COLORS, ENEMY_TEXTURE } from '../../data/placeholders';
 import { type ArenaShape } from '../../rules/arenaShape';
 import { Drivetrain } from '../../rules/drivetrain';
 import { MAP } from '../../data/map';
-import { advance } from '../runState';
+import { RUN, advance } from '../runState';
 import { SpinFx } from '../spinFx';
 import { spinRuns } from '../../rules/spinRaster';
 import { pointerLock } from '../pointerLock';
@@ -498,6 +498,7 @@ export class GameScene extends Phaser.Scene {
     // 换关是整个场景重开（同一个场景对象再跑一遍 create），上一关切走时立的标记要清掉
     this.leaving = false;
     this.away = false;
+    this.parked = false;
     this.score = new ScoreKeeper(SCORE);
     this.killKinds = {};
     this.endlessAt = 0;
@@ -888,6 +889,7 @@ export class GameScene extends Phaser.Scene {
       this.zeroV0 = speed;
       this.zeroSlideT = 0;
     }
+    if (this.parked) speed = 0;
     let nx = this.kx + Math.cos(this.heading) * speed * moveDt;
     let ny = this.ky + Math.sin(this.heading) * speed * moveDt;
     // 场地带着走（锻造室的传送带、被锤子砸飞；只推着走，不改朝向）
@@ -1546,7 +1548,7 @@ export class GameScene extends Phaser.Scene {
   startStage(node: MapNode): void {
     this.stage = node;
     this.clearing = null;
-    // 每层从 0 计时，MAP.floorSec（2:00）这一层的 BOSS 进场；刷怪时间线从这一层的 timeOffset 起
+    // 每层从 0 计时，MAP.floorSec（5:00）这一层的 BOSS 进场；刷怪时间线从这一层的 timeOffset 起
     this.floorDiff = MAP.difficulty[Math.max(0, Math.min(MAP.difficulty.length - 1, node.floor - 1))];
     this.elapsed = DEBUG.boss && node.kind !== 'start' ? MAP.floorSec - 3 : 0;
     // 计时归零了：按 elapsed 记时间的东西一起清掉（不然旧时间戳比现在大，滑轮火带一直是刚喷出来的白芯、
@@ -1654,6 +1656,8 @@ export class GameScene extends Phaser.Scene {
 
   /** 正在黑屏切到下一层（这段时间不刷怪） */
   private leaving = false;
+  /** 骑士被定在原地（教学关走进出口圈以后）：不再往前跑，换成停稳的姿势 */
+  parked = false;
 
   /**
    * 打完一层（或村庄教学关）直接进下一层（2026-11-27 Jacky：「我们这个游戏取消地图」）：停掉循环音和音乐、黑一下屏，
@@ -1688,6 +1692,32 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
+  /**
+   * 教学关练完回关卡选择（2026-11-28 Jacky：「新手教学离开场地的时候，玩家进入圈里面就应该直接把人物锁定住，
+   * 然后让玩家返回到关卡选择界面，而不是直接让玩家这个人跑出地图，然后直接进入这个第一关」）：
+   * 记下教学关通过，停掉循环音和音乐、黑一下屏，切到关卡选择
+   */
+  leaveToLevels(): void {
+    if (this.leaving) return;
+    this.leaving = true;
+    this.flushKills(false);
+    updateProgress((p) => {
+      if (!p.cleared.includes(0)) p.cleared.push(0);
+    });
+    this.clearing = null;
+    this.controls.cancelHold();
+    this.audio.stopLoops();
+    this.music.stop(MUSIC_FADE.end);
+    if (this.levelDef.music.single) this.audio.stopMusic();
+    const cam = this.cameras.main;
+    cam.fadeOut(260, 0, 0, 0);
+    cam.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => {
+      RUN.active = false;
+      this.scene.stop('hud');
+      this.scene.start('levels');
+    });
+  }
+
   /** 这一关的曲子：单轨的（村庄）直接放，没有图就退回分层的主曲子；环境音循环 */
   private startLevelMusic(): void {
     const M = this.levelDef.music;
@@ -1716,7 +1746,7 @@ export class GameScene extends Phaser.Scene {
 
   /** 零档停稳了（有没有改造都算）：骑士换成刹停的静止姿势，不再原地踏步 */
   private zeroStopped(): boolean {
-    return this.drive.gear === 0 && this.zeroV <= MODS.zero.stopSpeed;
+    return this.parked || (this.drive.gear === 0 && this.zeroV <= MODS.zero.stopSpeed);
   }
 
   /**
@@ -1799,26 +1829,21 @@ export class GameScene extends Phaser.Scene {
     this.sfxOr(on ? 'sfx_bullet_time_in' : 'sfx_bullet_time_out', 'sfx_downshift', { volume: 0.9 });
   }
 
-  /** 一发：在射程里最近的几只里随机挑一只，直接打中（曳光 + 枪口火 + 火花），加一点热 */
+  /**
+   * 一发：在射程里最近的几只里随机挑一只，直接打中（曳光 + 枪口火 + 火花），加一点热。
+   * 只打射程圈里的（2026-11-28 Jacky：「现在零档射击好像会向自己范围外的敌人射击，不要这样，只射击在这个自己射程内的」）：
+   * 怪的中心要在圈里；圈里没怪这一发就不打（原来往前方空打一道光，前面圈外有怪时看着像在打圈外的），也不加热
+   */
   private zeroShoot(): void {
     const Z = MODS.zero;
     const range = zeroRange(Z.range * this.stats.rangeMul, this.zeroFireT, Z.fireSec, this.stats.zeroLv, Z.maxRangeMul);
     const near: Enemy[] = [];
     this.grid.forEachNear(this.kx, this.ky, range + MAX_ENEMY_R, (e) => {
-      if (e.active && !e.entering && Math.hypot(e.x - this.kx, e.y - this.ky) <= range + e.r) near.push(e);
+      if (e.active && !e.entering && Math.hypot(e.x - this.kx, e.y - this.ky) <= range) near.push(e);
     });
+    if (near.length === 0) return;
     const mx = this.kx;
     const my = this.ky - FEEL.slash.liftPx;
-    if (near.length === 0) {
-      // 身边没怪：照样打（往前方打空），发数、热量照算
-      const dir = this.heading + (Math.random() - 0.5) * 0.5;
-      this.slashAt(mx, my, dir, range * (0.5 + Math.random() * 0.4), 0, Z.beamWidth, true, 3);
-      this.feel.embers(mx + Math.cos(dir) * 14, my + Math.sin(dir) * 14, dir, 2);
-      this.drive.heat = Math.min(HEAT.max, this.drive.heat + Z.heatPerShot);
-      this.zeroShotSfx(0.45);
-      this.events.emit('strike', 'thrust');
-      return;
-    }
     near.sort((a, b) => Math.hypot(a.x - this.kx, a.y - this.ky) - Math.hypot(b.x - this.kx, b.y - this.ky));
     const e = near[Math.floor(Math.random() * Math.min(4, near.length))];
     const dir = Math.atan2(e.y - e.r * 0.5 - my, e.x - mx);
@@ -3178,7 +3203,7 @@ export class GameScene extends Phaser.Scene {
     }
     this.pendingLevels = 0;
     this.pickQueue = [];
-    this.controls.enabled = true;
+    this.controls.enabled = !this.parked;
     this.scene.resume();
   }
 
@@ -3211,7 +3236,7 @@ export class GameScene extends Phaser.Scene {
       else this.spawnAtEdge('boss', false);
     }
     if (!this.bossSpawned) {
-      // 普通模式：出怪顺序按比例压进这一关的时长（原来 10 分钟的时间线 → 两分钟，MAP.timelineSec）；刷怪密度、精英照真实时间
+      // 普通模式：出怪顺序按比例压进这一关的时长（原来 10 分钟的时间线 → 五分钟，MAP.timelineSec）；刷怪密度、精英照真实时间
       const off = this.floorDiff?.timeOffset ?? 0;
       const tAppear = off + (this.elapsed * MAP.timelineSec) / this.floorLen();
       const orders = this.director.update(this.elapsed + off, dt, this.active.length, this.rng, tAppear);
@@ -3396,7 +3421,7 @@ export class GameScene extends Phaser.Scene {
     this.winning = false;
     this.mode = 'endless';
     this.endlessAt = this.elapsed;
-    // 无尽节奏不动（2026-11-28 Jacky）：普通关压成两分钟了，无尽从原来 10 分钟那一刻的时间线接上，怪种、刷怪密度和改之前一样
+    // 无尽节奏不动（2026-11-28 Jacky）：普通关压短了（MAP.floorSec），无尽从原来 10 分钟那一刻的时间线接上，怪种、刷怪密度和改之前一样
     this.timelineShift = Math.max(0, MAP.timelineSec - this.floorLen());
     this.director = new SpawnDirector(this.elapsed + (this.floorDiff?.timeOffset ?? 0) + this.timelineShift, this.level.enemies);
     this.controls.enabled = true;

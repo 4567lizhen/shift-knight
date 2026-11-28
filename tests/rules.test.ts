@@ -535,8 +535,8 @@ describe('facingSector：8 朝向选图', () => {
   });
 });
 
-describe('SpawnDirector：普通模式出怪顺序压进两分钟（2026-11-28）', () => {
-  it('给压过的出怪时间：两分钟里六种都会出；不给（无尽照原样）两分钟里出不到后面几种', () => {
+describe('SpawnDirector：普通模式出怪顺序压进一关的时长（2026-11-28）', () => {
+  it('给压过的出怪时间（这里压进两分钟）：六种都会出；不给（无尽照原样）出不到后面几种', () => {
     const k = 600 / 120;
     const fast = new SpawnDirector(0);
     const slow = new SpawnDirector(0);

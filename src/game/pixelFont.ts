@@ -353,6 +353,11 @@ export interface PxOpts {
    * 第三方字体没读到时一律退回 px。
    */
   font?: TtfKind | 'px';
+  /**
+   * 文字框 [宽, 高]（屏幕像素）：框外的字不画（2026-11-28 Jacky：关卡选择「文字超出文本框的部分会被这自然挡住，不会落在屏幕上」）。
+   * 给了就换成能裁剪、能滚的 DynamicBitmapText；往下滚用 scrollTo，滚动条见 src/game/scrollBox.ts。不能和 outline 一起用
+   */
+  clip?: [number, number];
 }
 
 /**
@@ -399,7 +404,9 @@ export class PxText {
     this.ax = x;
     this.ay = y;
     [this.ox, this.oy] = o.origin ?? [0, 0];
-    this.obj = scene.add.bitmapText(0, 0, key, '').setOrigin(0, 0).setScale(k);
+    this.obj = (o.clip ? scene.add.dynamicBitmapText(0, 0, key, '') : scene.add.bitmapText(0, 0, key, '')).setOrigin(0, 0).setScale(k);
+    // 裁剪框按字体原生像素算（渲染时再乘放大倍数）
+    if (o.clip) (this.obj as Phaser.GameObjects.DynamicBitmapText).setSize(o.clip[0] / k, o.clip[1] / k);
     if (o.color !== undefined) this.obj.setTint(o.color);
     // Phaser 拿放大以后的宽度和 maxWidth 比（屏幕像素），所以直接给，不用再除放大倍数（2026-11-27 前除了 k，字只用一半宽就换行）
     if (o.maxWidth) this.obj.setMaxWidth(o.maxWidth);
@@ -470,6 +477,27 @@ export class PxText {
 
   get width(): number {
     return this.obj.width;
+  }
+
+  /** 整段字多高（屏幕像素，包括被文字框挡住的部分） */
+  get height(): number {
+    return this.obj.height;
+  }
+
+  /** 换行宽度（屏幕像素）；改完重新对齐格子 */
+  setMaxWidth(w: number): this {
+    this.obj.setMaxWidth(w);
+    for (const r of this.rim) r.setMaxWidth(w);
+    this.place();
+    return this;
+  }
+
+  /** 给了 clip 的字：框里往下滚 y 个屏幕像素（按美术像素取整，字还落在格子上） */
+  scrollTo(y: number): this {
+    if (!(this.obj instanceof Phaser.GameObjects.DynamicBitmapText)) return this;
+    const s = PIXEL.scale;
+    this.obj.scrollY = (Math.round(y / s) * s) / this.obj.scaleY;
+    return this;
   }
 
   private place(): void {

@@ -8,7 +8,7 @@
 
 一页 = 一屏 16:9（1920×1080），每页 3–5 格、大小不一，部分格子边是斜的。格子按 PAGES 里的顺序一格格亮（manifest 里写 panels）。
 页编号：<组>_<第几页>。组 1 开场（3 页）、2 地牢后（1 页）、3 熔炉后（1 页）、4 结局（2 页）。
-画面里不画字（2026-11-28 主线：旁白 / 对白要的话由代码叠字幕条）。
+画面里不画字（2026-11-28 Jacky：「不加，纯画面」——不要旁白、对白，也不留字幕条的位置，剧情全靠画面讲）。
 出图走 comic_gen.codex（Codex image_gen，--model gpt-6-astra），画风 C（平涂剪影），每格带画风基准 + 出场人物的角色参考图。
 """
 import sys
@@ -110,7 +110,7 @@ PAGES = {
          ['hero', 'malvex'], []),
     ],
     '4_1': [
-        ('A', R(36, 36, 1300, 560), """WIDE SHOT on the round iron platform at the top of the spire under a stormy sky: Malvex lies defeated among his own broken mechanical arms scattered across the floor, his green monocle cracked; the masked hero stands over him, seen from behind, sword lowered.""",
+        ('A', R(36, 36, 1300, 560), """WIDE SHOT on the round iron platform at the top of the spire under a stormy sky: Malvex lies defeated among his own broken mechanical arms scattered across the floor, his green monocle cracked; the masked hero stands over him, seen from behind, sword lowered. The platform IS the very top of the castle: the rest of the castle is BELOW them (only the edge of the platform and the drop are visible), NOT standing in the distance behind them; stormy sky all around.""",
          ['hero', 'malvex'], []),
         ('B', R(1318, 36, 1884, 560), """CLOSE-UP: the enormous green core is out of control, cracks spreading across its glass, green light leaking out, arcs of green lightning.""",
          [], []),
@@ -120,9 +120,9 @@ PAGES = {
          ['hero'], []),
     ],
     '4_2': [
-        ('A', R(36, 36, 1884, 470), """PANORAMIC WIDE SHOT from the village fields at dawn: the top of the mechanical castle's spire bursts in a huge dome of white light; the toxic green glow along the castle walls goes dark from the top down, the black smoke breaks apart, a pale dawn sky shows through. The whole dome of light is inside the frame.""",
+        ('A', R(36, 36, 1884, 470), """PANORAMIC WIDE SHOT from the village fields at dawn: the top of the mechanical castle's spire bursts in a huge dome of white light; the toxic green glow along the castle walls goes dark from the top down, the black smoke breaks apart, a pale dawn sky shows through. The whole dome of light is inside the frame. It must read as an EXPLOSION, not a sunrise: a blinding white blast with a shockwave ring, light rays and flying debris bursting out of the top of the spire; NO sun in the sky.""",
          [], ['ref_castle.png']),
-        ('B', R(36, 488, 760, 1044), """MEDIUM SHOT at dawn among smoking rubble at the foot of the castle: the blacksmith and a few villagers dig through broken stones and twisted metal; the blacksmith pulls away a beam and finds the hero's armored arm and white hair under the debris.""",
+        ('B', R(36, 488, 760, 1044), """MEDIUM SHOT at dawn among smoking rubble at the foot of the castle: the blacksmith and a few villagers dig through broken stones and twisted metal; the blacksmith pulls away a beam and finds the hero's armored arm and white hair under the debris. Behind them the castle is dark and silent: NO green glow anywhere, only thin grey smoke drifting away.""",
          ['hero', 'smith', 'villagers'], []),
         ('C', R(778, 488, 1180, 1044), """TALL EXTREME CLOSE-UP: the round furnace window on the half-buried boiler backpack, dark and cold, flickers back to life with a small warm orange glow.""",
          ['hero'], []),
@@ -205,16 +205,12 @@ def fit(img, poly, focus=(0.5, 0.5)):
     return im, (x0, y0)
 
 
-FOCUS = {}   # 某一格裁切时偏上 / 偏下：{'1_1_A': (0.5, 0.4)}
+FOCUS = {'4_2_A': (0.5, 0.06)}   # 某一格裁切时偏上 / 偏下（0 = 顶，1 = 底）；4_2_A 的爆炸在原图最上面，默认居中裁会切掉
 
 
 def paper():
-    rng = np.random.default_rng(7)
-    a = np.ones((H, W, 3), np.float32) * np.array(PAPER, np.float32)
-    n = rng.normal(0, 1, (H // 4, W // 4)).astype(np.float32)
-    n = np.asarray(Image.fromarray(((n * 20) + 128).clip(0, 255).astype(np.uint8)).resize((W, H), Image.BICUBIC)).astype(np.float32) - 128
-    a += n[..., None] * 0.18
-    return Image.fromarray(a.clip(0, 255).astype(np.uint8)).convert('RGBA')
+    """纯色纸（2026-11-28 改：原来带一点纸纹，主线的播放器取 (10,10) 一点的颜色去盖没亮的格子，那一点比纸面平均暗 7 个色阶，盖出来是一块块暗方块）"""
+    return Image.new('RGBA', (W, H), PAPER + (255,))
 
 
 def page(pid, numbered=False):

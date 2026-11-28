@@ -748,7 +748,7 @@ export class GameScene extends Phaser.Scene {
       this.feel.renderParticles();
       this.groundLayer.render();
       this.fxLayer.render();
-      this.forge?.render();
+      this.forge?.render(this.kx, this.ky);
       this.renderLights(realDt);
       return;
     }
@@ -796,7 +796,7 @@ export class GameScene extends Phaser.Scene {
     this.feel.renderParticles();
     this.groundLayer.render();
     this.fxLayer.render();
-    this.forge?.render();
+    this.forge?.render(this.kx, this.ky);
     this.trailFx.layer.render();
     this.renderLights(realDt);
     this.music.apply({ gear: this.drive.gear, heatFrac: this.drive.heatFrac, locked: this.drive.locked, timeScale: this.feel.timeScale, ducked: false });
@@ -5382,6 +5382,9 @@ export class GameScene extends Phaser.Scene {
     const speed = this.dying ? 0 : gearSpec(this.drive.gear).speed;
     const ev = F.update(dt, this.kx, this.ky, speed, this.elapsed, PLAYER.radius);
     if (ev.lever >= 0) this.sfxOr('sfx_forge_lever', 'sfx_gear_clank', { volume: 0.8 });
+    // BOSS 进场：铁水灌进地上的熔炼槽（Jacky：「等 BOSS 出场的时候，这些熔炼液直接进场」）
+    if (this.bossSpawned) F.startMolten();
+    if (ev.flood.includes('hiss')) this.sfxOr('sfx_forge_flood', 'sfx_cooldown', { volume: 0.9 });
     for (const id of ev.floor.warn) {
       const z = F.shape.zone(id);
       if (z && this.nearCamera((z.x0 + z.x1) / 2, (z.y0 + z.y1) / 2)) this.sfxOr('sfx_forge_floor_warn', 'sfx_gear_clank', { volume: 0.9 });

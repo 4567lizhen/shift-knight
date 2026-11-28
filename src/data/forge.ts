@@ -3,7 +3,7 @@
 // 规则在 src/rules/forge.ts、src/rules/arenaShape.ts、src/rules/flowField.ts。数全是假设，没试玩。
 // 坐标：世界像素，相对场地中心（游戏里加上 WORLD.cx / cy），y 向下。示意图在 review/美术样张/锻造室/锻造室_场地布局_三选一.png。
 import type { Rect } from '../rules/arenaShape';
-import type { BeltDef, HammerCfg, HammerDef, SteamCfg, SteamDef } from '../rules/forge';
+import type { BeltDef, FloodCfg, HammerCfg, HammerDef, SteamCfg, SteamDef, TroughSeg } from '../rules/forge';
 import type { FloorCfg, Lever } from '../rules/forgeFloor';
 
 type ZoneRect = Rect & { id: string };
@@ -23,6 +23,9 @@ export interface ForgeLayout {
   levers: readonly Lever[];
   /** 按时间轮流沉的顺序（空 = 不沉） */
   sinkOrder: readonly string[];
+  /** 地上预留的熔炼槽（平时空的、冷的，BOSS 进场时铁水从 troughSources 灌进来）；坐标对齐到 FORGE.molten.cell */
+  troughs: readonly TroughSeg[];
+  troughSources: readonly (readonly [number, number])[];
 }
 
 /**
@@ -40,6 +43,8 @@ export const FORGE_LAYOUTS: Record<'A' | 'B' | 'C', ForgeLayout> = {
     start: [0, 300],
     levers: [],
     sinkOrder: [],
+    troughs: [],
+    troughSources: [],
     belts: [
       { x0: -1700, y0: -2100, x1: 0, y1: -1910, dir: 'E' },
       { x0: 2600, y0: -1100, x1: 2790, y1: 500, dir: 'S' },
@@ -81,6 +86,14 @@ export const FORGE_LAYOUTS: Record<'A' | 'B' | 'C', ForgeLayout> = {
       { x: 1200, y: 1180, zone: 's' }, { x: -1200, y: 1180, zone: 'w' },
     ],
     sinkOrder: ['n', 'e', 's', 'w'],
+    // 熔炼槽：中厅一圈方环，四条支沟从各工段尽头（熔炉那头）通进来；南边那条让开传送带
+    troughs: [
+      { x0: -768, y0: -768, x1: 768, y1: -768 }, { x0: -768, y0: 768, x1: 768, y1: 768 },
+      { x0: -768, y0: -768, x1: -768, y1: 768 }, { x0: 768, y0: -768, x1: 768, y1: 768 },
+      { x0: 0, y0: -3072, x1: 0, y1: -768 }, { x0: 512, y0: 768, x1: 512, y1: 3072 },
+      { x0: -3264, y0: 0, x1: -768, y1: 0 }, { x0: 768, y0: 0, x1: 3264, y1: 0 },
+    ],
+    troughSources: [[0, -3072], [512, 3072], [-3264, 0], [3264, 0]],
   },
   C: {
     rects: [R('n', -3000, -2200, 3000, -600), R('s', -3000, 600, 3000, 2200), R('w', -3000, -600, -1000, 600), R('e', 1000, -600, 3000, 600)],
@@ -88,6 +101,8 @@ export const FORGE_LAYOUTS: Record<'A' | 'B' | 'C', ForgeLayout> = {
     start: [-1300, 1500],
     levers: [],
     sinkOrder: [],
+    troughs: [],
+    troughSources: [],
     belts: [
       { x0: -95, y0: -2000, x1: 95, y1: -800, dir: 'S' },
       { x0: -95, y0: 800, x1: 95, y1: 2000, dir: 'N' },
@@ -134,6 +149,18 @@ export const FORGE = {
     warnSec: 3, sunkSec: 8, riseSec: 2, firstAt: 45, everySec: 30, leverCooldownSec: 20,
     knightDamage: 25, bounce: 900, leverRadius: 46,
   } satisfies Omit<FloorCfg, 'order'> & Record<string, unknown>,
+  /**
+   * 熔炼槽（2026-11-28 Jacky：「BOSS 出场的时候就可以转成第二种的暖色的地板……等 BOSS 出场的时候，这些熔炼液直接进场」）：
+   * 平时空槽；BOSS 进场那一刻铁水从源头往里流，前沿每秒走 flowSpeed 像素，走到的格子灌满。cell：槽宽 = 格子边长。
+   * 灌满的槽每 lightEvery 格一盏暖光；整个中厅再铺几盏大而淡的暖光（warm），地面整体变暖但压在骑士的热量光下面。
+   * 铁水槽在 BOSS 战里烫不烫，等 MK II 方案（现在只是画面）
+   */
+  molten: { cell: 64, flowSpeed: 700, lightEvery: 3, lightRadius: 220, lightK: 0.45, warm: { radius: 900, k: 0.22, every: 1100 } },
+  /**
+   * 满地低雾（「蒸汽弥漫」，偶尔出现）：每隔 idle 秒一次（开局第一次在 first 秒），嘶嘶 hissSec → 涨 riseSec → 满 holdSec → 散 fadeSec。
+   * steps：雾有几档浓度（按档换图，一格格多出雾，不整体淡入）
+   */
+  flood: { idle: [80, 120], first: [70, 110], hissSec: 1.5, riseSec: 2.5, holdSec: 8, fadeSec: 3, steps: 4 } satisfies FloodCfg & Record<string, unknown>,
   /** 能打碎的物件：会沉的工段里不摆（沉下去会悬在坑上），只摆在中厅，所以数量乘 propsMul（不然挤满中厅） */
   propsMul: 0.35,
   /** 怪绕路的流场：格子边长、格子中心离墙至少多远算能走、多久按骑士位置重算一次（秒） */

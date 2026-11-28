@@ -63,6 +63,11 @@ export class PhaseCycle<P extends string> {
     return sec > 0 ? Math.min(1, this.t / sec) : 1;
   }
 
+  /** 正在等（idle）就让下一次 update 立刻进入第一个阶段 */
+  startNow(): void {
+    if (this.idx < 0) this.t = Math.max(this.t, this.wait);
+  }
+
   /** 回到等待、重新随机等多久（所在的地板沉下去时用） */
   reset(): void {
     this.idx = -1;
@@ -209,4 +214,97 @@ export function steamCover(v: SteamVent, x: number, y: number, edge = 0.25): num
   const d = Math.hypot(x - v.def.x, y - v.def.y) / r;
   if (d >= 1) return 0;
   return d <= 1 - edge ? a : (a * (1 - d)) / edge;
+}
+
+// ---------- 熔炼槽（BOSS 进场时灌铁水） ----------
+
+/** 一段熔炼槽：横的或竖的，宽 = 格子边长；铁水从 sources 里的端点流进来 */
+export interface TroughSeg {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+/**
+ * 熔炼槽切成一格格（边长 cell，格子对齐到 cell 网格），每格离最近的源头有多远（沿槽走，格数）。
+ * 铁水往前流的时候，前沿走到哪一格、哪一格就满（2026-11-28 Jacky：「在地上先预留一些这种熔炼液或者说钢铁的槽，等 BOSS 出场的时候，这些熔炼液直接进场」）。
+ * 返回 key = `${ix},${iy}`（格子坐标），值 = 格数；源头接不上的格子不在里面
+ */
+export function troughField(segs: readonly TroughSeg[], sources: readonly (readonly [number, number])[], cell: number): Map<string, number> {
+  const cells = new Set<string>();
+  for (const s of segs) {
+    const ax = Math.round(Math.min(s.x0, s.x1) / cell);
+    const bx = Math.round(Math.max(s.x0, s.x1) / cell);
+    const ay = Math.round(Math.min(s.y0, s.y1) / cell);
+    const by = Math.round(Math.max(s.y0, s.y1) / cell);
+    for (let ix = ax; ix <= bx; ix++) for (let iy = ay; iy <= by; iy++) cells.add(`${ix},${iy}`);
+  }
+  const dist = new Map<string, number>();
+  const q: [number, number][] = [];
+  for (const [sx, sy] of sources) {
+    const k = `${Math.round(sx / cell)},${Math.round(sy / cell)}`;
+    if (!cells.has(k) || dist.has(k)) continue;
+    dist.set(k, 0);
+    q.push([Math.round(sx / cell), Math.round(sy / cell)]);
+  }
+  for (let h = 0; h < q.length; h++) {
+    const [x, y] = q[h];
+    const d = dist.get(`${x},${y}`)!;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const k = `${x + dx},${y + dy}`;
+      if (!cells.has(k) || dist.has(k)) continue;
+      dist.set(k, d + 1);
+      q.push([x + dx, y + dy]);
+    }
+  }
+  return dist;
+}
+
+// ---------- 满地低雾（偶尔出现的「蒸汽弥漫」） ----------
+
+export type FloodPhase = 'hiss' | 'rise' | 'hold' | 'fade';
+
+export interface FloodCfg extends CycleCfg {
+  hissSec: number;
+  riseSec: number;
+  holdSec: number;
+  fadeSec: number;
+}
+
+/**
+ * 「蒸汽弥漫」（2026-11-28 Jacky：「蒸汽就是偶尔会喷发……第三种那种只是就是偶尔会出现的情况」）：
+ * 隔很久来一次：嘶嘶响 → 低雾涨起来 → 满着 → 散掉。level 0–1 = 现在雾有多浓（画面按几档浓度一格格换，不淡入）
+ */
+export class SteamFlood {
+  readonly cycle: PhaseCycle<FloodPhase>;
+  constructor(readonly cfg: FloodCfg, rng: Rng) {
+    this.cycle = new PhaseCycle<FloodPhase>(
+      [
+        { name: 'hiss', sec: cfg.hissSec },
+        { name: 'rise', sec: cfg.riseSec },
+        { name: 'hold', sec: cfg.holdSec },
+        { name: 'fade', sec: cfg.fadeSec },
+      ],
+      cfg,
+      rng,
+    );
+  }
+
+  get level(): number {
+    const { phase, k } = this.cycle;
+    if (phase === 'rise') return k;
+    if (phase === 'hold') return 1;
+    if (phase === 'fade') return 1 - k;
+    return 0;
+  }
+
+  /** 马上开始（开关触发、调试用）：下一帧进入嘶嘶响；已经在进行就不理 */
+  start(): void {
+    this.cycle.startNow();
+  }
+
+  update(dt: number): (FloodPhase | 'idle')[] {
+    return this.cycle.update(dt);
+  }
 }

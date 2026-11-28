@@ -72,7 +72,8 @@ export const LEVEL_UI = {
   back: { id: 'ui_lvl_back', x: 8, bottom: 8 },
   sheet: { id: 'ui_lvl_sheet', rollerId: 'ui_lvl_roller', openSec: 0.32, dy: 8, titleDy: -16 },
   terrainFrame: 'ui_lvl_terrain_frame',
-  tile: { id: 'ui_lvl_tile', size: 40, gap: 6, perRow: 6 },
+  /** selId：悬停 / 选中时换成的亮金框（关卡选择美术会话 2026-11-28 补交，形状和窗口跟 ui_lvl_tile 一样） */
+  tile: { id: 'ui_lvl_tile', selId: 'ui_lvl_tile_sel', size: 40, gap: 6, perRow: 6 },
   bossTile: { id: 'ui_lvl_tile_boss' },
   card: { id: 'ui_lvl_card' },
   lock: { id: 'ui_lvl_lock' },

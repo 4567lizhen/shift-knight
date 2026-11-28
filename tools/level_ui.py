@@ -806,3 +806,51 @@ def mock():
 
 if __name__ == '__main__' and sys.argv[1:2] == ['mock']:
     mock()
+
+
+# ---------------------------------------------------------------- 选中方块补出（2026-11-28，PixelLab 升到 Tier 2 后）
+SEL_REF = DIR / 'pixellab' / 'small_9600' / 'tile_sel.png'   # 三次里样子最好的全金框（只差底边内沿 8 格描边），当颜色参考
+
+
+def px_sel(seed: int = 9700, method: str = 'edit_with_reference', n: int = 4):
+    """以已交付的 ui_lvl_tile 为底（形状、铆钉位置完全一样，悬停切换不跳），改成亮金色的选中态。
+    同一张送 n 份，挑过质检的那张。第一次（小部件整组重出）三个种子都在窗口内沿漏描边，见交付说明"""
+    import pixellab as P
+    base = M.pad(Image.open(PUB / 'ui_lvl_tile.png').convert('RGBA'), 64, 64)
+    desc = ('Crisp native pixel art game UI tile frame in its SELECTED state: recolor the whole frame (rails and corner plates) to bright polished '
+            'gold with warm highlights, like the reference image. Keep every shape, rivet, corner and position exactly as in the input image. '
+            'Pure black 1-pixel outline around the outside AND along the inner edge of the window. The square window in the middle stays an '
+            'EMPTY transparent hole. No glow outside the frame, no red edges, no text. Transparent background.')
+    body = {
+        'method': method,
+        'edit_images': [{'image': {'type': 'base64', 'base64': M.b64(base), 'format': 'png'}, 'width': 64, 'height': 64}] * n,
+        'image_size': {'width': 64, 'height': 64},
+        'no_background': True,
+        'seed': seed,
+        'description': desc,
+    }
+    if method == 'edit_with_reference':
+        ref = M.pad(crop_alpha(Image.open(SEL_REF).convert('RGBA')), 64, 64)
+        body['reference_image'] = {'image': {'type': 'base64', 'base64': M.b64(ref), 'format': 'png'}, 'width': 64, 'height': 64}
+    out = DIR / 'pixellab' / f'sel_{seed}_{method.split("_")[-1]}'
+    out.mkdir(parents=True, exist_ok=True)
+    before = P.balance()['subscription']['generations']
+    r = P.call('POST', '/edit-images-v2', body, timeout=300)
+    P.log_usage('/edit-images-v2', {k: v for k, v in body.items() if k not in ('edit_images', 'reference_image')}, r, f'level ui tile_sel {seed} {method}')
+    job = r.get('background_job_id') or r.get('job_id')
+    res = P.wait_job(job, quiet=True) if job else {'status': 'completed', 'last_response': r}
+    if res.get('status') != 'completed':
+        raise SystemExit(f'没出成：{json.dumps(res, ensure_ascii=False)[:600]}')
+    lr = res.get('last_response') or {}
+    for i, it in enumerate(lr.get('images') or []):
+        data = it.get('base64') if isinstance(it, dict) else it
+        if isinstance(data, str) and data.startswith('data:'):
+            data = data.split(',', 1)[1]
+        Image.open(io.BytesIO(base64.b64decode(data))).convert('RGBA').save(out / f'tile_sel_{i}.png')
+    after = P.balance()['subscription']['generations']
+    use = (res.get('usage') or lr.get('usage') or {}).get('generations')
+    print(f'tile_sel seed {seed} {method}：出了 {len(lr.get("images") or [])} 张，任务用量 {use}，余额 {before:g} → {after:g} → {out}')
+
+
+if __name__ == '__main__' and sys.argv[1:2] == ['px_sel']:
+    px_sel(*(int(v) for v in sys.argv[2:3]), *sys.argv[3:4])

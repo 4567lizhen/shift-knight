@@ -355,7 +355,7 @@ export class LevelSelectScene extends Phaser.Scene {
 
   /**
    * 一个敌人方块（ui_lvl_tile / ui_lvl_tile_boss）：框里透明窗口（manifest inner）放这只怪的图——原大小、裁在窗口里，
-   * 以看得见那块的中心偏上（头身）为准；没解锁 = 黑剪影 + 小锁。悬停描一圈金边、冒名字
+   * 以看得见那块的中心偏上（头身）为准；没解锁 = 黑剪影 + 小锁。悬停换成亮金框（ui_lvl_tile_sel；BOSS 方块没有金框图，描一圈金边）、冒名字
    */
   private enemyTile(kind: string, x: number, y: number, frameId: string, known: boolean, lv: LevelDef): Phaser.GameObjects.GameObject[] {
     const s = PIXEL.scale;
@@ -377,7 +377,9 @@ export class LevelSelectScene extends Phaser.Scene {
       if (!known) img.setTintFill(0x050505);
       out.push(img);
     }
-    out.push(this.add.image(x * s, y * s, frameId).setOrigin(0).setScale(s));
+    const frame = this.add.image(x * s, y * s, frameId).setOrigin(0).setScale(s);
+    out.push(frame);
+    const selId = frameId === LEVEL_UI.tile.id && this.textures.exists(LEVEL_UI.tile.selId) ? LEVEL_UI.tile.selId : null;
     if (!known) out.push(this.add.image((x + ix + iw / 2) * s, (y + iy + ih / 2) * s, LEVEL_UI.lock.id).setScale(s));
     const hl = this.add.graphics();
     out.push(hl);
@@ -385,11 +387,13 @@ export class LevelSelectScene extends Phaser.Scene {
     out.push(hit);
     const name = known ? BESTIARY[kind]?.name ?? kind : '???';
     hit.on('pointerover', () => {
-      // 选中：框外一圈金边（选中方块的图没出，代码代替）
-      hl.clear().lineStyle(s, UI.accent, 1).strokeRect((x - 0.5) * s, (y - 0.5) * s, (fw + 1) * s, (fh + 1) * s);
+      // 选中：普通方块换亮金框；BOSS 方块（没有金框图）在框外描一圈金边
+      if (selId) frame.setTexture(selId);
+      else hl.clear().lineStyle(s, UI.accent, 1).strokeRect((x - 0.5) * s, (y - 0.5) * s, (fw + 1) * s, (fh + 1) * s);
       this.tip.show(name, x + fw / 2, y);
     });
     hit.on('pointerout', () => {
+      frame.setTexture(frameId);
       hl.clear();
       this.tip.hide();
     });

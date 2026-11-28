@@ -320,7 +320,7 @@ export class GameScene extends Phaser.Scene {
   active: Enemy[] = [];
   orbs: Orb[] = [];
   /** 地上的血瓶（POTION）：怪死时按概率掉，骑士走过去捡起来回血 */
-  private potions: { x: number; y: number; t: number; img: Phaser.GameObjects.Image }[] = [];
+  private potions: { x: number; y: number; t: number; img: Phaser.GameObjects.Sprite }[] = [];
   private fx: Fx[] = [];
   private hazards: Hazard[] = [];
   private boss: BossBrain | null = null;
@@ -3105,7 +3105,10 @@ export class GameScene extends Phaser.Scene {
   private dropPotion(x: number, y: number): void {
     const real = this.textures.exists(POTION.id);
     const tex = real ? POTION.id : this.potionPlaceholder();
-    const img = this.add.image(snap(x), snap(y), tex).setOrigin(0.5, 1).setScale(real ? displayScale(this, POTION.id) : 1).setDepth(ysort(y));
+    const img = this.add.sprite(snap(x), snap(y), tex).setOrigin(...(real ? originOf(POTION.id) : [0.5, 1])).setScale(real ? displayScale(this, POTION.id) : 1).setDepth(ysort(y));
+    // 美术的图带 4 帧待机闪光（manifest 的循环动画）
+    const anim = `${POTION.id}:loop`;
+    if (real && this.anims.exists(anim)) img.play({ key: anim, startFrame: Math.floor(Math.random() * 4) });
     this.potions.push({ x, y, t: 0, img });
   }
 

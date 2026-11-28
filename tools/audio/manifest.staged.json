@@ -1000,6 +1000,90 @@
       "note": "2026-11-27 新增（第十一批，BOSS 污泥巨蛇）：蛇头被打死，5.0 秒：长的哀嚎，0.8 秒起身体砸下来、铁管哗啦、漏气。Jacky 还没听。音量是假设。"
     },
     {
+      "id": "sfx_forge_hammer_warn",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/forge_chain_2"
+      ],
+      "volume": 1.0,
+      "status": "sample",
+      "note": "2026-11-28 新增（第十二批，第二关锻造室）：锻造锤预警，1.12 秒：铁链绷紧哗啦越来越响，第 1.0 秒卡扣「咔」地松开（对的是 FORGE.hammer.warnSec = 1.0）。Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_forge_hammer_slam",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/forge_slam_1",
+        "audio/sfx/forge_slam_3"
+      ],
+      "volume": 1.0,
+      "status": "sample",
+      "note": "2026-11-28 新增（第十二批，第二关锻造室）：锤砸到底，1.8 秒，两个变体：很沉的「轰」+ 铁的「哐」，0.45 秒起绞盘把锤拉回去（对的是 holdSec 0.45、riseSec 1.1）。已拉平响度。Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_forge_steam_hiss",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/forge_vent_hiss_1",
+        "audio/sfx/forge_vent_hiss_3"
+      ],
+      "volume": 0.35,
+      "status": "sample",
+      "note": "2026-11-28 新增（第十二批，第二关锻造室）：蒸汽炉要喷，正好 1.0 秒，两个变体，越来越响、接喷（对的是 FORGE.steam.hissSec = 1.0）。Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_forge_steam_burst",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/forge_vent_burst_2",
+        "audio/sfx/forge_vent_burst_3"
+      ],
+      "volume": 0.9,
+      "status": "sample",
+      "note": "2026-11-28 新增（第十二批，第二关锻造室）：蒸汽炉喷，2.3 秒，两个变体：「轰」+「呲——」，重心在低频，和零档冷却分得开。已拉平响度。Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_forge_lever",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/forge_lever_1",
+        "audio/sfx/forge_lever_3"
+      ],
+      "volume": 0.6,
+      "status": "sample",
+      "note": "2026-11-28 新增（第十二批，第二关锻造室）：拉杆，0.6 秒，两个变体：铁拉杆哐地扳到底、机构咬上。已拉平响度。Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_forge_floor_warn",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/forge_floorshake"
+      ],
+      "volume": 0.6,
+      "status": "sample",
+      "note": "2026-11-28 新增（第十二批，第二关锻造室）：升降地板预警，正好 3.0 秒：钢板越抖越厉害 + 一声长的蒸汽汽笛（对的是 FORGE.floor.warnSec = 3）。Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_forge_floor_sink",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/forge_sink_3"
+      ],
+      "volume": 0.8,
+      "status": "sample",
+      "note": "2026-11-28 新增（第十二批，第二关锻造室）：地板沉下去，2.2 秒：整块钢板轰地落下、液压泄气，下面的火窜上来。Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_forge_flood",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/forge_flood_2"
+      ],
+      "volume": 0.5,
+      "status": "sample",
+      "note": "2026-11-28 新增（第十二批，第二关锻造室）：满地低雾，5.6 秒：管子嘶起来 1.5 秒（对的是 FORGE.flood.hissSec），1.5 秒起一大片汽涌开，之后交给画面。Jacky 还没听。音量是假设。"
+    },
+    {
       "id": "sfx_boss_intro",
       "type": "sfx",
       "variants": [

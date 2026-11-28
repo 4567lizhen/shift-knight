@@ -1369,6 +1369,122 @@ SFX = [
      "seconds": 5.0, "batch": 11, "layer_only": True,
      "text": "A giant snake monster's death: a huge, mournful roaring wail that cracks and fades, a heavy body slamming down in several crashes of metal and stone, and a long final hiss of escaping gas. About five seconds. No voice, no music, no reverb tail."},
 
+    # ---- 2026-11-28 第十二批：第二关锻造室的机关（冷钢工厂，四周重型机器一直在干活）。时间照 sk-forge 会话的 src/data/forge.ts：
+    # 锻造锤：预警 warnSec 1.0 → 砸下 0.12 → 停 0.45 → 升回 1.1；蒸汽炉：嘶 hissSec 1.0 → 喷 0.5 → 满着 4 → 散 1.5；
+    # 升降地板：预警 warnSec 3 → 沉 8 → 升回 2；满地低雾：嘶 1.5 → 涨 2.5 → 满 8 → 散 3。
+    # 代码放声的时刻：锤预警开始、锤砸到底、蒸汽开始嘶、蒸汽开始喷、撞到拉杆、地板开始预警、地板沉下去那一刻、低雾开始嘶。
+    # 冷钢工厂的声音材料：铁链、绞盘、液压、大锤、铁砧、蒸汽阀、警报汽笛。和地牢那些声音分开：锤 ≠ 炮弹落地、
+    # 蒸汽 ≠ 零档冷却（那个是 1–4 kHz 的「呲」，这里的是天花板上的大喷口，要更宽、更低的「轰」）。
+    {"file": "forge_chain_1", "id": "sfx_forge_hammer_warn", "group": "锻造室机关", "what": "（只当垫层用）铁链和绞盘的中频",
+     "seconds": 1.2, "batch": 12, "layer_only": True,
+     "text": "A giant steam forge hammer held high on heavy iron chains: the chains rattle and clank, a winch ratchet strains and creaks under the load, building tension for about one second. Industrial, metallic, close. No impact. No voice, no music."},
+    {"file": "forge_chain_2", "id": "sfx_forge_hammer_warn", "group": "锻造室机关", "what": "锤预警 · 铁链绷紧哗啦越来越响，第 1.0 秒卡扣「咔」地松开",
+     # 代码：预警 1.0 秒，然后锤落下 0.12 秒砸到底（砸到底那一声是 sfx_forge_hammer_slam）。
+     # 主体 forge_chain_2：0.1–0.7 秒一直很满的铁链哗啦和滑轮尖声（91% 在 4 kHz 以上，偏薄），
+     # 下面垫 forge_chain_1 的铁链（41% 在 1–4 kHz，有中频，低 5 dB）。整体从 −8 dB 鼓到 0：越来越紧。
+     # 最后叠 forge_release 的卡扣「咔」，落在第 1.0 秒（它自己的「咔」在开头 0.12 秒处，所以晚 0.88 秒放）：锤子就是这一下松开的。
+     "seconds": 1.2, "batch": 12, "head_db": -30, "hp_hz": 80, "max_ms": 1120, "hold_ms": 1060, "fade_out_ms": 30, "swell_db": -8,
+     "layers": [{"raw": "forge_chain_1", "head_db": -30, "gain_db": -5},
+                {"raw": "forge_release", "head_db": -30, "gain_db": 0, "delay_ms": 880}],
+     "text": "Heavy iron chains jangling and a big pulley squealing as a massive weight is hoisted and held, a tense mechanical rattle lasting about one second. No impact. No voice, no music."},
+    {"file": "forge_release", "id": "sfx_forge_hammer_warn", "group": "锻造室机关", "what": "（只当垫层用）卡扣松开的「咔」",
+     "seconds": 0.5, "batch": 12, "layer_only": True,
+     "text": "A heavy iron catch releasing with a sharp, loud metallic clack, then a short rushing whoosh of something huge starting to fall. Starts instantly. No voice, no music."},
+    {"file": "forge_slam_1", "id": "sfx_forge_hammer_slam", "group": "锻造室机关", "what": "锤砸到底 · 很沉的一下「轰」+ 铁的「哐」，0.45 秒后绞盘把锤拉回去",
+     # 主体很沉（68% 在 150 Hz 以下），叠 forge_slam_2 的「哐」（50% 在 150 Hz–1 kHz、33% 在 1–4 kHz，低 3 dB）。
+     # 代码里锤停 0.45 秒后升回 1.1 秒：0.45 秒处叠绞盘拉锤的棘轮和铁链（低 12 dB），声音跟着画面走完。
+     "seconds": 1.5, "batch": 12, "gain_db": -3.0, "head_db": -30, "hp_hz": 35, "max_ms": 1800, "hold_ms": 1500, "fade_out_ms": 200,
+     "layers": [{"raw": "forge_slam_2", "head_db": -30, "gain_db": -3},
+                {"raw": "forge_hoist", "head_db": -30, "gain_db": -12, "delay_ms": 450}],
+     "text": "A colossal steam-powered forge hammer slamming down onto a steel anvil: one enormous, crushing metallic impact with a deep thud and a loud ringing clang, sparks crackling, a short hiss of steam. Huge and heavy, starts instantly. No voice, no music."},
+    {"file": "forge_slam_2", "id": "sfx_forge_hammer_slam", "group": "锻造室机关", "what": "（只当垫层用）铁的「哐」",
+     "seconds": 1.5, "batch": 12, "layer_only": True,
+     "text": "A giant industrial drop hammer striking a steel plate: a massive, punchy metal slam that shakes the floor, a bright ringing clang and rattling metal debris, starts instantly. No voice, no music."},
+    {"file": "forge_slam_3", "id": "sfx_forge_hammer_slam", "group": "锻造室机关", "what": "锤砸到底 · 中频的「咚哐」+ 低的轰，绞盘拉回去（第二个变体）",
+     # 主体在 150 Hz–1 kHz（80%），下面垫第 1 条的低频（低 6 dB），同样叠绞盘。五台锤轮流砸，两个变体轮着。
+     "seconds": 1.5, "batch": 12, "head_db": -30, "hp_hz": 35, "max_ms": 1800, "hold_ms": 1500, "fade_out_ms": 200,
+     "layers": [{"raw": "forge_slam_1", "head_db": -30, "gain_db": -6},
+                {"raw": "forge_hoist", "head_db": -30, "gain_db": -12, "delay_ms": 450}],
+     "text": "A huge forging press hammer coming down on red-hot iron: a heavy, deep metallic boom-clang, a burst of crackling sparks and a quick puff of steam, starts instantly. No voice, no music."},
+    {"file": "forge_hoist", "id": "sfx_forge_hammer_slam", "group": "锻造室机关", "what": "（只当垫层用）绞盘把锤拉回去",
+     "seconds": 1.5, "batch": 12, "layer_only": True,
+     "text": "A heavy winch hauling a massive hammer back up on iron chains: a steady clanking ratchet and chain rattle with a low motor grind, about one second. No impact. No voice, no music."},
+    {"file": "forge_vent_hiss_1", "id": "sfx_forge_steam_hiss", "group": "锻造室机关", "what": "蒸汽炉要喷 · 天花板喷口嘶嘶、噗噗冒小股汽，越来越响",
+     # 1 秒一直很满的嘶（59% 在 4 kHz 以上，还有 20% 在 150 Hz–1 kHz 的噗噗），整体从 −6 dB 鼓上去，正好 1.0 秒接喷。
+     "seconds": 1.2, "batch": 12, "head_db": -30, "hp_hz": 100, "max_ms": 1000, "hold_ms": 950, "fade_out_ms": 20, "swell_db": -6,
+     "text": "A big steam vent in a factory ceiling about to blow: a rising, pressurized hiss with small sputtering puffs of steam and a rattling valve, getting stronger for one second. No big burst. No voice, no music."},
+    {"file": "forge_vent_hiss_2", "id": "sfx_forge_steam_hiss", "group": "锻造室机关", "what": "备选，没进游戏 · 漏气的管子（92% 在 4 kHz 以上，只有细细一条嘶）",
+     "seconds": 1.2, "batch": 12, "hold": True, "head_db": -30, "hp_hz": 100,
+     "text": "A leaking overhead steam pipe building pressure: a thin hiss swelling louder, a valve chattering and small spurts of steam, about one second. No big burst. No voice, no music."},
+    {"file": "forge_vent_hiss_3", "id": "sfx_forge_steam_hiss", "group": "锻造室机关", "what": "蒸汽炉要喷 · 嘶嘶、咕噜着往外冒（第二个变体）",
+     # 更细（89% 在 4 kHz 以上），同样鼓上去、正好 1.0 秒。
+     "seconds": 1.2, "batch": 12, "gain_db": -0.3, "head_db": -30, "hp_hz": 100, "max_ms": 1000, "hold_ms": 950, "fade_out_ms": 20, "swell_db": -6,
+     "text": "A ceiling steam outlet sputtering: uneven bursts of hissing steam and gurgling condensation, nervous and rising, about one second. No big burst. No voice, no music."},
+    {"file": "forge_vent_burst_1", "id": "sfx_forge_steam_burst", "group": "锻造室机关", "what": "备选，没进游戏 · 蒸汽炉喷（84% 在 4 kHz 以上，像一股尖的气，不像一大团汽）",
+     "seconds": 2.5, "batch": 12, "hold": True, "head_db": -30, "hp_hz": 50,
+     "text": "A huge steam vent in a factory ceiling bursting open: a sudden powerful roaring blast of steam rushing downward, broad and deep like a jet, then a long hissing release fading over two seconds. Forceful, not shrill. No voice, no music."},
+    {"file": "forge_vent_burst_2", "id": "sfx_forge_steam_burst", "group": "锻造室机关", "what": "蒸汽炉喷 · 一大团汽「轰」地喷下来，再呲一阵",
+     # 主体是很宽的一声「轰」（61% 在 150 Hz 以下、24% 在 150 Hz–1 kHz），之后嘶 2 秒；叠第 3 条一直很满的汽（低 5 dB）当「呲」。
+     # 8 kHz 低通，不刺耳。和零档冷却（1–4 kHz 的「呲」）分得开：这一声的重心在低频。
+     "seconds": 2.5, "batch": 12, "head_db": -30, "hp_hz": 50, "lp_hz": 8000, "max_ms": 2300, "hold_ms": 1700, "fade_out_ms": 300,
+     "layers": [{"raw": "forge_vent_burst_3", "head_db": -30, "gain_db": -5}],
+     "text": "A pressure valve blowing out on a giant steam furnace: an explosive whoosh of steam with a deep rumbling roar, settling into a steady fading hiss, about two seconds. Forceful, not shrill. No voice, no music."},
+    {"file": "forge_vent_burst_3", "id": "sfx_forge_steam_burst", "group": "锻造室机关", "what": "蒸汽炉喷 · 一团汽「呲——」地涌出来，底下一声轰（第二个变体）",
+     # 主体 2 秒一直很满的汽（73% 在 4 kHz 以上），下面垫第 2 条的「轰」（低 4 dB）。五个喷口轮流喷，两个变体轮着。
+     "seconds": 2.5, "batch": 12, "gain_db": -4.9, "head_db": -30, "hp_hz": 50, "lp_hz": 8000, "max_ms": 2300, "hold_ms": 1700, "fade_out_ms": 300,
+     "layers": [{"raw": "forge_vent_burst_2", "head_db": -30, "gain_db": -4}],
+     "text": "A massive cloud of steam venting from an industrial ceiling pipe: a thick, booming rush of air and vapor, then a softer billowing hiss dying away, about two seconds. Forceful, not shrill. No voice, no music."},
+    {"file": "forge_lever_1", "id": "sfx_forge_lever", "group": "锻造室机关", "what": "拉杆 · 铁拉杆哐地扳到底，机构咬上",
+     # 41% 在 150 Hz–1 kHz、44% 在 1–4 kHz，一上来就到顶，约 0.2 秒掉 20 dB。
+     "seconds": 0.8, "batch": 12, "head_db": -30, "max_ms": 600, "hold_ms": 400, "hp_hz": 70,
+     "text": "A big iron lever on a factory control panel being thrown hard: a heavy metallic clunk as it slams into place, a quick ratchet and a deep mechanical latch engaging. Under a second, starts instantly. No voice, no music."},
+    {"file": "forge_lever_2", "id": "sfx_forge_lever", "group": "锻造室机关", "what": "备选，没进游戏 · 钢拉杆（只有 0.1 秒的一下，太薄）",
+     "seconds": 0.8, "batch": 12, "hold": True, "head_db": -30, "max_ms": 750, "hold_ms": 500, "hp_hz": 70,
+     "text": "Pulling a heavy steel switch lever in a steam factory: a grinding scrape, then a loud chunky clack as it locks, with a hiss of a released valve. Under a second, starts instantly. No voice, no music."},
+    {"file": "forge_lever_3", "id": "sfx_forge_lever", "group": "锻造室机关", "what": "拉杆 · 道岔拉杆一扳、齿轮咔地咬上（第二个变体）",
+     # 和第 1 条差不多厚，多一点铁的余响。
+     "seconds": 0.8, "batch": 12, "gain_db": -1.4, "head_db": -30, "max_ms": 600, "hold_ms": 400, "hp_hz": 70,
+     "text": "A large railway-style switch lever thrown in an iron foundry: a solid metal thunk and a ringing clank, gears catching. Under a second, starts instantly. No voice, no music."},
+    {"file": "forge_alarm_1", "id": "sfx_forge_floor_warn", "group": "锻造室机关", "what": "（只当垫层用）蒸汽汽笛警报",
+     "seconds": 3.0, "batch": 12, "layer_only": True,
+     "text": "A factory floor section about to drop into a furnace: a loud steam whistle alarm sounds in two long blasts while heavy steel floor plates shake and rattle and hydraulic pistons groan, about three seconds, building urgency. No voice, no music."},
+    {"file": "forge_alarm_2", "id": "sfx_forge_floor_warn", "group": "锻造室机关", "what": "备选，没进游戏 · 警铃连响（2.7 kHz 的铃一直响 3 秒，太尖）",
+     "seconds": 3.0, "batch": 12, "hold": True, "head_db": -30, "hp_hz": 50,
+     "text": "An industrial warning: a pulsing mechanical alarm bell clanging rapidly over grinding gears and trembling, rattling metal floor grates, about three seconds, getting more intense. No voice, no music."},
+    {"file": "forge_floorshake", "id": "sfx_forge_floor_warn", "group": "锻造室机关", "what": "地板要沉 · 钢板越抖越厉害、液压呻吟，上面一声长的汽笛，正好 3 秒",
+     # 代码：预警 3 秒（地板抖、边上发洋红），然后沉下去（沉那一声是 sfx_forge_floor_sink）。
+     # 主体是钢板抖和液压呻吟（44% 在 150 Hz–1 kHz、51% 在 1–4 kHz），但它 2.2 秒以后就弱下去了：整体放慢到 0.8 倍
+     # （低 4 个半音，钢板更沉；满着的那一段拉到 2.75 秒），再整体从 −8 dB 鼓上去，截在正好 3.0 秒。
+     # 上面叠第 1 条的蒸汽汽笛（E4，清晰度 0.77，0.5–2.6 秒一直响，低 5 dB）：一听就是「快跑」。
+     "seconds": 3.0, "batch": 12, "head_db": -30, "hp_hz": 50, "speed": 0.8, "swell_db": -8, "exact_ms": 3000, "fade_out_ms": 40,
+     "layers": [{"raw": "forge_alarm_1", "head_db": -30, "gain_db": -5}],
+     "text": "Heavy steel floor plates trembling and rattling violently over a furnace, hydraulic supports groaning and creaking under strain, building for three seconds. No alarm, no impact. No voice, no music."},
+    {"file": "forge_sink_1", "id": "sfx_forge_floor_sink", "group": "锻造室机关", "what": "（只当垫层用）液压泄气 + 铁板哗啦",
+     "seconds": 2.5, "batch": 12, "layer_only": True,
+     "text": "A huge section of steel factory floor dropping into a furnace pit: hydraulics release with a loud hiss, the massive plate falls with a booming metallic crash, and a roaring blast of fire and heat rushes up from below. Starts instantly, about two seconds. No voice, no music."},
+    {"file": "forge_sink_2", "id": "sfx_forge_floor_sink", "group": "锻造室机关", "what": "备选，没进游戏 · 铁台砸进铁水（1.3 秒处又响一下，像两件事）",
+     "seconds": 2.5, "batch": 12, "hold": True, "head_db": -30, "hp_hz": 35,
+     "text": "A heavy iron floor lift slamming down into a pit of molten metal: a deep crashing clang, grinding gears, and a fierce whoosh of flames and sizzling heat. Starts instantly, about two seconds. No voice, no music."},
+    {"file": "forge_sink_3", "id": "sfx_forge_floor_sink", "group": "锻造室机关", "what": "地板沉下去 · 整块钢板轰地落下、刮擦，下面的火窜上来",
+     # 主体是很低的一声轰、之后 1.5 秒的低频（67% 在 150 Hz 以下），像钢板落进炉膛、火窜上来；
+     # 开头叠第 1 条的液压泄气 + 铁板哗啦（54% 在 1–4 kHz，低 4 dB）：一下就知道是「铁的地板」掉下去了。
+     "seconds": 2.5, "batch": 12, "head_db": -30, "hp_hz": 35, "max_ms": 2300, "hold_ms": 1600, "fade_out_ms": 300,
+     "layers": [{"raw": "forge_sink_1", "head_db": -30, "gain_db": -4}],
+     "text": "A gigantic steel platform collapsing downward: a massive low boom and metal scraping, then a roaring furnace fire flaring up with crackling. Starts instantly, about two seconds. No voice, no music."},
+    {"file": "forge_flood_1", "id": "sfx_forge_flood", "group": "锻造室机关", "what": "（只当垫层用）一大片汽一直很满地涌",
+     "seconds": 5.0, "batch": 12, "layer_only": True,
+     "text": "Steam flooding a huge factory floor: many valves start hissing at once all around, the hiss builds over a second and a half into a wide, low rushing roar of vapor spreading across the ground, then slowly settles. Atmospheric, enveloping, about four seconds. No voice, no music."},
+    {"file": "forge_flood_2", "id": "sfx_forge_flood", "group": "锻造室机关", "what": "满地低雾 · 四面八方的管子嘶起来，1.5 秒后一大片汽轰地铺开",
+     # 代码：嘶 1.5 秒 → 涨 2.5 秒 → 满 8 秒 → 散 3 秒，声音在开始嘶时放一次。
+     # 主体 forge_flood_2 是从小到大的一片嘶（1.7 秒到最响，72% 在 1–4 kHz），正好对上「嘶 1.5 秒」；
+     # 1.5 秒处叠第 1 条一直很满的汽（低 6 dB，有 150 Hz–1 kHz 的身子）：雾涨起来那一段。5.6 秒收完，满着的后几秒交给画面。
+     "seconds": 5.0, "batch": 12, "head_db": -50, "hp_hz": 40, "max_ms": 5600, "hold_ms": 4200, "fade_out_ms": 600,
+     "layers": [{"raw": "forge_flood_1", "head_db": -50, "gain_db": -6, "delay_ms": 1500}],
+     "text": "A massive steam leak filling an industrial hall: a growing chorus of hissing pipes swelling into a deep, rolling whoosh of fog creeping over the floor, about four seconds, fading gently. No voice, no music."},
+    {"file": "forge_flood_3", "id": "sfx_forge_flood", "group": "锻造室机关", "what": "备选，没进游戏 · 泄压阀（开头冲一下，后面 4 秒都在 −25 dB，像没了）",
+     "seconds": 5.0, "batch": 12, "hold": True, "head_db": -50, "hp_hz": 40,
+     "text": "Pressure release valves opening across a steam factory: hissing rising from everywhere, a low rumbling rush of steam pouring out and rolling across the ground, about four seconds, settling at the end. No voice, no music."},
+
     # ---- BOSS
     {"file": "boss_intro", "id": "sfx_boss_intro", "group": "BOSS", "what": "登场", "seconds": 3.5,
      "text": "A giant war machine powering up and stepping into an arena: a massive boiler igniting, a deep metallic groan, a heavy footstep slam and a menacing blast from a steam horn. Epic, ominous, cinematic game boss entrance sound, no voice."},
@@ -1454,6 +1570,17 @@ SFX_VOLUME = {
     "sfx_serpent_clang": 0.5,      # −22.5：比受击轻，砍了没用，不能比砍中还响
     "sfx_serpent_pustule": 0.7,    # −22.0
     "sfx_serpent_death": 0.6,      # −17.8（−20.5 LUFS）：和机械狂人倒下差不多
+    # 第十二批（锻造室机关，2026-11-28）：同样按 b5_levels.py 的声级，括号里是「声级 × 音量」，全是假设。代码里还会再乘：
+    # 锤预警 0.6、锤砸 0.5–1（按离骑士远近）、蒸汽嘶 0.5、蒸汽喷 0.7、拉杆 0.8、地板预警 0.9、地板沉 1、低雾 0.9。
+    # 对照：炮弹落地 −20.8，过热爆炸 −18.0，墙上齿轮 −23.9，零档冷却 −21.3，过热冷却（循环）−22.4。
+    "sfx_forge_hammer_warn": 1.0,  # −24.0：铁链声本身很轻，最响的是第 1.0 秒那一下卡扣
+    "sfx_forge_hammer_slam": 1.0,  # −19.4：和炮弹落地、过热爆炸一个量级
+    "sfx_forge_steam_hiss": 0.35,  # −23.7：只是「要喷了」，不抢
+    "sfx_forge_steam_burst": 0.9,  # −21.2
+    "sfx_forge_lever": 0.6,        # −21.3
+    "sfx_forge_floor_warn": 0.6,   # −20.3：要听得出「快跑」
+    "sfx_forge_floor_sink": 0.8,   # −17.9：这一批最重的一声
+    "sfx_forge_flood": 0.5,        # −18.9（按响度 −22 LUFS）：氛围，铺开就好
     "sfx_gear_clank": 0.6,  # 贴脸时峰值和横扫挥砍相当、整体响度低约 6 dB，比 1 档引擎声高约 1 dB；代码还会按距离乘 0.2–1
     "sfx_acid_sizzle": 0.5,  # 按响度算：成品 −18.2 LUFS，冷却声 −11.5 LUFS；0.5 时在游戏里比冷却声（0.4）低约 5 dB
     "sfx_ui_move": 0.4, "sfx_ui_confirm": 0.5,

@@ -27,7 +27,19 @@ export const UI = {
   boss: {
     bottom: 40, width: 520, height: 8, labelGap: 12, cellH: 14,
     /** 巨蛇的专属血条框（美术会话 2026-11-28，278×26）：离屏幕底多远（美术像素）；slot = 框里画格子的槽（x, y, 宽, 高，美术像素） */
-    serpentBar: { id: 'serpent_bar', bottom: 14, slot: [14, 10, 248, 10] as readonly [number, number, number, number] },
+    serpentBar: {
+      id: 'serpent_bar', bottom: 14, slot: [14, 10, 248, 10] as readonly [number, number, number, number],
+      /**
+       * 槽里的绿液（2026-11-28 Jacky：原来一节一格的绿块「太过于简陋」，要「像主角一样那种流动式的血条……绿色的那种血液，一直在流动，
+       * 被角色打的话就掉血……就好像是这个水管里的水慢慢在退掉一样」）。按总血量（身体 + 蛇头）从左往右灌，画法和左上角血条一样（LiquidFill）。
+       * ghost：刚掉的那截变浅、停一下再退。颜色是假设
+       */
+      look: {
+        liquid: { hi: 0xc8ff6a, body: 0x6ad020, lo: 0x2e7a10, edge: 0xe8ffb0 },
+        ghost: { color: 0xd8e8a8, delay: 0.35, drainPerSec: 0.35 },
+        specks: { count: 7, speed: 16, color: 0xe0ff9a },
+      },
+    },
   },
   /**
    * 升级三选一弹出后先锁这么多秒再收输入，而且不默认选中任何一张（2026-11-24 实测：弹出 0 帧就能按确认，连按空格时卡片只露 1 帧）。

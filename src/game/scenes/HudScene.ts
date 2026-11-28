@@ -24,6 +24,7 @@ import { XpTube, xpArtReady } from '../xpTube';
 import { HudPulse, type PulseKind } from '../hudPulse';
 import { LEVELS } from '../../data/levels';
 import { comicReady } from './ComicScene';
+import { LiquidFill } from '../liquidFill';
 
 const ROUTE_COLOR: Record<string, number> = { gearbox: 0xe8a93a, cooler: 0x5fb8ff, blast: 0xff4a1c, base: 0x9aa3ae, mod: 0x7cff4f };
 const ROUTE_LABEL: Record<string, string> = { gearbox: 'GEARBOX', cooler: 'COOLER', blast: 'BLAST', base: 'CORE', mod: 'MECH MOD' };
@@ -45,6 +46,9 @@ export class HudScene extends Phaser.Scene {
   private bossLabel!: PxText;
   /** 巨蛇的专属血条框（有图才建） */
   private bossFrame: Phaser.GameObjects.Image | null = null;
+  /** 巨蛇血条槽里的绿液（BOSS 出场时建，BOSS 没了清掉，下次从满的开始） */
+  private bossLiquid: LiquidFill | null = null;
+  private bossLiquidG: Phaser.GameObjects.Graphics | null = null;
   private gauge!: ShiftGauge | BoilerGauge;
   private comboMeter!: ComboMeter;
   private cards: Phaser.GameObjects.Container[] = [];
@@ -81,6 +85,10 @@ export class HudScene extends Phaser.Scene {
     this.overlay = null;
     this.paused = false;
     this.panel = null;
+    // 重开一局时这个场景对象会再跑一遍 create：上一局建的 BOSS 血条框、绿液已经随旧显示列表销毁了，要重建
+    this.bossFrame = null;
+    this.bossLiquid = null;
+    this.bossLiquidG = null;
     this.pauseMenu = null;
     this.endScreen = null;
     this.hpBar = hpArtReady(this) ? new HpBar(this) : null;
@@ -259,13 +267,19 @@ export class HudScene extends Phaser.Scene {
         const fy = Math.round(this.scale.height / s - SB.bottom - fh);
         if (!this.bossFrame) this.bossFrame = this.add.image(0, 0, SB.id).setOrigin(0).setScale(s).setDepth(-1);
         this.bossFrame.setVisible(true).setPosition(fx * s, fy * s);
+        // 槽里一截流动的绿液，按总血量从左往右灌、挨打往回退（原来一节一格的绿块 Jacky 嫌简陋）
         const [sx, sy, sw, sh] = SB.slot;
-        this.bossCells(g, (fx + sx) * s, (fy + sy) * s, sw * s, sh * s, bi.cells!);
-        this.bar(g, (fx + sx) * s, (fy + fh + 2) * s, sw * s, B.height, bf, COLORS.danger, false);
+        if (!this.bossLiquid) this.bossLiquid = new LiquidFill(SB.look);
+        if (!this.bossLiquidG) this.bossLiquidG = this.add.graphics();
+        this.bossLiquid.place(fx + sx, fy + sy, sw, sh);
+        this.bossLiquid.update(uiDt, bf);
+        this.bossLiquidG.setVisible(true);
+        this.bossLiquid.draw(this.bossLiquidG.clear());
         this.bossLabel.set(bi.name);
         this.bossLabel.obj.setY(fy * s - B.labelGap);
       } else {
         this.bossFrame?.setVisible(false);
+        this.bossLiquidG?.setVisible(false);
         if (bi.cells) this.bossCells(g, width / 2 - B.width / 2, y - B.cellH - 4, B.width, B.cellH, bi.cells);
         this.bar(g, width / 2 - B.width / 2, y, B.width, B.height, bf, COLORS.danger, false);
         this.bossLabel.set(bi.name);
@@ -273,6 +287,8 @@ export class HudScene extends Phaser.Scene {
       }
     } else {
       this.bossFrame?.setVisible(false);
+      this.bossLiquidG?.setVisible(false);
+      this.bossLiquid = null;
       this.bossLabel.set('');
     }
 

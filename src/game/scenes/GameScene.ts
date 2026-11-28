@@ -1,30 +1,20 @@
 import Phaser from 'phaser';
-import {
-  BREAK, MISSILE, MODS, gearSpec,
-  ACID, ARENA, BOSS, CHARGER, ELITE, ENEMIES, HEAT, OVERHEAT, PLAYER, RANGED, SERPENT, SHIFT, SHOVE, SPAWN, WORLD,
-  type AttackSpec, type EnemyId, type EnemySpec,
-} from '../../data/balance';
+import { BREAK, MISSILE, MODS, gearSpec, ARENA, BOSS, CHARGER, ELITE, ENEMIES, HEAT, OVERHEAT, PLAYER, RANGED, SERPENT, SHIFT, SHOVE, SPAWN, WORLD, type AttackSpec, type EnemyId, type EnemySpec } from '../../data/balance';
 import { COLORS, ENEMY_TEXTURE } from '../../data/placeholders';
-import { Corrosion, acidAt, acidSpans, layoutAcid, maskAt, maskInset, maskSpans, type AcidPool, type AlphaMask } from '../../rules/acid';
-import { CircleShape, type ArenaShape } from '../../rules/arenaShape';
-import { ForgeLevel } from '../forgeLevel';
-import { FORGE } from '../../data/forge';
+import { type ArenaShape } from '../../rules/arenaShape';
 import { Drivetrain } from '../../rules/drivetrain';
 import { MAP } from '../../data/map';
 import { advance } from '../runState';
 import { SpinFx } from '../spinFx';
 import { spinRuns } from '../../rules/spinRaster';
 import { pointerLock } from '../pointerLock';
-import { TUTORIAL } from '../../data/tutorial';
-import { LEVELS } from '../../data/levels';
+import { LEVELS, type LevelDef } from '../../data/levels';
+import { makeLevel, type Level } from '../levels';
 import { SCORE, ENDLESS } from '../../data/score';
 import { ScoreKeeper, endlessScale } from '../../rules/score';
 import { Serpent } from '../../rules/serpent';
 import { recordBest } from '../../rules/levels';
 import { updateProgress } from '../progress';
-import { Village } from '../village';
-import { hash } from '../../rules/pixelNoise';
-import { VillageFx } from '../villageFx';
 import type { MapNode } from '../../rules/runMap';
 import { attackIntervalMul, chainNext, inChainZone, recallAt, zeroRange, zeroShotsDue } from '../../rules/mods';
 import { DEG, TAU, facingSector, inSector, steer, wrapAngle } from '../../rules/geometry';
@@ -39,7 +29,7 @@ import { UpgradeBook, picksForLevel, type UpgradeChoice } from '../../rules/upgr
 import { FEEL } from '../../data/feel';
 import { UI } from '../../data/hud';
 import { ENEMY_ACTIONS, ENEMY_DEATH, ENEMY_SHADOW, KNIGHT_DIRS, ORB_SPRITE, PICKUPS } from '../../data/sprites';
-import { ACID_LOOK, ATMOSPHERE, BACK_WALL, LIQUID, REFLECT, WALL_FOOT, CEILING, DECALS, DEPTH, ENEMY_GLOW, GROUND, HIGH_WALL, LIGHTING, MACHINERY, PIXEL, PROPS, WALL, WALL_GEARS } from '../../data/pixel';
+import { ATMOSPHERE, DEPTH, ENEMY_GLOW, LIGHTING, PIXEL, PROPS } from '../../data/pixel';
 import { Lighting, OLD_LIGHT, snap, ysort } from '../lighting';
 import { CastShadows, type Caster } from '../castShadows';
 import { setCursorMode } from '../cursor';
@@ -53,8 +43,7 @@ import { craterGlowRuns, craterRuns, dustRuns } from '../../rules/groundMarks';
 import { SkateTrailFx } from '../skateTrailFx';
 import { Flames } from '../flames';
 import { Atmosphere } from '../atmosphere';
-import { Reflections } from '../reflections';
-import { PixelLayer, bakePixel, even } from '../pixelLayer';
+import { PixelLayer } from '../pixelLayer';
 import { ART, AUDIO, displayScale, originOf } from '../assets';
 import { AudioBus } from '../audioBus';
 import { Controls } from '../controls';
@@ -65,7 +54,7 @@ import { ENGINE, MUSIC_FADE, SFX_LIMIT, SLASH_SFX, VO, VO_PRIORITY, VO_RULES } f
 
 type MoveState = 'walk' | 'aim' | 'charge' | 'recover';
 
-interface Enemy {
+export interface Enemy {
   x: number;
   y: number;
   r: number;
@@ -219,7 +208,7 @@ function levelNode(level: number): MapNode {
 }
 
 const params = new URLSearchParams(window.location.search);
-const DEBUG = {
+export const DEBUG = {
   seed: Number(params.get('seed') ?? Date.now() % 100000),
   startAt: Number(params.get('t') ?? 0),
   stress: Number(params.get('stress') ?? 0),
@@ -231,9 +220,7 @@ const DEBUG = {
   boss: params.has('boss'),
 };
 
-const MAX_ENEMY_R = BOSS.radius;
-/** 整张液体图的不透明度，按贴图编号缓存（读一次要几十毫秒） */
-const MASK_CACHE = new Map<string, Uint8Array>();
+export const MAX_ENEMY_R = BOSS.radius;
 
 export class GameScene extends Phaser.Scene {
   // —— 规则层 ——
@@ -242,9 +229,9 @@ export class GameScene extends Phaser.Scene {
   progression!: Progression;
   combo!: Combo;
   book!: UpgradeBook;
-  private rng!: Rng;
+  rng!: Rng;
   private director!: SpawnDirector;
-  private grid!: SpatialGrid<Enemy>;
+  grid!: SpatialGrid<Enemy>;
 
   // —— 骑士 ——
   kx = 0;
@@ -295,7 +282,7 @@ export class GameScene extends Phaser.Scene {
   private frameKills = { n: 0, big: false };
   private dashT = 0;
   private dashId = 0;
-  private knight!: Phaser.GameObjects.Sprite;
+  knight!: Phaser.GameObjects.Sprite;
   private knightBaseScale = 1;
   /** 有 8 朝向像素骑士时 = 当前扇区号（见 KNIGHT_DIRS）；没有时 = null，退回单张 + 左右翻转 */
   private knightFacing: number | null = null;
@@ -303,73 +290,51 @@ export class GameScene extends Phaser.Scene {
   /** 用的是哪一套 8 朝向素材（KNIGHT_DIRS.prefixes 之一） */
   private knightPrefix: string | null = null;
   private flames!: Flames;
-  private atmosphere!: Atmosphere;
+  atmosphere!: Atmosphere;
   /** 场地形状：第二关锻造室是长方形拼接（forge），其余是圆 */
   private arena!: ArenaShape;
-  /** 第二关锻造室：场地、传送带、锻造锤、蒸汽（src/game/forgeLevel.ts）；别的关是 null */
-  private forge: ForgeLevel | null = null;
+  /**
+   * 这一关的场地模块（src/game/levels/，2026-11-28 各关拆开）：地面、墙、场景物件、这一关特有的机关和光源。
+   * 开哪一关就只建哪一关的；换关整个场景重开
+   */
+  level!: Level;
+  /** 这一关的设定（场地模块、曲子、光照，src/data/levels.ts） */
+  levelDef!: LevelDef;
   /** 脚下火光的半径，0 = 不发光 */
   private flameLight = 0;
 
   // —— 世界 ——
   private enemies: Enemy[] = [];
-  private active: Enemy[] = [];
-  private orbs: Orb[] = [];
+  active: Enemy[] = [];
+  orbs: Orb[] = [];
   private fx: Fx[] = [];
   private hazards: Hazard[] = [];
   private boss: BossBrain | null = null;
-  /** 地上的腐蚀液（固定布局）、冒的泡、每摊下一个泡的倒计时 */
-  private acid: AcidPool[] = [];
-  private corrosion!: Corrosion;
-  private bubbles: { x: number; y: number; r: number; t: number }[] = [];
-  private bubbleT: number[] = [];
-  private fizzT = 0;
   /** 在液里跑：下次荡波纹的倒计时，荡开的波纹 */
-  private wadeT = 0;
-  private ripples: { x: number; y: number; t: number; color: number }[] = [];
-  /** 天花板水管：挂在哪一点的上空、精灵、漏液点（屏幕像素偏移）、下次滴的倒计时 */
-  private ceilPipes: { fx: number; fy: number; sprite: Phaser.GameObjects.Image; leaks: { ox: number; oy: number; t: number }[] }[] = [];
-  /** 正在下落的液滴（起点是漏液点的屏幕偏移，终点是地面）和落地溅开的小圈 */
-  private drops: { pipe: number; leak: number; tx: number; ty: number; t: number }[] = [];
-  private splashes: { x: number; y: number; t: number }[] = [];
-  /** 按图算的毒液、积水（有美术的整张图才有）；毒液图没有时退回椭圆 */
-  private acidMask: AlphaMask | null = null;
-  private waterMask: AlphaMask | null = null;
-  /** 液面倒影，和要当遮罩的液体层（现在是代码烤的毒液） */
-  private reflections!: Reflections;
-  private liquidLayers: (Phaser.GameObjects.RenderTexture | Phaser.GameObjects.Image)[] = [];
+  wadeT = 0;
   /** 吹雾：离上次在雾里留洞过了多久 */
   private wakeT = 0;
-  /** 场地边缘的暗光（东西南几面矮墙，LIGHTING.rim） */
-  private rimLights: { x: number; y: number }[] = [];
-  /** 墙上齿轮的咬合点：下次崩火花的倒计时、灯闪的剩余时间 */
-  private gearSpots: { x: number; y: number; t: number; flash: number }[] = [];
-  /** 砌进墙里的大齿轮轴心（常亮的暖色弱光） */
-  private gearAxles: { x: number; y: number }[] = [];
   /** 怪的图编号 → 发光图编号（没有就是 null），免得每帧拼字符串查 */
   private glowKeys = new Map<string, string | null>();
-  /** 背包蒸汽、过热预警火花的累计（每秒 n 团 → 每帧发整数团） */
-  private steamT = 0;
-  private warnSparkT = 0;
   /** 代码画的图形落到像素格上（见 PixelLayer） */
   private groundLayer!: PixelLayer;
   private fxLayer!: PixelLayer;
   private flamesBehind!: PixelLayer;
   private trailFx!: SkateTrailFx;
   /** 按像素算的升档 / 爆炸 / 焦痕 / 烧地特效，和它们自己的两层（骑士正下面、角色下面） */
-  private rasterFx = new RasterFx();
+  rasterFx = new RasterFx();
   /** 旋风斩第二版的细碎粒子 */
   private readonly spinFx = new SpinFx();
   /** 敌人倒下的动画；deathWave = 正在结算的爆炸中心（这一刻炸死的按离它的远近依次倒） */
-  private deaths!: DeathFx;
-  private deathWave: { x: number; y: number; r: number; power: number; ringDelay: number } | null = null;
+  deaths!: DeathFx;
+  deathWave: { x: number; y: number; r: number; power: number; ringDelay: number } | null = null;
   /** 倒地声：攒着的只数、上一声的时刻（毫秒） */
   private fallAcc = { small: 0, big: 0 };
   private fallAt = -1e9;
   private underG!: Phaser.GameObjects.Graphics;
   private underLayer!: PixelLayer;
   private floorG!: Phaser.GameObjects.Graphics;
-  private fxSeed = 0;
+  fxSeed = 0;
   /** 导弹冲刺还剩几秒；冲刺时每隔几帧往身后喷一股火 */
   private missileT = 0;
   /**
@@ -402,18 +367,7 @@ export class GameScene extends Phaser.Scene {
   /** 这一层的难度（MAP.difficulty）；null = 调试直接开局的老规矩 */
   private floorDiff: { timeOffset: number; hpMul: number; bossHpMul: number } | null = null;
   private clearing: { t: number; rewarded: boolean } | null = null;
-  private intro: { t: number; dashed: boolean; art: boolean } | null = null;
-  /**
-   * 新手教学关（村庄，TUTORIAL）：现在第几步、这一步过了多久、完成后还要停多久；转向穿过了几个圈；打倒了几个木头人；
-   * 要重新立起来的木头人；降档那一步要先升过档才算；过热那一步临时加的发热倍数（结束时还原）
-   */
-  private tut: { step: number; pause: number; wp: number; kills: number; respawn: { x: number; y: number; t: number }[]; savedHeatMul: number | null; practiceT: number } | null = null;
-  /** 腐蚀液关掉（教学关里没有） */
-  private acidOff = false;
-  /** 村庄场景（教学关）；进村时藏起来的地牢的东西（出村时再显示） */
-  private village: Village | null = null;
-  private villageFx: VillageFx | null = null;
-  private hiddenForVillage: Phaser.GameObjects.GameObject[] = [];
+  intro: { t: number; dashed: boolean; art: boolean } | null = null;
   /** 零档（零档射击改造）：现在的速度（降到 0 档后慢慢停）；按住 Shift 多久了、扫射了多久（-1 = 没在扫，真实秒）；子弹时间开着没 */
   private zeroV = 0;
   /** 骑士平滑灯的闪烁（追着 torchFlicker 的目标值走，见 renderLights） */
@@ -450,7 +404,7 @@ export class GameScene extends Phaser.Scene {
   /** 冲击波回收（火箭冲刺 3 级）的环 */
   private recalls: { x: number; y: number; r0: number; t: number; dmg: number; hit: Set<Enemy>; seed: number; back?: boolean }[] = [];
   /** 骑士正在死（FEEL.playerDeath）：往前扑、打滚、咽气，播完才真正结束这一局 */
-  private dying: { t: number; x0: number; y0: number; dir: number; art: boolean; spin: number; breathed: boolean; oy: number } | null = null;
+  dying: { t: number; x0: number; y0: number; dir: number; art: boolean; spin: number; breathed: boolean; oy: number } | null = null;
   private missileJetT = 0;
   private breakProps!: BreakProps;
   /** 爆炸的闪光：亮一下就灭 */
@@ -459,9 +413,12 @@ export class GameScene extends Phaser.Scene {
   private pickupSeq = 0;
   private slashSeed = 0;
   private groundG!: Phaser.GameObjects.Graphics;
-  private fxG!: Phaser.GameObjects.Graphics;
-  private feel!: FeelDirector;
-  private realDt = 1 / 60;
+  fxG!: Phaser.GameObjects.Graphics;
+  feel!: FeelDirector;
+  realDt = 1 / 60;
+  /** 背包蒸汽、过热预警火花的累计（每秒 n 团 → 每帧发整数团） */
+  private steamT = 0;
+  private warnSparkT = 0;
   /** 光照图；LIGHTING.enabled 为 false 时没有 */
   private lighting: Lighting | null = null;
   /** 会动的影子（光影第二步）：跟着这一帧的灯投 */
@@ -496,7 +453,7 @@ export class GameScene extends Phaser.Scene {
   ended = false;
   bossSpawned = false;
   /** BOSS 已倒下、等结算的那一小段：不再弹升级、骑士不再受伤 */
-  private winning = false;
+  winning = false;
 
   constructor() {
     super('game');
@@ -507,9 +464,15 @@ export class GameScene extends Phaser.Scene {
     this.mode = data?.mode ?? 'normal';
     this.startMode = this.mode;
     this.stage = data?.node ?? (this.levelId !== null ? levelNode(this.levelId) : null);
-    // 第二关锻造室：长方形拼接的场地 + 传送带、锻造锤、蒸汽；其余照旧是圆
-    this.forge = (this.stage?.floor ?? 0) === 2 ? new ForgeLevel(this, WORLD.cx, WORLD.cy, DEBUG.seed) : null;
-    this.arena = this.forge?.shape ?? new CircleShape(WORLD.cx, WORLD.cy, ARENA.radius);
+    // 这一关是哪一关：关卡选择 / ?level 直接给；走旧地图的按层数；什么都没给（调试参数直接开局）= 第一关
+    const lv = this.levelId ?? (this.stage ? Math.min(LEVELS.length - 1, this.stage.floor) : 1);
+    this.levelDef = LEVELS[Math.max(0, Math.min(LEVELS.length - 1, lv))];
+    // 只建这一关的场地模块（村庄 / 地牢 / 锻造室，src/game/levels/）
+    this.level = makeLevel(this, this.levelDef.map, DEBUG.seed);
+    this.arena = this.level.arena;
+    // 换关是整个场景重开（同一个场景对象再跑一遍 create），上一关切走时立的标记要清掉
+    this.leaving = false;
+    this.away = false;
     this.score = new ScoreKeeper(SCORE);
     this.killKinds = {};
     this.endlessAt = 0;
@@ -571,78 +534,19 @@ export class GameScene extends Phaser.Scene {
     this.boostT = 0;
     this.dashT = 0;
     this.hp = this.stats.maxHp;
-    this.kx = this.forge?.startX ?? WORLD.cx;
-    this.ky = this.forge?.startY ?? WORLD.cy;
+    this.kx = this.level.startX;
+    this.ky = this.level.startY;
     this.heading = -Math.PI / 2;
-    this.acid = this.forge ? [] : layoutAcid(new Rng(ACID.seed), {
-      cx: WORLD.cx,
-      cy: WORLD.cy,
-      arenaRadius: ARENA.radius,
-      count: ACID.count,
-      ring: ACID.ring,
-      centerClear: ACID.centerClear,
-      wallClear: ACID.wallClear,
-      // 2026-11-27 去掉了出入口，毒液不用再给出入口让位
-      gateAngles: [],
-      gateClearRad: 0,
-      minGap: ACID.minGap,
-      size: ACID.size,
-      squash: ACID.squash,
-      blobs: ACID.blobs,
-    });
-    this.corrosion = new Corrosion(ACID.dps);
-    this.bubbles = [];
-    this.bubbleT = this.acid.map(() => Math.random());
-    this.fizzT = 0;
-    this.wadeT = 0;
-    this.ripples = [];
     this.steamT = 0;
     this.warnSparkT = 0;
 
-    // 场外：暗色碎石地；场内：石板地（圆形遮罩）
-    // 场外地面往外多铺一屏：镜头前置 + 震屏时会看到世界边界以外
+    // 世界以外：暗色碎石地（往外多铺一屏：镜头前置 + 震屏时会看到世界边界以外）。场地自己的地面、墙、物件由关卡模块建
     const pad = Math.max(this.scale.width, this.scale.height);
     this.add.rectangle(-pad, -pad, WORLD.width + pad * 2, WORLD.height + pad * 2, COLORS.outside).setOrigin(0).setDepth(-12);
-    const maskShape = this.make.graphics({ x: 0, y: 0 }, false);
-    maskShape.fillStyle(0xffffff).fillCircle(WORLD.cx, WORLD.cy, ARENA.radius + 4);
-    // 像素地面自己按美术像素裁成圆（完美像素）；退回旧地面时才用屏幕分辨率的遮罩
-    if (this.forge) this.forge.buildStatic();
-    else if (!this.makePixelFloor()) {
-      this.add.tileSprite(0, 0, WORLD.width, WORLD.height, 'tile_ground_stone')
-        .setOrigin(0, 0)
-        .setTileScale(displayScale(this, 'tile_ground_stone'))
-        .setDepth(-10)
-        .setMask(maskShape.createGeometryMask());
-    }
-    this.liquidLayers = [];
-    this.setupLiquids();
-    this.reflections = new Reflections(this, REFLECT.depth);
-    // 地面零碎是地牢的（排水格、苔藓），锻造室不撒
-    if (!this.forge) this.scatterDecals();
+    this.level.build();
     this.scatterProps();
     this.groundG = this.add.graphics().setDepth(-5);
     this.groundLayer = new PixelLayer(this, this.groundG, -5);
-    // 围墙不会动：画一次，烤成像素格上的贴图
-    // 锻造室的墙在 forge.buildStatic() 里画了；这些是地牢（圆）的墙、齿轮、天花板水管
-    if (this.forge) {
-      this.ceilPipes = [];
-      this.drops = [];
-      this.splashes = [];
-      this.rimLights = [];
-      this.gearSpots = [];
-      this.gearAxles = [];
-    } else {
-      const wall = this.add.graphics();
-      this.drawWalls(wall);
-      this.placeWallSprites();
-      this.placeHighWall();
-      this.placeBackWall();
-      this.placeGears();
-      this.placeCeiling();
-      this.placeRimLights();
-      const ext = ARENA.radius + ARENA.wallThickness + ARENA.spawnOutside + 160 + ARENA.gateWidth;
-      bakePixel(this, wall, WORLD.cx - ext, WORLD.cy - ext, ext * 2, ext * 2, 12);
-    }
 
     this.knightPrefix = KNIGHT_DIRS.prefixes.find((p) => this.textures.exists(p + 'east')) ?? null;
     this.knightFacing = this.knightPrefix ? facingSector(this.heading, KNIGHT_DIRS.names.length, null, 0) : null;
@@ -661,12 +565,9 @@ export class GameScene extends Phaser.Scene {
 
     this.fxG = this.add.graphics().setDepth(20);
     this.fxLayer = new PixelLayer(this, this.fxG, 20);
-    this.lighting = LIGHTING.enabled && !DEBUG.view ? new Lighting(this) : null;
-    if (this.lighting && this.forge) {
-      this.lighting.noClip = true;
-      this.lighting.ambient = FORGE.ambient.main;
-      this.lighting.groundAmbient = FORGE.ambient.ground;
-    }
+    // 暗处那套光照：村庄是白天，不建
+    this.lighting = LIGHTING.enabled && !DEBUG.view && this.levelDef.lit ? new Lighting(this) : null;
+    if (this.lighting) this.level.tuneLighting?.(this.lighting);
     // 骑士的灯（蛋形、会扩缩一档）几种半径 × 各个朝向的图先画好，免得第一次转身时卡一下
     const KS = LIGHTING.pixel.stepArt * PIXEL.scale;
     // 平滑灯（LIGHTING.knight.smooth）用一张平滑贴图转着画，不用先画像素朝向图
@@ -676,7 +577,7 @@ export class GameScene extends Phaser.Scene {
     this.flames = new Flames(this, LIGHTING.depth + 1);
     // 火带：地面光照图之上、所有角色之下
     this.trailFx = new SkateTrailFx(this, DEPTH.actors - 0.005);
-    this.atmosphere = new Atmosphere(this, this.lighting);
+    this.atmosphere = new Atmosphere(this, this.lighting, { fog: this.levelDef.fog, vignette: this.levelDef.vignette });
     this.flameLight = 0;
     this.overheatFlashT = 0;
     this.feel = new FeelDirector(this, this.kx, this.ky);
@@ -697,7 +598,7 @@ export class GameScene extends Phaser.Scene {
     this.controls = new Controls(this, () => this.stats.holdThresholdSec);
     this.audio = new AudioBus(this);
     this.music = new MusicEngine(this);
-    if (!this.music.start('music_main')) this.audio.playMusic('music_main');
+    this.startLevelMusic();
 
     if (DEBUG.stress > 0) {
       for (let i = 0; i < DEBUG.stress; i++) {
@@ -714,10 +615,9 @@ export class GameScene extends Phaser.Scene {
     this.scene.stop('hud');
     this.scene.launch('hud');
     // 世界地图：开第一关；之后每关打完这个场景睡着，地图选好下一关再叫醒（带着节点）
-    if (this.stage) this.startStage(this.stage, true);
-    const onWake = (_sys: unknown, d?: { node?: MapNode }): void => {
+    if (this.stage) this.startStage(this.stage);
+    const onWake = (): void => {
       this.away = false;
-      if (d?.node) this.startStage(d.node, false);
     };
     this.events.on('wake', onWake);
     this.events.once('shutdown', () => this.events.off('wake', onWake));
@@ -762,21 +662,18 @@ export class GameScene extends Phaser.Scene {
       this.feel.renderParticles();
       this.groundLayer.render();
       this.fxLayer.render();
-      this.forge?.render(this.kx, this.ky);
+      this.level.render(realDt);
       this.renderLights(realDt);
       return;
     }
     const dt = this.feel.frame(realDt);
     this.elapsed += dt;
     if (this.intro) this.updateIntro(dt);
-    if (this.tut && !this.intro) this.updateTutorial(dt);
-    this.villageFx?.update(realDt);
     if (this.stage && !this.clearing && !this.dying && this.stage.t1 !== null && this.elapsed >= this.stage.t1) this.stageClear();
     if (this.clearing) this.updateClearing(dt);
 
     if (this.dying) this.updateDying(dt);
     else this.updateKnight(dt);
-    this.updateAcid(dt);
     if (this.ended) return;
     this.rebuildGrid();
     this.updateEnemies(dt);
@@ -785,8 +682,9 @@ export class GameScene extends Phaser.Scene {
     if (!this.dying) this.updateAttack(dt);
     this.breakProps.update(dt, this.elapsed, this.kx, this.ky);
     this.updateHazards(dt);
-    if (this.forge) this.updateForge(dt);
-    this.updateGears(dt);
+    // 这一关自己的机关和场景动画（腐蚀液、齿轮、传送带和锻造锤、教学步骤……）
+    this.level.update(dt, realDt);
+    if (this.ended) return;
     if (!this.dying) this.updateOrbs(dt);
     this.updateSpawning(dt);
     this.combo.update(dt);
@@ -804,13 +702,11 @@ export class GameScene extends Phaser.Scene {
     this.feel.camera(realDt, this.kx, this.ky, this.heading, this.drive.gear, this.cameraLift());
     this.blowFog(dt);
     this.atmosphere.update(dt);
-    this.updateCeiling(dt);
-    this.reflections.render(this.reflectCandidates(), this.liquidLayers, this.elapsed);
     this.feel.drawMarks(realDt);
     this.feel.renderParticles();
     this.groundLayer.render();
     this.fxLayer.render();
-    this.forge?.render(this.kx, this.ky);
+    this.level.render(dt);
     this.trailFx.layer.render();
     this.renderLights(realDt);
     this.music.apply({ gear: this.drive.gear, heatFrac: this.drive.heatFrac, locked: this.drive.locked, timeScale: this.feel.timeScale, ducked: false });
@@ -947,17 +843,17 @@ export class GameScene extends Phaser.Scene {
     }
     let nx = this.kx + Math.cos(this.heading) * speed * moveDt;
     let ny = this.ky + Math.sin(this.heading) * speed * moveDt;
-    // 锻造室：传送带带着走、被锤子砸飞（只推着走，不改朝向）
-    if (this.forge && !this.intro) {
-      const f = this.forge.carry(this.kx, this.ky, moveDt);
+    // 场地带着走（锻造室的传送带、被锤子砸飞；只推着走，不改朝向）
+    if (this.level.carry && !this.intro) {
+      const f = this.level.carry(this.kx, this.ky, moveDt);
       nx += f.x;
       ny += f.y;
     }
     const c = this.arena.clamp(nx, ny, PLAYER.radius);
     this.kx = c.x;
     this.ky = c.y;
-    if (this.village) {
-      const v = this.village.confine(this.kx, this.ky, PLAYER.radius);
+    if (this.level.confine) {
+      const v = this.level.confine(this.kx, this.ky, PLAYER.radius);
       this.kx = v.x;
       this.ky = v.y;
     }
@@ -1191,7 +1087,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** 被炸飞的怪砸到地上扬起的一团土（FEEL.landDust，逐像素画） */
-  private landDust(x: number, y: number, r: number, dir: number): void {
+  landDust(x: number, y: number, r: number, dir: number): void {
     const L = FEEL.landDust;
     const rr = Math.max(4, (r * L.rMul) / PIXEL.scale);
     const seed = Math.floor(Math.random() * 100000);
@@ -1234,25 +1130,6 @@ export class GameScene extends Phaser.Scene {
     if (dead > 0) this.skids.splice(0, dead);
   }
 
-  /** 要倒映的角色：看得见、在镜头里、脚底在某摊液面附近（倒影从脚底往下伸），按前后排好 */
-  private reflectCandidates(): Phaser.GameObjects.Sprite[] {
-    const R = REFLECT;
-    const view = this.cameras.main.worldView;
-    const nearAcid = (x: number, y: number) => this.acid.some((p) => Math.abs(x - p.x) < p.reach + R.near && y > p.y - p.reach - R.above && y < p.y + p.reach);
-    // 积水：脚下往下几个点有没有水（倒影从脚底往下伸）
-    const w = this.waterMask;
-    const nearWater = (x: number, y: number) => !!w && [4, 30, 70, 120].some((d) => maskAt(w, x, y + d) || maskAt(w, x - 20, y + d) || maskAt(w, x + 20, y + d));
-    const near = (x: number, y: number) => nearAcid(x, y) || nearWater(x, y);
-    const out: Phaser.GameObjects.Sprite[] = [];
-    if (this.knight.visible && near(this.kx, this.ky)) out.push(this.knight);
-    for (const e of this.active) {
-      if (!e.active || !e.sprite.visible) continue;
-      if (e.x < view.x - 100 || e.x > view.right + 100 || e.y < view.y - 50 || e.y > view.bottom + 250) continue;
-      if (near(e.x, e.y)) out.push(e.sprite);
-    }
-    out.sort((a, b) => a.y - b.y);
-    return out;
-  }
 
   /** 骑士跑过的地方把雾吹开：速度越快，洞越大越深 */
   private blowFog(dt: number): void {
@@ -1277,7 +1154,7 @@ export class GameScene extends Phaser.Scene {
 
   /** 背包核心的位置（世界坐标）。往下跑时背包在身后，visible = false */
   /** 背包核心的位置：以画出来的骑士为准（已对齐格子、含起伏），偏移也按整格，不会和身体错开一格来回闪 */
-  private corePos(): { x: number; y: number; visible: boolean } {
+  corePos(): { x: number; y: number; visible: boolean } {
     const C = FEEL.body.core;
     const art = ART.get(this.knightTex);
     if (art && art.core !== undefined) {
@@ -1469,7 +1346,7 @@ export class GameScene extends Phaser.Scene {
   private overheat(gear: number, radiusMul = 1, damageMul = 1): void {
     this.overheats++;
     this.events.emit('hudpulse', 'heat', gear);
-    if (this.tut) this.tutorialOverheat();
+    this.level.onOverheat?.();
     this.overheatFlashT = LIGHTING.overheat.sec;
     const radius = OVERHEAT.radius * this.stats.blastRadiusMul * radiusMul;
     const dmg = OVERHEAT.damagePerGear * gear * this.stats.damageMul * damageMul;
@@ -1517,429 +1394,6 @@ export class GameScene extends Phaser.Scene {
   }
 
   // ———————————————————————————— 新手教学关（村庄，TUTORIAL） ————————————————————————————
-
-  /**
-   * 进村 / 出村：进村时把地牢的地面、墙、机械、物件、暗光、雾、暗角藏起来，铺村庄；出村时收掉村庄、地牢的东西照原样显示。
-   * 村庄是白天，不打地牢那套光
-   */
-  private setVillage(on: boolean): void {
-    if (!on) {
-      this.village?.destroy();
-      this.village = null;
-      this.villageFx?.destroy();
-      this.villageFx = null;
-      for (const o of this.hiddenForVillage) (o as unknown as { setVisible: (v: boolean) => void }).setVisible(true);
-      this.hiddenForVillage = [];
-      this.breakProps.enabled = true;
-      return;
-    }
-    if (this.village) return;
-    const keep = new Set<Phaser.GameObjects.GameObject>([this.knight]);
-    for (const o of this.children.list) {
-      const v = o as unknown as { visible?: boolean; depth: number; scrollFactorX?: number; type: string; blendMode?: number; setVisible?: (b: boolean) => void };
-      if (!v.visible || !v.setVisible || keep.has(o)) continue;
-      const world = (v.scrollFactorX ?? 1) !== 0;
-      const staticKind = v.type === 'Image' || v.type === 'Sprite' || v.type === 'RenderTexture' || v.type === 'Rectangle' || v.type === 'TileSprite';
-      // 地牢的地面、贴花、墙和机械（世界坐标、在角色下面或墙那一层）；光照、雾、暗角（跟着屏幕、在光照那几层）
-      const dungeon = world ? staticKind && v.depth < 4.9 : (v.depth >= 13.9 && v.depth <= 16.1) || v.blendMode === Phaser.BlendModes.MULTIPLY;
-      if (dungeon) {
-        v.setVisible(false);
-        this.hiddenForVillage.push(o);
-      }
-    }
-    for (const p of this.breakProps.all) {
-      for (const o of [p.sprite, p.rubble]) {
-        if (o && o.visible) {
-          o.setVisible(false);
-          this.hiddenForVillage.push(o);
-        }
-      }
-    }
-    // 地牢的箱子、油桶：不光藏图，也不许打、不连锁、不发光
-    this.breakProps.enabled = false;
-    this.village = new Village(this, WORLD.cx, WORLD.cy);
-    this.villageFx = new VillageFx(this, WORLD.cx, WORLD.cy, this.village.innerR);
-  }
-
-  /** 村庄换村庄的曲子和环境音（鸟叫、风、远处的羊）；出村换回地牢的分层音乐。音频没到就照旧放地牢的 */
-  private villageAudioOn = false;
-  private setVillageAudio(on: boolean): void {
-    if (on) {
-      if (AUDIO.has('music_village')) {
-        this.music.stop();
-        this.villageAudioOn = this.audio.playMusic('music_village');
-      }
-      if (AUDIO.has('amb_village')) this.audio.setLoop('amb_village', true);
-      return;
-    }
-    if (AUDIO.has('amb_village')) this.audio.setLoop('amb_village', false);
-    if (this.villageAudioOn) {
-      this.villageAudioOn = false;
-      this.audio.stopMusic();
-      if (!this.music.start('music_main')) this.audio.playMusic('music_main');
-    }
-  }
-
-  private setAcidOff(off: boolean): void {
-    this.acidOff = off;
-    for (const l of this.liquidLayers) l.setVisible(!off);
-  }
-
-  /** 木头人的图：美术的到了用美术的；没到前画一个（木桩 + 横木 + 草袋头），2 倍像素 */
-  private ensureDummyTexture(): void {
-    const id = 'enemy_px_dummy';
-    if (this.textures.exists(id)) return;
-    const S = PIXEL.scale;
-    const g = this.make.graphics({ x: 0, y: 0 }, false);
-    const r = (x: number, y: number, w: number, h: number, c: number): void => {
-      g.fillStyle(c, 1).fillRect(x * S, y * S, w * S, h * S);
-    };
-    // 底下的木桩（插在地上）、身子是捆起来的草袋、两只横木胳膊、头是倒扣的铁桶（照村庄样图）
-    r(9, 26, 4, 8, 0x3a2414);
-    r(10, 26, 1, 8, 0x6a4424);
-    r(6, 33, 10, 1, 0x2a1a10);
-    // 胳膊
-    r(0, 16, 22, 3, 0x3a2414);
-    r(0, 16, 22, 1, 0x8a5a30);
-    r(0, 15, 2, 5, 0x3a2414);
-    r(20, 15, 2, 5, 0x3a2414);
-    // 草袋：暗边、亮面、两道麻绳、底下漏出来的草
-    r(5, 12, 12, 15, 0x5a4428);
-    r(6, 12, 10, 14, 0xb08a52);
-    r(6, 12, 4, 14, 0xc8a468);
-    r(5, 17, 12, 1, 0x6a4a24);
-    r(5, 23, 12, 1, 0x6a4a24);
-    r(6, 27, 1, 2, 0xd8b45a);
-    r(9, 27, 1, 3, 0xe8c870);
-    r(14, 27, 1, 2, 0xd8b45a);
-    // 铁桶头：暗边、灰面、亮的一道、桶箍、提手
-    r(5, 2, 12, 11, 0x2a2a30);
-    r(6, 3, 10, 9, 0x8a909a);
-    r(6, 3, 3, 9, 0xb8bec8);
-    r(6, 6, 10, 1, 0x5a6068);
-    r(6, 10, 10, 1, 0x5a6068);
-    r(4, 1, 14, 2, 0x3a3a42);
-    r(10, 0, 2, 1, 0x5a6068);
-    g.generateTexture(id, 22 * S, 34 * S);
-    g.destroy();
-  }
-
-  private startTutorial(): void {
-    this.ensureDummyTexture();
-    this.tut = { step: 0, pause: 0, wp: 0, kills: 0, respawn: [], savedHeatMul: null, practiceT: 0 };
-    this.enterTutorialStep();
-  }
-
-  private get tutStep(): (typeof TUTORIAL.steps)[number] | null {
-    return this.tut ? TUTORIAL.steps[this.tut.step] ?? null : null;
-  }
-
-  /** 进入一步：摆这一步要用的木头人、告诉 HUD 画哪个键帽 */
-  private enterTutorialStep(): void {
-    const T = this.tut!;
-    const st = this.tutStep;
-    if (!st) return;
-    const cx = WORLD.cx;
-    const cy = WORLD.cy;
-    if (st.id === 'attack') {
-      for (const [dx, dy] of TUTORIAL.dummies) this.spawnEnemy('dummy', false, cx + dx, cy + dy);
-    } else if (st.id === 'overheat') {
-      const C = TUTORIAL.cluster;
-      for (let i = 0; i < C.ring; i++) {
-        const a = (i / C.ring) * Math.PI * 2;
-        this.spawnEnemy('dummy', false, cx + C.center[0] + Math.cos(a) * C.ringR, cy + C.center[1] + Math.sin(a) * C.ringR);
-      }
-      T.savedHeatMul = this.stats.heatMul;
-      this.stats.heatMul *= C.heatMul;
-    }
-    // 晚一点发：第一步时 HUD 刚建，发早了收不到
-    const total = TUTORIAL.steps.length;
-    const index = T.step;
-    this.time.delayedCall(300, () => {
-      if (this.tutStep === st) this.events.emit('tutorial', { ...st, index, total });
-    });
-  }
-
-  /** 这一步的目标点（地上画圈、屏幕边上画箭头）；没有返回 null */
-  private tutorialTarget(): { x: number; y: number; r: number } | null {
-    const st = this.tutStep;
-    if (!st || !this.tut) return null;
-    const cx = WORLD.cx;
-    const cy = WORLD.cy;
-    if (st.id === 'steer') {
-      const w = TUTORIAL.waypoints[Math.min(this.tut.wp, TUTORIAL.waypoints.length - 1)];
-      return { x: cx + w[0], y: cy + w[1], r: TUTORIAL.waypointR };
-    }
-    if (st.id === 'attack') {
-      const d = TUTORIAL.dummies;
-      return { x: cx + d.reduce((n, p) => n + p[0], 0) / d.length, y: cy + d.reduce((n, p) => n + p[1], 0) / d.length, r: 200 };
-    }
-    if (st.id === 'overheat') return { x: cx + TUTORIAL.cluster.center[0], y: cy + TUTORIAL.cluster.center[1], r: TUTORIAL.cluster.ringR + 40 };
-    if (st.id === 'exit') return { x: cx, y: cy + TUTORIAL.exitY, r: TUTORIAL.exitR };
-    return null;
-  }
-
-  private updateTutorial(dt: number): void {
-    const T = this.tut!;
-    // 打倒的木头人过一会儿在原地重新立起来（只在「自动攻击」那一步）
-    for (let i = T.respawn.length - 1; i >= 0; i--) {
-      const r = T.respawn[i];
-      r.t -= dt;
-      if (r.t <= 0) {
-        T.respawn.splice(i, 1);
-        if (this.tutStep?.id === 'attack') {
-          this.deaths.clearNear(r.x, r.y, 40);
-          this.spawnEnemy('dummy', false, r.x, r.y);
-        }
-      }
-    }
-    if (T.pause > 0) {
-      T.pause -= dt;
-      if (T.pause <= 0) {
-        T.step++;
-        if (!this.tutStep) {
-          this.finishTutorial();
-          return;
-        }
-        this.enterTutorialStep();
-      }
-      return;
-    }
-    const st = this.tutStep;
-    if (!st) return;
-    if (st.id === 'exit') this.updatePractice(dt);
-    let done = false;
-    const tgt = this.tutorialTarget();
-    const at = tgt ? Math.hypot(this.kx - tgt.x, this.ky - tgt.y) <= tgt.r : false;
-    if (st.id === 'steer' && at) {
-      T.wp++;
-      this.feel.sparkle(this.kx, this.ky - 20, 10, [0xffffff, 0xffe6a0]);
-      this.sfxOr('sfx_tut_flag', 'sfx_ui_move', { volume: 0.8 });
-      done = T.wp >= TUTORIAL.waypoints.length;
-    } else if (st.id === 'attack') done = T.kills >= TUTORIAL.attackNeed;
-    else if (st.id === 'upshift') done = this.drive.gear >= TUTORIAL.upGear;
-    else if (st.id === 'downshift') done = this.drive.gear <= TUTORIAL.downGear;
-    else if (st.id === 'exit') done = at;
-    if (done) this.completeTutorialStep();
-  }
-
-  /** 教完以后的自由练习：练武场里随机位置不停补木头人，场上最多 TUTORIAL.practice.max 个 */
-  private updatePractice(dt: number): void {
-    const T = this.tut!;
-    const P = TUTORIAL.practice;
-    T.practiceT -= dt;
-    if (T.practiceT > 0) return;
-    T.practiceT = P.everySec;
-    const dummies = this.active.filter((e) => e.active && e.kind === 'dummy');
-    if (dummies.length >= P.max) return;
-    const R = (this.village?.innerR ?? 1000) * P.yardFrac;
-    for (let i = 0; i < P.tries; i++) {
-      const a = this.rng.next() * Math.PI * 2;
-      const d = Math.sqrt(this.rng.next()) * R;
-      const x = WORLD.cx + Math.cos(a) * d;
-      const y = WORLD.cy + Math.sin(a) * d;
-      if (Math.hypot(x - this.kx, y - this.ky) < P.awayFromKnight) continue;
-      if (dummies.some((e) => Math.hypot(e.x - x, e.y - y) < P.gap)) continue;
-      this.deaths.clearNear(x, y, 40);
-      this.spawnEnemy('dummy', false, x, y);
-      return;
-    }
-  }
-
-  private completeTutorialStep(): void {
-    const T = this.tut!;
-    if (T.pause > 0) return;
-    T.pause = TUTORIAL.stepPause;
-    if (T.savedHeatMul !== null) {
-      this.stats.heatMul = T.savedHeatMul;
-      T.savedHeatMul = null;
-    }
-    // 这一步摆的木头人收掉
-    for (const e of this.active) {
-      if (e.active && e.kind === 'dummy') {
-        e.active = false;
-        e.sprite.setVisible(false).setActive(false);
-      }
-    }
-    T.respawn.length = 0;
-    const c = this.corePos();
-    this.feel.sparkle(c.x, c.y, 16, [0xffffff, COLORS.heat0, 0xffe6a0]);
-    this.sfxOr('sfx_tut_step', 'sfx_ui_confirm');
-    this.events.emit('tutorial', { done: true });
-  }
-
-  private tutorialDummyDown(e: Enemy): void {
-    const T = this.tut;
-    if (!T) return;
-    if (this.tutStep?.id === 'attack') {
-      T.kills++;
-      T.respawn.push({ x: e.x, y: e.y, t: TUTORIAL.respawnSec });
-    }
-  }
-
-  /** 过热那一步：在木头人那一圈附近炸了就算会了 */
-  private tutorialOverheat(): void {
-    if (this.tutStep?.id !== 'overheat') return;
-    const C = TUTORIAL.cluster;
-    if (Math.hypot(this.kx - (WORLD.cx + C.center[0]), this.ky - (WORLD.cy + C.center[1])) <= C.near) {
-      this.time.delayedCall(600, () => this.completeTutorialStep());
-    }
-  }
-
-  /** 练完：记下来（下次 START 直接进第一层），直接进第一层 */
-  private finishTutorial(): void {
-    this.tut = null;
-    try {
-      localStorage.setItem(TUTORIAL.storageKey, '1');
-    } catch {
-      // 浏览器不让存就算了，下次再练一遍
-    }
-    this.events.emit('tutorial', null);
-    this.announce('READY!', COLORS.heat0, 48);
-    this.sfxOr('sfx_tut_done', 'sfx_stage_clear');
-    this.time.delayedCall(1200, () => this.nextStage());
-  }
-
-  private tutGround: Phaser.GameObjects.Graphics | null = null;
-  private tutFlags: Phaser.GameObjects.Graphics | null = null;
-  /** 美术的地上标记（白粉圈 + 小旗杆）：每个目标一套，穿过的旗杆倒在地上、圈变淡 */
-  private tutMarks = new Map<string, { ring: Phaser.GameObjects.Image; flag: Phaser.GameObjects.Sprite | null; fallen: boolean }>();
-
-  private clearTutMarks(): void {
-    for (const m of this.tutMarks.values()) {
-      m.ring.destroy();
-      m.flag?.destroy();
-    }
-    this.tutMarks.clear();
-  }
-
-  /**
-   * 用美术的标记画一个目标：白粉圈（ringAlpha）+ 圈正中的小旗杆（lit 红 / dim 暗红 / null 不插旗）。
-   * fall = 骑士刚穿过：旗杆播倒下的 4 帧（骑士从右往左穿过就翻过来），停在平躺那一帧
-   */
-  private tutMark(key: string, x: number, y: number, exit: boolean, ringAlpha: number, flag: 'lit' | 'dim' | null, fall = false): void {
-    let m = this.tutMarks.get(key);
-    const ringId = exit ? 'village_px_tut_chalk_ring_exit' : 'village_px_tut_chalk_ring';
-    if (!m) {
-      const ring = this.add.image(snap(x), snap(y), ringId).setOrigin(...originOf(ringId)).setScale(displayScale(this, ringId)).setDepth(-9.35);
-      m = { ring, flag: null, fallen: false };
-      this.tutMarks.set(key, m);
-    }
-    m.ring.setVisible(true).setAlpha(ringAlpha);
-    if (!flag) {
-      m.flag?.setVisible(false);
-      return;
-    }
-    const id = flag === 'lit' ? 'village_px_tut_flag' : 'village_px_tut_flag_dim';
-    if (!m.flag) {
-      m.flag = this.add.sprite(snap(x), snap(y), id).setOrigin(...originOf(id)).setScale(displayScale(this, id)).setDepth(ysort(y));
-      if (this.anims.exists(`${id}:loop`)) m.flag.play({ key: `${id}:loop`, startFrame: Math.floor(hash(x, y, 3) * 6) });
-    }
-    m.flag.setVisible(true);
-    if (fall) {
-      if (!m.fallen) {
-        m.fallen = true;
-        const fid = `${m.flag.texture.key}_fall`;
-        if (this.anims.exists(`${fid}:loop`)) m.flag.setFlipX(Math.cos(this.heading) < 0).play({ key: `${fid}:loop`, repeat: 0 });
-      }
-      return;
-    }
-    // 后面的旗变成现在要去的：换红旗（接着飘，不从头）
-    if (m.flag.texture.key !== id && this.anims.exists(`${id}:loop`)) m.flag.play({ key: `${id}:loop`, startFrame: m.flag.anims.currentFrame?.index ?? 0 });
-  }
-
-
-  /**
-   * 教学关的地上标记：目标用白灰画在泥地上的一圈（抖点断续，像手画的）；转向那几个圈各插一根小旗杆（三角旗按列一格格飘），
-   * 现在要去的那根亮、后面的暗；目标在屏幕外时，骑士身边一个指路的三角
-   */
-  private drawTutorial(g: Phaser.GameObjects.Graphics): void {
-    if (!this.tutGround) this.tutGround = this.add.graphics().setDepth(-9.35);
-    if (!this.tutFlags) this.tutFlags = this.add.graphics().setDepth(5);
-    const gr = this.tutGround;
-    const fl = this.tutFlags;
-    gr.clear();
-    fl.clear();
-    if (!this.tut || this.intro) {
-      if (this.tutMarks.size) this.clearTutMarks();
-      return;
-    }
-    const markArt = this.textures.exists('village_px_tut_chalk_ring') && this.textures.exists('village_px_tut_flag');
-    for (const m of this.tutMarks.values()) {
-      m.ring.setVisible(false);
-      m.flag?.setVisible(false);
-    }
-    const S = PIXEL.scale;
-    const M = TUTORIAL.marker;
-    const st = this.tutStep;
-    const tgt = this.tutorialTarget();
-    const chalk = (x: number, y: number, r: number, alpha: number): void => {
-      const n = Math.round((r * Math.PI * 2) / (S * 2));
-      gr.fillStyle(M.chalk, alpha);
-      for (let i = 0; i < n; i++) {
-        if (hash(i, 1, 7) < 0.18) continue;
-        const a = (i / n) * Math.PI * 2;
-        const w = hash(i, 2, 7) < 0.5 ? 2 : 1;
-        gr.fillRect(snap(x + Math.cos(a) * r), snap(y + Math.sin(a) * r * 0.8), S * w, S);
-      }
-    };
-    const flag = (x: number, y: number, lit: boolean): void => {
-      const px = snap(x);
-      const py = snap(y);
-      // 地上一点影子、杆子、三角旗（每一列按风错开一格）
-      fl.fillStyle(0x000000, 0.2).fillRect(px - S * 2, py, S * 6, S);
-      fl.fillStyle(0x3a2414, 1).fillRect(px, py - S * 22, S, S * 22);
-      fl.fillStyle(0x8a5a30, 1).fillRect(px, py - S * 22, S, S);
-      const col = lit ? M.flag : M.flagDim;
-      for (let c = 0; c < 10; c++) {
-        const wave = Math.round(Math.sin(this.elapsed * 6 - c * 0.7) * (c / 10) * 1.5);
-        const hgt = Math.max(1, 6 - Math.floor(c * 0.6));
-        fl.fillStyle(col, 1).fillRect(px + S * (1 + c), py - S * 21 + wave * S, S, hgt * S);
-        if (c === 0) fl.fillStyle(0xffffff, 0.6).fillRect(px + S, py - S * 21 + wave * S, S, S);
-      }
-    };
-    if (markArt && st?.id === 'steer') {
-      // 美术的标记：现在要去的红旗 + 实的白粉圈，后面的暗红旗 + 淡圈，穿过的倒在地上、圈更淡
-      TUTORIAL.waypoints.forEach((w, i) => {
-        const x = WORLD.cx + w[0];
-        const y = WORLD.cy + w[1];
-        const wp = this.tut!.wp;
-        if (i < wp) this.tutMark(`wp${i}`, x, y, false, 0.4, 'lit', true);
-        else this.tutMark(`wp${i}`, x, y, false, i === wp ? 0.95 : 0.45, i === wp ? 'lit' : 'dim');
-      });
-    } else if (markArt && st?.id === 'exit' && tgt && this.tut.pause <= 0) {
-      this.tutMark('exit', tgt.x, tgt.y, true, Math.floor(this.elapsed * M.blinkHz * 2) % 2 === 0 ? 0.95 : 0.6, 'lit');
-    } else if (st?.id === 'steer') {
-      TUTORIAL.waypoints.forEach((w, i) => {
-        if (i < this.tut!.wp) return;
-        const x = WORLD.cx + w[0];
-        const y = WORLD.cy + w[1];
-        chalk(x, y, TUTORIAL.waypointR, i === this.tut!.wp ? 0.95 : 0.4);
-        flag(x, y, i === this.tut!.wp);
-      });
-    } else if (tgt && this.tut.pause <= 0) {
-      chalk(tgt.x, tgt.y, tgt.r, Math.floor(this.elapsed * M.blinkHz * 2) % 2 === 0 ? 0.95 : 0.6);
-      if (st?.id === 'exit') flag(tgt.x - 70, tgt.y, true);
-    }
-    if (!tgt || this.tut.pause > 0) return;
-    const v = this.cameras.main.worldView;
-    if (!v.contains(tgt.x, tgt.y)) {
-      // 指路箭头：骑士身边一个实心三角，尖朝目标
-      const on = Math.floor(this.elapsed * M.blinkHz * 2) % 2 === 0;
-      const a = Math.atan2(tgt.y - this.ky, tgt.x - this.kx);
-      const d = 80;
-      g.fillStyle(M.color, on ? 1 : 0.6);
-      for (let i = 0; i < 10; i++) {
-        const k = d + i * S;
-        const w = 9 - i;
-        for (let j = -w; j <= w; j++) {
-          const px = this.kx + Math.cos(a) * k - Math.sin(a) * j * S;
-          const py = this.ky - 30 + Math.sin(a) * k + Math.cos(a) * j * S;
-          g.fillRect(snap(px), snap(py), S, S);
-        }
-      }
-    }
-  }
 
   // ———————————————————————————— 静态地图观察器（?view） ————————————————————————————
 
@@ -2015,47 +1469,12 @@ export class GameScene extends Phaser.Scene {
   // ———————————————————————————— 关卡（世界地图） ————————————————————————————
 
   /**
-   * 开一关：第一关在 create 里开；之后从地图回来，把场上清干净、骑士放回中间，时间线跳到这一关的起点（BOSS 关跳到 BOSS 进场前几秒），
-   * 然后播开场：骑士站起来、起跑（MAP.intro）。等级、升级、生命、改造都留着
+   * 开一关（create 里调一次）：时间线跳到这一关的起点（?boss 跳到 BOSS 进场前几秒），然后播开场：骑士站起来、起跑（MAP.intro）。
+   * 2026-11-28 各关拆开以后，换关不再在同一个场景里清场换图，而是整个场景重开（nextStage），所以这里只管开头
    */
-  startStage(node: MapNode, first: boolean): void {
+  startStage(node: MapNode): void {
     this.stage = node;
     this.clearing = null;
-    if (!first) {
-      for (const e of this.active) {
-        e.active = false;
-        e.sprite.setVisible(false).setActive(false).stop();
-        e.glow?.setVisible(false);
-      }
-      for (const e of this.active) e.listed = false;
-      this.active.length = 0;
-      this.hazards = [];
-      this.deaths.clear();
-      this.rasterFx.clear();
-      this.spinFx.clear();
-      this.fx = [];
-      this.tracers = [];
-      this.recalls = [];
-      this.chain = null;
-      this.missileT = 0;
-        this.pendingHits.length = 0;
-      for (const o of this.orbs) {
-        if (!o.active) continue;
-        o.active = false;
-        o.sprite.setVisible(false);
-      }
-      this.kx = WORLD.cx;
-      this.ky = WORLD.cy;
-      this.heading = -Math.PI / 2;
-      this.drive.heat = 0;
-      this.drive.locked = false;
-      this.drive.gear = 1;
-      this.zeroV = 0;
-      this.knight.clearTint().setAngle(0).setAlpha(1);
-      this.cameras.main.centerOn(this.kx, this.ky);
-      this.cameras.main.fadeIn(300, 0, 0, 0);
-      if (!this.music.start('music_main')) this.audio.playMusic('music_main');
-    }
     // 每层从 0 计时，10:00 这一层的 BOSS 进场；刷怪时间线从这一层的 timeOffset 起
     this.floorDiff = MAP.difficulty[Math.max(0, Math.min(MAP.difficulty.length - 1, node.floor - 1))];
     this.elapsed = DEBUG.boss && node.kind !== 'start' ? MAP.floorSec - 3 : 0;
@@ -2069,12 +1488,8 @@ export class GameScene extends Phaser.Scene {
     this.boss = null;
     this.winning = false;
     this.director = new SpawnDirector(this.floorDiff.timeOffset);
-    // 村庄（起点节点）= 新手教学关：没有腐蚀液、不刷怪，摆木头人
-    this.setAcidOff(node.kind === 'start' || !!this.forge);
-    this.tut = null;
-    this.setVillage(node.kind === 'start');
-    this.setVillageAudio(node.kind === 'start');
-    if (node.kind === 'start') this.startTutorial();
+    // 这一关开场时要做的（教学关从这里开始教）
+    this.level.begin?.();
     // 开场：骑士躺着 → 站起来 → 起跑。这段时间不刷怪、不能操作
     this.controls.cancelHold();
     this.controls.enabled = false;
@@ -2171,36 +1586,43 @@ export class GameScene extends Phaser.Scene {
 
   /**
    * 打完一层（或村庄教学关）直接进下一层（2026-11-27 Jacky：「我们这个游戏取消地图」）：停掉循环音和音乐、黑一下屏，
-   * 场地清空、骑士回中间、播开场（startStage）。世界地图场景（MapScene）留着不删，只是不再进去；网址带 ?map 还能看
+   * 然后整个场景重开成下一关（2026-11-28 各关拆开：下一关只建它自己的东西，上一关的一件都不留）。
+   * 关卡选择开的局只有教学关练完会接着进第一关（记下教学关通过、第一关进过）；走旧地图的（?map）按地图的下一个节点开
    */
-  private nextStage(): void {
+  nextStage(): void {
     if (this.leaving) return;
-    let next: MapNode | undefined;
+    let data: { level: number; mode: 'normal' | 'endless' } | { node: MapNode };
     if (this.levelId !== null) {
-      // 关卡选择开的局：只有教学关练完会接着进第一关（和原来一样），并记下教学关通过、第一关进过
       if (this.levelId !== 0) return;
       this.flushKills(true);
-      this.levelId = 1;
-      next = levelNode(1);
-      this.markEntered();
+      data = { level: 1, mode: this.startMode };
     } else {
-      next = advance();
+      const next = advance();
+      if (!next) return;
+      data = { node: next };
     }
-    if (!next) return;
     this.leaving = true;
     this.clearing = null;
     this.iframes = 0;
     this.controls.cancelHold();
     this.audio.stopLoops();
     this.music.stop(MUSIC_FADE.end);
-    // 村庄的曲子是单轨放的，不在分层引擎里，单独停
-    if (this.villageAudioOn) this.audio.stopMusic();
+    // 单轨放的曲子（村庄）不在分层引擎里，单独停
+    if (this.levelDef.music.single) this.audio.stopMusic();
     const cam = this.cameras.main;
     cam.fadeOut(260, 0, 0, 0);
     cam.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => {
-      this.leaving = false;
-      this.startStage(next, false);
+      this.scene.stop('hud');
+      this.scene.restart(data);
     });
+  }
+
+  /** 这一关的曲子：单轨的（村庄）直接放，没有图就退回分层的主曲子；环境音循环 */
+  private startLevelMusic(): void {
+    const M = this.levelDef.music;
+    if (M.single && AUDIO.has(M.id)) this.audio.playMusic(M.id);
+    else if (!this.music.start(M.single ? 'music_main' : M.id)) this.audio.playMusic(M.single ? 'music_main' : M.id);
+    if (M.ambience && AUDIO.has(M.ambience)) this.audio.setLoop(M.ambience, true);
   }
 
 
@@ -2654,7 +2076,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** 生命归零：先播倒下（往前扑、打滚、咽气），播完再弹结算（FEEL.playerDeath） */
-  private die(): void {
+  die(): void {
     if (this.dying || this.ended || this.winning) return;
     const P = FEEL.playerDeath;
     this.controls.enabled = false;
@@ -2720,7 +2142,7 @@ export class GameScene extends Phaser.Scene {
     if (D.t >= P.endAt) this.endRun(false);
   }
 
-  private damageKnight(amount: number): void {
+  damageKnight(amount: number): void {
     if (this.iframes > 0 || this.missileT > 0 || this.ended || this.dying || this.winning || DEBUG.god) return;
     this.hp -= amount;
     this.events.emit('hudpulse', 'hurt', 0);
@@ -2761,7 +2183,7 @@ export class GameScene extends Phaser.Scene {
     return ok.length > 0 ? ok[Math.floor(Math.random() * ok.length)] : t[0];
   }
 
-  private spawnEnemy(id: EnemyId | 'boss', elite: boolean, x: number, y: number): Enemy {
+  spawnEnemy(id: EnemyId | 'boss', elite: boolean, x: number, y: number): Enemy {
     let e = this.enemies.find((x) => !x.active);
     const plain = id === 'boss' ? 'boss_malvex' : this.pickEnemyTexture(id);
     // 精英怪有原生大图（<编号>_elite，动作和发光照旧接在后面）就原样显示；没有才把普通图放大 ELITE.scale 倍
@@ -2858,7 +2280,7 @@ export class GameScene extends Phaser.Scene {
       const dy = ky - e.y;
       const d = Math.hypot(dx, dy) || 1;
       // 锻造室：看不到骑士（隔着拐角）就先往拐角走（流场，src/rules/flowField.ts）；d 照旧是到骑士的直线距离
-      const st = this.forge?.steer(e.x, e.y) ?? null;
+      const st = this.level.steer?.(e.x, e.y) ?? null;
       const toK = st && !st.direct ? Math.atan2(st.y - e.y, st.x - e.x) : Math.atan2(dy, dx);
       let vx = 0;
       let vy = 0;
@@ -2938,8 +2360,8 @@ export class GameScene extends Phaser.Scene {
         }
       }
       // 锻造室：站在传送带上的怪也被带着走
-      if (this.forge) {
-        const b = this.forge.belt(e.x, e.y);
+      if (this.level.belt) {
+        const b = this.level.belt(e.x, e.y);
         vx += b.vx;
         vy += b.vy;
       }
@@ -3052,7 +2474,7 @@ export class GameScene extends Phaser.Scene {
 
   /** 命中一个敌人。返回是否打死。 */
   /** bright：这只闪纯白剪影（每刀离骑士最近的几只）；否则闪半亮的剪影。设置里关掉闪烁时一律半亮 */
-  private hitEnemy(e: Enemy, dmg: number, dir: number, knock: number = FEEL.target.knockback, bright = true): boolean {
+  hitEnemy(e: Enemy, dmg: number, dir: number, knock: number = FEEL.target.knockback, bright = true): boolean {
     if (!e.active) return false;
     if (e.invuln) {
       // 巨蛇的头（身体还没打完）：打不动，冒火星、当一声
@@ -3091,7 +2513,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** 没炸死的被这次爆炸（deathWave）的冲击波推开：等冲击波推到才动（和倒下的同一个节奏），BOSS 不推 */
-  private shoveEnemy(e: Enemy): void {
+  shoveEnemy(e: Enemy): void {
     const W = this.deathWave;
     if (!W || !e.active || e.kind === 'boss' || e.entering) return;
     const near = Math.hypot(e.x - W.x, e.y - W.y) / Math.max(1, W.r);
@@ -3201,8 +2623,9 @@ export class GameScene extends Phaser.Scene {
       this.feel.slowmo('eliteKill');
     }
     if (this.feel.noteKill()) this.announce('MULTI KILL!', COLORS.comicYellow, 38);
+    // 这一关要不要管这只怪倒下（教学关数木头人；教完以后练习刷的不掉零件）
+    const noDrops = this.level.onEnemyKilled?.(e) ?? false;
     if (e.kind === 'dummy') {
-      this.tutorialDummyDown(e);
       // 打碎：草和木屑崩一大把，铁桶滚出去
       this.feel.burst(e.x, e.y - e.r, 22, [0xd8b45a, 0xe8c870, 0x8a5a30, 0x5a3418, 0x8a909a]);
       this.sfxOr('sfx_dummy_break', 'sfx_prop_break', { volume: 0.9 });
@@ -3210,7 +2633,7 @@ export class GameScene extends Phaser.Scene {
     // 关卡结束清场杀的不掉零件（2026-11-25 Jacky：清场「所有的这个钱都吸到我身上……就会疯狂的升级」）
     if (this.clearing) return;
     // 教完以后自由练习刷的木头人不掉零件：木头人刷不完，掉的话就能在村里刷等级带进地牢
-    if (e.kind === 'dummy' && this.tutStep?.id === 'exit') return;
+    if (noDrops) return;
     // 掉能量：小于 5 拆成多颗小球，大于等于 5 掉一颗大球
     const big = e.energy >= 5;
     const count = big ? 1 : e.energy;
@@ -3345,7 +2768,7 @@ export class GameScene extends Phaser.Scene {
   // ———————————————————————————— 地面危险 ————————————————————————————
 
   /** 新声音还没做出来时退回旧的 */
-  private sfxOr(id: string, fallback: string, opts: { detune?: number; volume?: number } = {}): void {
+  sfxOr(id: string, fallback: string, opts: { detune?: number; volume?: number } = {}): void {
     this.audio.sfx(this.audio.has(id) ? id : fallback, opts);
   }
 
@@ -3459,212 +2882,12 @@ export class GameScene extends Phaser.Scene {
 
   // ———————————————————————————— 腐蚀液 ————————————————————————————
 
-  /**
-   * 液体：有美术的整张毒液图就用它（显示、判定、倒影、波纹都按它的不透明度），没有才退回代码烤的椭圆；
-   * 有积水图就读成遮罩（不显示，积水已经画在地面里），给倒影和趟水用。
-   */
-  private setupLiquids(): void {
-    const s = PIXEL.scale;
-    this.acidMask = null;
-    this.waterMask = null;
-    if (this.textures.exists(LIQUID.acidId)) {
-      const img = this.add.image(WORLD.cx, WORLD.cy, LIQUID.acidId).setOrigin(0.5).setScale(s).setDepth(ACID_LOOK.depth);
-      this.acidMask = this.buildMask(LIQUID.acidId);
-      this.liquidLayers.push(img);
-    } else {
-      this.drawAcid();
-    }
-    if (this.textures.exists(LIQUID.waterId)) {
-      const img = this.add.image(WORLD.cx, WORLD.cy, LIQUID.waterId).setOrigin(0.5).setScale(s).setVisible(false);
-      this.waterMask = this.buildMask(LIQUID.waterId);
-      this.liquidLayers.push(img);
-    }
-  }
 
-  /** 读一张和地面对齐的整张图的不透明度（读一次缓存起来，重开一局不用再读） */
-  private buildMask(key: string): AlphaMask {
-    const s = PIXEL.scale;
-    const src = this.textures.get(key).getSourceImage() as HTMLImageElement;
-    const w = src.width;
-    const h = src.height;
-    let data = MASK_CACHE.get(key);
-    if (!data) {
-      const c = document.createElement('canvas');
-      c.width = w;
-      c.height = h;
-      const ctx = c.getContext('2d', { willReadFrequently: true })!;
-      ctx.drawImage(src, 0, 0);
-      const px = ctx.getImageData(0, 0, w, h).data;
-      data = new Uint8Array(w * h);
-      for (let i = 0; i < w * h; i++) data[i] = px[i * 4 + 3];
-      MASK_CACHE.set(key, data);
-    }
-    return { w, h, data, x0: WORLD.cx - (w * s) / 2, y0: WORLD.cy - (h * s) / 2, scale: s };
-  }
 
-  /** 这一点在毒液里吗（inset：擦边不算） */
-  private inAcidAt(x: number, y: number, inset: number): boolean {
-    if (this.acidMask) return maskInset(this.acidMask, x, y, inset);
-    return acidAt(this.acid, x, y, inset) !== null;
-  }
 
-  /** 这摊毒液第 y 行横跨哪几段（按图算的用图，椭圆的用椭圆） */
-  private liquidSpans(p: AcidPool, y: number): [number, number][] {
-    if (this.acidMask) return maskSpans(this.acidMask, y, p.x - p.reach, p.x + p.reach);
-    return acidSpans(p, y);
-  }
 
-  /** 腐蚀液：一摊摊椭圆叠起来，画一次烤成像素贴图（美术会话出了地牢版的图再换） */
-  private drawAcid(): void {
-    if (this.acid.length === 0) return;
-    const L = ACID_LOOK;
-    const g = this.add.graphics();
-    let x0 = Infinity;
-    let y0 = Infinity;
-    let x1 = -Infinity;
-    let y1 = -Infinity;
-    for (const p of this.acid) {
-      x0 = Math.min(x0, p.x - p.reach - L.rimWidth);
-      y0 = Math.min(y0, p.y - p.reach - L.rimWidth);
-      x1 = Math.max(x1, p.x + p.reach + L.rimWidth);
-      y1 = Math.max(y1, p.y + p.reach + L.rimWidth);
-      g.fillStyle(L.rimColor);
-      for (const b of p.blobs) g.fillEllipse(b.x, b.y + L.rimWidth * 0.3, (b.rx + L.rimWidth) * 2, (b.ry + L.rimWidth * ACID.squash) * 2);
-      g.fillStyle(L.bodyColor);
-      for (const b of p.blobs) g.fillEllipse(b.x, b.y, b.rx * 2, b.ry * 2);
-      g.fillStyle(L.coreColor);
-      for (const b of p.blobs) g.fillEllipse(b.x, b.y, b.rx * 2 * L.coreScale, b.ry * 2 * L.coreScale);
-      const m = p.blobs[0];
-      g.fillStyle(L.glintColor);
-      g.fillEllipse(m.x - m.rx * 0.35, m.y - m.ry * 0.35, m.rx * 0.3, m.ry * 0.16);
-    }
-    this.liquidLayers.push(bakePixel(this, g, x0, y0, x1 - x0, y1 - y0, L.depth));
-  }
 
-  /** 骑士站在腐蚀液里持续掉血（不吃无敌时间，也不给无敌时间）；怪不受影响。顺带冒泡 */
-  private updateAcid(dt: number): void {
-    const L = ACID_LOOK;
-    const inside = !this.winning && !this.acidOff && this.inAcidAt(this.kx, this.ky, ACID.edgeInset);
-    const r = this.corrosion.update(dt, inside);
-    if (r.entered) {
-      this.feel.fizz(this.kx, this.ky, L.splash, 30);
-      this.feel.bleed(this.kx, this.ky - 4, -Math.PI / 2, L.wade.enterSplash, COLORS.toxic, 75);
-      this.ripples.push({ x: this.kx, y: this.ky, t: 0, color: ACID_LOOK.glintColor });
-      this.feel.punch(this.heading, FEEL.punch.acidEnter);
-      this.audio.sfx('sfx_player_hurt', { volume: 0.5 });
-    }
-    this.audio.setLoop('sfx_acid_sizzle', inside);
-    if (inside) {
-      this.fizzT += dt * L.fizzPerSec;
-      const n = Math.floor(this.fizzT);
-      this.fizzT -= n;
-      if (n > 0) this.feel.fizz(this.kx, this.ky, n);
-      // 趟水：脚下一圈圈波纹，溅起水花（往上、落回去）
-      this.wadeT -= dt;
-      if (this.wadeT <= 0) {
-        this.wadeT = L.wade.everySec;
-        this.ripples.push({ x: this.kx, y: this.ky, t: 0, color: ACID_LOOK.glintColor });
-        this.feel.bleed(this.kx, this.ky - 4, -Math.PI / 2 - Math.cos(this.heading) * 0.4, L.wade.splash, COLORS.toxic, 60);
-      }
-      this.knight.setTint(Math.floor(this.elapsed * L.tintHz * 2) % 2 === 0 ? L.tint : 0xffffff);
-      if (!DEBUG.god && !this.dying) {
-        // 只掉血，不断连击（2026-11-27 Jacky：「地上的毒液不应该会让玩家的连杀中断……只是玩家在被怪物的攻击直接打中的时候才会去中断」；
-        // 断连击只在 damageKnight 里：怪贴身、迫击炮弹、BOSS 喷射）
-        this.hp -= r.damage;
-        if (this.hp <= 0) this.die();
-      }
-    } else if (r.damage === 0 && this.knight.isTinted) {
-      this.knight.clearTint();
-    }
 
-    // 趟积水：不伤人，脚下荡波纹、溅几滴水
-    if (!inside && this.waterMask && maskAt(this.waterMask, this.kx, this.ky)) {
-      this.wadeT -= dt;
-      if (this.wadeT <= 0) {
-        this.wadeT = L.wade.everySec;
-        this.ripples.push({ x: this.kx, y: this.ky, t: 0, color: LIQUID.waterRipple });
-        this.feel.bleed(this.kx, this.ky - 4, -Math.PI / 2 - Math.cos(this.heading) * 0.4, LIQUID.waterSplashN, LIQUID.waterSplash, 60);
-      }
-    }
-
-    // 冒泡：只给镜头附近的几摊
-    const near2 = LIGHTING.cullDistance * LIGHTING.cullDistance;
-    for (let i = 0; i < this.acid.length; i++) {
-      const p = this.acid[i];
-      if ((p.x - this.kx) ** 2 + (p.y - this.ky) ** 2 > near2) continue;
-      this.bubbleT[i] -= dt;
-      if (this.bubbleT[i] > 0) continue;
-      this.bubbleT[i] = Phaser.Math.FloatBetween(...L.bubbleEverySec);
-      // 在液面里随便挑一点（按图算的毒液只占椭圆的一部分，试几次）
-      for (let k = 0; k < 6; k++) {
-        const b = p.blobs[Math.floor(Math.random() * p.blobs.length)];
-        const a = Math.random() * TAU;
-        const d = Math.sqrt(Math.random()) * 0.7;
-        const x = b.x + Math.cos(a) * b.rx * d;
-        const y = b.y + Math.sin(a) * b.ry * d;
-        if (this.acidMask && !maskAt(this.acidMask, x, y)) continue;
-        this.bubbles.push({ x, y, r: Phaser.Math.FloatBetween(...L.bubbleRadius), t: 0 });
-        break;
-      }
-    }
-    for (let i = this.bubbles.length - 1; i >= 0; i--) {
-      this.bubbles[i].t += dt;
-      if (this.bubbles[i].t >= L.bubbleLife) this.bubbles.splice(i, 1);
-    }
-    for (let i = this.ripples.length - 1; i >= 0; i--) {
-      this.ripples[i].t += dt;
-      if (this.ripples[i].t >= L.wade.life) this.ripples.splice(i, 1);
-    }
-  }
-
-  /**
-   * 液面效果（画在地面图层，在液体之上、站着的东西之下）：趟水的波纹、骑士的光在液面上的倒影、慢慢游走的反光。
-   * 都裁在液面里（acidSpans），按行画，落在美术像素格上。
-   */
-  private drawAcidSurface(g: Phaser.GameObjects.Graphics): void {
-    if (this.acidOff) return;
-    const L = ACID_LOOK;
-    const near2 = LIGHTING.cullDistance * LIGHTING.cullDistance;
-    // 一条横线裁在液面里画
-    const hline = (p: AcidPool, x0: number, x1: number, y: number, h: number) => {
-      for (const [a, b] of this.liquidSpans(p, y)) {
-        const l = Math.max(a, x0);
-        const r = Math.min(b, x1);
-        if (r - l >= 2) g.fillRect(snap(l), snap(y), snap(r - l), h);
-      }
-    };
-    for (const p of this.acid) {
-      if ((p.x - this.kx) ** 2 + (p.y - this.ky) ** 2 > near2) continue;
-      // 慢慢游走的反光短线
-      const S = L.shimmer;
-      for (let i = 0; i < S.count; i++) {
-        const k = i * 1.73 + p.x * 0.001;
-        const x = p.x + p.reach * 0.6 * Math.sin(this.elapsed * 0.23 + k * 2.1);
-        const y = p.y + p.reach * ACID.squash * 0.5 * Math.cos(this.elapsed * 0.17 + k * 1.3);
-        const w = 10 + 14 * (0.5 + 0.5 * Math.sin(this.elapsed * 1.3 + k * 3));
-        g.fillStyle(L.glintColor, S.alpha * (0.4 + 0.6 * (0.5 + 0.5 * Math.sin(this.elapsed * 2.2 + k))));
-        hline(p, x - w / 2, x + w / 2, y, 2);
-      }
-      // 骑士的光的倒影：从脚下往下一道竖光带，越远越窄越淡，一行行轻轻晃
-      const R = L.reflect;
-      if (R.enabled && Math.abs(this.kx - p.x) < p.reach + R.near && this.ky < p.y + p.reach && this.ky + R.length > p.y - p.reach) {
-        for (let d = 0; d < R.length; d += R.rowStep) {
-          const y = this.ky + 6 + d;
-          const f = 1 - d / R.length;
-          const w = R.width * (0.5 + 0.5 * f) + R.wobble * Math.sin(this.elapsed * 9 + d * 0.31);
-          const cx = this.kx + R.wobble * 0.6 * Math.sin(this.elapsed * 5 + d * 0.17);
-          g.fillStyle(LIGHTING.knight.color, R.alpha * f * f);
-          hline(p, cx - w, cx + w, y, 2);
-        }
-      }
-    }
-    // 趟水的波纹：一圈椭圆慢慢胀大变淡
-    for (const rp of this.ripples) {
-      const u = rp.t / L.wade.life;
-      const r = L.wade.radius * (0.25 + 0.75 * u);
-      g.lineStyle(2, rp.color, 0.7 * (1 - u)).strokeEllipse(rp.x, rp.y, r * 2, r * 2 * ACID.squash);
-    }
-  }
 
   // ———————————————————————————— 能量球 ————————————————————————————
 
@@ -3827,7 +3050,7 @@ export class GameScene extends Phaser.Scene {
   // ———————————————————————————— 刷怪与 BOSS ————————————————————————————
 
   private updateSpawning(dt: number): void {
-    if (this.intro || this.clearing || this.tut || this.leaving) return;
+    if (this.intro || this.clearing || this.level.ownSpawns || this.leaving) return;
     // 无尽模式（关卡选择开的局）：不出 BOSS，刷怪不停；从进无尽那一刻起越来越多、越来越硬（ENDLESS，规则在 rules/score.ts endlessScale）
     const endless = this.mode === 'endless' && this.levelId !== null;
     if (endless) {
@@ -4058,7 +3281,7 @@ export class GameScene extends Phaser.Scene {
     this.underG.clear();
     this.floorG.clear();
 
-    this.drawAcidSurface(gg);
+    this.level.drawGround?.(gg);
     this.drawSkids(gg);
     this.drawGrounding(gg);
     // 被炸飞的怪在空中时，地上一块影子（越高越小）
@@ -4086,18 +3309,11 @@ export class GameScene extends Phaser.Scene {
     this.drawZeroCooldown(g);
     // 游戏进行中藏起鼠标；倒地后（结算界面要点按钮）换回指针
     this.setCursor(this.dying || this.away ? 'menu' : 'game');
-    this.drawTutorial(g);
+    this.level.drawFx?.(g);
     this.rasterFx.update(dt, this.realDt);
     this.rasterFx.draw({ fx: g, under: this.underG, floor: this.floorG, ground: gg });
     this.spinFx.update(this.realDt);
     this.spinFx.draw(g);
-
-    // 腐蚀液冒泡：一圈慢慢胀大、变淡
-    for (const b of this.bubbles) {
-      const p = b.t / ACID_LOOK.bubbleLife;
-      const r = b.r * (0.4 + 0.6 * p);
-      gg.lineStyle(2, ACID_LOOK.glintColor, 0.8 * (1 - p)).strokeEllipse(b.x, b.y, r * 2, r * 2 * ACID.squash);
-    }
 
     // 地面预警（洋红 = 危险）；2026-11-24 整体调淡（FEEL.telegraph）
     const TG = FEEL.telegraph.alphaMul;
@@ -4282,118 +3498,9 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  /**
-   * 像素地砖：GROUND.tileId 每帧一种变体，按固定种子随机铺满场地，烤成一张半分辨率贴图（1 格 = 1 个美术像素）。
-   * 每一行整体错开 16 的倍数个美术像素（像砌砖），竖缝上下不对齐。没有这张图就返回 null，退回旧地面
-   */
-  private makePixelFloor(): Phaser.GameObjects.RenderTexture | null {
-    if (this.textures.exists(GROUND.fullId)) return this.makeFullFloor();
-    if (!this.textures.exists(GROUND.tileId)) return null;
-    const t = ART.get(GROUND.tileId)?.frameWidth ?? GROUND.tileSize;
-    const s = PIXEL.scale;
-    const size = t * s;
-    const half = ARENA.radius + size;
-    const x0 = Math.floor((WORLD.cx - half) / size) * size;
-    const y0 = Math.floor((WORLD.cy - half) / size) * size;
-    const cols = Math.ceil((WORLD.cx + half - x0) / size);
-    const rows = Math.ceil((WORLD.cy + half - y0) / size);
-    const n = Math.max(1, this.textures.get(GROUND.tileId).frameTotal - 1);
-    const rt = this.add.renderTexture(x0, y0, cols * t, rows * t).setOrigin(0).setScale(s).setDepth(-10);
-    const rng = new Rng(GROUND.seed);
-    const total = GROUND.baseWeight + (n - 1);
-    rt.beginDraw();
-    for (let r = 0; r < rows; r++) {
-      const shift = GROUND.rowShiftArt > 0 ? GROUND.rowShiftArt * Math.floor(rng.next() * GROUND.rowShiftSteps) : 0;
-      // 往右错开后左边会空出一截：多铺一块补上
-      for (let c = shift > 0 ? -1 : 0; c < cols; c++) {
-        const k = rng.next() * total;
-        const i = k < GROUND.baseWeight ? 0 : Math.min(n - 1, 1 + Math.floor(k - GROUND.baseWeight));
-        const fx = GROUND.flip && rng.next() < 0.5;
-        const fy = GROUND.flip && rng.next() < 0.5;
-        rt.stamp(GROUND.tileId, i, c * t + shift + (fx ? t : 0), r * t + (fy ? t : 0), {
-          originX: 0,
-          originY: 0,
-          scaleX: fx ? -1 : 1,
-          scaleY: fy ? -1 : 1,
-          skipBatch: true,
-        });
-      }
-    }
-    rt.endDraw();
-    this.darkenFloorEdge(rt, x0, y0);
-    // 裁成圆：在贴图里（1 格 = 1 个美术像素）擦掉圆外面，边缘落在美术像素格上
-    const ring = this.make.graphics({ x: 0, y: 0 }, false);
-    const lw = 2000;
-    ring.lineStyle(lw, 0xffffff, 1).strokeCircle((WORLD.cx - x0) / s, (WORLD.cy - y0) / s, (ARENA.radius + 4) / s + lw / 2);
-    rt.erase(ring);
-    ring.destroy();
-    return rt;
-  }
 
-  /** 墙脚暗影：在地面贴图里（美术分辨率）沿场地边缘画一圈圈叠起来的暗环，越靠墙越暗 */
-  private darkenFloorEdge(rt: Phaser.GameObjects.RenderTexture, x0: number, y0: number, edge = ARENA.radius + 4): void {
-    const s = PIXEL.scale;
-    const W = WALL_FOOT;
-    const g = this.make.graphics({ x: 0, y: 0 }, false);
-    const cx = (WORLD.cx - x0) / s;
-    const cy = (WORLD.cy - y0) / s;
-    const outer = edge / s;
-    const band = W.width / s / W.steps;
-    for (let i = 0; i < W.steps; i++) {
-      // 第 i 圈覆盖 [outer − (i+1)·band, outer]：越靠外叠得越多、越暗
-      const r1 = outer - (i + 1) * band;
-      g.lineStyle(outer - r1, W.color, W.alpha).strokeCircle(cx, cy, (outer + r1) / 2);
-    }
-    rt.draw(g);
-    g.destroy();
-  }
 
-  /** 整张地面：画进一张美术分辨率的贴图（场地圆心对准图的正中），再按美术像素裁成圆 */
-  private makeFullFloor(): Phaser.GameObjects.RenderTexture {
-    const s = PIXEL.scale;
-    const img = this.textures.get(GROUND.fullId).getSourceImage();
-    const w = even(img.width);
-    const h = even(img.height);
-    const x0 = snap(WORLD.cx - (w * s) / 2);
-    const y0 = snap(WORLD.cy - (h * s) / 2);
-    const rt = this.add.renderTexture(x0, y0, w, h).setOrigin(0).setScale(s).setDepth(-10);
-    rt.stamp(GROUND.fullId, undefined, 0, 0, { originX: 0, originY: 0 });
-    this.darkenFloorEdge(rt, x0, y0, ARENA.radius + HIGH_WALL.footOut);
-    // 整张地面裁到压顶石外沿（半径 1432 美术像素）：墙脚那圈画的碎石苔藓、外面一圈压顶石都留着，1432 以外全黑
-    const ring = this.make.graphics({ x: 0, y: 0 }, false);
-    const lw = 2000;
-    ring.lineStyle(lw, 0xffffff, 1).strokeCircle((WORLD.cx - x0) / s, (WORLD.cy - y0) / s, GROUND.cutRadiusArt + lw / 2);
-    rt.erase(ring);
-    ring.destroy();
-    return rt;
-  }
 
-  /** 地面零碎：decal_px_ 开头的图平贴在地上（不排前后），随机翻转，避开腐蚀液。没有这类图就什么都不做 */
-  private scatterDecals(): void {
-    const ids = [...ART.keys()].filter((id) => id.startsWith(DECALS.prefix) && this.textures.exists(id));
-    if (ids.length === 0) return;
-    const rng = new Rng(DECALS.seed);
-    const placed: { x: number; y: number }[] = [];
-    const gap2 = DECALS.minGap * DECALS.minGap;
-    const R = ARENA.radius * DECALS.outer;
-    // 每种要撒几张，排成一个袋子，按顺序取
-    const bag = ids.flatMap((id) => Array<string>(DECALS.counts[id] ?? DECALS.countEach).fill(id));
-    for (let i = bag.length - 1; i > 0; i--) {
-      const j = Math.floor(rng.next() * (i + 1));
-      [bag[i], bag[j]] = [bag[j], bag[i]];
-    }
-    for (let tries = 0; placed.length < bag.length && tries < bag.length * 30; tries++) {
-      const a = rng.range(0, TAU);
-      const rr = R * Math.sqrt(rng.next());
-      const x = snap(WORLD.cx + Math.cos(a) * rr);
-      const y = snap(WORLD.cy + Math.sin(a) * rr);
-      if (placed.some((p) => (p.x - x) ** 2 + (p.y - y) ** 2 < gap2)) continue;
-      if (this.acid.some((p) => Math.hypot(p.x - x, p.y - y) < p.reach + DECALS.acidClear)) continue;
-      const id = bag[placed.length];
-      placed.push({ x, y });
-      this.add.image(x, y, id).setOrigin(...originOf(id)).setScale(displayScale(this, id)).setFlip(rng.next() < 0.5, rng.next() < 0.5).setDepth(DECALS.depth);
-    }
-  }
 
   /** 场景道具：manifest 里 prop_px_ 开头的图，按固定种子散放在环带里，避开开局位置和出入口。只是装饰，不挡路 */
   private scatterProps(): void {
@@ -4407,26 +3514,14 @@ export class GameScene extends Phaser.Scene {
     const rng = new Rng(PROPS.seed);
     const placed: { x: number; y: number }[] = [];
     const gap2 = PROPS.minGap * PROPS.minGap;
-    const [r0, r1] = PROPS.ring;
-    const want = this.forge ? Math.round(PROPS.count * FORGE.propsMul) : PROPS.count;
+    const want = this.level.propCount;
+    if (want <= 0) return;
     for (let tries = 0; placed.length < want && tries < PROPS.count * 50; tries++) {
-      let x: number;
-      let y: number;
-      if (this.forge) {
-        // 锻造室：场内随机一块空地（离墙、传送带、铁砧远一点），避开开局位置
-        const fp = this.forge.randomFloorPoint(rng, 160);
-        if (!fp || Math.hypot(fp.x - this.kx, fp.y - this.ky) < PROPS.centerClear) continue;
-        x = snap(fp.x);
-        y = snap(fp.y);
-      } else {
-        const a = rng.range(0, TAU);
-        const rr = ARENA.radius * Math.sqrt(rng.range(r0 * r0, r1 * r1));
-        if (rr < PROPS.centerClear) continue;
-        x = snap(WORLD.cx + Math.cos(a) * rr);
-        y = snap(WORLD.cy + Math.sin(a) * rr);
-      }
+      const spot = this.level.propSpot(rng);
+      if (!spot) continue;
+      const { x, y } = spot;
       if (placed.some((p) => (p.x - x) ** 2 + (p.y - y) ** 2 < gap2)) continue;
-      if (this.acid.some((p) => Math.hypot(p.x - x, p.y - y) < p.reach + PROPS.acidClear)) continue;
+      if (this.level.blocked(x, y, PROPS.acidClear)) continue;
       placed.push({ x, y });
       const id = ids[Math.floor(rng.next() * ids.length)];
       const flip = rng.next() < 0.5;
@@ -4649,7 +3744,7 @@ export class GameScene extends Phaser.Scene {
       this.trailFx.lights(this.elapsed, (x, y, k) => L.add(x, y, tr, COLORS.heat0, TL.intensity * k, undefined, soft));
     }
     for (const p of this.propLights) L.add(p.x, p.y, p.r, p.color);
-    this.forge?.lights((x, y, r, c, k) => L.add(x, y, r, c, k));
+    this.level.lights((x, y, r, c, k) => L.add(x, y, r, c, k));
     for (const p of this.breakProps.lights()) L.add(p.x, p.y, p.r, p.color);
     // 烧着的地自己发光，一跳一跳地闪
     const FL = FEEL.groundFire.light;
@@ -4671,16 +3766,6 @@ export class GameScene extends Phaser.Scene {
       const k = b.t / EX.lightSec;
       L.add(b.x, b.y, EX.radius * (1.2 + 0.6 * k), COLORS.heat1, k);
     }
-    const GI = WALL_GEARS.idle;
-    for (const a of this.gearAxles) L.add(a.x, a.y, GI.radius, GI.color, GI.intensity);
-    const GL = WALL_GEARS.light;
-    for (const g of this.gearSpots) L.add(g.x, g.y, GL.radius, GL.color, GL.intensity + (GL.flash - GL.intensity) * (g.flash / GL.flashSec));
-    const A = ACID_LOOK.light;
-    for (let i = 0; i < this.acid.length; i++) {
-      const p = this.acid[i];
-      L.add(p.x, p.y, p.reach * A.radiusMul, COLORS.toxic, A.intensity * (1 + A.flicker * Math.sin(this.elapsed * TAU * A.flickerHz + i * 1.7)));
-    }
-    for (const p of this.rimLights) L.add(p.x, p.y, LIGHTING.rim.radius, LIGHTING.rim.color, LIGHTING.rim.intensity);
     for (const h of this.hazards) {
       if (h.kind === 'shell') L.add(h.x, h.y, h.r * LIGHTING.shell.radiusMul, COLORS.danger, LIGHTING.shell.intensity * FEEL.telegraph.lightMul * (1 - h.t / h.life));
       else L.add(h.x, h.y, h.r * LIGHTING.burn.radiusMul, COLORS.heat1, LIGHTING.burn.intensity);
@@ -4712,477 +3797,27 @@ export class GameScene extends Phaser.Scene {
     this.atmosphere.colorize();
   }
 
-  /**
-   * 像素墙段（沿圆周排），转到切线方向、墙面朝场内（2026-11-27 去掉了出入口和拱门），
-   * 画进同一张半分辨率图层（1 格 = 1 个美术像素），所以转过的图也落在像素格上。只画一次。
-   * 直的墙段直接平铺会在弧上变成断开的台阶，所以要转。
-   */
-  private placeWallSprites(): void {
-    const { cx, cy } = WORLD;
-    const R = ARENA.radius;
-    const T = ARENA.wallThickness;
-    const blocks = WALL.useBlocks && this.textures.exists(WALL.blockId) && !this.hasCopingFloor();
-    if (!blocks) return;
-    const s = PIXEL.scale;
-    const segW = ART.get(WALL.blockId)?.frameWidth ?? 32;
-    const ext = R + T + segW * s * 2;
-    const left = Math.floor((cx - ext) / s) * s;
-    const top = Math.floor((cy - ext) / s) * s;
-    const rt = this.add.renderTexture(left, top, even((ext * 2) / s + 1), even((ext * 2) / s + 1))
-      .setOrigin(0)
-      .setScale(s)
-      .setDepth(DEPTH.actors - WALL.depthBelowActors);
-    const footR = (R + T * WALL.footFrac) / s;
-    const ox = (cx - left) / s;
-    const oy = (cy - top) / s;
-    rt.beginDraw();
-    if (blocks) {
-      const frames = Math.max(1, this.textures.get(WALL.blockId).frameTotal - 1);
-      // 步长比段宽少 1 格，弧上相邻两段稍微叠一点，不留缝
-      const step = (segW - 1) / footR;
-      const rng = new Rng(WALL.seed);
-      const high = this.hasHighWall() ? HIGH_WALL.spanDeg * DEG : -1;
-      for (let a = 0; a < TAU; a += step) {
-        if (Math.abs(wrapAngle(a + Math.PI / 2)) < high) continue;
-        rt.stamp(WALL.blockId, Math.floor(rng.next() * frames), ox + Math.cos(a) * footR, oy + Math.sin(a) * footR, {
-          rotation: a + Math.PI / 2,
-          originX: 0.5,
-          originY: 1,
-          skipBatch: true,
-        });
-      }
-    }
-    rt.endDraw();
-  }
 
-  private hasHighWall(): boolean {
-    return this.textures.exists(HIGH_WALL.fullId) || this.textures.exists(HIGH_WALL.faceId);
-  }
 
-  /** 地面里画了一整圈压顶石（整张地面那版）：不再摆矮墙、不画几何墙和出入口外的通道 */
-  private hasCopingFloor(): boolean {
-    return this.textures.exists(GROUND.fullId);
-  }
 
-  private hasFullWall(): boolean {
-    return this.textures.exists(HIGH_WALL.fullId);
-  }
 
-  /**
-   * 整条北墙：第 x 列放在墙脚圆弧上弧长 x − fullCenterCol 的地方，竖直不转、底边贴着圆（按美术像素取整，往两边一列列往下错开），
-   * 画进一张美术分辨率的贴图；画在所有站着的东西下面。
-   */
-  private bakeFullWall(): void {
-    const id = HIGH_WALL.fullId;
-    const s = PIXEL.scale;
-    const tex = this.textures.get(id);
-    const img = tex.getSourceImage();
-    const W = img.width;
-    const H = img.height;
-    const R = HIGH_WALL.fullArcRadiusArt;
-    const c0 = HIGH_WALL.fullCenterCol;
-    if (!tex.has('col0')) for (let x = 0; x < W; x++) tex.add(`col${x}`, 0, x, 0, 1, H);
-    const ax = WORLD.cx / s;
-    const ay = WORLD.cy / s;
-    const thMax = Math.max(c0, W - 1 - c0) / R;
-    const left = Math.floor(ax - R * Math.sin(thMax)) - 2;
-    const right = Math.ceil(ax + R * Math.sin(thMax)) + 2;
-    const top = Math.floor(ay - R - H) - 2;
-    const bottom = Math.ceil(ay - R * Math.cos(thMax)) + 2;
-    const rt = this.add.renderTexture(left * s, top * s, even(right - left), even(bottom - top))
-      .setOrigin(0)
-      .setScale(s)
-      .setDepth(DEPTH.actors - WALL.depthBelowActors);
-    rt.beginDraw();
-    // 世界里每一列（美术像素，相对场地圆心）取墙图的第 round(R·asin(x/R)) + c0 列（墙图按弧长展开）：两侧的砖自然变窄，像正面看一面弯墙
-    const xMax = Math.floor(R * Math.sin(thMax));
-    for (let wx = -xMax; wx <= xMax; wx++) {
-      const col = Math.round(R * Math.asin(Phaser.Math.Clamp(wx / R, -1, 1))) + c0;
-      if (col < 0 || col >= W) continue;
-      const px = Math.round(ax + wx) - left;
-      const foot = Math.round(ay - Math.sqrt(R * R - wx * wx)) - top;
-      rt.stamp(id, `col${col}`, px, foot, { originX: 0, originY: 1, skipBatch: true });
-    }
-    rt.endDraw();
-  }
 
-  /** 按权重挑一帧（权重表比帧少时，多出来的帧权重 1） */
-  private pickWeighted(rng: Rng, n: number, weights: readonly number[]): number {
-    const w = (i: number) => weights[i] ?? 1;
-    let total = 0;
-    for (let i = 0; i < n; i++) total += w(i);
-    let r = rng.next() * total;
-    for (let i = 0; i < n; i++) {
-      r -= w(i);
-      if (r < 0) return i;
-    }
-    return n - 1;
-  }
 
-  /** 北边墙后的后墙砖：平铺成一张美术分辨率的贴图，再把墙脚往上 hideAbove 以下擦掉（底边藏在高墙后面） */
-  private placeBackWall(): void {
-    const B = BACK_WALL;
-    // 整条墙一直通到镜头顶上，不需要后墙砖
-    if (!this.hasHighWall() || this.hasFullWall() || !this.textures.exists(B.id)) return;
-    const s = PIXEL.scale;
-    const { cx, cy } = WORLD;
-    const rf = ARENA.radius + HIGH_WALL.footOut;
-    const xMax = rf * Math.sin(HIGH_WALL.spanDeg * DEG);
-    const tw = ART.get(B.id)?.frameWidth ?? 44;
-    const th = ART.get(B.id)?.frameHeight ?? 36;
-    const left = Math.floor((cx - xMax) / s) * s;
-    const top = Math.floor((cy - rf - B.height) / s) * s;
-    const bottom = this.wallFootY(cx - xMax);
-    const w = even((cx + xMax - left) / s);
-    const h = even((bottom - top) / s);
-    const rt = this.add.renderTexture(left, top, w, h).setOrigin(0).setScale(s).setDepth(ysort(cy - rf) - 0.02);
-    rt.beginDraw();
-    for (let y = 0; y < h; y += th) for (let x = 0; x < w; x += tw) rt.stamp(B.id, 0, x, y, { originX: 0, originY: 0, skipBatch: true });
-    rt.endDraw();
-    // 墙脚往上 hideAbove 以下擦掉：后墙砖的底边始终藏在高墙后面
-    const g = this.make.graphics({ x: 0, y: 0 }, false);
-    const pts: Phaser.Math.Vector2[] = [];
-    for (let x = 0; x <= w; x += 4) pts.push(new Phaser.Math.Vector2(x, (this.wallFootY(left + x * s) - B.hideAbove - top) / s));
-    pts.push(new Phaser.Math.Vector2(w, h + 2), new Phaser.Math.Vector2(0, h + 2));
-    g.fillStyle(0xffffff, 1).fillPoints(pts, true);
-    rt.erase(g);
-    g.destroy();
-  }
 
-  /**
-   * 天花板上的东西（水管等，manifest 里 ceil_px_ 开头的图）：北边几根固定的，加整个场地上空按固定种子撒的；
-   * 都按视差跟镜头走（位置每帧在 updateCeiling 里算），漏液点记成屏幕偏移。
-   */
-  private placeCeiling(): void {
-    this.ceilPipes = [];
-    this.drops = [];
-    this.splashes = [];
-    const C = CEILING;
-    if (!C.enabled) return;
-    const ids = [...ART.keys()].filter((id) => id.startsWith('ceil_px_') && this.textures.exists(id));
-    if (ids.length === 0) return;
-    const s = PIXEL.scale;
-    const add = (fx: number, fy: number, id: string, flip: boolean) => {
-      const sprite = this.add.image(0, 0, id).setOrigin(...originOf(id)).setScale(displayScale(this, id)).setFlipX(flip).setTint(C.tint).setScrollFactor(0).setDepth(C.depth);
-      const leaks = (ART.get(id)?.drips ?? []).map((d) => ({ ox: (flip ? -d.x : d.x) * s, oy: d.y * s, t: Phaser.Math.FloatBetween(...C.drip.everySec) }));
-      this.ceilPipes.push({ fx, fy, sprite, leaks });
-    };
-    const main = this.textures.exists(C.id) ? C.id : ids[0];
-    for (const p of C.pipes) {
-      const a = p.deg * DEG;
-      const r = ARENA.radius - p.inset;
-      add(WORLD.cx + Math.cos(a) * r, WORLD.cy + Math.sin(a) * r, main, p.flip);
-    }
-    // 整个场地上空摆几排：同一种直件首尾相接（像从屏幕外伸进来），排尾压个弯管或三通，横梁下挂铁链或电缆
-    const RU = C.runs;
-    const has = (id: string) => this.textures.exists(id);
-    const straight = RU.straight.filter(has);
-    if (straight.length === 0) return;
-    const accents = RU.accents.filter(has);
-    const hangs = RU.beamHang.filter(has);
-    const wOf = (id: string) => (ART.get(id)?.frameWidth ?? this.textures.get(id).getSourceImage().width) * s;
-    const hOf = (id: string) => (ART.get(id)?.frameHeight ?? this.textures.get(id).getSourceImage().height) * s;
-    const rng = new Rng(RU.seed);
-    const placed = this.ceilPipes.map((p) => ({ x: p.fx, y: p.fy }));
-    for (let tries = 0, n = 0; n < RU.count && tries < RU.count * 40; tries++) {
-      const a = rng.range(0, TAU);
-      const rr = ARENA.radius * Math.sqrt(rng.range(RU.ring[0] ** 2, RU.ring[1] ** 2));
-      const x0 = WORLD.cx + Math.cos(a) * rr;
-      const y0 = WORLD.cy + Math.sin(a) * rr;
-      if (placed.some((q) => Math.abs(q.y - y0) < RU.minGap * 0.4 && Math.abs(q.x - x0) < RU.minGap)) continue;
-      placed.push({ x: x0, y: y0 });
-      n++;
-      const id = straight[Math.floor(rng.next() * straight.length)];
-      const segs = Math.floor(rng.range(RU.lengths[0], RU.lengths[1] + 1));
-      const w = wOf(id);
-      // 整排以 (x0, y0) 为中心，一节接一节，左右翻转错开，接缝不那么整齐
-      const start = x0 - ((segs - 1) * w) / 2;
-      for (let i = 0; i < segs; i++) add(start + i * w, y0, id, rng.next() < 0.5);
-      const end = start + (segs - 1) * w + w / 2;
-      if (accents.length > 0 && rng.next() < RU.accentChance) {
-        const ac = accents[Math.floor(rng.next() * accents.length)];
-        add(end + wOf(ac) * 0.2, y0, ac, false);
-      }
-      if (id === 'ceil_px_beam' && hangs.length > 0 && rng.next() < RU.beamHangChance) {
-        const hg = hangs[Math.floor(rng.next() * hangs.length)];
-        const hx = start + Math.floor(rng.next() * segs) * w + rng.range(-w * 0.3, w * 0.3);
-        // 挂在横梁下面：在天花板那一层往下挪（横梁半高 + 挂件半高）
-        add(hx, y0 + (hOf(id) + hOf(hg)) / 2, hg, rng.next() < 0.5);
-      }
-    }
-  }
 
-  /** 这根水管现在在屏幕上的位置（按美术像素取整）：挂在 F 上空 heightPx，离镜头中心的距离放大 parallax 倍 */
-  private ceilScreen(fx: number, fy: number): { x: number; y: number } {
-    const cam = this.cameras.main;
-    const k = CEILING.parallax;
-    const ccx = cam.scrollX + cam.width / 2;
-    const ccy = cam.scrollY + cam.height / 2;
-    return { x: snap(k * (fx - ccx) + cam.width / 2), y: snap(k * (fy - CEILING.heightPx - ccy) + cam.height / 2) };
-  }
 
-  /** 每帧镜头定下来之后：挪水管、滴液、落地溅开（液滴和小圈画在特效层，落在美术像素格上） */
-  private updateCeiling(dt: number): void {
-    if (this.ceilPipes.length === 0) return;
-    const C = CEILING;
-    const cam = this.cameras.main;
-    const near2 = LIGHTING.cullDistance * LIGHTING.cullDistance;
-    const F = C.fade;
-    const kxs = this.kx - cam.scrollX;
-    const kys = this.ky - 40 - cam.scrollY;
-    this.ceilPipes.forEach((p, i) => {
-      const sp = this.ceilScreen(p.fx, p.fy);
-      p.sprite.setPosition(sp.x, sp.y);
-      // 挡在骑士头上时变淡（骑士到水管矩形的距离）
-      const b = p.sprite.getBounds();
-      const dx = Math.max(b.x - kxs, 0, kxs - b.right);
-      const dy = Math.max(b.y - kys, 0, kys - b.bottom);
-      p.sprite.setAlpha(F.minAlpha + (1 - F.minAlpha) * Phaser.Math.Clamp(Math.hypot(dx, dy) / F.fadeDist, 0, 1));
-      if ((p.fx - this.kx) ** 2 + (p.fy - this.ky) ** 2 > near2) return;
-      p.leaks.forEach((l, j) => {
-        l.t -= dt;
-        if (l.t > 0) return;
-        l.t = Phaser.Math.FloatBetween(...C.drip.everySec);
-        // 落点：漏液点正下方的那块地（F 加上漏液点的水平偏移），不是屏幕上水管正下方
-        this.drops.push({ pipe: i, leak: j, tx: p.fx + l.ox, ty: p.fy + l.oy * 0.2, t: 0 });
-      });
-    });
-    const g = this.fxG;
-    for (let i = this.drops.length - 1; i >= 0; i--) {
-      const d = this.drops[i];
-      d.t += dt;
-      const u = Math.min(1, d.t / C.drip.fallSec);
-      const p = this.ceilPipes[d.pipe];
-      const l = p.leaks[d.leak];
-      const sp = this.ceilScreen(p.fx, p.fy);
-      // 起点：漏液点此刻在屏幕上的位置换成世界坐标；越往下越快地收向落点
-      const sx = sp.x + l.ox + cam.scrollX;
-      const sy = sp.y + l.oy + cam.scrollY;
-      const e = u * u;
-      const x = sx + (d.tx - sx) * e;
-      const y = sy + (d.ty - sy) * e;
-      g.fillStyle(C.drip.color, 1).fillRect(snap(x), snap(y), C.drip.w, C.drip.h);
-      if (u >= 1) {
-        this.splashes.push({ x: d.tx, y: d.ty, t: 0 });
-        this.drops.splice(i, 1);
-      }
-    }
-    for (let i = this.splashes.length - 1; i >= 0; i--) {
-      const sp = this.splashes[i];
-      sp.t += dt;
-      const u = sp.t / C.drip.splashLife;
-      if (u >= 1) {
-        this.splashes.splice(i, 1);
-        continue;
-      }
-      const r = C.drip.splashR * (0.3 + 0.7 * u);
-      g.lineStyle(2, C.drip.color, 0.9 * (1 - u)).strokeEllipse(sp.x, sp.y, r * 2, r);
-    }
-  }
 
-  /** 沿场地边缘摆暗光（北边高墙范围内不摆） */
-  private placeRimLights(): void {
-    this.rimLights = [];
-    const R = LIGHTING.rim;
-    if (!R.enabled) return;
-    const span = this.hasHighWall() ? HIGH_WALL.spanDeg * DEG : -1;
-    for (let deg = 0; deg < 360; deg += R.everyDeg) {
-      const a = deg * DEG;
-      if (Math.abs(wrapAngle(a + Math.PI / 2)) < span) continue;
-      const r = ARENA.radius - R.inset;
-      this.rimLights.push({ x: WORLD.cx + Math.cos(a) * r, y: WORLD.cy + Math.sin(a) * r });
-    }
-  }
 
-  /** 骑士靠近北墙时镜头往上抬多少（屏幕像素），让墙和墙后机械进画面 */
+  /** 骑士靠近北墙时镜头往上抬多少（屏幕像素），让墙和墙后机械进画面（地牢的高墙、锻造室的北墙；由这一关定） */
   private cameraLift(): number {
-    // 锻造室：离头顶上最近那面北墙越近镜头抬得越高，看得到墙后面的机器
-    if (this.forge) {
-      const F = FORGE.cameraLift;
-      return F.max * Phaser.Math.Clamp(1 - this.forge.northWallDist(this.kx, this.ky) / F.range, 0, 1);
-    }
-    if (!this.hasHighWall()) return 0;
-    const C = HIGH_WALL.cameraLift;
-    const d = this.ky - this.wallFootY(this.kx);
-    // 只在高墙那一段抬；走到两侧（矮墙）逐渐放平
-    const xMax = (ARENA.radius + HIGH_WALL.footOut) * Math.sin(HIGH_WALL.spanDeg * DEG);
-    const side = Phaser.Math.Clamp((xMax - Math.abs(this.kx - WORLD.cx)) / 250, 0, 1);
-    return C.max * Phaser.Math.Clamp(1 - d / C.range, 0, 1) * side;
+    return this.level.cameraLift();
   }
 
-  /** 北半圈墙脚（墙段底边）在 x 处的 y */
-  private wallFootY(x: number): number {
-    const rf = ARENA.radius + HIGH_WALL.footOut;
-    const dx = Math.min(Math.abs(x - WORLD.cx), rf);
-    return WORLD.cy - Math.sqrt(rf * rf - dx * dx);
-  }
 
-  /**
-   * 北半圈高墙：墙段竖直摆、底边贴着圆（台阶式错开），按脚底排前后。
-   * 2026-11-27 去掉了墙上的下水道出口和地上的下水道口（Jacky：「下水道在游戏中融合的极其的差劲」）。
-   */
-  private placeHighWall(): void {
-    if (!this.hasHighWall()) return;
-    if (this.hasFullWall()) {
-      this.bakeFullWall();
-      return;
-    }
-    const s = PIXEL.scale;
-    const { cx } = WORLD;
-    const rf = ARENA.radius + HIGH_WALL.footOut;
-    const segW = (ART.get(HIGH_WALL.faceId)?.frameWidth ?? 34) * s;
-    const variants = Math.max(1, this.textures.get(HIGH_WALL.faceId).frameTotal - 1);
-    const rng = new Rng(WALL.seed + 1);
-    const xMax = rf * Math.sin(HIGH_WALL.spanDeg * DEG);
-    const xs: number[] = [0];
-    // 从中间往两边：段距 = 段宽，太陡时缩小，让相邻两段的高度差不超过 maxStep
-    for (const dir of [-1, 1]) {
-      let x = 0;
-      while (Math.abs(x) < xMax) {
-        const slope = Math.abs(x) / Math.sqrt(Math.max(1, rf * rf - x * x));
-        const dx = Math.max(s * 4, Math.min(segW, HIGH_WALL.maxStep / Math.max(slope, 1e-3)));
-        x += dir * dx;
-        if (Math.abs(x) <= xMax) xs.push(x);
-      }
-    }
-    for (const ox of xs) {
-      const x = snap(cx + ox);
-      const y = snap(this.wallFootY(x));
-      const frame = variants > 1 ? this.pickWeighted(rng, variants, HIGH_WALL.frameWeights) : undefined;
-      this.add.image(x, y, HIGH_WALL.faceId, frame).setOrigin(...originOf(HIGH_WALL.faceId)).setScale(displayScale(this, HIGH_WALL.faceId)).setDepth(ysort(y));
-    }
-  }
 
-  /**
-   * 墙后的大机械（北半圈，左右两组镜像）：大齿轮和中齿轮咬在一起（中齿轮倒着转、按半径比转得快），旁边摆竖管、铁链、机箱、活塞、弯管。
-   * 都画在墙后面（被墙挡住下半截）。记下咬合点，给火花、响声、灯用。没有高墙或没有齿轮图就不摆。
-   */
-  private placeGears(): void {
-    this.gearSpots = [];
-    this.gearAxles = [];
-    const M = MACHINERY;
-    // 整条墙那版：墙后机械不要了，齿轮砌进墙里
-    if (this.hasFullWall()) {
-      this.placeWallGears();
-      return;
-    }
-    if (!this.hasHighWall()) return;
-    const s = PIXEL.scale;
-    const { cx } = WORLD;
-    const rf = ARENA.radius + HIGH_WALL.footOut;
-    const wallH = (ART.get(HIGH_WALL.faceId)?.frameHeight ?? 62) * s;
-    const top = (x: number) => this.wallFootY(x) - wallH;
-    // 比任何一段墙都靠后
-    const depth = ysort(WORLD.cy - rf) - 0.01;
-    const revPerSec = (id: string) => {
-      const a = ART.get(id);
-      return (a?.fps ?? 10) / Math.max(1, a?.frames ?? 1);
-    };
-    for (const side of [-1, 1]) {
-      for (const it of M.statics) {
-        if (!this.textures.exists(it.id)) continue;
-        const x = snap(cx + side * it.x);
-        this.add.image(x, snap(top(x) + it.dy), it.id).setOrigin(...originOf(it.id)).setScale(displayScale(this, it.id)).setFlipX(side > 0).setDepth(depth);
-      }
-      if (!this.textures.exists(M.hugeId)) continue;
-      const hx = snap(cx + side * M.huge.x);
-      const hy = snap(top(hx) + M.huge.dy);
-      const huge = this.add.sprite(hx, hy, M.hugeId).setOrigin(...originOf(M.hugeId)).setScale(displayScale(this, M.hugeId)).setDepth(depth);
-      if (this.anims.exists(`${M.hugeId}:loop`)) huge.play(`${M.hugeId}:loop`);
-      let mx = hx;
-      let my = hy;
-      if (this.textures.exists(M.midId)) {
-        // 中齿轮在靠里那侧（朝顶上出入口），轴心同高，齿咬进去 meshArt
-        const inward = -side;
-        const d = (M.hugeR + M.midR - M.meshArt) * s;
-        // 中齿轮靠里，那里墙更高：底边不能露到墙脚下面，必要时沿咬合圆往上挪（轴心距离不变，齿照样咬着）
-        const maxY = this.wallFootY(hx + inward * d) - M.midR * s - 6;
-        const dy = Phaser.Math.Clamp(maxY - hy, -d * 0.8, 0);
-        const dx = Math.sqrt(d * d - dy * dy);
-        const midX = snap(hx + inward * dx);
-        const midY = snap(hy + dy);
-        const mid = this.add.sprite(midX, midY, M.midId).setOrigin(...originOf(M.midId)).setScale(displayScale(this, M.midId)).setDepth(depth + 1e-4);
-        if (this.anims.exists(`${M.midId}:loop`)) {
-          mid.playReverse(`${M.midId}:loop`);
-          // 齿咬在一起：线速度一样，角速度按半径反比
-          mid.anims.timeScale = (revPerSec(M.hugeId) * (M.hugeR / M.midR)) / revPerSec(M.midId);
-        }
-        const len = Math.hypot(midX - hx, midY - hy) || 1;
-        mx = hx + ((midX - hx) / len) * M.hugeR * s;
-        my = hy + ((midY - hy) / len) * M.hugeR * s;
-      }
-      this.gearSpots.push({ x: mx, y: my, t: Phaser.Math.FloatBetween(...WALL_GEARS.sparkEverySec), flash: 0 });
-    }
-  }
 
-  /**
-   * 砌进墙里的齿轮：每组 床（拱石 + 齿槽）→ 大齿轮 → 中齿轮（倒着播，齿咬合），都竖直贴在墙上，画在墙上面、站着的东西下面。
-   * 记下咬合点（两轴连线上、离大齿轮轴心 gearSparkArt），给火花、响声、灯用。
-   */
-  private placeWallGears(): void {
-    const H = HIGH_WALL;
-    this.gearAxles = [];
-    if (!this.textures.exists(H.gearBigId)) return;
-    const s = PIXEL.scale;
-    const R = H.fullArcRadiusArt;
-    const wallDepth = DEPTH.actors - WALL.depthBelowActors;
-    for (const g of H.gearGroups) {
-      const ax = WORLD.cx + R * Math.sin(g.s / R) * s;
-      const ay = WORLD.cy + (-R * Math.cos(g.s / R) - H.gearLiftArt) * s;
-      const x = snap(ax);
-      const y = snap(ay);
-      const bed = ART.get(g.bed);
-      if (this.textures.exists(g.bed)) this.add.image(x, y, g.bed).setOrigin(...originOf(g.bed)).setScale(displayScale(this, g.bed)).setDepth(wallDepth + 0.01);
-      this.gearAxles.push({ x, y });
-      const big = this.add.sprite(x, y, H.gearBigId).setOrigin(...originOf(H.gearBigId)).setScale(displayScale(this, H.gearBigId)).setDepth(wallDepth + 0.02);
-      if (this.anims.exists(`${H.gearBigId}:loop`)) big.play(`${H.gearBigId}:loop`);
-      const mg = bed?.midGear ?? { x: g.s < 0 ? -96 : 96, y: -70 };
-      const mx = snap(x + mg.x * s);
-      const my = snap(y + mg.y * s);
-      if (this.textures.exists(H.gearMidId)) {
-        const mid = this.add.sprite(mx, my, H.gearMidId).setOrigin(...originOf(H.gearMidId)).setScale(displayScale(this, H.gearMidId)).setDepth(wallDepth + 0.02);
-        if (this.anims.exists(`${H.gearMidId}:loop`)) mid.playReverse(`${H.gearMidId}:loop`);
-      }
-      const len = Math.hypot(mx - x, my - y) || 1;
-      this.gearSpots.push({
-        x: x + ((mx - x) / len) * H.gearSparkArt * s,
-        y: y + ((my - y) / len) * H.gearSparkArt * s,
-        t: Phaser.Math.FloatBetween(...WALL_GEARS.sparkEverySec),
-        flash: 0,
-      });
-    }
-  }
 
-  /** 齿轮咬合处时不时崩火花、响一声（离骑士近才有声音和轻微震屏） */
-  private updateGears(dt: number): void {
-    const G = WALL_GEARS;
-    for (const g of this.gearSpots) {
-      g.flash = Math.max(0, g.flash - dt);
-      g.t -= dt;
-      if (g.t > 0) continue;
-      g.t = Phaser.Math.FloatBetween(...G.sparkEverySec);
-      g.flash = G.light.flashSec;
-      this.feel.gearSparks(g.x, g.y, Phaser.Math.Between(...G.sparkCount));
-      const d = Math.hypot(g.x - this.kx, g.y - this.ky);
-      if (d < G.hearDistance) {
-        this.audio.sfx('sfx_gear_clank', { volume: Phaser.Math.Clamp(1 - d / G.hearDistance, 0.2, 1) });
-        this.feel.trauma(G.clankTrauma * (1 - d / G.hearDistance));
-      }
-    }
-  }
 
-  /** 圆形围墙（灰盒：几何图形；有地面压顶石或像素墙段时不画）。2026-11-27 去掉了出入口 */
-  private drawWalls(wall: Phaser.GameObjects.Graphics): void {
-    // 压顶石已经画在地面里，外面全黑
-    if (this.hasCopingFloor()) return;
-    if (WALL.useBlocks && this.textures.exists(WALL.blockId)) return;
-    const { cx, cy } = WORLD;
-    const R = ARENA.radius;
-    const T = ARENA.wallThickness;
-    wall.lineStyle(T + 8, COLORS.outline, 1).strokeCircle(cx, cy, R + T / 2);
-    wall.lineStyle(T, 0x6a6452, 1).strokeCircle(cx, cy, R + T / 2);
-    wall.lineStyle(6, 0x8a8370, 1).strokeCircle(cx, cy, R + 6);
-  }
 
   /** 虚线圈（预警用，画在半分辨率图层上，段落在美术像素格上） */
   private dashedCircle(g: Phaser.GameObjects.Graphics, x: number, y: number, r: number, color: number, alpha: number): void {
@@ -5460,108 +4095,14 @@ export class GameScene extends Phaser.Scene {
 
   // ———————————————————————————— 第二关：锻造室（2026-11-28，src/game/forgeLevel.ts） ————————————————————————————
 
-  /** 锻造室每帧：流场、锤子、蒸汽往前走；锤子砸到底结算，预警和蒸汽放声 */
-  private updateForge(dt: number): void {
-    const F = this.forge!;
-    const speed = this.dying ? 0 : gearSpec(this.drive.gear).speed;
-    const ev = F.update(dt, this.kx, this.ky, speed, this.elapsed, PLAYER.radius);
-    if (ev.lever >= 0) this.sfxOr('sfx_forge_lever', 'sfx_gear_clank', { volume: 0.8 });
-    // BOSS 进场：铁水灌进地上的熔炼槽（Jacky：「等 BOSS 出场的时候，这些熔炼液直接进场」）
-    if (this.bossSpawned) F.startMolten();
-    if (ev.flood.includes('hiss')) this.sfxOr('sfx_forge_flood', 'sfx_cooldown', { volume: 0.9 });
-    for (const id of ev.floor.warn) {
-      const z = F.shape.zone(id);
-      if (z && this.nearCamera((z.x0 + z.x1) / 2, (z.y0 + z.y1) / 2)) this.sfxOr('sfx_forge_floor_warn', 'sfx_gear_clank', { volume: 0.9 });
-    }
-    for (const id of ev.floor.sink) this.forgeSink(id);
-    // 站在要沉的地板上：镜头一直轻轻抖，越到最后抖得越厉害（地板在抖）
-    const kz = F.shape.zoneAt(this.kx, this.ky);
-    if (kz && F.floors.phase(kz.id) === 'warn') this.feel.trauma(dt * (0.25 + 0.6 * F.floors.progress(kz.id)));
-    for (const h of ev.warns) if (this.nearCamera(h.x, h.y)) this.sfxOr('sfx_forge_hammer_warn', 'sfx_gear_clank', { volume: 0.6 });
-    for (const h of ev.slams) this.forgeSlam(h.x, h.y);
-    for (const v of ev.hiss) if (this.nearCamera(v.x, v.y)) this.sfxOr('sfx_forge_steam_hiss', 'sfx_cooldown', { volume: 0.5 });
-    for (const v of ev.bursts) {
-      if (!this.nearCamera(v.x, v.y)) continue;
-      this.sfxOr('sfx_forge_steam_burst', 'sfx_cooldown', { volume: 0.7 });
-    }
-  }
 
-  /**
-   * 一块地板沉进熔炉（2026-11-28 Jacky 点头的升降地板）：那块上的怪烧死（BOSS 另算）；骑士没跑掉掉血、被弹回最近的地板。
-   * 场地已经在 ForgeLevel 里关掉了，这里只结算人和怪
-   */
-  private forgeSink(id: string): void {
-    const F = this.forge!;
-    const z = F.shape.zone(id);
-    if (!z) return;
-    const inZone = (x: number, y: number) => x >= z.x0 && x <= z.x1 && y >= z.y0 && y <= z.y1;
-    let kills = 0;
-    for (const e of this.active) {
-      if (!e.active || e.kind === 'boss' || !inZone(e.x, e.y)) continue;
-      if (this.hitEnemy(e, 1e9, -Math.PI / 2, 0, false)) kills++;
-    }
-    if (kills > 0) this.feel.massKill('blast', kills);
-    // 地上的零件一起掉进去
-    for (const o of this.orbs) {
-      if (!o.active || !inZone(o.x, o.y)) continue;
-      o.active = false;
-      o.sprite.setVisible(false);
-    }
-    if (inZone(this.kx, this.ky) && !this.dying) {
-      this.damageKnight(FORGE.floor.knightDamage);
-      // 弹回最近的地板：朝「夹回场内」的那一点弹出去
-      const c = F.shape.clamp(this.kx, this.ky, PLAYER.radius);
-      const d = Math.hypot(c.x - this.kx, c.y - this.ky) || 1;
-      F.knock(((c.x - this.kx) / d) * FORGE.floor.bounce, ((c.y - this.ky) / d) * FORGE.floor.bounce);
-    }
-    if (this.nearCamera((z.x0 + z.x1) / 2, (z.y0 + z.y1) / 2) || inZone(this.kx, this.ky)) {
-      this.feel.bigTrauma(FEEL.trauma.eliteKill * 0.8);
-      this.sfxOr('sfx_forge_floor_sink', 'sfx_mortar_land', { volume: 1 });
-    }
-  }
 
   /** 离镜头近（一屏半以内）才放声、才震屏 */
-  private nearCamera(x: number, y: number): boolean {
+  nearCamera(x: number, y: number): boolean {
     const cam = this.cameras.main;
     return Math.abs(x - (cam.scrollX + cam.width / 2)) < cam.width * 1.5 && Math.abs(y - (cam.scrollY + cam.height / 2)) < cam.height * 1.5;
   }
 
-  /**
-   * 锻造锤砸到底（Jacky：「时不时从天而降砸飞骑士和敌人的重型锻造锤」）：半径内骑士掉血、被砸飞（背离锤心），
-   * 怪吃伤害、按油桶爆炸的方式掀飞 / 推开（BOSS 不推）。冲击环、火星、震屏、一闪光
-   */
-  private forgeSlam(x: number, y: number): void {
-    const H = FORGE.hammer;
-    const F = this.forge!;
-    const dk = Math.hypot(this.kx - x, this.ky - y);
-    if (dk < H.radius + PLAYER.radius && !this.intro && !this.dying) {
-      const a = dk > 1 ? Math.atan2(this.ky - y, this.kx - x) : this.heading + Math.PI;
-      this.damageKnight(H.knightDamage);
-      F.knock(Math.cos(a) * H.knightKnock, Math.sin(a) * H.knightKnock);
-    }
-    this.deathWave = { x, y, r: H.radius, power: ENEMY_DEATH.barrelPower * H.launchMul, ringDelay: 0 };
-    let kills = 0;
-    this.grid.forEachNear(x, y, H.radius + MAX_ENEMY_R, (e) => {
-      if (!e.active || e.entering) return;
-      if (Math.hypot(e.x - x, e.y - y) > H.radius + e.r) return;
-      if (this.hitEnemy(e, H.enemyDamage, Math.atan2(e.y - y, e.x - x), 0)) kills++;
-      else this.shoveEnemy(e);
-    });
-    this.deathWave = null;
-    if (kills > 0) this.feel.massKill('blast', kills);
-    const ringSeed = ++this.fxSeed;
-    const RL = FEEL.overheatFx.ring;
-    this.rasterFx.add({ x, y, layer: 'fx', holds: RL.look.frames, tones: RL.tones, delay: 0, realtime: true, build: (f) => ringRuns({ r: H.radius / PIXEL.scale, seed: ringSeed }, f, RL.look) });
-    this.feel.burst(x, y, FEEL.particles.propBlastSparks, [0xffffff, 0xd8d8e0, COLORS.heat0]);
-    this.landDust(x, y, H.radius * 0.6, 0);
-    if (this.nearCamera(x, y)) {
-      const near = Math.max(0, 1 - Math.hypot(this.kx - x, this.ky - y) / 900);
-      this.feel.bigTrauma(FEEL.trauma.eliteKill * (0.35 + 0.65 * near));
-      this.sfxOr('sfx_forge_hammer_slam', 'sfx_mortar_land', { volume: 0.5 + 0.5 * near });
-    }
-    const FO = ATMOSPHERE.fog.overheat;
-    this.atmosphere.blow(x, y, H.radius * FO.radiusMul, FO.strength * 0.6, FO.life);
-  }
 }
 
 /** 调试用 URL 参数：?seed=123 固定随机 · ?t=530 从第 530 秒开始 · ?stress=500 一开始刷 500 个怪 · ?god 无敌 · ?gear5 解锁 5 档 */

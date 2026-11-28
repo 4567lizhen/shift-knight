@@ -18,7 +18,28 @@ export interface LevelDef {
   comicAfter: number | null;
   /** 这一关的 BOSS（图鉴编号；村庄没有） */
   boss: string;
+  /**
+   * 这一关的场地模块（src/game/levels/，2026-11-28 Jacky：「每一关都应该有自己独立的地图独立的光照独立的敌人……代码层面上应该是完全独立的」）：
+   * 开哪一关就只建哪一关的模块，别的关的东西一件都不建。第三关还没设计，暂时用地牢的模块（自己一份实例）
+   */
+  map: LevelMap;
+  /** 曲子：single = 单轨放（村庄），否则走分层音乐引擎；ambience = 环境音循环（没有就 null） */
+  music: { id: string; single: boolean; ambience: string | null };
+  /** 打不打暗处那套光照（村庄是白天，不打）、要不要雾和暗角 */
+  lit: boolean;
+  fog: boolean;
+  vignette: boolean;
 }
+
+export type LevelMap = 'village' | 'dungeon' | 'forge';
+
+/** 各关自己的场地、曲子、光照（按关卡编号） */
+const LEVEL_LOOK: Record<number, Pick<LevelDef, 'map' | 'music' | 'lit' | 'fog' | 'vignette'>> = {
+  0: { map: 'village', music: { id: 'music_village', single: true, ambience: 'amb_village' }, lit: false, fog: false, vignette: false },
+  1: { map: 'dungeon', music: { id: 'music_main', single: false, ambience: null }, lit: true, fog: true, vignette: true },
+  2: { map: 'forge', music: { id: 'music_main', single: false, ambience: null }, lit: true, fog: true, vignette: true },
+  3: { map: 'dungeon', music: { id: 'music_main', single: false, ambience: null }, lit: true, fog: true, vignette: true },
+};
 
 export const LEVELS: readonly LevelDef[] = [
   { id: 0, floor: 0, tutorial: true, comicAfter: null, terrain: 'A village at the edge of the castle. Training dummies only - learn to shift.' },
@@ -30,6 +51,7 @@ export const LEVELS: readonly LevelDef[] = [
   name: MAP.floors[l.floor].name,
   color: MAP.floors[l.floor].color,
   boss: ['', 'serpent', 'boss', 'boss'][l.id],
+  ...LEVEL_LOOK[l.id],
   coverId: `ui_lvl_cover_${l.id}`,
   terrainId: `ui_lvl_terrain_${l.id}`,
 }));

@@ -1,0 +1,433 @@
+import Phaser from 'phaser';
+import { WORLD } from '../../data/balance';
+import { COLORS } from '../../data/placeholders';
+import { TUTORIAL } from '../../data/tutorial';
+import { Village } from '../village';
+import { hash } from '../../rules/pixelNoise';
+import { VillageFx } from '../villageFx';
+import { PIXEL } from '../../data/pixel';
+import { snap, ysort } from '../lighting';
+import { displayScale, originOf } from '../assets';
+import { type Enemy, type GameScene } from '../scenes/GameScene';
+import { ARENA } from '../../data/balance';
+import { CircleShape } from '../../rules/arenaShape';
+import type { Level } from './level';
+
+/**
+ * 第零关：村庄新手教学关（2026-11-28 从 GameScene 拆出来。原来进村是把已经建好的地牢一样样藏起来再铺村庄，
+ * 有没藏干净的就会串过来——Jacky：「训练馆和这个地下水道有很多就是互通的这个 bug」。现在村庄只建村庄自己的东西）。
+ * 白天、没有暗处光照和雾、不刷怪，木头人和教学步骤都在这里。
+ */
+export class VillageMap implements Level {
+  readonly arena = new CircleShape(WORLD.cx, WORLD.cy, ARENA.radius);
+  readonly startX = WORLD.cx;
+  readonly startY = WORLD.cy;
+  readonly propCount = 0;
+  /** 不走正常的刷怪和 BOSS：木头人由教学步骤自己摆 */
+  readonly ownSpawns = true;
+  /**
+   * 新手教学关（村庄，TUTORIAL）：现在第几步、这一步过了多久、完成后还要停多久；转向穿过了几个圈；打倒了几个木头人；
+   * 要重新立起来的木头人；降档那一步要先升过档才算；过热那一步临时加的发热倍数（结束时还原）
+   */
+  private tut: { step: number; pause: number; wp: number; kills: number; respawn: { x: number; y: number; t: number }[]; savedHeatMul: number | null; practiceT: number } | null = null;
+  /** 村庄场景（教学关）；进村时藏起来的地牢的东西（出村时再显示） */
+  private village: Village | null = null;
+  private villageFx: VillageFx | null = null;
+  private tutGround: Phaser.GameObjects.Graphics | null = null;
+  private tutFlags: Phaser.GameObjects.Graphics | null = null;
+  /** 美术的地上标记（白粉圈 + 小旗杆）：每个目标一套，穿过的旗杆倒在地上、圈变淡 */
+  private tutMarks = new Map<string, { ring: Phaser.GameObjects.Image; flag: Phaser.GameObjects.Sprite | null; fallen: boolean }>();
+
+  constructor(readonly g: GameScene) {}
+
+  build(): void {
+    this.village = new Village(this.g, WORLD.cx, WORLD.cy);
+    this.villageFx = new VillageFx(this.g, WORLD.cx, WORLD.cy, this.village.innerR);
+    this.ensureDummyTexture();
+  }
+
+  /** 开场（骑士站起来）时开始教学 */
+  begin(): void {
+    this.startTutorial();
+  }
+
+  update(dt: number, realDt: number): void {
+    if (this.tut && !this.g.intro) this.updateTutorial(dt);
+    this.villageFx?.update(realDt);
+  }
+
+  render(): void {}
+
+  /** 地上的目标圈、旗子、指路箭头 */
+  drawFx(g: Phaser.GameObjects.Graphics): void {
+    this.drawTutorial(g);
+  }
+
+  lights(): void {}
+
+  cameraLift(): number {
+    return 0;
+  }
+
+  propSpot(): null {
+    return null;
+  }
+
+  blocked(): boolean {
+    return false;
+  }
+
+  /** 练武场的栅栏（北门那条路能出去） */
+  confine(x: number, y: number, r: number): { x: number; y: number } {
+    return this.village ? this.village.confine(x, y, r) : { x, y };
+  }
+
+  /** 木头人倒了：教学计数。教完以后自由练习刷的不掉零件（木头人刷不完，掉的话就能在村里刷等级）。返回 true = 不掉零件 */
+  onEnemyKilled(e: Enemy): boolean {
+    if (e.kind !== 'dummy') return false;
+    this.tutorialDummyDown(e);
+    return this.tutStep?.id === 'exit';
+  }
+
+  /** 过热：教学关以前有「过热一次」那一步（2026-11-28 去掉了），步骤表里没有就什么都不做 */
+  onOverheat(): void {
+    if (this.tut) this.tutorialOverheat();
+  }
+
+  /** 木头人的图：美术的到了用美术的；没到前画一个（木桩 + 横木 + 草袋头），2 倍像素 */
+  private ensureDummyTexture(): void {
+    const id = 'enemy_px_dummy';
+    if (this.g.textures.exists(id)) return;
+    const S = PIXEL.scale;
+    const g = this.g.make.graphics({ x: 0, y: 0 }, false);
+    const r = (x: number, y: number, w: number, h: number, c: number): void => {
+      g.fillStyle(c, 1).fillRect(x * S, y * S, w * S, h * S);
+    };
+    // 底下的木桩（插在地上）、身子是捆起来的草袋、两只横木胳膊、头是倒扣的铁桶（照村庄样图）
+    r(9, 26, 4, 8, 0x3a2414);
+    r(10, 26, 1, 8, 0x6a4424);
+    r(6, 33, 10, 1, 0x2a1a10);
+    // 胳膊
+    r(0, 16, 22, 3, 0x3a2414);
+    r(0, 16, 22, 1, 0x8a5a30);
+    r(0, 15, 2, 5, 0x3a2414);
+    r(20, 15, 2, 5, 0x3a2414);
+    // 草袋：暗边、亮面、两道麻绳、底下漏出来的草
+    r(5, 12, 12, 15, 0x5a4428);
+    r(6, 12, 10, 14, 0xb08a52);
+    r(6, 12, 4, 14, 0xc8a468);
+    r(5, 17, 12, 1, 0x6a4a24);
+    r(5, 23, 12, 1, 0x6a4a24);
+    r(6, 27, 1, 2, 0xd8b45a);
+    r(9, 27, 1, 3, 0xe8c870);
+    r(14, 27, 1, 2, 0xd8b45a);
+    // 铁桶头：暗边、灰面、亮的一道、桶箍、提手
+    r(5, 2, 12, 11, 0x2a2a30);
+    r(6, 3, 10, 9, 0x8a909a);
+    r(6, 3, 3, 9, 0xb8bec8);
+    r(6, 6, 10, 1, 0x5a6068);
+    r(6, 10, 10, 1, 0x5a6068);
+    r(4, 1, 14, 2, 0x3a3a42);
+    r(10, 0, 2, 1, 0x5a6068);
+    g.generateTexture(id, 22 * S, 34 * S);
+    g.destroy();
+  }
+  private startTutorial(): void {
+    this.ensureDummyTexture();
+    this.tut = { step: 0, pause: 0, wp: 0, kills: 0, respawn: [], savedHeatMul: null, practiceT: 0 };
+    this.enterTutorialStep();
+  }
+  private get tutStep(): (typeof TUTORIAL.steps)[number] | null {
+    return this.tut ? TUTORIAL.steps[this.tut.step] ?? null : null;
+  }
+  /** 进入一步：摆这一步要用的木头人、告诉 HUD 画哪个键帽 */
+  private enterTutorialStep(): void {
+    const T = this.tut!;
+    const st = this.tutStep;
+    if (!st) return;
+    const cx = WORLD.cx;
+    const cy = WORLD.cy;
+    if (st.id === 'attack') {
+      for (const [dx, dy] of TUTORIAL.dummies) this.g.spawnEnemy('dummy', false, cx + dx, cy + dy);
+    } else if (st.id === 'overheat') {
+      const C = TUTORIAL.cluster;
+      for (let i = 0; i < C.ring; i++) {
+        const a = (i / C.ring) * Math.PI * 2;
+        this.g.spawnEnemy('dummy', false, cx + C.center[0] + Math.cos(a) * C.ringR, cy + C.center[1] + Math.sin(a) * C.ringR);
+      }
+      T.savedHeatMul = this.g.stats.heatMul;
+      this.g.stats.heatMul *= C.heatMul;
+    }
+    // 晚一点发：第一步时 HUD 刚建，发早了收不到
+    const total = TUTORIAL.steps.length;
+    const index = T.step;
+    this.g.time.delayedCall(300, () => {
+      if (this.tutStep === st) this.g.events.emit('tutorial', { ...st, index, total });
+    });
+  }
+  /** 这一步的目标点（地上画圈、屏幕边上画箭头）；没有返回 null */
+  private tutorialTarget(): { x: number; y: number; r: number } | null {
+    const st = this.tutStep;
+    if (!st || !this.tut) return null;
+    const cx = WORLD.cx;
+    const cy = WORLD.cy;
+    if (st.id === 'steer') {
+      const w = TUTORIAL.waypoints[Math.min(this.tut.wp, TUTORIAL.waypoints.length - 1)];
+      return { x: cx + w[0], y: cy + w[1], r: TUTORIAL.waypointR };
+    }
+    if (st.id === 'attack') {
+      const d = TUTORIAL.dummies;
+      return { x: cx + d.reduce((n, p) => n + p[0], 0) / d.length, y: cy + d.reduce((n, p) => n + p[1], 0) / d.length, r: 200 };
+    }
+    if (st.id === 'overheat') return { x: cx + TUTORIAL.cluster.center[0], y: cy + TUTORIAL.cluster.center[1], r: TUTORIAL.cluster.ringR + 40 };
+    if (st.id === 'exit') return { x: cx, y: cy + TUTORIAL.exitY, r: TUTORIAL.exitR };
+    return null;
+  }
+  private updateTutorial(dt: number): void {
+    const T = this.tut!;
+    // 打倒的木头人过一会儿在原地重新立起来（只在「自动攻击」那一步）
+    for (let i = T.respawn.length - 1; i >= 0; i--) {
+      const r = T.respawn[i];
+      r.t -= dt;
+      if (r.t <= 0) {
+        T.respawn.splice(i, 1);
+        if (this.tutStep?.id === 'attack') {
+          this.g.deaths.clearNear(r.x, r.y, 40);
+          this.g.spawnEnemy('dummy', false, r.x, r.y);
+        }
+      }
+    }
+    if (T.pause > 0) {
+      T.pause -= dt;
+      if (T.pause <= 0) {
+        T.step++;
+        if (!this.tutStep) {
+          this.finishTutorial();
+          return;
+        }
+        this.enterTutorialStep();
+      }
+      return;
+    }
+    const st = this.tutStep;
+    if (!st) return;
+    if (st.id === 'exit') this.updatePractice(dt);
+    let done = false;
+    const tgt = this.tutorialTarget();
+    const at = tgt ? Math.hypot(this.g.kx - tgt.x, this.g.ky - tgt.y) <= tgt.r : false;
+    if (st.id === 'steer' && at) {
+      T.wp++;
+      this.g.feel.sparkle(this.g.kx, this.g.ky - 20, 10, [0xffffff, 0xffe6a0]);
+      this.g.sfxOr('sfx_tut_flag', 'sfx_ui_move', { volume: 0.8 });
+      done = T.wp >= TUTORIAL.waypoints.length;
+    } else if (st.id === 'attack') done = T.kills >= TUTORIAL.attackNeed;
+    else if (st.id === 'upshift') done = this.g.drive.gear >= TUTORIAL.upGear;
+    else if (st.id === 'downshift') done = this.g.drive.gear <= TUTORIAL.downGear;
+    else if (st.id === 'exit') done = at;
+    if (done) this.completeTutorialStep();
+  }
+  /** 教完以后的自由练习：练武场里随机位置不停补木头人，场上最多 TUTORIAL.practice.max 个 */
+  private updatePractice(dt: number): void {
+    const T = this.tut!;
+    const P = TUTORIAL.practice;
+    T.practiceT -= dt;
+    if (T.practiceT > 0) return;
+    T.practiceT = P.everySec;
+    const dummies = this.g.active.filter((e) => e.active && e.kind === 'dummy');
+    if (dummies.length >= P.max) return;
+    const R = (this.village?.innerR ?? 1000) * P.yardFrac;
+    for (let i = 0; i < P.tries; i++) {
+      const a = this.g.rng.next() * Math.PI * 2;
+      const d = Math.sqrt(this.g.rng.next()) * R;
+      const x = WORLD.cx + Math.cos(a) * d;
+      const y = WORLD.cy + Math.sin(a) * d;
+      if (Math.hypot(x - this.g.kx, y - this.g.ky) < P.awayFromKnight) continue;
+      if (dummies.some((e) => Math.hypot(e.x - x, e.y - y) < P.gap)) continue;
+      this.g.deaths.clearNear(x, y, 40);
+      this.g.spawnEnemy('dummy', false, x, y);
+      return;
+    }
+  }
+  private completeTutorialStep(): void {
+    const T = this.tut!;
+    if (T.pause > 0) return;
+    T.pause = TUTORIAL.stepPause;
+    if (T.savedHeatMul !== null) {
+      this.g.stats.heatMul = T.savedHeatMul;
+      T.savedHeatMul = null;
+    }
+    // 这一步摆的木头人收掉
+    for (const e of this.g.active) {
+      if (e.active && e.kind === 'dummy') {
+        e.active = false;
+        e.sprite.setVisible(false).setActive(false);
+      }
+    }
+    T.respawn.length = 0;
+    const c = this.g.corePos();
+    this.g.feel.sparkle(c.x, c.y, 16, [0xffffff, COLORS.heat0, 0xffe6a0]);
+    this.g.sfxOr('sfx_tut_step', 'sfx_ui_confirm');
+    this.g.events.emit('tutorial', { done: true });
+  }
+  private tutorialDummyDown(e: Enemy): void {
+    const T = this.tut;
+    if (!T) return;
+    if (this.tutStep?.id === 'attack') {
+      T.kills++;
+      T.respawn.push({ x: e.x, y: e.y, t: TUTORIAL.respawnSec });
+    }
+  }
+  /** 过热那一步：在木头人那一圈附近炸了就算会了 */
+  private tutorialOverheat(): void {
+    if (this.tutStep?.id !== 'overheat') return;
+    const C = TUTORIAL.cluster;
+    if (Math.hypot(this.g.kx - (WORLD.cx + C.center[0]), this.g.ky - (WORLD.cy + C.center[1])) <= C.near) {
+      this.g.time.delayedCall(600, () => this.completeTutorialStep());
+    }
+  }
+  /** 练完：记下来（下次 START 直接进第一层），直接进第一层 */
+  private finishTutorial(): void {
+    this.tut = null;
+    try {
+      localStorage.setItem(TUTORIAL.storageKey, '1');
+    } catch {
+      // 浏览器不让存就算了，下次再练一遍
+    }
+    this.g.events.emit('tutorial', null);
+    this.g.announce('READY!', COLORS.heat0, 48);
+    this.g.sfxOr('sfx_tut_done', 'sfx_stage_clear');
+    this.g.time.delayedCall(1200, () => this.g.nextStage());
+  }
+  private clearTutMarks(): void {
+    for (const m of this.tutMarks.values()) {
+      m.ring.destroy();
+      m.flag?.destroy();
+    }
+    this.tutMarks.clear();
+  }
+  /**
+   * 用美术的标记画一个目标：白粉圈（ringAlpha）+ 圈正中的小旗杆（lit 红 / dim 暗红 / null 不插旗）。
+   * fall = 骑士刚穿过：旗杆播倒下的 4 帧（骑士从右往左穿过就翻过来），停在平躺那一帧
+   */
+  private tutMark(key: string, x: number, y: number, exit: boolean, ringAlpha: number, flag: 'lit' | 'dim' | null, fall = false): void {
+    let m = this.tutMarks.get(key);
+    const ringId = exit ? 'village_px_tut_chalk_ring_exit' : 'village_px_tut_chalk_ring';
+    if (!m) {
+      const ring = this.g.add.image(snap(x), snap(y), ringId).setOrigin(...originOf(ringId)).setScale(displayScale(this.g, ringId)).setDepth(-9.35);
+      m = { ring, flag: null, fallen: false };
+      this.tutMarks.set(key, m);
+    }
+    m.ring.setVisible(true).setAlpha(ringAlpha);
+    if (!flag) {
+      m.flag?.setVisible(false);
+      return;
+    }
+    const id = flag === 'lit' ? 'village_px_tut_flag' : 'village_px_tut_flag_dim';
+    if (!m.flag) {
+      m.flag = this.g.add.sprite(snap(x), snap(y), id).setOrigin(...originOf(id)).setScale(displayScale(this.g, id)).setDepth(ysort(y));
+      if (this.g.anims.exists(`${id}:loop`)) m.flag.play({ key: `${id}:loop`, startFrame: Math.floor(hash(x, y, 3) * 6) });
+    }
+    m.flag.setVisible(true);
+    if (fall) {
+      if (!m.fallen) {
+        m.fallen = true;
+        const fid = `${m.flag.texture.key}_fall`;
+        if (this.g.anims.exists(`${fid}:loop`)) m.flag.setFlipX(Math.cos(this.g.heading) < 0).play({ key: `${fid}:loop`, repeat: 0 });
+      }
+      return;
+    }
+    // 后面的旗变成现在要去的：换红旗（接着飘，不从头）
+    if (m.flag.texture.key !== id && this.g.anims.exists(`${id}:loop`)) m.flag.play({ key: `${id}:loop`, startFrame: m.flag.anims.currentFrame?.index ?? 0 });
+  }
+  /**
+   * 教学关的地上标记：目标用白灰画在泥地上的一圈（抖点断续，像手画的）；转向那几个圈各插一根小旗杆（三角旗按列一格格飘），
+   * 现在要去的那根亮、后面的暗；目标在屏幕外时，骑士身边一个指路的三角
+   */
+  private drawTutorial(g: Phaser.GameObjects.Graphics): void {
+    if (!this.tutGround) this.tutGround = this.g.add.graphics().setDepth(-9.35);
+    if (!this.tutFlags) this.tutFlags = this.g.add.graphics().setDepth(5);
+    const gr = this.tutGround;
+    const fl = this.tutFlags;
+    gr.clear();
+    fl.clear();
+    if (!this.tut || this.g.intro) {
+      if (this.tutMarks.size) this.clearTutMarks();
+      return;
+    }
+    const markArt = this.g.textures.exists('village_px_tut_chalk_ring') && this.g.textures.exists('village_px_tut_flag');
+    for (const m of this.tutMarks.values()) {
+      m.ring.setVisible(false);
+      m.flag?.setVisible(false);
+    }
+    const S = PIXEL.scale;
+    const M = TUTORIAL.marker;
+    const st = this.tutStep;
+    const tgt = this.tutorialTarget();
+    const chalk = (x: number, y: number, r: number, alpha: number): void => {
+      const n = Math.round((r * Math.PI * 2) / (S * 2));
+      gr.fillStyle(M.chalk, alpha);
+      for (let i = 0; i < n; i++) {
+        if (hash(i, 1, 7) < 0.18) continue;
+        const a = (i / n) * Math.PI * 2;
+        const w = hash(i, 2, 7) < 0.5 ? 2 : 1;
+        gr.fillRect(snap(x + Math.cos(a) * r), snap(y + Math.sin(a) * r * 0.8), S * w, S);
+      }
+    };
+    const flag = (x: number, y: number, lit: boolean): void => {
+      const px = snap(x);
+      const py = snap(y);
+      // 地上一点影子、杆子、三角旗（每一列按风错开一格）
+      fl.fillStyle(0x000000, 0.2).fillRect(px - S * 2, py, S * 6, S);
+      fl.fillStyle(0x3a2414, 1).fillRect(px, py - S * 22, S, S * 22);
+      fl.fillStyle(0x8a5a30, 1).fillRect(px, py - S * 22, S, S);
+      const col = lit ? M.flag : M.flagDim;
+      for (let c = 0; c < 10; c++) {
+        const wave = Math.round(Math.sin(this.g.elapsed * 6 - c * 0.7) * (c / 10) * 1.5);
+        const hgt = Math.max(1, 6 - Math.floor(c * 0.6));
+        fl.fillStyle(col, 1).fillRect(px + S * (1 + c), py - S * 21 + wave * S, S, hgt * S);
+        if (c === 0) fl.fillStyle(0xffffff, 0.6).fillRect(px + S, py - S * 21 + wave * S, S, S);
+      }
+    };
+    if (markArt && st?.id === 'steer') {
+      // 美术的标记：现在要去的红旗 + 实的白粉圈，后面的暗红旗 + 淡圈，穿过的倒在地上、圈更淡
+      TUTORIAL.waypoints.forEach((w, i) => {
+        const x = WORLD.cx + w[0];
+        const y = WORLD.cy + w[1];
+        const wp = this.tut!.wp;
+        if (i < wp) this.tutMark(`wp${i}`, x, y, false, 0.4, 'lit', true);
+        else this.tutMark(`wp${i}`, x, y, false, i === wp ? 0.95 : 0.45, i === wp ? 'lit' : 'dim');
+      });
+    } else if (markArt && st?.id === 'exit' && tgt && this.tut.pause <= 0) {
+      this.tutMark('exit', tgt.x, tgt.y, true, Math.floor(this.g.elapsed * M.blinkHz * 2) % 2 === 0 ? 0.95 : 0.6, 'lit');
+    } else if (st?.id === 'steer') {
+      TUTORIAL.waypoints.forEach((w, i) => {
+        if (i < this.tut!.wp) return;
+        const x = WORLD.cx + w[0];
+        const y = WORLD.cy + w[1];
+        chalk(x, y, TUTORIAL.waypointR, i === this.tut!.wp ? 0.95 : 0.4);
+        flag(x, y, i === this.tut!.wp);
+      });
+    } else if (tgt && this.tut.pause <= 0) {
+      chalk(tgt.x, tgt.y, tgt.r, Math.floor(this.g.elapsed * M.blinkHz * 2) % 2 === 0 ? 0.95 : 0.6);
+      if (st?.id === 'exit') flag(tgt.x - 70, tgt.y, true);
+    }
+    if (!tgt || this.tut.pause > 0) return;
+    const v = this.g.cameras.main.worldView;
+    if (!v.contains(tgt.x, tgt.y)) {
+      // 指路箭头：骑士身边一个实心三角，尖朝目标
+      const on = Math.floor(this.g.elapsed * M.blinkHz * 2) % 2 === 0;
+      const a = Math.atan2(tgt.y - this.g.ky, tgt.x - this.g.kx);
+      const d = 80;
+      g.fillStyle(M.color, on ? 1 : 0.6);
+      for (let i = 0; i < 10; i++) {
+        const k = d + i * S;
+        const w = 9 - i;
+        for (let j = -w; j <= w; j++) {
+          const px = this.g.kx + Math.cos(a) * k - Math.sin(a) * j * S;
+          const py = this.g.ky - 30 + Math.sin(a) * k + Math.cos(a) * j * S;
+          g.fillRect(snap(px), snap(py), S, S);
+        }
+      }
+    }
+  }
+}

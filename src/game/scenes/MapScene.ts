@@ -150,15 +150,11 @@ export class MapScene extends Phaser.Scene {
   }
 
   private go(node: MapNode): void {
-    const game = this.scene.get('game') as GameScene;
     this.bus.stopLoops();
-    if (game.sys.isSleeping()) {
-      this.scene.stop();
-      this.scene.wake('hud');
-      this.scene.wake('game', { node });
-    } else {
-      this.scene.start('game', { node });
-    }
+    // 2026-11-28 各关拆开：每一层都整个场景重开（只建这一层的东西），不再叫醒睡着的上一层
+    this.scene.stop('hud');
+    this.scene.stop('game');
+    this.scene.start('game', { node });
   }
 
   override update(_time: number, delta: number): void {

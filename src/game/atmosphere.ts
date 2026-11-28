@@ -25,13 +25,14 @@ export class Atmosphere {
   /** 新做法里真正显示的雾：光晕图的颜色，只留有雾的地方，加法叠上去（this.rt 这时存的是「没有雾的地方」） */
   private litFog: Phaser.GameObjects.RenderTexture | null = null;
 
-  constructor(private readonly scene: Phaser.Scene, lighting: Lighting | null = null) {
+  /** opts：这一关要不要雾、要不要暗角（2026-11-28 各关独立：村庄白天两样都不要，直接不建，不是建了再藏） */
+  constructor(private readonly scene: Phaser.Scene, lighting: Lighting | null = null, opts: { fog: boolean; vignette: boolean } = { fog: true, vignette: true }) {
     const { width, height } = scene.scale;
     const F = ATMOSPHERE.fog;
     const pad = F.pad;
     this.glow = OLD_LIGHT ? null : lighting?.glow ?? null;
     const lit = this.glow !== null;
-    if (F.enabled) {
+    if (F.enabled && opts.fog) {
       F.layers.forEach((L, i) => {
         const key = `fog_noise_${i}`;
         makeFogTexture(scene, key, F.textureSize, L.seed, F.threshold, lit ? F.lit.levels : null);
@@ -66,7 +67,7 @@ export class Atmosphere {
       }
     }
     const V = OLD_LIGHT ? LIGHTING.old.vignette : ATMOSPHERE.vignette;
-    if (ATMOSPHERE.vignette.enabled) {
+    if (ATMOSPHERE.vignette.enabled && opts.vignette) {
       makeVignetteTexture(scene, 'vignette', (width + pad * 2) / PIXEL.scale, (height + pad * 2) / PIXEL.scale, V.strength, V.inner);
       scene.add.image(-pad, -pad, 'vignette')
         .setOrigin(0)

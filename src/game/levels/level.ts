@@ -1,0 +1,65 @@
+import type { ArenaShape } from '../../rules/arenaShape';
+import type { Rng } from '../../rules/rng';
+import type { Lighting } from '../lighting';
+import type { Enemy } from '../scenes/GameScene';
+
+/** 加一盏灯：位置、半径（屏幕像素）、颜色、亮度（不写 = 1） */
+export type AddLight = (x: number, y: number, r: number, color: number, intensity?: number) => void;
+
+/**
+ * 一关的场地模块（2026-11-28 Jacky：「每一关都应该有自己独立的地图独立的光照独立的敌人所有东西都是独立的……
+ * 代码层面上这两个关卡应该是完全独立的」）。
+ *
+ * GameScene 只管各关共用的：骑士、换挡和热量、战斗、升级、拾取、界面、记分。
+ * 地面、墙、场景物件、这一关特有的机关（腐蚀液、传送带、会沉的地板、教学步骤……）、这一关自己的光源都在模块里。
+ * 开哪一关就只建哪一关的模块；换关 = 整个场景重开，不会有上一关的东西留在场上。
+ * 模块之间互相不引用。
+ */
+export interface Level {
+  /** 能走的范围（夹住骑士、怪从边上冒出来） */
+  readonly arena: ArenaShape;
+  /** 骑士开局站的位置 */
+  readonly startX: number;
+  readonly startY: number;
+  /** 能打碎的物件（箱子、油桶）放几个；0 = 这一关没有 */
+  readonly propCount: number;
+
+  /** 建地面、墙、场景物件。create 里骑士建好之前调一次 */
+  build(): void;
+  /** 光照建好以后：这一关要不要调整（锻造室更亮、不裁圆） */
+  tuneLighting?(L: Lighting): void;
+  /** 每帧（世界时间）：这一关自己的机关和场景动画。骑士、怪都已经动过了 */
+  update(dt: number, realDt: number): void;
+  /** 每帧最后、打光之前（镜头已经定下来）：跟镜头有关的画。dt = 世界时间（结算后是真实时间） */
+  render(dt: number): void;
+  /** 画在地面那一层的、每帧变的东西（腐蚀液的波纹和泡）：g 每帧清过 */
+  drawGround?(g: import('phaser').GameObjects.Graphics): void;
+  /** 这一关自己的光源 */
+  lights(add: AddLight): void;
+  /** 骑士靠近北墙时镜头往上抬多少（屏幕像素） */
+  cameraLift(): number;
+
+  /** 能打碎的物件放在哪：随机挑一点，不合适返回 null（GameScene 会多试几次） */
+  propSpot(rng: Rng): { x: number; y: number } | null;
+  /** 这一点上不能放东西（腐蚀液里等）；pad = 还要再让开多少 */
+  blocked(x: number, y: number, pad: number): boolean;
+
+  /** 骑士被场地带着走（传送带、被锤子砸飞）：这一帧额外挪多少 */
+  carry?(x: number, y: number, dt: number): { x: number; y: number };
+  /** 骑士还要额外被关在哪（村庄练武场的栅栏） */
+  confine?(x: number, y: number, r: number): { x: number; y: number };
+  /** 怪往骑士走的方向（锻造室的流场绕墙）；null = 直接朝骑士 */
+  steer?(x: number, y: number): { x: number; y: number; direct: boolean } | null;
+  /** 怪站在传送带上被带着走的速度 */
+  belt?(x: number, y: number): { vx: number; vy: number };
+  /** 这一关自己刷怪（教学关的木头人）：true = 不走正常的刷怪和 BOSS */
+  readonly ownSpawns?: boolean;
+  /** 开场（骑士站起来）的时候：教学关从这里开始教 */
+  begin?(): void;
+  /** 画在特效层的、每帧变的东西（教学关地上的目标圈、指路箭头）：g 每帧清过 */
+  drawFx?(g: import('phaser').GameObjects.Graphics): void;
+  /** 一只怪倒了：返回 true = 不掉零件 */
+  onEnemyKilled?(e: Enemy): boolean;
+  /** 骑士过热爆了一次 */
+  onOverheat?(): void;
+}

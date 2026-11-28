@@ -11,6 +11,7 @@ GitHub Game Off 2026 参赛作品（主题 SHIFT，**截止 2026-12-01 13:37 PST
 - Phaser **3.90.0** + TypeScript 5.9 + Vite 7，静态网页，发布到 itch 网页版。
 - 规则层（换挡、热量、过热、升级、刷怪）写成纯 TypeScript 放 `src/rules/`，不 import Phaser，用 Vitest 测。
 - 数值只放 `src/data/`，代码不写死数字。
+- **各关完全独立**（2026-11-28 Jacky 定）：每关的地面、墙、场景物件、特有机关、光源都在 `src/game/levels/` 自己的模块里（村庄 `village.ts`、地牢 `dungeon.ts`、锻造室 `forge.ts` + `forgeLevel.ts`），模块之间互不引用；开哪关只建哪关，换关整个场景重开。各关的曲子、光照、雾在 `src/data/levels.ts` 的 `LEVEL_LOOK`。`GameScene` 只放各关共用的东西，新关卡的东西不许写成 `if (这一关)` 塞进 `GameScene`，要用 `Level` 接口（`levels/level.ts`）的钩子。
 - 出图：`python ~/.claude/scripts/codex-image.py`（Codex 内置 image_gen）。失败不许静默改走 OpenAI API，先问 Jacky。
 - 像素素材（2026-11-13 Jacky 定：全游戏改原生像素画）：用外部像素素材网站的 API，不用 Codex 出像素图。第一个是 PixelLab（pixellab.ai），钥匙只从 Windows 用户环境变量 `PIXELLAB_API_KEY` 读，**不打印、不写盘、不进仓库**。
 - 音乐 / 音效 / 英文旁白：ElevenLabs（Creator 档）。钥匙只从 Windows 用户环境变量 `ELEVENLABS_API_KEY` 读，**不打印、不写盘、不进仓库**。

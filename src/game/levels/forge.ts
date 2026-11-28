@@ -1,0 +1,183 @@
+import { gearSpec, PLAYER } from '../../data/balance';
+import { COLORS } from '../../data/placeholders';
+import { ForgeLevel } from '../forgeLevel';
+import { FORGE } from '../../data/forge';
+import { FEEL } from '../../data/feel';
+import { ENEMY_DEATH } from '../../data/sprites';
+import { ATMOSPHERE, PIXEL } from '../../data/pixel';
+import { ringRuns } from '../../rules/burstRaster';
+import { type GameScene, MAX_ENEMY_R } from '../scenes/GameScene';
+import Phaser from 'phaser';
+import { WORLD } from '../../data/balance';
+import { PROPS } from '../../data/pixel';
+import type { ArenaShape } from '../../rules/arenaShape';
+import type { Rng } from '../../rules/rng';
+import { snap, type Lighting } from '../lighting';
+import type { AddLight, Level } from './level';
+
+/**
+ * 第二关：锻造室（2026-11-28 从 GameScene 拆出来；场地、机关本体在 src/game/forgeLevel.ts，这里是它和游戏的接口：
+ * 锤子砸人砸怪、地板沉下去烧死上面的怪、BOSS 进场灌铁水、各种机关的声音）。
+ */
+export class ForgeMap implements Level {
+  readonly f: ForgeLevel;
+  readonly arena: ArenaShape;
+  readonly startX: number;
+  readonly startY: number;
+  readonly propCount = Math.round(PROPS.count * FORGE.propsMul);
+
+  constructor(readonly g: GameScene, seed: number) {
+    this.f = new ForgeLevel(g, WORLD.cx, WORLD.cy, seed);
+    this.arena = this.f.shape;
+    this.startX = this.f.startX;
+    this.startY = this.f.startY;
+  }
+
+  build(): void {
+    this.f.buildStatic();
+  }
+
+  /** 锻造室比地牢亮一档、偏冷；光照不裁圆（场地是长方形拼的） */
+  tuneLighting(L: Lighting): void {
+    L.noClip = true;
+    L.ambient = FORGE.ambient.main;
+    L.groundAmbient = FORGE.ambient.ground;
+  }
+
+  update(dt: number): void {
+    this.updateForge(dt);
+  }
+
+  render(): void {
+    this.f.render(this.g.kx, this.g.ky);
+  }
+
+  lights(add: AddLight): void {
+    this.f.lights((x, y, r, c, k) => add(x, y, r, c, k));
+  }
+
+  /** 离头顶上最近那面北墙越近镜头抬得越高，看得到墙后面的机器 */
+  cameraLift(): number {
+    const F = FORGE.cameraLift;
+    return F.max * Phaser.Math.Clamp(1 - this.f.northWallDist(this.g.kx, this.g.ky) / F.range, 0, 1);
+  }
+
+  /** 场内随机一块空地（离墙、传送带、铁砧远一点），避开开局位置 */
+  propSpot(rng: Rng): { x: number; y: number } | null {
+    const fp = this.f.randomFloorPoint(rng, 160);
+    if (!fp || Math.hypot(fp.x - this.startX, fp.y - this.startY) < PROPS.centerClear) return null;
+    return { x: snap(fp.x), y: snap(fp.y) };
+  }
+
+  blocked(): boolean {
+    return false;
+  }
+
+  /** 传送带带着走、被锤子砸飞（只推着走，不改朝向） */
+  carry(x: number, y: number, dt: number): { x: number; y: number } {
+    return this.f.carry(x, y, dt);
+  }
+
+  steer(x: number, y: number): { x: number; y: number; direct: boolean } | null {
+    return this.f.steer(x, y);
+  }
+
+  belt(x: number, y: number): { vx: number; vy: number } {
+    return this.f.belt(x, y);
+  }
+
+  /** 锻造室每帧：流场、锤子、蒸汽往前走；锤子砸到底结算，预警和蒸汽放声 */
+  private updateForge(dt: number): void {
+    const F = this.f;
+    const speed = this.g.dying ? 0 : gearSpec(this.g.drive.gear).speed;
+    const ev = F.update(dt, this.g.kx, this.g.ky, speed, this.g.elapsed, PLAYER.radius);
+    if (ev.lever >= 0) this.g.sfxOr('sfx_forge_lever', 'sfx_gear_clank', { volume: 0.8 });
+    // BOSS 进场：铁水灌进地上的熔炼槽（Jacky：「等 BOSS 出场的时候，这些熔炼液直接进场」）
+    if (this.g.bossSpawned) F.startMolten();
+    if (ev.flood.includes('hiss')) this.g.sfxOr('sfx_forge_flood', 'sfx_cooldown', { volume: 0.9 });
+    for (const id of ev.floor.warn) {
+      const z = F.shape.zone(id);
+      if (z && this.g.nearCamera((z.x0 + z.x1) / 2, (z.y0 + z.y1) / 2)) this.g.sfxOr('sfx_forge_floor_warn', 'sfx_gear_clank', { volume: 0.9 });
+    }
+    for (const id of ev.floor.sink) this.forgeSink(id);
+    // 站在要沉的地板上：镜头一直轻轻抖，越到最后抖得越厉害（地板在抖）
+    const kz = F.shape.zoneAt(this.g.kx, this.g.ky);
+    if (kz && F.floors.phase(kz.id) === 'warn') this.g.feel.trauma(dt * (0.25 + 0.6 * F.floors.progress(kz.id)));
+    for (const h of ev.warns) if (this.g.nearCamera(h.x, h.y)) this.g.sfxOr('sfx_forge_hammer_warn', 'sfx_gear_clank', { volume: 0.6 });
+    for (const h of ev.slams) this.forgeSlam(h.x, h.y);
+    for (const v of ev.hiss) if (this.g.nearCamera(v.x, v.y)) this.g.sfxOr('sfx_forge_steam_hiss', 'sfx_cooldown', { volume: 0.5 });
+    for (const v of ev.bursts) {
+      if (!this.g.nearCamera(v.x, v.y)) continue;
+      this.g.sfxOr('sfx_forge_steam_burst', 'sfx_cooldown', { volume: 0.7 });
+    }
+  }
+  /**
+   * 一块地板沉进熔炉（2026-11-28 Jacky 点头的升降地板）：那块上的怪烧死（BOSS 另算）；骑士没跑掉掉血、被弹回最近的地板。
+   * 场地已经在 ForgeLevel 里关掉了，这里只结算人和怪
+   */
+  private forgeSink(id: string): void {
+    const F = this.f;
+    const z = F.shape.zone(id);
+    if (!z) return;
+    const inZone = (x: number, y: number) => x >= z.x0 && x <= z.x1 && y >= z.y0 && y <= z.y1;
+    let kills = 0;
+    for (const e of this.g.active) {
+      if (!e.active || e.kind === 'boss' || !inZone(e.x, e.y)) continue;
+      if (this.g.hitEnemy(e, 1e9, -Math.PI / 2, 0, false)) kills++;
+    }
+    if (kills > 0) this.g.feel.massKill('blast', kills);
+    // 地上的零件一起掉进去
+    for (const o of this.g.orbs) {
+      if (!o.active || !inZone(o.x, o.y)) continue;
+      o.active = false;
+      o.sprite.setVisible(false);
+    }
+    if (inZone(this.g.kx, this.g.ky) && !this.g.dying) {
+      this.g.damageKnight(FORGE.floor.knightDamage);
+      // 弹回最近的地板：朝「夹回场内」的那一点弹出去
+      const c = F.shape.clamp(this.g.kx, this.g.ky, PLAYER.radius);
+      const d = Math.hypot(c.x - this.g.kx, c.y - this.g.ky) || 1;
+      F.knock(((c.x - this.g.kx) / d) * FORGE.floor.bounce, ((c.y - this.g.ky) / d) * FORGE.floor.bounce);
+    }
+    if (this.g.nearCamera((z.x0 + z.x1) / 2, (z.y0 + z.y1) / 2) || inZone(this.g.kx, this.g.ky)) {
+      this.g.feel.bigTrauma(FEEL.trauma.eliteKill * 0.8);
+      this.g.sfxOr('sfx_forge_floor_sink', 'sfx_mortar_land', { volume: 1 });
+    }
+  }
+  /**
+   * 锻造锤砸到底（Jacky：「时不时从天而降砸飞骑士和敌人的重型锻造锤」）：半径内骑士掉血、被砸飞（背离锤心），
+   * 怪吃伤害、按油桶爆炸的方式掀飞 / 推开（BOSS 不推）。冲击环、火星、震屏、一闪光
+   */
+  private forgeSlam(x: number, y: number): void {
+    const H = FORGE.hammer;
+    const F = this.f;
+    const dk = Math.hypot(this.g.kx - x, this.g.ky - y);
+    if (dk < H.radius + PLAYER.radius && !this.g.intro && !this.g.dying) {
+      const a = dk > 1 ? Math.atan2(this.g.ky - y, this.g.kx - x) : this.g.heading + Math.PI;
+      this.g.damageKnight(H.knightDamage);
+      F.knock(Math.cos(a) * H.knightKnock, Math.sin(a) * H.knightKnock);
+    }
+    this.g.deathWave = { x, y, r: H.radius, power: ENEMY_DEATH.barrelPower * H.launchMul, ringDelay: 0 };
+    let kills = 0;
+    this.g.grid.forEachNear(x, y, H.radius + MAX_ENEMY_R, (e) => {
+      if (!e.active || e.entering) return;
+      if (Math.hypot(e.x - x, e.y - y) > H.radius + e.r) return;
+      if (this.g.hitEnemy(e, H.enemyDamage, Math.atan2(e.y - y, e.x - x), 0)) kills++;
+      else this.g.shoveEnemy(e);
+    });
+    this.g.deathWave = null;
+    if (kills > 0) this.g.feel.massKill('blast', kills);
+    const ringSeed = ++this.g.fxSeed;
+    const RL = FEEL.overheatFx.ring;
+    this.g.rasterFx.add({ x, y, layer: 'fx', holds: RL.look.frames, tones: RL.tones, delay: 0, realtime: true, build: (f) => ringRuns({ r: H.radius / PIXEL.scale, seed: ringSeed }, f, RL.look) });
+    this.g.feel.burst(x, y, FEEL.particles.propBlastSparks, [0xffffff, 0xd8d8e0, COLORS.heat0]);
+    this.g.landDust(x, y, H.radius * 0.6, 0);
+    if (this.g.nearCamera(x, y)) {
+      const near = Math.max(0, 1 - Math.hypot(this.g.kx - x, this.g.ky - y) / 900);
+      this.g.feel.bigTrauma(FEEL.trauma.eliteKill * (0.35 + 0.65 * near));
+      this.g.sfxOr('sfx_forge_hammer_slam', 'sfx_mortar_land', { volume: 0.5 + 0.5 * near });
+    }
+    const FO = ATMOSPHERE.fog.overheat;
+    this.g.atmosphere.blow(x, y, H.radius * FO.radiusMul, FO.strength * 0.6, FO.life);
+  }
+}

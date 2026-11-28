@@ -81,12 +81,12 @@ export class FeelDirector {
   /** 当前时间缩放（给敌人抖动等用） */
   timeScale = 1;
 
-  constructor(private readonly scene: Phaser.Scene, startX: number, startY: number) {
+  constructor(private readonly scene: Phaser.Scene, startX: number, startY: number, arenaHalf = ARENA.radius) {
     void startX;
     void startY;
 
-    // 地面残骸层：只覆盖竞技场，半分辨率
-    const size = (ARENA.radius + 40) * 2;
+    // 地面残骸层：只覆盖竞技场，半分辨率（arenaHalf：场地中心到最远那条边，第二关锻造室比圆大）
+    const size = (arenaHalf + 40) * 2;
     const s = FEEL.decals.scale;
     this.decalOrigin = { x: WORLD.cx - size / 2, y: WORLD.cy - size / 2 };
     this.decals = scene.add.renderTexture(this.decalOrigin.x, this.decalOrigin.y, even(size * s), even(size * s))

@@ -59,6 +59,8 @@ export class Lighting {
   private readonly fill: Phaser.GameObjects.Image;
   private readonly lamp: Phaser.GameObjects.Image;
   private readonly clip: Phaser.GameObjects.Graphics;
+  /** 不按第一关的圆擦黑场外（第二关锻造室是长方形场地，2026-11-28） */
+  noClip = false;
   private static readonly TEX = 'light_radial';
   private static readonly FILL = 'light_fill';
   private static readonly TEX_SIZE = 128;
@@ -160,7 +162,7 @@ export class Lighting {
       }
       this.lamp.setOrigin(0.5).setRotation(0).setScale(1);
     }
-    if (clip && this.drawClip()) rt.batchDraw(this.clip, 0, 0);
+    if (clip && !this.noClip && this.drawClip()) rt.batchDraw(this.clip, 0, 0);
     rt.endDraw(false);
   }
 

@@ -81,11 +81,12 @@ export const FORGE = {
   /**
    * 锻造锤：固定落点（地上一块铁砧），平时吊在半空。每台各自等 idle 秒 → 预警 warnSec（洋红虚线圈 + 链条声）→ 砸下 dropSec → 停 holdSec → 升回 riseSec。
    * 砸到底那一刻：半径 radius 内骑士吃 knightDamage（照常有受伤后的无敌时间）、怪吃 enemyDamage，都按爆炸的方式掀飞（launchMul 乘在爆炸力度上）。
-   * hang：吊在最高处时锤头在铁砧上方多少屏幕像素（画的时候往上挪）
+   * hang：吊在最高处时锤头在铁砧上方多少屏幕像素（画的时候往上挪）。
+   * knightKnock：骑士被砸飞的初速（px/s，背离锤心），knockDecay：每秒衰减（越大停得越快；初速 / 衰减 ≈ 飞多远，约 190 px）
    */
   hammer: {
     idle: [5, 9], first: [2, 8], warnSec: 1.0, dropSec: 0.12, holdSec: 0.45, riseSec: 1.1,
-    radius: 150, knightDamage: 20, enemyDamage: 90, launchMul: 0.9, hang: 220,
+    radius: 150, knightDamage: 20, enemyDamage: 90, launchMul: 0.9, hang: 220, knightKnock: 1150, knockDecay: 6,
   } satisfies HammerCfg & Record<string, unknown>,
   /**
    * 蒸汽炉：天花板上固定几处。每处等 idle 秒 → 嘶嘶响、冒小股汽 hissSec → 喷 burstSec（一团汽从三成大涨满）→ 满着 lingerSec → 散 fadeSec。
@@ -97,3 +98,8 @@ export const FORGE = {
   /** 怪绕路的流场：格子边长、格子中心离墙至少多远算能走、多久按骑士位置重算一次（秒） */
   flow: { cell: 64, clearance: 24, updateSec: 0.25 },
 };
+
+/** 三个布局里离中心最远的那条边（世界像素）：WORLD 要装得下（src/data/balance.ts） */
+export const FORGE_HALF_EXTENT = Math.max(
+  ...Object.values(FORGE_LAYOUTS).flatMap((l) => l.rects.flatMap((r) => [Math.abs(r.x0), Math.abs(r.x1), Math.abs(r.y0), Math.abs(r.y1)])),
+);

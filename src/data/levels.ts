@@ -59,23 +59,25 @@ export const BESTIARY: Record<string, { name: string; blurb: string }> = {
 
 /**
  * 关卡选择界面的摆法（美术像素，屏幕 640×360；画在 src/game/scenes/LevelSelectScene.ts）。
- * 素材由「关卡选择界面美术」会话出（ui_lvl_*，交付说明 docs/调研/关卡选择/交付.md）；没到之前代码画占位，尺寸照这里。
- * scroll：收起的卷轴（paint = 封面画的位置、plate = 名字铭牌，都相对卷轴左上角）；gap 卷轴之间；lift 选中时往上提几格。
- * sheet：展开的卷轴（content = 能排内容的区域）；openSec 展开多久。tile / bossTile：敌人小方块边长（框里透明那块 = inner）。
- * card：点开敌人的详情卡。dim：背景压暗。数是假设，素材到了按交付说明改
+ * 素材是 Jacky 选的 B 版「铆钉铁板 + 铜管」（关卡选择美术会话 2026-11-28，交付说明 docs/调研/关卡选择/交付.md）；
+ * 每张图里的留空区域（卷轴的画面窗口 / 铭牌、铁板的内容区、方块的透明窗口、详情卡的大图框 / 名字 / 说明）写在 manifest 条目里，代码直接读。
+ * title：标题牌离屏幕顶；scroll：卷轴离屏幕顶 y、卷轴之间 gap、选中时往上提 lift；back：返回键离左边、离底边；
+ * sheet：展开的铁板比屏幕正中往下挪 dy、标题牌压在铁板上沿往上 titleDy、展开用 openSec 秒；tile：敌人方块边长、间距、一排几个。数是假设
  */
 export const LEVEL_UI = {
   dim: 0.55,
-  titleY: 16,
-  scroll: { id: 'ui_lvl_scroll', w: 116, h: 264, y: 34, gap: 30, lift: 4, paint: [8, 22, 100, 210] as const, plate: [12, 234, 92, 20] as const },
-  sheet: { id: 'ui_lvl_sheet', w: 560, h: 300, openSec: 0.28, content: [36, 18, 488, 264] as const },
-  tile: { id: 'ui_lvl_tile', selId: 'ui_lvl_tile_sel', size: 32, inner: 26, gap: 6 },
-  bossTile: { id: 'ui_lvl_tile_boss', size: 48, inner: 40 },
-  card: { id: 'ui_lvl_card', w: 200, h: 150 },
-  lock: { id: 'ui_lvl_lock', fallbackId: 'hud_px_gauge_digit', fallbackFrame: 9 },
-  button: { id: 'ui_menu_button', gap: 10 },
+  title: { id: 'ui_lvl_title', y: 4 },
+  scroll: { id: 'ui_lvl_scroll', y: 52, gap: 24, lift: 4 },
+  lockBig: 'ui_lvl_lock_big',
+  back: { id: 'ui_lvl_back', x: 8, bottom: 8 },
+  sheet: { id: 'ui_lvl_sheet', rollerId: 'ui_lvl_roller', openSec: 0.32, dy: 8, titleDy: -16 },
+  terrainFrame: 'ui_lvl_terrain_frame',
+  tile: { id: 'ui_lvl_tile', size: 40, gap: 6, perRow: 6 },
+  bossTile: { id: 'ui_lvl_tile_boss' },
+  card: { id: 'ui_lvl_card' },
+  lock: { id: 'ui_lvl_lock' },
+  button: { id: 'ui_menu_button', gap: 8 },
   /** 敌人图鉴用哪张图（默认 enemy_<种类>） */
   enemyTex: { dummy: 'enemy_px_dummy', boss: 'boss_malvex', serpent: 'serpent_head' } as Record<string, string>,
-  /** 占位配色 */
-  wood: 0x6a4020, brass: 0xc8913a, parchment: 0x2a1e1a, ink: 0xf0e2c0, dimInk: 0x8a7a68,
+  ink: 0xf0e2c0, dimInk: 0x8a7a68,
 };

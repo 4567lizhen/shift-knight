@@ -417,8 +417,10 @@ export class FluidFog {
       if (!sp.visible || !sp.active) continue;
       const fx = c.x ?? sp.x;
       const fy = c.y ?? sp.y;
+      // 不再看脚下的雾够不够浓（原来比 minDensity 淡就不盖）：骑士自己把脚下的雾推开，浓度老在门槛上下，
+      // 小腿上的雾一帧有一帧没有（2026-11-28 Jacky：「雾气在和这个角色接触的这个部分会疯狂的频闪」；实测正常跑 10 秒开关 22 次，
+      // 常常只亮一帧）。没雾的地方盖上去的本来就是空的，不用门槛
       if (fx < view.x - 80 || fx > view.right + 80 || fy < view.y - 40 || fy > view.bottom + 160) continue;
-      if (this.sim.densityAt(this.cx(fx), this.cy(fy)) < K.minDensity) continue;
       const fr = sp.frame;
       const sx = Math.abs(sp.scaleX) / s;
       const sy = Math.abs(sp.scaleY) / s;

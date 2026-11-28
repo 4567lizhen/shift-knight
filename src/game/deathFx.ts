@@ -243,7 +243,7 @@ export class DeathFx {
           }
           if (p.landed && !b.spr.anims.isPlaying) {
             b.done = true;
-            b.spr.setDepth(DEPTH.actors - 0.003);
+            b.spr.setDepth(DEPTH.onGround);
           }
           if (b.glow?.visible) b.glow.setPosition(b.spr.x, b.spr.y);
           continue;
@@ -261,7 +261,7 @@ export class DeathFx {
         if (!b.spr.anims.isPlaying && b.t > ENEMY_DEATH.slideSec) {
           // 播完了：停在最后一帧，落到地面那一层（活着的怪从上面走过）
           b.done = true;
-          b.spr.setDepth(DEPTH.actors - 0.003);
+          b.spr.setDepth(DEPTH.onGround);
           if (!b.landed) {
             b.landed = true;
             if (b.big) landed.big++;

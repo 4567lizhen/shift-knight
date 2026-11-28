@@ -104,10 +104,11 @@ export const FOG_FLUID = {
   /**
    * 没过小腿（Jacky：「这个雾只存在于这个角色和敌人，或者说一些场景环境物的一定的这个像素之下，在这个像素高度之上，它就不会遮挡」）：
    * 雾画在地面上、所有角色下面；每个站着的东西只有最下面 kneeArt 个美术像素那一截再盖一层雾（和地上的雾同一张图，所以浓淡、网点都接得上），
-   * 再往上一点都不遮。靠上的 upperFrac 那一段只盖 upperAlpha（越往上越淡）；passes = 盖几遍；脚下的雾比 minDensity 还淡的不盖。
+   * 再往上一点都不遮。靠上的 upperFrac 那一段只盖 upperAlpha（越往上越淡）；passes = 盖几遍。
+   * 原来脚下的雾比 minDensity（0.08）淡就不盖，2026-11-28 去掉了：按它开关会一帧有一帧没有（见 fluidFog.wade）。
    * depth：所有角色之上、主光照图之下
    */
-  legs: { kneeArt: 10, upperFrac: 0.45, upperAlpha: 0.5, passes: 1, minDensity: 0.08, depth: DEPTH.actors + 1.05 },
+  legs: { kneeArt: 10, upperFrac: 0.45, upperAlpha: 0.5, passes: 1, depth: DEPTH.actors + 1.05 },
   /**
    * 骑士在雾里跑：脚边 radius 以内的雾被往他跑的方向带（k = 带得多紧，打出身后的小漩涡）；
    * shove：身体把雾往两边挤开（radius × radiusMul 以内，往两边 side × 跑的速度、最快 sideMax 像素 / 秒，前面的再往前顶 fwd 倍，k 同上），

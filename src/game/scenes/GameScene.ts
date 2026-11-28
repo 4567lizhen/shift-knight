@@ -3100,7 +3100,8 @@ export class GameScene extends Phaser.Scene {
     if (!o) {
       // 2026-11-24「光」：能量球不再画在光照上面（怪堆里最亮的 0.5% 像素有八九成是能量球，调研 10），改到站立物体下面、只吃主光照：
       // 暗处约半亮，灯下全亮，比骑士和怪暗一档
-      const orbDepth = !this.lighting ? 3 : OLD_LIGHT ? LIGHTING.depth + 1 : DEPTH.actors - 0.005;
+      // 2026-11-28 改到贴地流体雾下面（DEPTH.onGround），雾会盖住
+      const orbDepth = !this.lighting ? 3 : OLD_LIGHT ? LIGHTING.depth + 1 : DEPTH.onGround;
       o = { sprite: this.add.sprite(x, y, 'orb').setDepth(orbDepth), x, y, value, active: true, magnet: false, speed: 0, homing: -1, heal: false, pop: -1, y0: y, tint: 0xffffff };
       this.orbs.push(o);
     }
@@ -3986,8 +3987,11 @@ export class GameScene extends Phaser.Scene {
     }
     for (const p of this.breakProps.all) if (p.sprite.visible) casters.push({ sprite: p.sprite });
     if (CS && CS.enabled) CS.render(L.frameLights, casters, dt);
-    // 流体雾没过小腿：同一份名单（站在地上的骑士、怪、物件）
-    fluid?.wade(casters);
+    // 流体雾没过小腿：同一份名单（站在地上的骑士、怪、物件），再加上立着的血瓶（不投影子，但要被雾没过瓶底）
+    if (fluid) {
+      for (const p of this.potions) if (p.img.visible) casters.push({ sprite: p.img, x: p.x, y: p.y });
+      fluid.wade(casters);
+    }
   }
 
   /** 这一帧的光源：骑士、热量、发光道具、出入口、地面预警、过热闪光 */

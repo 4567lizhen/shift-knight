@@ -133,9 +133,9 @@ export class BreakProps {
         if (this.scene.anims.exists(anim)) {
           s.play(anim);
           // 播完停在最后一帧（残渣），落到地面那一层：角色可以踩过去
-          s.once(Phaser.Animations.Events.ANIMATION_COMPLETE, () => s.setDepth(DEPTH.actors - 0.007));
+          s.once(Phaser.Animations.Events.ANIMATION_COMPLETE, () => s.setDepth(DEPTH.onGround));
         } else {
-          s.setDepth(DEPTH.actors - 0.007);
+          s.setDepth(DEPTH.onGround);
         }
       }
     }

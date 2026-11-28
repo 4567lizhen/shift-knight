@@ -1485,6 +1485,7 @@ export class GameScene extends Phaser.Scene {
       this.villageFx = null;
       for (const o of this.hiddenForVillage) (o as unknown as { setVisible: (v: boolean) => void }).setVisible(true);
       this.hiddenForVillage = [];
+      this.breakProps.enabled = true;
       return;
     }
     if (this.village) return;
@@ -1509,6 +1510,8 @@ export class GameScene extends Phaser.Scene {
         }
       }
     }
+    // 地牢的箱子、油桶：不光藏图，也不许打、不连锁、不发光
+    this.breakProps.enabled = false;
     this.village = new Village(this, WORLD.cx, WORLD.cy);
     this.villageFx = new VillageFx(this, WORLD.cx, WORLD.cy, this.village.innerR);
   }
@@ -4502,7 +4505,7 @@ export class GameScene extends Phaser.Scene {
       if (!e.active || e.hop > 1 || ENEMY_SHADOW.flying.includes(e.kind)) continue;
       casters.push({ sprite: e.sprite, x: e.x, y: e.y });
     }
-    for (const p of this.breakProps.all) casters.push({ sprite: p.sprite });
+    for (const p of this.breakProps.all) if (p.sprite.visible) casters.push({ sprite: p.sprite });
     CS.render(L.frameLights, casters);
   }
 

@@ -39,6 +39,11 @@ export interface Prop {
  */
 export class BreakProps {
   readonly all: Prop[] = [];
+  /**
+   * 关着的时候（村庄教学关里）：物件都藏起来了，也不许打、不连锁爆、不发光（2026-11-28 Jacky：教学关「有些隐形的箱子，很明显是第一关遗留下来的」——
+   * 原来进村只把图藏了，自动攻击照样去打、爆炸照样连锁）
+   */
+  enabled = true;
   private flashing: Prop[] = [];
   private broken: Prop[] = [];
   private lightsCache: PropLight[] | null = null;
@@ -64,6 +69,7 @@ export class BreakProps {
 
   /** 还立着的物件身上的灯（碎了的不亮） */
   lights(): PropLight[] {
+    if (!this.enabled) return [];
     if (!this.lightsCache) {
       this.lightsCache = [];
       for (const p of this.all) if (p.light && (!p.state || p.state.alive)) this.lightsCache.push(p.light);
@@ -73,6 +79,7 @@ export class BreakProps {
 
   /** 离 (x, y) 最近、够得着（reach + 物件自己的半径）的能打碎的物件 */
   nearest(x: number, y: number, reach: number): Prop | null {
+    if (!this.enabled) return null;
     let best: Prop | null = null;
     let bd = Infinity;
     for (const p of this.all) {
@@ -94,6 +101,7 @@ export class BreakProps {
   /** 这一刀扫到的物件 */
   inSector(ox: number, oy: number, dir: number, reach: number, half: number): Prop[] {
     const out: Prop[] = [];
+    if (!this.enabled) return out;
     for (const p of this.all) {
       if (!p.state?.alive) continue;
       if (Math.abs(p.x - ox) > reach + 60 || Math.abs(p.y - oy) > reach + 60) continue;
@@ -105,6 +113,7 @@ export class BreakProps {
   /** 以 (x, y) 为圆心 r 以内、还立着的能打碎的物件（爆炸连锁用） */
   inCircle(x: number, y: number, r: number): Prop[] {
     const out: Prop[] = [];
+    if (!this.enabled) return out;
     for (const p of this.all) {
       if (!p.state?.alive) continue;
       if (Math.hypot(p.x - x, this.midY(p) - y) <= r + p.state.spec.radius) out.push(p);

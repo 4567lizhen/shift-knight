@@ -20,7 +20,7 @@ export const TUTORIAL = {
     { id: 'attack', key: null, label: 'Auto Attack' },
     { id: 'upshift', key: 'HOLD SHIFT', label: 'Gear Up' },
     { id: 'downshift', key: 'TAP SHIFT', label: 'Gear Down' },
-    { id: 'overheat', key: 'HOLD SHIFT', label: 'Overheat!' },
+    // 2026-11-28 Jacky：过热这一步去掉（过热两遍也过不了关；过热留给正式关卡里自己体会）
     { id: 'exit', key: null, label: 'To the Castle' },
   ] as readonly TutorialStep[],
   /**

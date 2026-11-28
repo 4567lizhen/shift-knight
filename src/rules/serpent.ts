@@ -6,7 +6,8 @@ import { steer, wrapAngle } from './geometry';
  *
  * 身体：蛇头往前游，每走一段在地上记一个点（Trail，面包屑），每一节都放在「沿着蛇头走过的路往回量 headGap + 第几节 × spacing」的地方——
  * 这是 Terraria 蠕虫类 BOSS、挺进地牢 Ammoconda 一类的通用做法，身体会跟着头扭、会绕圈，比整条一块挪像蛇。
- * 打爆一节：后面的往前补位（不是瞬移，每秒按 closeRate 靠过去），蛇变短；剩一半变狂暴（phase2），一节不剩只剩蛇头（final，蛇头这时才能被打）。
+ * 打爆一节：那一节变成打废的空壳留在原位（2026-11-28 Jacky 要「被打废之后的零血」那种样子），后面的不补位；
+ * 剩一半变狂暴（phase2），一节不剩只剩蛇头拖着一串空壳（final，蛇头这时才能被打）。
  * 还没游出洞的那几节（路还不够长）算「在地底」：不显示、打不到、碰不到。
  *
  * 招式（这里只决定「什么时候、往哪」，伤害、特效、预警画面在 GameScene）：
@@ -172,7 +173,7 @@ export class Serpent {
     return this.segs.reduce((n, s) => n + (s.alive ? 1 : 0), 0);
   }
 
-  /** 第 i 节被打爆：后面的往前补位；一节不剩就进 final（下一次 update 发 'final'） */
+  /** 第 i 节被打爆：变成空壳留在原位；一节不剩就进 final（下一次 update 发 'final'） */
   killSeg(i: number): void {
     const s = this.segs[i];
     if (!s || !s.alive) return;
@@ -351,20 +352,19 @@ export class Serpent {
     return this.trail.at(d);
   }
 
-  /** 最后一节活着的身体离蛇头多远（一节不剩 = 0，尾巴就跟在蛇头后面） */
+  /** 最后一节身体离蛇头多远（打废的空壳也算，尾巴跟在整条后面） */
   tailD(): number {
     let d = 0;
-    for (const s of this.segs) if (s.alive) d = Math.max(d, s.d);
+    for (const s of this.segs) d = Math.max(d, s.d);
     return d;
   }
 
-  /** 每一节放到路上：活着的第 k 节目标在 headGap + k × spacing，往那靠（打爆一节后后面的慢慢补上来） */
+  /** 每一节放到路上：第 k 节在 headGap + k × spacing（打废的空壳也留在原位，不补位） */
   private layout(dt: number): void {
     const S = this.S;
     let k = 0;
     const a = Math.min(1, S.closeRate * dt);
     for (const s of this.segs) {
-      if (!s.alive) continue;
       const target = S.headGap + k * S.spacing;
       s.d += (target - s.d) * a;
       const p = this.trail.at(s.d);

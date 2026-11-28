@@ -368,40 +368,55 @@ export const ENEMIES: Record<EnemyId, EnemySpec> = {
  * 招式：lunge 扑咬（aimSec 往后缩预警，dashSpeed × dashSec 冲出去，伤害 damage）；spit 吐酸（落点预警 flightSec 秒，炸开 radius / damage，留一滩 puddleR 的酸 puddleSec 秒、每秒 puddleDps）；
  * coil 盘绕（狂暴后，sec 秒内绕着骑士半径 r0 → r1）；pustule 鼓包（狂暴后，warnSec 秒预警，炸开 radius / damage）
  */
+/**
+ * 2026-11-28 Jacky 看了放大预览定「三倍」：「放大之后，它的体节都合在一块儿嘛……记得都到时候把那个身体的这个各个部分分开点儿」。
+ * 判定圈、节距、出洞、绕圈、扑咬这些距离跟着放大；体型大了转弯半径也要大，turnDeg 调小；整条蛇三千多像素长，出洞要快。
+ * 放大后的数都是假设，等 Jacky 试玩
+ */
 export const SERPENT = {
   segs: 14,
   segHp: 90,
   headHp: 300,
-  headR: 36,
-  segR: 26,
-  /** 2026-11-28 换正式美术（身体一节 36 美术像素 = 72 屏幕像素宽）：节距 34 → 50，一节节分得开 */
-  spacing: 50,
-  headGap: 54,
+  headR: 108,
+  segR: 78,
+  /** 节距：一节身体约 190 屏幕像素宽，节距 215 让每两节之间留一道缝（原来 50，节和节叠在一起） */
+  spacing: 215,
+  headGap: 270,
   /** 尾巴尖（只做样子，打不到）跟在最后一节后面多远；张嘴吐完酸后嘴再张多久 */
-  tailGap: 30,
+  tailGap: 170,
+  /**
+   * 画多大（美术像素，正式图按这个尺寸画）：蛇头一帧、身体一节、尾巴一帧。图比这个小（3 倍重画的图没到之前的旧图）就按比例放大显示，
+   * 到了就按原尺寸显示
+   */
+  drawPx: { head: 192, seg: 108, tail: 96 },
   mouthHoldSec: 0.35,
   closeRate: 4,
-  speed: 150,
-  phase2Speed: 190,
-  finalSpeed: 250,
+  speed: 210,
+  phase2Speed: 265,
+  finalSpeed: 350,
   lostSpeedMul: 0.02,
-  turnDeg: 120,
+  turnDeg: 75,
   wiggleDeg: 26,
   wiggleHz: 1.3,
-  orbitNear: 260,
+  orbitNear: 520,
   orbitBias: 0.7,
   biasFlipSec: 4,
-  edgeMargin: 300,
-  emergeSpeed: 130,
+  edgeMargin: 600,
+  emergeSpeed: 420,
   contactHead: 20,
   contactSeg: 8,
   rumbleSec: 2,
-  holeDy: 320,
-  lunge: { everySec: 6, finalEverySec: 3, aimSec: 0.8, aimSpeedMul: 0.25, dashSpeed: 560, dashSec: 0.7, damage: 22 },
+  holeDy: 700,
+  lunge: { everySec: 6, finalEverySec: 3, aimSec: 0.8, aimSpeedMul: 0.25, dashSpeed: 760, dashSec: 0.8, damage: 22 },
   spit: { everySec: 7, aimSec: 0.5, count: 3, countP2: 5, spread: 140, flightSec: 1.0, radius: 60, damage: 12, puddleR: 52, puddleSec: 4, puddleDps: 10 },
-  coil: { everySec: 12, sec: 4.5, r0: 300, r1: 150, angSpeed: 1.6, turnMul: 2.5 },
+  coil: { everySec: 12, sec: 4.5, r0: 760, r1: 400, angSpeed: 0.9, turnMul: 2.5 },
   /** 鼓包预警 0.88 秒：鼓包音效 sfx_serpent_pustule 正好在第 0.88 秒爆开，预警一开始就放，声音和画面一起炸 */
-  pustule: { everySec: 3, warnSec: 0.88, radius: 75, damage: 10 },
+  pustule: { everySec: 3, warnSec: 0.88, radius: 160, damage: 10 },
+  /**
+   * 身体每节三种样子（Jacky：「身体的每个体节最好有三个状态，就是满血、百分之五十血和被打废之后的零血」）：
+   * 血量 ≤ half 换半血图；打爆了换打废的空壳留在身上（不补位、打不到、不伤人）。图没到之前半血压暗一点、空壳压暗变半透明
+   */
+  segStates: { half: 0.5, halfTint: 0xb8b0a8, deadTint: 0x4a4440, deadAlpha: 0.85 },
 };
 
 export const CHARGER = { triggerRange: 380, aimSec: 0.6, chargeSpeed: 420, chargeSec: 0.9, recoverSec: 0.6 };

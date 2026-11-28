@@ -1784,7 +1784,7 @@ describe('污泥巨蛇', () => {
     const s = new Serpent(SERPENT, { x: 0, y: 0 }, 0, arena);
     expect(s.segs.every((g) => g.submerged)).toBe(true);
     let emerged = false;
-    for (let i = 0; i < 600 && !emerged; i++) emerged = s.update(1 / 60, 1500, 0, rnd).some((e) => e.type === 'emerged');
+    for (let i = 0; i < 60 * 30 && !emerged; i++) emerged = s.update(1 / 60, 1500, 0, rnd).some((e) => e.type === 'emerged');
     expect(emerged).toBe(true);
     expect(s.segs.every((g) => !g.submerged)).toBe(true);
     // 相邻两节距离接近 spacing（身体是沿着路排的）
@@ -1793,14 +1793,15 @@ describe('污泥巨蛇', () => {
     expect(d).toBeLessThan(SERPENT.spacing * 1.05);
   });
 
-  it('打爆一半变狂暴，全打爆进 final；后面的往前补位', () => {
+  it('打爆一半变狂暴，全打爆进 final；打废的空壳留在原位，不补位', () => {
     const s = new Serpent(SERPENT, { x: 0, y: 0 }, 0, arena);
-    for (let i = 0; i < 600; i++) s.update(1 / 60, 1500, 0, rnd);
+    for (let i = 0; i < 60 * 30; i++) s.update(1 / 60, 1500, 0, rnd);
     const before = s.segs[13].d;
     for (let i = 0; i < 7; i++) s.killSeg(i);
     for (let i = 0; i < 120; i++) s.update(1 / 60, 1500, 0, rnd);
     expect(s.phase2).toBe(true);
-    expect(s.segs[13].d).toBeLessThan(before - SERPENT.spacing * 5);
+    expect(s.segs[13].d).toBeCloseTo(before, 3);
+    expect(s.tailD()).toBeCloseTo(before, 3);
     let fin = false;
     for (let i = 7; i < 14; i++) s.killSeg(i);
     for (let i = 0; i < 3 && !fin; i++) fin = s.update(1 / 60, 1500, 0, rnd).some((e) => e.type === 'final');
@@ -1811,7 +1812,7 @@ describe('污泥巨蛇', () => {
   it('扑咬：先预警，再沿直线冲；一直待在场地里', () => {
     const s = new Serpent(SERPENT, { x: 0, y: 0 }, 0, arena);
     const seen: string[] = [];
-    for (let i = 0; i < 60 * 40; i++) {
+    for (let i = 0; i < 60 * 60; i++) {
       for (const e of s.update(1 / 60, 600, 200, rnd)) seen.push(e.type);
       expect(Math.hypot(s.x, s.y)).toBeLessThanOrEqual(arena.r + 1e-6);
     }

@@ -362,6 +362,8 @@ export class GameScene extends Phaser.Scene {
   /** 尾巴尖（只做样子，跟在最后一节后面，打不到）；张嘴还要张几秒 */
   private serpentTail: Phaser.GameObjects.Sprite | null = null;
   private serpentMouthT = 0;
+  /** 打废的那几节：留在身上的空壳（按节号；还活着的是 null） */
+  private serpentWrecks: (Phaser.GameObjects.Image | null)[] = [];
   /** 打蛇头「当」一声的节流（秒，真实时间） */
   private clangAt = -1;
   /** 这一层的难度（MAP.difficulty）；null = 调试直接开局的老规矩 */
@@ -483,6 +485,7 @@ export class GameScene extends Phaser.Scene {
     this.serpentRumble = null;
     this.serpentTail = null;
     this.serpentMouthT = 0;
+    this.serpentWrecks = [];
     this.markEntered();
     this.clearing = null;
     this.intro = null;
@@ -3918,7 +3921,7 @@ export class GameScene extends Phaser.Scene {
       e.sprite.anims.stop();
       e.sprite.setTexture(t).setOrigin(...originOf(t)).setVisible(false);
       e.baseTex = t;
-      e.baseScale = displayScale(this, t);
+      e.baseScale = this.serpentScale(t, tex === 'serpent_head' ? S.drawPx.head : S.drawPx.seg);
       e.sprite.setScale(e.baseScale);
       e.r = r;
       e.maxHp = e.hp = hp;
@@ -3934,8 +3937,9 @@ export class GameScene extends Phaser.Scene {
     this.serpentHead = make('serpent_head', S.headR, S.headHp * hpMul, S.contactHead, 'serpent');
     this.serpentHead.invuln = true;
     this.serpentSegs = Array.from({ length: S.segs }, () => make('serpent_seg', S.segR, S.segHp * hpMul, S.contactSeg, 'serpent_seg'));
+    this.serpentWrecks = this.serpentSegs.map(() => null);
     if (this.textures.exists('serpent_tail')) {
-      this.serpentTail = this.add.sprite(hx, hy, 'serpent_tail', 0).setOrigin(...originOf('serpent_tail')).setScale(displayScale(this, 'serpent_tail')).setVisible(false);
+      this.serpentTail = this.add.sprite(hx, hy, 'serpent_tail', 0).setOrigin(...originOf('serpent_tail')).setScale(this.serpentScale('serpent_tail', S.drawPx.tail)).setVisible(false);
     }
     // 吼一声：场上的小怪全震死（Jacky：「其他的小怪就不再生成了，或者直接被 boss 打死就可以了」）
     let n = 0;
@@ -4033,20 +4037,32 @@ export class GameScene extends Phaser.Scene {
     head.sprite.setVisible(head.active).setPosition(snap(head.x), snap(head.y)).setDepth(ysort(head.y) + 0.004).setFlipX(false);
     if (head.sprite.texture.key === 'serpent_head') head.sprite.setFrame(dir8(sp.heading) * 2 + (open ? 1 : 0));
     this.syncGlow(head);
+    // 身体、尾巴、空壳画在骑士下面（放大三倍后整条蛇老压在骑士身上，看不见自己在哪）；蛇头照常按前后排
+    const underKnight = ysort(this.ky) - 0.002;
+    const ST = P.segStates;
     sp.segs.forEach((s, i) => {
+      const wreck = this.serpentWrecks[i];
+      if (wreck) {
+        wreck.setVisible(!s.submerged).setPosition(snap(s.x), snap(s.y)).setDepth(Math.min(ysort(s.y), underKnight) - 0.0005);
+        return;
+      }
       const e = this.serpentSegs[i];
       if (!e || !e.active) return;
       e.x = s.x;
       e.y = s.y;
       e.entering = s.submerged;
-      e.sprite.setVisible(!s.submerged).setPosition(snap(e.x), snap(e.y)).setDepth(ysort(e.y)).setFlipX(false);
-      // 鼓包：快炸的那一节换成发亮的图（有图时），没图就一闪一闪发绿光；挨打的白闪优先
+      e.sprite.setVisible(!s.submerged).setPosition(snap(e.x), snap(e.y)).setDepth(Math.min(ysort(e.y), underKnight)).setFlipX(false);
+      // 鼓包（快炸）> 半血 > 满血。有图换图；鼓包没图就一闪一闪发绿光、半血没图就压暗一点；挨打的白闪优先
       const pustule = s.warnT > 0;
-      if (this.textures.exists('serpent_seg_pustule')) {
-        const want = pustule ? 'serpent_seg_pustule' : 'serpent_seg';
-        if (e.sprite.texture.key !== want && this.textures.exists(want)) e.sprite.setTexture(want);
-      } else if (pustule && e.flashT <= 0) {
-        if (Math.floor(s.warnT * 12) % 2 === 0) e.sprite.setTintFill(0xc8ff9a);
+      const half = e.hp <= e.maxHp * ST.half;
+      const want = pustule ? 'serpent_seg_pustule' : half ? 'serpent_seg_half' : 'serpent_seg';
+      const tex = this.textures.exists(want) ? want : 'serpent_seg';
+      if (e.sprite.texture.key !== tex && this.textures.exists(tex)) e.sprite.setTexture(tex);
+      if (e.flashT <= 0) {
+        if (pustule && tex !== 'serpent_seg_pustule') {
+          if (Math.floor(s.warnT * 12) % 2 === 0) e.sprite.setTintFill(0xc8ff9a);
+          else e.sprite.clearTint();
+        } else if (half && tex !== 'serpent_seg_half') e.sprite.setTint(ST.halfTint);
         else e.sprite.clearTint();
       }
       this.syncGlow(e);
@@ -4057,7 +4073,7 @@ export class GameScene extends Phaser.Scene {
       const d = sp.tailD();
       const p = sp.pointAt((d > 0 ? d : P.headGap * 0.5) + P.tailGap);
       const q = d > 0 ? sp.pointAt(d) : { x: sp.x, y: sp.y };
-      tail.setVisible(!p.over && head.active).setPosition(snap(p.x), snap(p.y)).setDepth(ysort(p.y) - 0.0005);
+      tail.setVisible(!p.over && head.active).setPosition(snap(p.x), snap(p.y)).setDepth(Math.min(ysort(p.y), underKnight) - 0.0005);
       tail.setFrame(dir8(Math.atan2(q.y - p.y, q.x - p.x)));
     }
   }
@@ -4067,6 +4083,13 @@ export class GameScene extends Phaser.Scene {
     const i = this.serpentSegs.indexOf(e);
     if (i >= 0) {
       this.serpent!.killSeg(i);
+      // 打废的空壳留在身上（有图用 serpent_seg_dead，没图把满血图压暗、半透明）
+      const dead = this.textures.exists('serpent_seg_dead');
+      const ST = SERPENT.segStates;
+      const w = this.add.image(snap(e.x), snap(e.y), dead ? 'serpent_seg_dead' : 'serpent_seg');
+      w.setOrigin(...originOf(w.texture.key)).setScale(dead ? this.serpentScale('serpent_seg_dead', SERPENT.drawPx.seg) : e.baseScale).setDepth(ysort(e.y));
+      if (!dead) w.setTint(ST.deadTint).setAlpha(ST.deadAlpha);
+      this.serpentWrecks[i] = w;
       this.feel.burst(e.x, e.y, 24, [0xffffff, COLORS.toxic, 0x5a4a3a, 0x8a5a30]);
       this.feel.death(e.x, e.y, dir, false);
       this.feel.bigTrauma(FEEL.trauma.eliteKill * 0.6);
@@ -4081,12 +4104,27 @@ export class GameScene extends Phaser.Scene {
         this.feel.burst(this.serpentTail.x, this.serpentTail.y, 10, [0x5a4a3a, COLORS.toxic]);
         this.serpentTail.destroy();
       }
+      // 空壳一个个崩掉
+      for (const w of this.serpentWrecks) {
+        if (!w) continue;
+        this.feel.burst(w.x, w.y, 8, [0x5a4a3a, 0x3a3028, COLORS.toxic]);
+        w.destroy();
+      }
+      this.serpentWrecks = [];
       this.serpent = null;
       this.serpentHead = null;
       this.serpentSegs = [];
       this.serpentTail = null;
     }
     return false;
+  }
+
+  /** 巨蛇部件的显示倍数：按 SERPENT.drawPx 画多大（美术像素）÷ 这张图一帧多宽，再乘像素倍数（3 倍重画的图到了 = 原尺寸） */
+  private serpentScale(tex: string, drawPx: number): number {
+    const tx = this.textures.get(tex);
+    const names = tx.getFrameNames();
+    const w = (names.length > 0 ? tx.get(names[0]) : tx.get()).width;
+    return displayScale(this, tex) * (w > 0 ? drawPx / w : 1);
   }
 
   get enemyCount(): number {

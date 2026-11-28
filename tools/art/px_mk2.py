@@ -6,6 +6,9 @@
     python tools/art/px_mk2.py anim <名字> <动作>           给定下来的角色加一个动作（v3 文字，一个朝向）
     python tools/art/px_mk2.py redo <名字> <动作> [种子 ...]  换种子重出一段，挑质检最好的记在 chosen.json
 
+    python tools/art/px_mk2.py plates [种子 ...]             阶段二的 4 片护甲（2026-11-28 Jacky：「叠图」）：在球体角色上改一版「加 4 片铆钉护甲」，
+                                                          只下载朝右下那张到 cockpit/plates_<种子>/；导出时和不带护甲的底图比，差出来的就是护甲片
+
 名字：walker（阶段一双足，192）、cockpit（阶段二球体，112）、core（阶段三内核，96）。一律朝右下（3/4 正面：看得到胸口炉心窗和两只脚），往左代码翻转。
 记账走 px_production.step；出图前后报 PixelLab 次数。钥匙只从环境变量读（pixellab.py）。
 """
@@ -206,7 +209,39 @@ def do_fix(s, key, kind, tries='4'):
     return {'fix': f'{key}:{kind}', 'bad': bad}
 
 
-STEPS = {'chars': (30, do_chars), 'pick': (0, do_pick), 'anim': (10, do_anim), 'redo': (20, do_redo), 'fix': (10, do_fix)}
+PLATES_EDIT = ('four separate thick riveted polished brass armor plates are bolted onto the outside of the round sphere hull around the green core window, '
+               'one on the top, one on the left side, one on the lower front and one on the right side, with clear gaps of bare hull between the plates; '
+               'each plate has a dark outline; the green core window, the six legs, the colors and the pose stay exactly the same')
+
+
+def do_plates(s, *seeds):
+    """球体加 4 片护甲（create-character-state，同一个角色的另一个状态），只要朝右下那张"""
+    from PIL import Image
+    cid = load()['cockpit']['id']
+    out = []
+    for sd in seeds or ('9601', '9602'):
+        r = P.create_state(cid, PLATES_EDIT, note=f'MK II 护甲片 种子 {sd}', seed=int(sd), no_background=True, use_color_palette_from_reference=True)
+        if r.get('background_job_id'):
+            j = P.wait_job(r['background_job_id'], quiet=True)
+            if j.get('status') != 'completed':
+                print('失败', sd, json.dumps(j.get('last_response'), ensure_ascii=False)[:300])
+                continue
+        nid = r.get('character_id') or r.get('state_character_id') or r.get('new_character_id')
+        tmp = OUT / 'cockpit' / f'_fetch_plates_{sd}'
+        P.fetch_character(nid, tmp)
+        src = tmp / 'rotations' / f'{DIRECTION}.png'
+        if not src.exists():
+            print('没有朝右下那张', sd)
+            continue
+        dst = OUT / 'cockpit' / f'plates_{sd}'
+        dst.mkdir(parents=True, exist_ok=True)
+        Image.open(src).convert('RGBA').save(dst / f'{DIRECTION}.png')
+        out.append(sd)
+        print('  护甲', sd, '→', dst, flush=True)
+    return {'plates': out}
+
+
+STEPS = {'chars': (30, do_chars), 'pick': (0, do_pick), 'anim': (10, do_anim), 'redo': (20, do_redo), 'fix': (10, do_fix), 'plates': (20, do_plates)}
 
 if __name__ == '__main__':
     sys.stdout.reconfigure(encoding='utf-8')

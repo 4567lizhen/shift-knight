@@ -17,6 +17,7 @@ import type { ForgeLevel } from '../forgeLevel';
 import { snap, ysort } from '../lighting';
 import type { Enemy, GameScene } from '../scenes/GameScene';
 import type { AddLight } from './level';
+import { Mk2Bar, type Mk2BarState } from './mk2Bar';
 
 const DEG = Math.PI / 180;
 const TAU = Math.PI * 2;
@@ -26,7 +27,7 @@ const HURT = COLORS.danger;
 interface Bullet { x: number; y: number; vx: number; vy: number; r: number; damage: number; life: number }
 interface Rocket { sx: number; sy: number; tx: number; ty: number; t: number; dur: number }
 interface Drop { x: number; y: number; t: number }
-interface Volley { zone: { x0: number; y0: number; x1: number; y1: number }; warn: number; drops: Drop[]; t: number; hit: boolean }
+interface Volley { zone: { x0: number; y0: number; x1: number; y1: number }; warn: number; drops: Drop[]; t: number; hit: boolean; rained?: boolean }
 
 /** 正在出的招：哪一招、这一段还剩几秒、招里的小阶段，和招自己要记的东西 */
 interface Act {
@@ -82,6 +83,9 @@ export class Mk2Boss {
   private spr: Phaser.GameObjects.Sprite | null = null;
   private glowImg: Phaser.GameObjects.Image | null = null;
   private faceLeft = false;
+  /** 阶段二 4 片护甲还在不在（叠图）、各自的图 */
+  private plateOn: boolean[] = MK2.art.plateCenters.map(() => true);
+  private plateImgs: (Phaser.GameObjects.Image | null)[] = MK2.art.plateCenters.map(() => null);
   private curTex = '';
   /** 内核倒下的图还要播多久（播完淡掉） */
   private deathT = 0;
@@ -130,18 +134,35 @@ export class Mk2Boss {
     this.g.rumble.play('bossEmerge');
     this.g.musicDuck();
     this.g.announce(MK2.name, COLORS.heat0, 48);
-    this.g.sfxOr('sfx_mk2_intro', 'sfx_boss_intro');
-    const music = AUDIO.has('music_boss_mk2') ? 'music_boss_mk2' : AUDIO.has('music_boss') ? 'music_boss' : null;
-    if (music) {
-      this.g.music.stop(MUSIC_FADE.toBoss);
-      if (!this.g.music.start(music)) this.g.audio.playMusic(music);
-    }
+    // 出场音效 GameScene 到点时已经放了（sfx_boss_intro），这里不再放一遍
+    this.playMusic(AUDIO.has('music_boss_mk2') ? 'music_boss_mk2' : 'music_boss');
+  }
+
+  /** 换曲子（三个阶段各一段，都走分层引擎）：爆腿、最后一片护甲碎那一刻换下一段 */
+  private playMusic(id: string): void {
+    if (!AUDIO.has(id)) return;
+    this.g.music.stop(MUSIC_FADE.toBoss);
+    if (!this.g.music.start(id)) this.g.audio.playMusic(id);
+  }
+
+  /** 循环音每帧重新开关一次（升级弹窗暂停时游戏会把循环全停掉，回来要接上）：爬 / 冲刺、转圈激光 */
+  private updateLoops(): void {
+    const g = this.g;
+    const live = !g.dying && !g.clearing && !g.winning && this.phase !== 'dead';
+    const a = this.act;
+    const dashing = a?.kind === 'dash' && a.step === 1;
+    const crawling = live && this.phase === 'crawler' && (!a || a.kind !== 'dash' || dashing);
+    g.audio.setLoop('sfx_mk2_crawl', crawling, { rate: dashing ? 1.3 : 1 });
+    g.audio.setLoop('sfx_mk2_laser', live && this.phase === 'core' && a?.kind === 'spin' && a.step === 1);
   }
 
   /** 建一个挨打的部位（普通的敌人对象，图先藏起来，占位由 draw 画） */
   private part(r: number, hp: number, contact: number, scoreKind: string): Enemy {
     const e = this.g.spawnEnemy('boss', false, this.x, this.y);
     e.sprite.anims.stop();
+    // 部位的图藏起来不画；脚下的接地影子按「这一帧画出来的脚底」放（frameFeet，2026-11-28 主线），
+    // 借来的机械狂人图 188 高、锚点在中间，影子会掉到部位下面 90 多像素：换成透明的空图、锚点在顶上，影子就在部位自己的位置
+    e.sprite.setTexture('__DEFAULT').setOrigin(0.5, 0);
     e.sprite.setVisible(false);
     e.r = r;
     e.maxHp = e.hp = hp;
@@ -169,6 +190,7 @@ export class Mk2Boss {
   update(dt: number, realDt: number): void {
     const g = this.g;
     for (const k of Object.keys(this.cd)) this.cd[k] -= dt;
+    this.updateLoops();
     this.updateShots(dt);
     for (let i = this.flashes.length - 1; i >= 0; i--) {
       this.flashes[i].t -= realDt;
@@ -321,7 +343,7 @@ export class Mk2Boss {
     const step = Math.min(P.step, Math.hypot(this.g.kx - f.x, this.g.ky - f.y));
     const c = this.F.shape.clamp(f.x + Math.cos(a) * step, f.y + Math.sin(a) * step, MK2.p1.foot.r);
     this.act = { kind: 'stomp', t: P.warn, step: 0, foot: i, x: c.x, y: c.y };
-    this.g.sfxOr('sfx_mk2_stomp_lift', 'sfx_gear_clank', { volume: 0.6 });
+    this.g.sfxOr('sfx_mk2_stomp_lift', 'sfx_gear_clank');
   }
 
   private stepStomp(a: Act, dt: number): void {
@@ -403,7 +425,7 @@ export class Mk2Boss {
         a.t = 0.35;
         if (inSector(this.x, this.y, a.dir!, P.halfDeg * DEG, P.radius, this.g.kx, this.g.ky, PLAYER.radius)) this.g.damageKnight(P.damage);
         this.g.feel.burst(this.x + Math.cos(a.dir!) * P.radius * 0.6, this.y + Math.sin(a.dir!) * P.radius * 0.6, 14, [0xffffff, 0xffd27a, 0x8a909a]);
-        if (this.g.nearCamera(this.x, this.y)) this.g.sfxOr('sfx_mk2_sweep', 'sfx_forge_hammer_slam', { volume: 0.7 });
+        if (this.g.nearCamera(this.x, this.y)) this.g.sfxOr('sfx_mk2_hammer', 'sfx_forge_hammer_slam');
       }
     } else if (a.t <= 0) {
       this.act = null;
@@ -417,7 +439,7 @@ export class Mk2Boss {
     this.volleys.push({ zone: { x0: zone.x0, y0: zone.y0, x1: zone.x1, y1: zone.y1 }, warn: P.warn, t: 0, hit: false, drops: missileDrops(zone, P.count, P.spread, this.g.rng) });
     this.act = { kind: 'missiles', t: 0.8, step: 0 };
     this.cd.missiles = P.cd;
-    this.g.sfxOr('sfx_mk2_missile_launch', 'sfx_boss_summon', { volume: 0.9 });
+    this.g.sfxOr('sfx_mk2_missile_launch', 'sfx_boss_summon');
     this.g.feel.burst(this.x, this.y - 220, 16, [0xffffff, 0xffd27a, 0x8a909a]);
   }
 
@@ -480,7 +502,7 @@ export class Mk2Boss {
       if ((here === a.zone && Math.hypot(zx - this.x, zy - this.y) < 200) || a.t <= 0) {
         a.step = 1;
         a.t = P.windup;
-        this.g.sfxOr('sfx_mk2_gun_spin', 'sfx_gear_clank', { volume: 0.7 });
+        this.g.sfxOr('sfx_mk2_gun_windup', 'sfx_gear_clank');
       }
     } else if (a.step === 1) {
       this.facing = turnToward(this.facing, this.toKnight(), 2 * dt);
@@ -492,7 +514,9 @@ export class Mk2Boss {
       }
     } else if (a.step === 2) {
       this.facing = turnToward(this.facing, this.toKnight(), 1.2 * dt);
+      const was = a.burstT!;
       a.burstT! -= dt;
+      if (was > 0 && a.burstT! <= 0 && this.g.nearCamera(this.x, this.y)) this.g.sfxOr('sfx_mk2_reload', 'sfx_gear_clank');
       if (a.burstT! <= 0) {
         // 换弹：停一下（骑士冲过去砍脚的时候）
         if (a.burstT! <= -P.reloadSec) a.burstT = P.burstSec;
@@ -505,7 +529,7 @@ export class Mk2Boss {
           const mx = this.x + Math.cos(this.facing) * 70;
           const my = this.y - 30 + Math.sin(this.facing) * 40;
           this.bullets.push({ x: mx, y: my, vx: Math.cos(ang) * P.speed, vy: Math.sin(ang) * P.speed, r: P.bulletR, damage: P.damage, life: 3 });
-          if (this.g.nearCamera(this.x, this.y)) this.g.sfxOr('sfx_mk2_gun', 'sfx_gear_clank', { volume: 0.25 });
+          if (this.g.nearCamera(this.x, this.y)) this.g.sfxOr('sfx_mk2_gun', 'sfx_gear_clank');
         }
       }
       if (a.t <= 0) {
@@ -538,7 +562,8 @@ export class Mk2Boss {
     g.feel.bigTrauma(FEEL.trauma.bossDeath * 0.6);
     g.flash(140, 255, 220, 160);
     g.rumble.play('bossEmerge');
-    g.sfxOr('sfx_mk2_legs_blow', 'sfx_barrel_explode', { volume: 1 });
+    g.sfxOr('sfx_mk2_legs_explode', 'sfx_barrel_explode');
+    this.playMusic('music_boss_mk2_p2');
     this.flashes.push({ x: this.x, y: this.y, r: L.radius * 1.6, t: 0.4, color: COLORS.heat1 });
     this.drop(this.body);
     this.body = null;
@@ -561,16 +586,21 @@ export class Mk2Boss {
     const e = this.cockpit;
     if (e && e.active) {
       const left = platesLeft(e.hp, P.plateHp * this.hpMul, P.plates);
-      if (left < this.plates) {
-        this.plates = left;
-        g.feel.burst(this.x, this.y - 40, 30, [0xffffff, 0xffd27a, 0x8a5a30, COLORS.toxic]);
+      while (left < this.plates) {
+        this.plates -= 1;
+        // 碎的是还在的那几片里离骑士最近的一片（叠图就不画它了），碎片从那片的位置崩出来
+        const at = this.breakPlate();
+        g.feel.burst(at.x, at.y, 30, [0xffffff, 0xffd27a, 0x8a5a30, COLORS.toxic]);
         g.feel.bigTrauma(FEEL.trauma.eliteKill * 0.6);
-        g.sfxOr('sfx_mk2_plate_break', 'sfx_serpent_seg_break', { volume: 0.9 });
+        g.sfxOr('sfx_mk2_armor_break', 'sfx_serpent_seg_break');
       }
     }
     if (!this.act) {
       const move = pickCrawler({ dash: this.cd.dash ?? 0, rocket: this.cd.rocket ?? 0, fan: this.cd.fan ?? 0 });
-      if (move === 'dash') this.act = { kind: 'dash', t: P.dash.aim, step: 0, dir: this.toKnight() };
+      if (move === 'dash') {
+        this.act = { kind: 'dash', t: P.dash.aim, step: 0, dir: this.toKnight() };
+        g.sfxOr('sfx_mk2_dash_rev', 'sfx_boar_charge');
+      }
       else if (move === 'rocket') this.act = { kind: 'rocket', t: P.rocket.windup, step: 0 };
       else if (move === 'fan') this.act = { kind: 'fan', t: P.fan.warn, step: 0, dir: this.toKnight() };
     }
@@ -588,14 +618,14 @@ export class Mk2Boss {
         const d = Math.hypot(c.x - this.x, c.y - this.y);
         this.rockets.push({ sx: this.x, sy: this.y - 60, tx: c.x, ty: c.y, t: 0, dur: Math.max(0.6, d / P.rocket.speed) });
       }
-      g.sfxOr('sfx_mk2_rocket', 'sfx_mortar_fire', { volume: 0.8 });
+      g.sfxOr('sfx_mk2_rocket', 'sfx_mortar_fire');
       this.cd.rocket = P.rocket.cd;
       this.act = null;
     } else if (a.kind === 'fan' && a.t <= 0) {
       for (const ang of fanAngles(P.fan.count, a.dir!, P.fan.spreadDeg * DEG)) {
         this.bullets.push({ x: this.x, y: this.y - 20, vx: Math.cos(ang) * P.fan.speed, vy: Math.sin(ang) * P.fan.speed, r: P.fan.bulletR, damage: P.fan.damage, life: 3 });
       }
-      g.sfxOr('sfx_mk2_fan', 'sfx_gear_clank', { volume: 0.7 });
+      g.sfxOr('sfx_mk2_fan', 'sfx_gear_clank');
       this.cd.fan = P.fan.cd;
       this.act = null;
     }
@@ -611,7 +641,6 @@ export class Mk2Boss {
         a.step = 1;
         a.t = P.maxSec;
         a.hitDone = false;
-        g.sfxOr('sfx_mk2_dash', 'sfx_boar_charge', { volume: 0.9 });
       }
     } else if (a.step === 1) {
       const nx = this.x + Math.cos(a.dir!) * P.speed * dt;
@@ -642,7 +671,7 @@ export class Mk2Boss {
     const z = this.F.shape.zoneAt(nx, ny) ?? this.F.shape.zoneAt(this.x, this.y);
     g.feel.burst(nx, ny, 30, [0xffffff, 0xffd27a, 0x8a909a]);
     g.feel.bigTrauma(FEEL.trauma.eliteKill * 0.8);
-    g.sfxOr('sfx_mk2_crash', 'sfx_forge_ram_crash', { volume: 1 });
+    g.sfxOr('sfx_mk2_wall_crash', 'sfx_forge_ram_crash');
     this.ring(nx, ny, 120);
     if (z && SIDE_BAYS.includes(z.id) && !this.F.floors.collapsing(z.id)) {
       if (this.rams.hit(z.id)) this.collapse(z.id);
@@ -651,7 +680,7 @@ export class Mk2Boss {
   }
 
   private collapse(id: string): void {
-    if (this.F.floors.collapse(id)) this.g.sfxOr('sfx_mk2_bay_collapse', 'sfx_forge_floor_warn', { volume: 1 });
+    if (this.F.floors.collapse(id)) this.g.sfxOr('sfx_mk2_bay_collapse', 'sfx_forge_floor_warn');
   }
 
   // ———————————————————————————— 阶段二 → 三 ————————————————————————————
@@ -664,6 +693,7 @@ export class Mk2Boss {
     g.feel.bigTrauma(FEEL.trauma.bossDeath * 0.5);
     g.flash(120, 124, 255, 79);
     g.sfxOr('sfx_mk2_core_exposed', 'sfx_boss_summon', { volume: 1 });
+    this.playMusic('music_boss_mk2_p3');
     g.announce('THE CORE IS EXPOSED!', COLORS.toxic, 40);
     this.core = this.part(MK2.p3.r, MK2.p3.hp * this.hpMul, MK2.p3.contact, '');
     this.core.scoreKind = undefined;
@@ -715,13 +745,14 @@ export class Mk2Boss {
     if (m === 'spin') {
       const n = late ? P.spin.beamsLate : P.spin.beams;
       this.act = { kind: 'spin', t: P.spin.warn, step: 0, angles: beamAngles(n, this.toKnight() + Math.PI / n), spin: this.g.rng.next() < 0.5 ? 1 : -1, shotT: 0 };
-      this.g.sfxOr('sfx_mk2_laser_charge', 'sfx_zero_charge', { volume: 0.8 });
+      this.g.sfxOr('sfx_mk2_laser_charge', 'sfx_zero_charge');
     } else if (m === 'burst') {
       this.act = { kind: 'burst', t: P.burst.warn, step: 0, round: 0, angles: beamAngles(P.burst.beams, this.g.rng.range(0, TAU)) };
-      this.g.sfxOr('sfx_mk2_laser_charge', 'sfx_zero_charge', { volume: 0.7 });
+      this.g.sfxOr('sfx_mk2_laser_charge', 'sfx_zero_charge');
     } else {
       this.act = { kind: 'pulse', t: P.pulse.warn, step: 0, hitDone: false };
-      this.g.sfxOr('sfx_mk2_pulse_charge', 'sfx_heat_warning', { volume: 0.7 });
+      // 脉冲音 1.85 秒，第 1.0 秒（= 预警结束）是冲击波
+      this.g.sfxOr('sfx_mk2_core_pulse', 'sfx_heat_warning');
     }
   }
 
@@ -735,7 +766,6 @@ export class Mk2Boss {
       if (a.t <= 0) {
         a.step = 1;
         a.t = P.sec;
-        this.g.sfxOr('sfx_mk2_laser', 'sfx_zero_shot', { volume: 0.8 });
       }
       return;
     }
@@ -754,7 +784,7 @@ export class Mk2Boss {
       a.step = 1;
       a.t = P.flash;
       a.hitDone = false;
-      this.g.sfxOr('sfx_mk2_laser', 'sfx_zero_shot', { volume: 0.8 });
+      this.g.sfxOr('sfx_mk2_laser_burst', 'sfx_zero_shot');
     }
     if (a.step === 1) {
       if (!a.hitDone && a.angles!.some((ang) => beamHits(this.x, this.y - 30, ang, MK2.p3.spin.len, MK2.p3.spin.width, this.g.kx, this.g.ky, PLAYER.radius))) {
@@ -767,7 +797,7 @@ export class Mk2Boss {
           a.step = 0;
           a.t = P.warn;
           a.angles = a.angles!.map((x) => x + P.offsetDeg * DEG);
-          this.g.sfxOr('sfx_mk2_laser_charge', 'sfx_zero_charge', { volume: 0.6 });
+          this.g.sfxOr('sfx_mk2_laser_charge', 'sfx_zero_charge');
         } else this.coreGap();
       }
     }
@@ -780,7 +810,6 @@ export class Mk2Boss {
       a.t = P.sec;
       this.ring(this.x, this.y, P.radius);
       this.flashes.push({ x: this.x, y: this.y, r: P.radius * 1.4, t: 0.3, color: COLORS.toxic });
-      this.g.sfxOr('sfx_mk2_pulse', 'sfx_shockwave_return', { volume: 0.9 });
     }
     if (a.step === 1) {
       const front = P.radius * (1 - Math.max(0, a.t) / P.sec);
@@ -836,7 +865,12 @@ export class Mk2Boss {
       }
       while (v.drops.length > 0 && v.drops[0].t <= since) {
         const d = v.drops.shift()!;
-        this.blast(d.x, d.y, M.blastR, 0, 'sfx_mk2_missile_hit');
+        this.blast(d.x, d.y, M.blastR, 0, '');
+        if (!v.rained) {
+          // 落满整舱的声音只在第一发落地时放一次（一发一声会糊成一片）
+          v.rained = true;
+          g.sfxOr('sfx_mk2_missile_rain', 'sfx_mortar_land');
+        }
       }
       if (v.drops.length === 0) this.volleys.splice(i, 1);
     }
@@ -850,7 +884,7 @@ export class Mk2Boss {
     this.flashes.push({ x, y, r: r * 1.5, t: 0.25, color: COLORS.heat1 });
     if (g.nearCamera(x, y)) {
       g.feel.trauma(0.12);
-      g.sfxOr(sfx, 'sfx_mortar_land', { volume: 0.5 });
+      if (sfx) g.sfxOr(sfx, 'sfx_mortar_land');
     }
   }
 
@@ -893,7 +927,7 @@ export class Mk2Boss {
       this.bullets = [];
       this.rockets = [];
       this.volleys = [];
-      g.sfxOr('sfx_mk2_death', 'sfx_boss_down');
+      g.sfxOr('sfx_mk2_core_explode', 'sfx_boss_down');
       return false;
     }
     return false;
@@ -913,6 +947,44 @@ export class Mk2Boss {
       hp = Math.max(0, this.core?.hp ?? 0);
     }
     return { name: MK2.name, frac: this.total > 0 ? hp / this.total : 0 };
+  }
+
+  private barUi: Mk2Bar | null = null;
+
+  /** 专属血条（HUD 场景里画）：有图就画、返回 true；没图照旧用通用血条 */
+  hud(scene: Phaser.Scene, dt: number): boolean {
+    const st = this.barState();
+    if (!st || !scene.textures.exists('mk2_bar_walker')) {
+      this.barUi?.update(dt, null);
+      return false;
+    }
+    if (!this.barUi || this.barUi.scene !== scene || !this.barUi.alive) {
+      this.barUi?.destroy();
+      this.barUi = new Mk2Bar(scene);
+      // 这一局结束（换关、重开）就把 HUD 里的血条拆掉
+      this.g.events.once('shutdown', () => {
+        this.barUi?.destroy();
+        this.barUi = null;
+      });
+    }
+    this.barUi.update(dt, st);
+    return true;
+  }
+
+  private barState(): Mk2BarState | null {
+    const frac = (e: Enemy | null): number => (e && e.active ? Math.max(0, e.hp) / e.maxHp : 0);
+    if (this.phase === 'intro' || this.phase === 'walker' || this.phase === 'kneel') {
+      const feet: [number, number] = this.phase === 'intro' ? [1, 1] : [this.footDead[0] ? 0 : frac(this.feet[0]), this.footDead[1] ? 0 : frac(this.feet[1])];
+      return { form: 'walker', feet, plates: MK2.p2.plates, plateFrac: 1, core: 1 };
+    }
+    if (this.phase === 'crawler') {
+      const per = MK2.p2.plateHp * this.hpMul;
+      const hp = Math.max(0, this.cockpit?.hp ?? 0);
+      const cur = this.plates > 0 ? (hp - (this.plates - 1) * per) / per : 0;
+      return { form: 'cockpit', feet: [0, 0], plates: this.plates, plateFrac: Phaser.Math.Clamp(cur, 0, 1), core: 1 };
+    }
+    if (this.phase === 'core') return { form: 'core', feet: [0, 0], plates: 0, plateFrac: 0, core: frac(this.core) };
+    return null;
   }
 
   // ———————————————————————————— 画 ————————————————————————————
@@ -1097,7 +1169,43 @@ export class Mk2Boss {
       if (gl.texture.key !== gk || gl.frame.name !== s.frame.name) gl.setTexture(gk, s.frame.name);
       gl.setPosition(s.x, s.y).setOrigin(s.originX, s.originY).setScale(s.scaleX, s.scaleY).setFlipX(s.flipX).setAlpha(s.alpha).setVisible(!flash);
     } else this.glowImg?.setVisible(false);
+    // 阶段二的护甲叠图：每片一条，和球体同格子同帧，碎了就不画
+    for (let k = 0; k < this.plateOn.length; k++) {
+      const pk = `${tex}_plate${k + 1}`;
+      const show = this.phase === 'crawler' && this.plateOn[k] && g.textures.exists(pk);
+      let im = this.plateImgs[k];
+      if (!show) {
+        im?.setVisible(false);
+        continue;
+      }
+      if (!im) im = this.plateImgs[k] = g.add.image(0, 0, pk);
+      if (im.texture.key !== pk || im.frame.name !== s.frame.name) im.setTexture(pk, s.frame.name);
+      im.setPosition(s.x, s.y).setOrigin(s.originX, s.originY).setScale(s.scaleX, s.scaleY).setFlipX(s.flipX).setAlpha(s.alpha)
+        .setDepth(s.depth + 0.001 * (k + 1)).setVisible(true);
+      if (flash) im.setTintFill(0xffffff);
+      else im.clearTint();
+    }
     return true;
+  }
+
+  /** 碎一片护甲：还在的几片里离骑士最近的那片；返回它的位置（世界坐标） */
+  private breakPlate(): { x: number; y: number } {
+    const C = MK2.art.plateCenters;
+    const flip = this.faceLeft ? -1 : 1;
+    const ay = this.y + MK2.art.cockpitFootY;
+    let best = -1;
+    let bd = Infinity;
+    for (let k = 0; k < C.length; k++) {
+      if (!this.plateOn[k]) continue;
+      const d = Math.hypot(this.x + C[k][0] * flip - this.g.kx, ay + C[k][1] - this.g.ky);
+      if (d < bd) {
+        bd = d;
+        best = k;
+      }
+    }
+    if (best < 0) return { x: this.x, y: this.y - 40 };
+    this.plateOn[best] = false;
+    return { x: this.x + C[best][0] * flip, y: ay + C[best][1] };
   }
 
   private drawWalker(g: Phaser.GameObjects.Graphics, flash: (e: Enemy | null) => boolean): void {

@@ -257,7 +257,14 @@ export class HudScene extends Phaser.Scene {
     const bf = gm.bossFrac;
     const bi = gm.bossInfo;
     const B = UI.boss;
-    if (bf !== null && bi) {
+    // 关卡自己画专属血条（锻造室 MK II，levels/mk2Bar.ts）：画了就不画通用的
+    const ownBar = gm.level?.bossHud?.(this, uiDt) ?? false;
+    if (ownBar) {
+      this.bossFrame?.setVisible(false);
+      this.bossFront?.setVisible(false);
+      this.bossLiquidG?.setVisible(false);
+      this.bossLabel.set('');
+    } else if (bf !== null && bi) {
       const y = this.scale.height - B.bottom;
       // 巨蛇有专属血条框（serpent_bar：锈铁管 + 绿灯，槽里每节一格）；没图就代码画格子
       const art = bi.cells && this.textures.exists(B.serpentBar.id);

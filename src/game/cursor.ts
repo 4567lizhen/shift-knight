@@ -162,6 +162,11 @@ export function hoverCursor(): string {
   return hoverCss;
 }
 
+/** 现在是哪种（HUD 上只有图案的地方，鼠标放开时才冒名字；游戏进行中鼠标在管方向） */
+export function cursorModeNow(): 'game' | 'menu' {
+  return mode;
+}
+
 /** game：游戏进行中，藏起鼠标（方向圈代替）；menu：机械朋克指针 */
 export function setCursorMode(scene: Phaser.Scene, m: 'game' | 'menu'): void {
   mode = m;

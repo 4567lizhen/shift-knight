@@ -28,7 +28,7 @@ export const MK2 = {
     /** 锤扫：身前扇形（半径、半角），预警、伤害 */
     sweep: { range: 240, warn: 0.7, radius: 220, halfDeg: 60, damage: 18, cd: 4 },
     /**
-     * 整舱导弹（只在骑士进了工段才用，2026-11-28 主线：Jacky 没定中厅要不要放之前先这样）：
+     * 整舱导弹（只在骑士进了工段才用；骑士在中厅时不放这一招——2026-11-28 Jacky：「只在工段里用」）：
      * 那整个工段预警 warn 秒，然后 spread 秒内落 count 发（画面）；落弹那段时间骑士还在这个工段里就挨一下 damage（整舱覆盖，躲不开就得跑出去）
      */
     missiles: { warn: 2.5, count: 24, spread: 1.0, blastR: 120, damage: 15, cd: 10 },
@@ -79,7 +79,44 @@ export const MK2 = {
    * 像素图摆放：图的锚点（导出时几段动作共用的底线）放在身子中心往下多少。
    * 步行机：图里脚底比锚点高 12 格（= 24 世界像素）；放在 86 时站定的两只靴子底在身子下面 +68 ~ +84，盖住脚的判定圈（圈心 foot.dy）
    */
-  art: { walkerFootY: 86, cockpitFootY: 34, coreFootY: 20 },
+  art: {
+    walkerFootY: 86,
+    cockpitFootY: 34,
+    coreFootY: 20,
+    /**
+     * 阶段二 4 片护甲叠图的中心（世界像素，相对球体图的锚点，朝右时；朝左 x 取反）：顶盖、左侧、前下、右侧弧带。
+     * 导出脚本 px_mk2_export.py plates 量出来的；挑「离骑士最近的那片先碎」、碎片从哪崩出来用
+     */
+    plateCenters: [[-3, -162], [-43, -106], [30, -53], [50, -132]] as [number, number][],
+  },
+  /**
+   * 专属血条（src/game/levels/mk2Bar.ts；图 tools/art/px_mk2_bar.py，2026-11-28 Jacky：「可以，出正式图」）。单位美术像素。
+   * bottom：框底离屏幕底；window：框里的窗（左、上、宽、高，导出时量的）；liquidInset：液体比窗上下各缩几格；
+   * clampW / clampTop：铜箍宽、离框顶；plateW：护甲片宽；plateCrackAt：正在打的那块护甲掉到几成换成裂的；
+   * nameOverlap：铭牌压住框顶几格；nameTextY：字的中线离铭牌顶几格。液体颜色是假设
+   */
+  bar: {
+    bottom: 10,
+    window: { walker: [22, 11, 212, 18], cockpit: [22, 11, 212, 18], core: [41, 11, 179, 18] } as Record<'walker' | 'cockpit' | 'core', [number, number, number, number]>,
+    liquidInset: 1,
+    clampW: 9,
+    clampTop: 1,
+    plateW: 48,
+    plateCrackAt: 0.5,
+    nameOverlap: 4,
+    nameTextY: 12,
+    nameColor: 0x2a1a10,
+    molten: {
+      liquid: { hi: 0xffd27a, body: 0xf08a2a, lo: 0xc0481a, edge: 0xfff0c0 },
+      ghost: { color: 0xffe6b0, delay: 0.35, drainPerSec: 0.35 },
+      specks: { count: 4, speed: 12, color: 0xffd27a },
+    },
+    core: {
+      liquid: { hi: 0xc8ff6a, body: 0x6ad020, lo: 0x2e7a10, edge: 0xe8ffb0 },
+      ghost: { color: 0xd8e8a8, delay: 0.35, drainPerSec: 0.35 },
+      specks: { count: 7, speed: 16, color: 0xe0ff9a },
+    },
+  },
   /** 骑士走到 BOSS 身后被挡住时，BOSS 半透明到多少 */
   behindAlpha: 0.45,
 } as const;

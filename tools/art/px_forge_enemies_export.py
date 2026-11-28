@@ -97,9 +97,10 @@ def frames_of(ck, kind, direction, loop):
     return [PAL.snap(f, 'forge_molten' if base_key(ck) in MOLTEN_GROUPS else 'enemy') for f in fr]
 
 
-def outline_light_edges(im):
+def outline_light_edges(im, light=110):
     """只在「亮的外轮廓」外面补一格纯黑（原图缺描边的地方）。不改原来的任何像素、不填洞：
-    补的那一格要是会把一个缺口封成透明小洞，那格就不补（同第一关木头人 px_dummy.unseal 的做法）"""
+    补的那一格要是会把一个缺口封成透明小洞，那格就不补（同第一关木头人 px_dummy.unseal 的做法）。
+    light：轮廓格亮度到多少算「亮」要补（质检 sprite_qc 的 LIGHT = 110；MK II 护甲片用 72 = 质检的 DARK：不是深色描边的都补）"""
     from collections import deque
     a = np.asarray(im.convert('RGBA')).copy()
     a = np.pad(a, ((1, 1), (1, 1), (0, 0)))
@@ -108,7 +109,7 @@ def outline_light_edges(im):
     nb = np.zeros_like(op)
     for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
         nb |= np.roll(np.roll(~op, dy, 0), dx, 1)
-    light_edge = op & nb & (lum >= 110)
+    light_edge = op & nb & (lum >= light)
     add = np.zeros_like(op)
     for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
         add |= np.roll(np.roll(light_edge, dy, 0), dx, 1)

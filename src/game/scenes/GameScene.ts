@@ -10,6 +10,7 @@ import { spinRuns } from '../../rules/spinRaster';
 import { pointerLock } from '../pointerLock';
 import { LEVELS, type LevelDef } from '../../data/levels';
 import { makeLevel, type Level } from '../levels';
+import { Rumble } from '../rumble';
 import { SCORE, ENDLESS } from '../../data/score';
 import { ScoreKeeper, endlessScale } from '../../rules/score';
 import { Serpent } from '../../rules/serpent';
@@ -95,6 +96,10 @@ export interface Enemy {
   glow: Phaser.GameObjects.Image | null;
   /** 冲锋烟尘的累计（每秒 n 团 → 每帧整数团） */
   dustT: number;
+  /** 被砍中后自己定格还剩几秒（真实时间，FEEL.juice.victim）：这段时间不走、动画停住 */
+  freezeT?: number;
+  /** 黑剪影冲击帧还剩几秒（真实时间，FEEL.juice.impact），到 0 换成白闪 */
+  impactT?: number;
   /**
    * 还在 this.active 列表里（死了的要等下一帧 rebuildGrid 才从列表里拿掉）。
    * 同一帧里死了又被刷怪重新拿来用，不能再推一次——不然列表里有两份，这只怪每帧动两次、跑两倍快（2026-11-28 实测第一关 65% 的帧有重复）
@@ -128,6 +133,9 @@ interface Fx {
   seed: number;
   runsFrame: number;
   runs: SlashRun[][];
+  /** 刀光打中东西：放到 holdAt 秒那一刻（最亮）时多停 hold 秒（FEEL.juice.victim） */
+  holdAt?: number;
+  hold?: number;
 }
 
 const PARTIAL_POSES = new URLSearchParams(window.location.search).has('partialposes');
@@ -418,6 +426,16 @@ export class GameScene extends Phaser.Scene {
   fxG!: Phaser.GameObjects.Graphics;
   feel!: FeelDirector;
   realDt = 1 / 60;
+  /** 打击感第二轮（FEEL.juice）：手柄震动、音乐压低还剩几秒、骑士后坐（还剩几秒、往哪）、上一次黑剪影冲击帧的时刻、这一帧还能让几只砍死的怪白着停、蓄力震动的间隔 */
+  private rumble!: Rumble;
+  private duckT = 0;
+  private recoilT = 0;
+  private recoilDir = 0;
+  private lastImpactAt = -9;
+  private holdWhiteLeft = 0;
+  private chargeRumbleT = 0;
+  /** 这一刀砍死了几只（出刀那一下的击杀确认音用） */
+  private lastStrikeKills = 0;
   /** 背包蒸汽、过热预警火花的累计（每秒 n 团 → 每帧发整数团） */
   private steamT = 0;
   private warnSparkT = 0;
@@ -602,6 +620,11 @@ export class GameScene extends Phaser.Scene {
     this.audio = new AudioBus(this);
     this.music = new MusicEngine(this);
     this.startLevelMusic();
+    this.rumble = new Rumble(this);
+    this.duckT = 0;
+    this.recoilT = 0;
+    this.lastImpactAt = -9;
+    this.chargeRumbleT = 0;
 
     if (DEBUG.stress > 0) {
       for (let i = 0; i < DEBUG.stress; i++) {
@@ -671,6 +694,8 @@ export class GameScene extends Phaser.Scene {
     }
     const dt = this.feel.frame(realDt);
     this.elapsed += dt;
+    this.holdWhiteLeft = FEEL.juice.killHold.maxPerFrame;
+    this.duckT = Math.max(0, this.duckT - realDt);
     if (this.intro) this.updateIntro(dt);
     if (this.stage && !this.clearing && !this.dying && this.stage.t1 !== null && this.elapsed >= this.stage.t1) this.stageClear();
     if (this.clearing) this.updateClearing(dt);
@@ -712,7 +737,7 @@ export class GameScene extends Phaser.Scene {
     this.level.render(dt);
     this.trailFx.layer.render();
     this.renderLights(realDt);
-    this.music.apply({ gear: this.drive.gear, heatFrac: this.drive.heatFrac, locked: this.drive.locked, timeScale: this.feel.timeScale, ducked: false });
+    this.music.apply({ gear: this.drive.gear, heatFrac: this.drive.heatFrac, locked: this.drive.locked, timeScale: this.feel.timeScale, ducked: false, punchDuck: this.duckT > 0 ? FEEL.juice.duck.mul : 1 });
     this.updateLoops();
   }
 
@@ -728,6 +753,18 @@ export class GameScene extends Phaser.Scene {
     });
     this.audio.setLoop('sfx_cooldown', locked);
   }
+
+  /** 大事件：音乐压低一下（FEEL.juice.duck） */
+  private musicDuck(): void {
+    this.duckT = FEEL.juice.duck.sec;
+    // 低频冲击（打击感第二轮 ③）：大事件再垫一层低频，同一帧只响一次
+    const now = this.time.now;
+    if (AUDIO.has('sfx_impact_low') && now - this.lowImpactAt > 120) {
+      this.lowImpactAt = now;
+      this.audio.sfx('sfx_impact_low');
+    }
+  }
+  private lowImpactAt = -1e9;
 
   /** 全屏闪光（设置里可以关） */
   private flash(ms: number, r: number, g: number, b: number): void {
@@ -779,6 +816,7 @@ export class GameScene extends Phaser.Scene {
         // 降档：光圈收一下，镜头往前轻轻一顿
         this.shiftDipT = FEEL.shiftBeat.dip.sec;
         this.feel.punch(this.heading, FEEL.punch.downshift);
+        this.rumble.play('downshift');
       }
     }
 
@@ -867,7 +905,28 @@ export class GameScene extends Phaser.Scene {
     // 滑行起伏：按整格上下动，像素不会被切开
     const B = KNIGHT_DIRS.glideBob;
     const bob = this.knightTex.startsWith(B.prefix) && !this.knight.anims.isPlaying ? Math.round(Math.sin(this.elapsed * Math.PI * 2 * B.hz)) * B.artPx * PIXEL.scale : 0;
-    this.knight.setPosition(snap(this.kx), snap(this.ky) + bob).setDepth(ysort(this.ky));
+    // 后坐（FEEL.juice.recoil）：往出刀的反方向挪几格；蓄力（FEEL.juice.charge）：长按 Shift 时压低几格。都只改画面
+    const S = PIXEL.scale;
+    const J = FEEL.juice;
+    let ox = 0;
+    let oy = 0;
+    if (this.recoilT > 0) {
+      this.recoilT -= this.realDt;
+      ox -= Math.round(Math.cos(this.recoilDir) * J.recoil.cells) * S;
+      oy -= Math.round(Math.sin(this.recoilDir) * J.recoil.cells) * S;
+    }
+    const hold = this.dying || this.intro ? 0 : this.holdForFlames();
+    if (hold >= J.charge.from) {
+      oy += J.charge.cells * S;
+      this.chargeRumbleT -= this.realDt;
+      if (this.chargeRumbleT <= 0) {
+        this.chargeRumbleT = 0.12;
+        this.rumble.play('charge', hold);
+      }
+    } else {
+      this.chargeRumbleT = 0;
+    }
+    this.knight.setPosition(snap(this.kx) + ox, snap(this.ky) + bob + oy).setDepth(ysort(this.ky));
     this.flamesBehind.setDepth(this.knight.depth - 2e-4);
     this.underLayer.setDepth(this.knight.depth - 3e-4);
     // 开场在播起身图时不换图
@@ -1213,6 +1272,7 @@ export class GameScene extends Phaser.Scene {
     const top = this.drive.gear === this.stats.maxGear;
     this.feel.hitstop('upshift', true);
     this.feel.punch(this.heading + Math.PI, top ? FEEL.punch.upshiftTop : FEEL.punch.upshift);
+    this.rumble.play(top ? 'upshiftTop' : 'upshift');
     this.shiftPulseT = FEEL.shiftBeat.pulse.sec;
     const SF = FEEL.shiftBeat.fog;
     this.atmosphere.blow(this.kx, this.ky - 20, SF.base + SF.perGear * this.drive.gear, SF.strength, SF.life);
@@ -1348,6 +1408,8 @@ export class GameScene extends Phaser.Scene {
   /** 过热爆炸。导弹冲刺引爆时 radiusMul / damageMul 更大（MISSILE） */
   private overheat(gear: number, radiusMul = 1, damageMul = 1): void {
     this.overheats++;
+    this.rumble.play('overheat');
+    this.musicDuck();
     this.events.emit('hudpulse', 'heat', gear);
     this.level.onOverheat?.();
     this.overheatFlashT = LIGHTING.overheat.sec;
@@ -2154,6 +2216,8 @@ export class GameScene extends Phaser.Scene {
     this.iframes = PLAYER.iframesSec;
     this.feel.bigTrauma(FEEL.trauma.playerHurt);
     this.feel.hitstop('playerHurt', true);
+    this.rumble.play('hurt');
+    this.musicDuck();
     this.flash(60, 255, 60, 60);
     this.audio.sfx('sfx_player_hurt');
     if (this.hp <= 0) this.die();
@@ -2232,6 +2296,9 @@ export class GameScene extends Phaser.Scene {
     e.jitterT = 0;
     e.actionT = 0;
     e.dustT = 0;
+    e.freezeT = 0;
+    e.impactT = 0;
+    if (e.sprite.anims.isPaused) e.sprite.anims.resume();
     e.baseTex = tex;
     e.sprite.anims.timeScale = 1;
     e.sprite.setTexture(tex).setVisible(true).setActive(true).clearTint();
@@ -2269,6 +2336,15 @@ export class GameScene extends Phaser.Scene {
       if (e.entering) {
         this.moveEntering(e, dt);
         continue;
+      }
+      // 被砍中：自己定格几帧（不走、动画停），世界照常跑（FEEL.juice.victim）
+      if ((e.freezeT ?? 0) > 0) {
+        e.freezeT! -= this.realDt;
+        if (e.freezeT! > 0) {
+          if (!e.sprite.anims.isPaused) e.sprite.anims.pause();
+          continue;
+        }
+        if (e.sprite.anims.isPaused) e.sprite.anims.resume();
       }
       if (this.updateShove(e, this.realDt, this.realDt * this.feel.slowFactor)) {
         // 被推着 / 愣着：不走，击退速度照常衰减
@@ -2426,6 +2502,10 @@ export class GameScene extends Phaser.Scene {
         if (e.actionT <= 0) this.enemyAction(e, null);
       }
       // 闪白用世界时间：卡帧期间一直白着，恢复后再白 2 帧。被冲击波推着的按真实时间（不然整个卡帧期间白着滑出去）
+      if ((e.impactT ?? 0) > 0) {
+        e.impactT! -= this.realDt;
+        if (e.impactT! <= 0) e.sprite.setTintFill(0xffffff);
+      }
       if (e.flashT > 0) {
         e.flashT -= e.shove && e.shove.wait <= 0 ? this.realDt : dt;
         if (e.flashT <= 0) e.sprite.clearTint();
@@ -2494,6 +2574,17 @@ export class GameScene extends Phaser.Scene {
     e.squashT = FEEL.target.squashSec;
     e.jitterT = FEEL.hitstop.kill;
     e.sprite.setTintFill(bright && settings().flashes ? 0xffffff : FEEL.target.dimFill);
+    const J = FEEL.juice;
+    // 被砍中的自己定格（BOSS 和巨蛇的部件不停：它们不走普通的怪的移动）
+    if (e.kind !== 'boss') e.freezeT = J.victim.hit;
+    // 精英、BOSS 挨打：先黑剪影 1 帧再白（每秒最多两次；关了闪烁就不做）
+    const nowSec = this.time.now / 1000;
+    if ((e.elite || e.kind === 'boss') && settings().flashes && nowSec - this.lastImpactAt >= J.impact.minGap) {
+      this.lastImpactAt = nowSec;
+      e.impactT = J.impact.sec;
+      e.flashT = Math.max(e.flashT, J.impact.sec + FEEL.target.flash);
+      e.sprite.setTintFill(J.impact.color);
+    }
     const B = FEEL.blood;
     this.feel.bleed(e.x, e.y - e.r * 0.5, dir, Phaser.Math.Between(...B.hit), this.bloodColor(e));
     if (e.kind === 'dummy') {
@@ -2586,6 +2677,8 @@ export class GameScene extends Phaser.Scene {
       this.feel.bigTrauma(FEEL.trauma.bossDeath);
       this.feel.hitstop('bossDeath');
       this.feel.slowmo('bossDeath');
+      this.rumble.play('bossDeath');
+      this.musicDuck();
       this.flash(160, 255, 255, 255);
       this.audio.sfx('sfx_boss_down');
       if (this.stage && !this.stage.last) {
@@ -2599,6 +2692,9 @@ export class GameScene extends Phaser.Scene {
     }
     // 倒下的动画（有死亡图的怪才有）：爆炸炸死的按离爆心远近依次被掀飞出去，砍死的原地倒、随机晚一两帧
     const W = this.deathWave;
+    // 砍死的先保持白闪停几帧再倒（FEEL.juice.killHold；一帧最多几只，爆炸炸死的不白）
+    const holdWhite = !W && settings().flashes && this.holdWhiteLeft > 0;
+    if (holdWhite) this.holdWhiteLeft--;
     let launch = null;
     let fly = dir;
     if (W) {
@@ -2613,8 +2709,8 @@ export class GameScene extends Phaser.Scene {
     this.deaths.spawn({
       base: e.baseTex, x: e.x, y: e.y, flipX: e.sprite.flipX, scale: e.baseScale, dir: fly,
       slide: ENEMY_DEATH.slidePx * (e.elite ? ENEMY_DEATH.slideEliteMul : 1),
-      delay: W ? ringArrival(Math.hypot(e.x - W.x, e.y - W.y) / Math.max(1, W.r), FEEL.overheatFx.ring.look.frames, W.ringDelay) : staggerDelay(Math.random(), ENEMY_DEATH.staggerFrames),
-      big: e.elite || e.r > 28, flash: settings().flashes, launch, r: e.r,
+      delay: W ? ringArrival(Math.hypot(e.x - W.x, e.y - W.y) / Math.max(1, W.r), FEEL.overheatFx.ring.look.frames, W.ringDelay) : (holdWhite ? FEEL.juice.killHold.sec : 0) + staggerDelay(Math.random(), ENEMY_DEATH.staggerFrames),
+      big: e.elite || e.r > 28, flash: settings().flashes, launch, r: e.r, holdWhite, impactSec: e.impactT ?? 0,
       // 木头人：原地碎掉（桩脚插在地上不动），残骸不变灰
       ...(e.kind === 'dummy' ? { slide: 0, launch: null, keepColor: true } : {}),
     });
@@ -2624,6 +2720,8 @@ export class GameScene extends Phaser.Scene {
       this.feel.bigTrauma(FEEL.trauma.eliteKill);
       this.feel.hitstop('eliteKill', true);
       this.feel.slowmo('eliteKill');
+      this.rumble.play('eliteKill');
+      this.musicDuck();
     }
     if (this.feel.noteKill()) this.announce('MULTI KILL!', COLORS.comicYellow, 38);
     // 这一关要不要管这只怪倒下（教学关数木头人；教完以后练习刷的不掉零件）
@@ -2721,6 +2819,7 @@ export class GameScene extends Phaser.Scene {
     victims.sort((a, b) => (a.x - this.kx) ** 2 + (a.y - this.ky) ** 2 - ((b.x - this.kx) ** 2 + (b.y - this.ky) ** 2));
     let killed = 0;
     let bossHit = false;
+    this.lastStrikeKills = 0;
     for (const e of victims) {
       const hx = e.x - Math.cos(dir) * e.r * 0.5;
       const hy = e.y - Math.sin(dir) * e.r * 0.5;
@@ -2742,6 +2841,14 @@ export class GameScene extends Phaser.Scene {
       this.feel.hitstop(killed > 0 ? 'kill' : bossHit ? 'bossHit' : 'hit');
       // 这一刀杀得多就慢一下（FEEL.slowmo.massKill）
       this.feel.massKill('slash', killed);
+      this.lastStrikeKills = killed;
+      this.rumble.play(killed >= FEEL.slowmo.massKill.slash[0].kills ? 'massKill' : killed > 0 ? 'kill' : 'hit');
+      // 骑士后坐：高档砍中东西，骑士的图往反方向一顿（只改画面）
+      const RC = FEEL.juice.recoil;
+      if (this.drive.gear >= RC.fromGear) {
+        this.recoilT = RC.frames / 60;
+        this.recoilDir = dir;
+      }
     }
     // 刀光：按像素算的月牙 / 矛头（规则在 rules/slashRaster.ts），左右交替挥，颜色按档位变热。不画判定范围
     const SL = FEEL.slash;
@@ -2755,6 +2862,14 @@ export class GameScene extends Phaser.Scene {
       life, color: 0xffffff, len: thrust ? 1 : 0, side: this.slashSide, tone,
       width: thrust ? SL.thrustWidth[Math.min(1, Math.max(0, tone - 3))] : reach * SL.radiusMul * SL.widthMul, seed: ++this.slashSeed,
     });
+    // 刀光打中东西：在最亮那一刻多停一下，陪着被砍的怪定格
+    if (hits > 0) {
+      const f = this.fx[this.fx.length - 1];
+      if (f?.kind === 'smear') {
+        f.holdAt = FEEL.juice.victim.slashHoldAt;
+        f.hold = FEEL.juice.victim.slashHold;
+      }
+    }
     if (atk.wave) this.addFx({ kind: 'smear', x: this.kx, y: this.ky - SL.liftPx, dir, r: waveReach, half: 0, life, color: 0xffffff, len: 1, side: 1, tone: -1, width: SL.waveWidth, seed: ++this.slashSeed });
     this.audio.sfx(SLASH_SFX[atk.kind]);
     // 左下角的档位表跟着出刀：剑身亮一下 / 枪口冒火
@@ -2766,6 +2881,8 @@ export class GameScene extends Phaser.Scene {
     this.atmosphere.blow(this.kx + Math.cos(dir) * reach * 0.6, this.ky + Math.sin(dir) * reach * 0.6, reach * FS.radiusMul, FS.strength, FS.life);
     // 一次挥刀不管打中几只，只播一声命中，打中越多越响
     if (hits > 0) this.audio.sfx('sfx_hit', { volume: Math.min(1.4, 0.8 + hits * 0.05) });
+    // 击杀确认音（打击感第二轮 ③）：这一刀砍死了东西再脆脆地响一声，砍死得多稍响一点；音效没到就不放
+    if (this.lastStrikeKills > 0 && AUDIO.has('sfx_kill_confirm')) this.audio.sfx('sfx_kill_confirm', { volume: Math.min(1.2, 0.8 + this.lastStrikeKills * 0.05) });
   }
 
   // ———————————————————————————— 地面危险 ————————————————————————————
@@ -3430,7 +3547,8 @@ export class GameScene extends Phaser.Scene {
     for (let i = this.fx.length - 1; i >= 0; i--) {
       const f = this.fx[i];
       // 刀光按真实时间走：命中的卡帧会把世界时间压到接近停，刀光跟着停的话最亮那一帧要多留 4–5 帧（2026-11-25 Jacky：刀光留太久）
-      f.t -= f.kind === 'smear' ? this.realDt : dt;
+      if (f.kind === 'smear' && (f.hold ?? 0) > 0 && f.life - f.t >= (f.holdAt ?? 0)) f.hold! -= this.realDt;
+      else f.t -= f.kind === 'smear' ? this.realDt : dt;
       if (f.t <= 0) {
         this.fx[i] = this.fx[this.fx.length - 1];
         this.fx.pop();
@@ -3956,6 +4074,8 @@ export class GameScene extends Phaser.Scene {
     this.atmosphere.blow(hx, hy, 700, 1, 1.5);
     this.flash(120, 124, 255, 79);
     this.sfxOr('sfx_serpent_emerge', 'sfx_boss_intro');
+    this.rumble.play('bossEmerge');
+    this.musicDuck();
     this.announce('SLUDGE SERPENT', COLORS.toxic, 48);
     const music = AUDIO.has('music_boss_serpent') ? 'music_boss_serpent' : AUDIO.has('music_boss') ? 'music_boss' : null;
     if (music) {

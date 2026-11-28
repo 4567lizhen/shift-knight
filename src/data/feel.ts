@@ -87,6 +87,25 @@ export const FEEL = {
     acidEnter: { cells: 2, frames: 6 },
   },
 
+  /**
+   * 打击感第二轮（2026-11-28 Jacky 点头「先做前 7 项」，依据 docs/调研/打击感改版/05_震屏以外的打击感手段.md）。数都是假设，Jacky 试玩定。
+   * - victim：被砍的怪自己定格（不占全局卡帧、也不吃它的 0.4 秒冷却），抖动逐帧变小；刀光打中东西时在第 slashHoldAt 秒那一刻（最亮）多停 slashHold 秒。
+   *   刀光只多停 2 帧：11-25 Jacky 嫌刀光留太久，那时是全局卡帧把刀光拖了 4–5 帧
+   * - killHold：砍死的怪先保持白闪停 sec 秒再倒；一帧最多 maxPerFrame 只白（一刀砍死一片时不整片发白，爆炸炸死的不白）
+   * - impact：精英、BOSS 挨打时先变黑剪影 sec 秒再闪白；全局每 minGap 秒最多一次（每秒两次以内，守光敏线）；设置里关了闪烁就不做
+   * - recoil：fromGear 档起，砍中东西时骑士的图往反方向挪 cells 格、frames 帧（只改画面，不影响位置和判定）
+   * - charge：长按 Shift 蓄力进度过 from 时骑士压低 cells 格（松手升档时弹回来，配合引擎声渐升、手柄渐强）
+   * - duck：大事件（过热、精英、BOSS、自己受伤）时音乐压低到 mul 倍、sec 秒
+   */
+  juice: {
+    victim: { hit: 3 * F, slashHoldAt: 3 * F, slashHold: 2 * F },
+    killHold: { sec: 3 * F, maxPerFrame: 6 },
+    impact: { sec: 1 * F, minGap: 0.5, color: 0x000000 },
+    recoil: { fromGear: 3, cells: 1, frames: 2 },
+    charge: { from: 0.35, cells: 1 },
+    duck: { mul: 0.5, sec: 0.15 },
+  },
+
   hitstop: {
     /** 普通命中：2 帧，150ms 冷却内不重复 */
     hit: 2 * F,
@@ -836,3 +855,24 @@ export const FEEL = {
     lightIntensity: 0.55,
   },
 };
+
+/**
+ * 手柄震动（2026-11-28 打击感第二轮 ②，src/game/rumble.ts）：每个事件 = 几段震动（at 毫秒后开始、ms 长、强 / 弱两个马达 0–1）、优先级（正在震更高的时不打断）。
+ * 升档是两段「咔哒」；过热一次长震。时长分级参考战神（2018）设计师的分享（调研 05 第 6 节）。强度跟设置里的 SCREEN SHAKE 一起调。数都是假设
+ */
+export const RUMBLE = {
+  hit: { pri: 1, pulses: [{ ms: 40, strong: 0, weak: 0.25 }] },
+  kill: { pri: 2, pulses: [{ ms: 60, strong: 0.25, weak: 0.35 }] },
+  massKill: { pri: 3, pulses: [{ ms: 160, strong: 0.6, weak: 0.5 }] },
+  upshift: { pri: 3, pulses: [{ ms: 35, strong: 0.45, weak: 0.2 }, { at: 70, ms: 45, strong: 0.7, weak: 0.3 }] },
+  upshiftTop: { pri: 4, pulses: [{ ms: 40, strong: 0.6, weak: 0.3 }, { at: 80, ms: 90, strong: 0.9, weak: 0.5 }] },
+  downshift: { pri: 2, pulses: [{ ms: 40, strong: 0.3, weak: 0.15 }] },
+  charge: { pri: 1, pulses: [{ ms: 60, strong: 0, weak: 0.18 }] },
+  hurt: { pri: 5, pulses: [{ ms: 200, strong: 0.8, weak: 0.6 }] },
+  eliteKill: { pri: 4, pulses: [{ ms: 180, strong: 0.7, weak: 0.5 }] },
+  overheat: { pri: 6, pulses: [{ ms: 650, strong: 1, weak: 0.7 }] },
+  bossEmerge: { pri: 6, pulses: [{ ms: 800, strong: 0.9, weak: 0.9 }] },
+  bossDeath: { pri: 7, pulses: [{ ms: 900, strong: 1, weak: 1 }] },
+} satisfies Record<string, { pri: number; pulses: readonly { at?: number; ms: number; strong: number; weak: number }[] }>;
+
+export type RumbleEvent = keyof typeof RUMBLE;

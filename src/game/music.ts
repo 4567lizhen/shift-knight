@@ -11,6 +11,8 @@ export interface MusicState {
   timeScale: number;
   /** 暂停 / 升级弹窗时压低 */
   ducked: boolean;
+  /** 大事件时音乐短暂压低（倍数，1 = 不压）。FEEL.juice.duck */
+  punchDuck?: number;
 }
 
 /**
@@ -130,7 +132,7 @@ export class MusicEngine {
     const wet = !s.locked && s.heatFrac >= MUSIC.distortFrom ? MUSIC.distortWet * ((s.heatFrac - MUSIC.distortFrom) / (1 - MUSIC.distortFrom)) : 0;
     set(this.wetGain.gain, wet);
     set(this.dryGain.gain, 1 - wet * 0.5);
-    set(this.master.gain, this.baseVolume * settings().music);
+    set(this.master.gain, this.baseVolume * settings().music * (s.punchDuck ?? 1));
   }
 
   /** 当前在第几拍（小数），没有音乐时返回 null。用于场景物件跟鼓点弹动。 */

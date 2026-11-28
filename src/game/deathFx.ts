@@ -28,6 +28,8 @@ interface Body {
   grey: number;
   greyTex: string | null;
   flashT: number;
+  /** 先黑剪影还剩几秒（真实时间），到 0 换白 */
+  impactT: number;
   /** 被炸飞：抛物线；null = 原地倒（只滑一小段） */
   launch: Launch | null;
   /**
@@ -61,6 +63,10 @@ export interface DeathSpawn {
   r?: number;
   /** 尸体不变灰（村庄木头人的残骸：和活着的木头人一眼分得开，灰了反而脏） */
   keepColor?: boolean;
+  /** 倒下前这段等待里保持白闪（砍死的；FEEL.juice.killHold） */
+  holdWhite?: boolean;
+  /** 先变黑剪影这么多秒（真实时间），再白（精英；FEEL.juice.impact） */
+  impactSec?: number;
 }
 
 /**
@@ -150,7 +156,14 @@ export class DeathFx {
     b.glow?.anims.stop();
     b.spr.setTexture(tex, 0).setOrigin(ox, oy).setScale(o.scale).setFlipX(o.flipX).setAlpha(1).setVisible(true).setActive(true);
     b.spr.setPosition(snapTo(o.x), snapTo(o.y)).setDepth(ysort(o.y));
-    if (o.flash && ENEMY_DEATH.flash) b.spr.setTintFill(0xffffff);
+    b.impactT = o.impactSec ?? 0;
+    if (b.impactT > 0) {
+      b.spr.setTintFill(0x000000);
+      b.flashT = b.impactT + (o.holdWhite ? b.wait : ENEMY_DEATH.flashSec);
+    } else if (o.holdWhite) {
+      b.spr.setTintFill(0xffffff);
+      b.flashT = b.wait;
+    } else if (o.flash && ENEMY_DEATH.flash) b.spr.setTintFill(0xffffff);
     else b.spr.clearTint();
     const glowTex = tex + ENEMY_GLOW.suffix;
     if (this.scene.textures.exists(glowTex)) {
@@ -165,7 +178,7 @@ export class DeathFx {
 
   private make(tex: string): Body {
     const spr = this.scene.add.sprite(0, 0, tex);
-    return { spr, glow: null, tex, x: 0, y: 0, dir: 0, slide: 0, wait: 0, t: 0, land: 0, landed: false, big: false, done: false, corpseT: 0, grey: -1, greyTex: null, flashT: 0, launch: null, realtime: false, r: 16, keepColor: false };
+    return { spr, glow: null, tex, x: 0, y: 0, dir: 0, slide: 0, wait: 0, t: 0, land: 0, landed: false, big: false, done: false, corpseT: 0, grey: -1, greyTex: null, flashT: 0, impactT: 0, launch: null, realtime: false, r: 16, keepColor: false };
   }
 
   private release(i: number): void {
@@ -194,6 +207,10 @@ export class DeathFx {
       let step = live ? blastDt : dt;
       b.spr.anims.timeScale = live ? undo : 1;
       if (b.glow) b.glow.anims.timeScale = live ? undo : 1;
+      if (b.impactT > 0) {
+        b.impactT -= realDt;
+        if (b.impactT <= 0) b.spr.setTintFill(0xffffff);
+      }
       if (b.flashT > 0) {
         b.flashT -= realDt;
         if (b.flashT <= 0) b.spr.clearTint();

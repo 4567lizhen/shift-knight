@@ -63,6 +63,14 @@ export class PhaseCycle<P extends string> {
     return sec > 0 ? Math.min(1, this.t / sec) : 1;
   }
 
+  /** 回到等待、重新随机等多久（所在的地板沉下去时用） */
+  reset(): void {
+    this.idx = -1;
+    this.phase = 'idle';
+    this.t = 0;
+    this.wait = this.rng.range(this.cfg.idle[0], this.cfg.idle[1]);
+  }
+
   /** 往前走 dt 秒；返回这一帧刚进入的阶段（按顺序，一帧可能跨好几个） */
   update(dt: number): (P | 'idle')[] {
     const entered: (P | 'idle')[] = [];

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CircleShape, RectShape, lastInside } from '../src/rules/arenaShape';
 import { FlowField, needsFlowField } from '../src/rules/flowField';
 import { Hammer, PhaseCycle, SteamVent, beltPush, steamCover } from '../src/rules/forge';
+import { SinkingFloors } from '../src/rules/forgeFloor';
 import { Rng } from '../src/rules/rng';
 import { FORGE, FORGE_LAYOUTS } from '../src/data/forge';
 import { ARENA } from '../src/data/balance';
@@ -238,5 +239,126 @@ describe('forge：三样机关', () => {
     expect(steamCover(v, cfg.radius * 0.9, 0)).toBeLessThan(1);
     v.update(cfg.lingerSec + cfg.fadeSec);
     expect(v.cloud.a).toBe(0);
+  });
+});
+
+describe('锻造室：五块区域和升降地板', () => {
+  const crossShape = () => new RectShape(FORGE_LAYOUTS.B.rects, FORGE_LAYOUTS.B.holes);
+
+  it('十字形是五块区域：中厅 + 北东南西', () => {
+    expect(crossShape().zones.map((z) => z.id)).toEqual(['c', 'n', 'e', 's', 'w']);
+  });
+
+  it('关掉一块：那块不能走、边界多出一段、version 变；再打开复原', () => {
+    const s = crossShape();
+    const v0 = s.version;
+    const e0 = s.edges.length;
+    expect(s.inside(0, -2500)).toBe(true);
+    expect(s.setZone('n', false)).toBe(true);
+    expect(s.setZone('n', false)).toBe(false);
+    expect(s.inside(0, -2500)).toBe(false);
+    expect(s.inside(0, -1200)).toBe(true);
+    expect(s.version).toBeGreaterThan(v0);
+    // 站在沉下去那块里：被夹回中厅
+    const c = s.clamp(0, -2500, 20);
+    expect(c.y).toBeCloseTo(-1280);
+    s.setZone('n', true);
+    expect(s.inside(0, -2500)).toBe(true);
+    expect(s.edges.length).toBe(e0);
+  });
+
+  it('刷怪只在外墙边上；沉下去那块的外墙不刷', () => {
+    const s = crossShape();
+    s.setZone('n', false);
+    const rng = new Rng(11);
+    for (let i = 0; i < 400; i++) {
+      const p = s.edgeSpawn(0, 0, rng, 60, 300);
+      expect(s.inside(p.x, p.y)).toBe(true);
+      // 不刷在中厅和北工段之间新出来的那条边上
+      expect(Math.abs(p.y - -1240) < 5 && Math.abs(p.x) < 1100).toBe(false);
+    }
+  });
+
+  it('流场跟着地形变：北工段沉下去，从西工段去东工段的路不穿过它，北工段的格子都不能走', () => {
+    const s = crossShape();
+    const f = new FlowField(s, 64, 24);
+    f.update(2500, 0);
+    const before = f.dist[f.cellOf(0, -2500)];
+    expect(Number.isFinite(before)).toBe(true);
+    s.setZone('n', false);
+    f.update(2500, 0);
+    expect(f.walk[f.cellOf(0, -2500)]).toBe(0);
+    expect(Number.isFinite(f.dist[f.cellOf(0, -2500)])).toBe(false);
+    expect(Number.isFinite(f.dist[f.cellOf(-2500, 0)])).toBe(true);
+    s.setZone('n', true);
+    f.update(2500, 0);
+    expect(Number.isFinite(f.dist[f.cellOf(0, -2500)])).toBe(true);
+  });
+
+  const cfg = { ...FORGE.floor, order: ['n', 'e', 's', 'w'] };
+
+  it('按时间轮流沉：到点开始预警 → 沉 → 升 → 回来，顺序是 order', () => {
+    const fl = new SinkingFloors(['c', 'n', 'e', 's', 'w'], cfg);
+    const seen: string[] = [];
+    const sunk: string[] = [];
+    const up: string[] = [];
+    let t = 0;
+    for (; t < cfg.firstAt + cfg.everySec * 3 + 20; t += 1 / 30) {
+      const ev = fl.update(1 / 30, t);
+      seen.push(...ev.warn);
+      sunk.push(...ev.sink);
+      up.push(...ev.up);
+    }
+    expect(seen.slice(0, 4)).toEqual(['n', 'e', 's', 'w']);
+    expect(sunk.slice(0, 4)).toEqual(['n', 'e', 's', 'w']);
+    expect(up.slice(0, 4)).toEqual(['n', 'e', 's', 'w']);
+    expect(seen).not.toContain('c');
+  });
+
+  it('预警、沉、升的时长对得上', () => {
+    const fl = new SinkingFloors(['n'], { ...cfg, order: [], firstAt: 1e9 });
+    expect(fl.trigger('n')).toBe(true);
+    expect(fl.trigger('n')).toBe(false);
+    let t = 0;
+    let sinkAt = -1;
+    let upAt = -1;
+    for (let i = 0; i < 30 * 20; i++) {
+      t += 1 / 30;
+      const ev = fl.update(1 / 30, t);
+      if (ev.sink.length && sinkAt < 0) sinkAt = t;
+      if (ev.up.length && upAt < 0) upAt = t;
+    }
+    expect(sinkAt).toBeCloseTo(cfg.warnSec, 1);
+    expect(upAt).toBeCloseTo(cfg.warnSec + cfg.sunkSec + cfg.riseSec, 1);
+  });
+
+  it('拉杆：撞到就让它管的那块开始沉；冷却中、或那块已经在沉就不理', () => {
+    const levers = [{ x: 0, y: 0, zone: 'n' }];
+    const fl = new SinkingFloors(['n'], { ...cfg, order: [], firstAt: 1e9 }, levers);
+    expect(fl.touchLever(200, 0, 40)).toBe(-1);
+    expect(fl.touchLever(10, 0, 40)).toBe(0);
+    expect(fl.phase('n')).toBe('warn');
+    expect(fl.touchLever(10, 0, 40)).toBe(-1);
+    // 等它沉完升回来，冷却也过了，又能拉
+    for (let i = 0; i < 30 * 40; i++) fl.update(1 / 30, i / 30);
+    expect(fl.phase('n')).toBe('up');
+    expect(fl.touchLever(10, 0, 40)).toBe(0);
+  });
+
+  it('轮到的那块正在沉（被拉杆拉了）就顺延给下一块', () => {
+    const fl = new SinkingFloors(['n', 'e'], { ...cfg, order: ['n', 'e'], firstAt: 5 });
+    fl.trigger('n');
+    const ev = fl.update(0.01, 5);
+    expect(fl.phase('e')).toBe('warn');
+    expect(ev.warn).toContain('e');
+  });
+
+  it('十字形：拉杆都在中厅、各管一个工段；会沉的工段里没有不该有的东西', () => {
+    const B = FORGE_LAYOUTS.B;
+    const s = crossShape();
+    expect(new Set(B.levers.map((l) => l.zone))).toEqual(new Set(['n', 'e', 's', 'w']));
+    for (const l of B.levers) expect(s.zoneAt(l.x, l.y)?.id).toBe('c');
+    expect(B.sinkOrder).not.toContain('c');
+    expect(s.zoneAt(B.start[0], B.start[1])?.id).toBe('c');
   });
 });

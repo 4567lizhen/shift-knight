@@ -30,9 +30,11 @@ export class FlowField {
   private tcell = -1;
   private heapI: Int32Array;
   private heapK: Float32Array;
+  /** 上次按哪一版场地算的能走格子（地板升降后 shape.version 会变） */
+  private ver = -1;
 
   /** cell：格子边长（世界像素）；clearance：格子中心离墙至少多远才算能走 */
-  constructor(readonly shape: ArenaShape, readonly cell = 64, clearance = 24) {
+  constructor(readonly shape: ArenaShape, readonly cell = 64, readonly clearance = 24) {
     const b = shape.bounds();
     this.x0 = b.x0;
     this.y0 = b.y0;
@@ -45,13 +47,20 @@ export class FlowField {
     this.aim = new Int32Array(n).fill(-2);
     this.heapI = new Int32Array(n * 8 + 8);
     this.heapK = new Float32Array(n * 8 + 8);
+    this.rebuild();
+  }
+
+  /** 按场地现在的样子重算哪些格子能走（地板沉下去 / 升上来以后）；下一次 update 一定重算距离 */
+  rebuild(): void {
     for (let r = 0; r < this.rows; r++) {
       for (let c = 0; c < this.cols; c++) {
-        const x = this.x0 + (c + 0.5) * cell;
-        const y = this.y0 + (r + 0.5) * cell;
-        this.walk[r * this.cols + c] = shape.clearance(x, y) >= clearance ? 1 : 0;
+        const x = this.x0 + (c + 0.5) * this.cell;
+        const y = this.y0 + (r + 0.5) * this.cell;
+        this.walk[r * this.cols + c] = this.shape.clearance(x, y) >= this.clearance ? 1 : 0;
       }
     }
+    this.ver = this.shape.version;
+    this.tcell = -1;
   }
 
   cellOf(x: number, y: number): number {
@@ -71,6 +80,7 @@ export class FlowField {
 
   /** 骑士挪到 (x, y) 了：重算距离（Dijkstra，8 方向，斜着走两边都要能走才行，不切墙角） */
   update(x: number, y: number): void {
+    if (this.shape.version !== this.ver) this.rebuild();
     this.tx = x;
     this.ty = y;
     this.los.fill(255);
@@ -218,8 +228,8 @@ export class FlowField {
   }
 }
 
-/** 这个场地要不要绕路：圆和单块长方形是凸的，不用 */
-export function needsFlowField(shape: ArenaShape & { rects?: readonly unknown[]; holes?: readonly unknown[] }): boolean {
+/** 这个场地要不要绕路：圆和单块长方形是凸的，不用；几块区域拼的（区域还会沉下去）要 */
+export function needsFlowField(shape: ArenaShape & { zones?: readonly unknown[]; holes?: readonly unknown[] }): boolean {
   if (shape.kind !== 'rects') return false;
-  return (shape.rects?.length ?? 0) > 1 || (shape.holes?.length ?? 0) > 0;
+  return (shape.zones?.length ?? 0) > 1 || (shape.holes?.length ?? 0) > 0;
 }

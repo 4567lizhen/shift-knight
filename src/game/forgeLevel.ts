@@ -12,6 +12,7 @@ import { DEPTH } from '../data/pixel';
 import { RectShape, type Edge, type Rect } from '../rules/arenaShape';
 import { FlowField, needsFlowField } from '../rules/flowField';
 import { BELT_VEC, Hammer, SteamVent, beltPush, type BeltDef, type HammerDef, type SteamDef } from '../rules/forge';
+import { SinkingFloors, type FloorEvents, type Lever } from '../rules/forgeFloor';
 import { Rng } from '../rules/rng';
 import { TAU } from '../rules/geometry';
 import { PixelLayer, bakePixel } from './pixelLayer';
@@ -41,6 +42,13 @@ const C = {
   hammerDark: 0x4a4c52,
   rod: 0x3c3e44,
   shadow: 0x000000,
+  pitDark: 0x120604,
+  pitGlow: 0x7a1e08,
+  pitHot: 0xb8401a,
+  pitPlate: 0x22252a,
+  lever: 0xb08a3a,
+  leverDark: 0x5a4420,
+  leverPipe: 0x3a3020,
   steam: 0xdcdcd4,
   steamShade: 0x9c9c96,
 } as const;
@@ -61,6 +69,10 @@ interface Puff {
 }
 
 export interface ForgeEvents {
+  /** 地板升降：开始预警 / 沉下去 / 开始升 / 升到顶的区域 */
+  floor: FloorEvents;
+  /** 这一帧骑士撞了哪根拉杆（-1 = 没撞） */
+  lever: number;
   /** 这一帧砸到底的锤（世界坐标） */
   slams: HammerDef[];
   /** 这一帧开始预警的锤 */
@@ -80,6 +92,12 @@ export class ForgeLevel {
   readonly belts: BeltDef[];
   readonly hammers: Hammer[];
   readonly vents: SteamVent[];
+  readonly floors: SinkingFloors;
+  readonly levers: Lever[];
+  /** 每条传送带 / 每台锤 / 每个蒸汽炉在哪块区域（那块沉下去时它们停） */
+  private readonly beltZone: string[];
+  private readonly hammerZone: string[];
+  private readonly ventZone: string[];
   /** 墙后熔炉口的位置（打暗红的光） */
   readonly furnaces: { x: number; y: number; phase: number }[] = [];
   private readonly puffs: Puff[][] = [];
@@ -99,7 +117,8 @@ export class ForgeLevel {
     this.key = q === 'A' || q === 'B' || q === 'C' ? q : FORGE.layout;
     this.layout = FORGE_LAYOUTS[this.key];
     const L = this.layout;
-    const off = (r: Rect): Rect => ({ x0: r.x0 + cx, y0: r.y0 + cy, x1: r.x1 + cx, y1: r.y1 + cy });
+    // 平移到世界坐标；区域编号（id）要带上，地板升降按编号找区域
+    const off = <T extends Rect>(r: T): T => ({ ...r, x0: r.x0 + cx, y0: r.y0 + cy, x1: r.x1 + cx, y1: r.y1 + cy });
     this.shape = new RectShape(L.rects.map(off), L.holes.map(off));
     this.flow = needsFlowField(this.shape) ? new FlowField(this.shape, FORGE.flow.cell, FORGE.flow.clearance) : null;
     this.startX = L.start[0] + cx;
@@ -109,6 +128,12 @@ export class ForgeLevel {
     this.hammers = L.hammers.map((h) => new Hammer({ x: h.x + cx, y: h.y + cy }, FORGE.hammer, rng));
     this.vents = L.steam.map((v) => new SteamVent({ x: v.x + cx, y: v.y + cy }, FORGE.steam, rng));
     for (const _ of this.vents) this.puffs.push([]);
+    const zoneOf = (x: number, y: number) => this.shape.zoneAt(x, y)?.id ?? '';
+    this.beltZone = this.belts.map((b) => zoneOf((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2));
+    this.hammerZone = this.hammers.map((h) => zoneOf(h.def.x, h.def.y));
+    this.ventZone = this.vents.map((v) => zoneOf(v.def.x, v.def.y));
+    this.levers = L.levers.map((l) => ({ ...l, x: l.x + cx, y: l.y + cy }));
+    this.floors = new SinkingFloors(this.shape.zones.map((z) => z.id), { ...FORGE.floor, order: L.sinkOrder }, this.levers);
     this.groundG = scene.add.graphics();
     this.airG = scene.add.graphics();
     this.steamG = scene.add.graphics();
@@ -186,7 +211,7 @@ export class ForgeLevel {
         if (sh > 0.85) wall.fillStyle(C.rod, 1).fillCircle(mx, my, 26).fillStyle(C.machine, 1).fillCircle(mx, my, 10);
       }
     }
-    for (const e of this.shape.edges) this.drawEdge(wall, e, rng);
+    for (const e of this.shape.outer) this.drawEdge(wall, e, rng);
     bakePixel(this.scene, wall, x0, y0 - WALL_FACE, w, h + WALL_FACE, -9);
   }
 
@@ -229,7 +254,17 @@ export class ForgeLevel {
 
   /** 站在 (x, y) 被传送带带着的速度 */
   belt(x: number, y: number): { vx: number; vy: number } {
-    return beltPush(this.belts, x, y, FORGE.belt.speed);
+    return beltPush(this.liveBelts(), x, y, FORGE.belt.speed);
+  }
+
+  /** 这块区域上的机关现在转不转（没沉、也不在往上升） */
+  zoneOn(id: string): boolean {
+    const ph = this.floors.phase(id);
+    return id === '' || ph === 'up' || ph === 'warn';
+  }
+
+  private liveBelts(): BeltDef[] {
+    return this.belts.filter((_, i) => this.zoneOn(this.beltZone[i]));
   }
 
   /** 骑士被锤子砸飞：给一个往外的速度，慢慢停下 */
@@ -249,9 +284,26 @@ export class ForgeLevel {
   }
 
   /** 每帧：流场、锤子、蒸汽往前走；kx/ky 骑士位置、speed 骑士这一档的速度（吹开蒸汽用） */
-  update(dt: number, kx: number, ky: number, speed: number): ForgeEvents {
+  update(dt: number, kx: number, ky: number, speed: number, now: number, knightR = 22): ForgeEvents {
     this.t += dt;
-    const ev: ForgeEvents = { slams: [], warns: [], hiss: [], bursts: [] };
+    const floor = this.floors.update(dt, now);
+    const lever = this.floors.touchLever(kx, ky, FORGE.floor.leverRadius + knightR);
+    // 刚被拉杆拉的那块，这一帧也算开始预警
+    if (lever >= 0 && !floor.warn.includes(this.levers[lever].zone)) floor.warn.push(this.levers[lever].zone);
+    for (const id of floor.sink) {
+      this.shape.setZone(id, false);
+      // 那块上的机关停下、回到等待；蒸汽散掉
+      this.hammers.forEach((h, i) => {
+        if (this.hammerZone[i] === id) h.cycle.reset();
+      });
+      this.vents.forEach((v, i) => {
+        if (this.ventZone[i] !== id) return;
+        v.cycle.reset();
+        this.puffs[i].length = 0;
+      });
+    }
+    for (const id of floor.up) this.shape.setZone(id, true);
+    const ev: ForgeEvents = { floor, lever, slams: [], warns: [], hiss: [], bursts: [] };
     if (this.flow) {
       this.flowT -= dt;
       if (this.flowT <= 0) {
@@ -259,7 +311,9 @@ export class ForgeLevel {
         this.flow.update(kx, ky);
       }
     }
-    for (const h of this.hammers) {
+    for (let hi = 0; hi < this.hammers.length; hi++) {
+      const h = this.hammers[hi];
+      if (!this.zoneOn(this.hammerZone[hi])) continue;
       const was = h.cycle.phase;
       if (h.update(dt)) {
         ev.slams.push(h.def);
@@ -273,6 +327,7 @@ export class ForgeLevel {
     }
     const blowR = 40 + speed * 0.25;
     this.vents.forEach((v, i) => {
+      if (!this.zoneOn(this.ventZone[i])) return;
       const entered = v.update(dt);
       if (entered.includes('hiss')) ev.hiss.push(v.def);
       if (entered.includes('burst')) {
@@ -340,7 +395,7 @@ export class ForgeLevel {
     // 传送带的板条（占位：板条往箭头方向走；正式图是逐帧画的传送带动画）
     const slat = 32;
     const shift = (this.t * FORGE.belt.speed) % slat;
-    for (const b of this.belts) {
+    for (const b of this.liveBelts()) {
       if (b.x1 < vx0 || b.x0 > vx1 || b.y1 < vy0 || b.y0 > vy1) continue;
       const [dx, dy] = BELT_VEC[b.dir];
       g.fillStyle(C.beltSlat, 1);
@@ -354,9 +409,10 @@ export class ForgeLevel {
     // 锤子：地上的影子（锤子越低越深越小）、预警圈、吊着的锤头和连杆
     const H = FORGE.hammer;
     const TG = FEEL.telegraph;
-    for (const hm of this.hammers) {
+    for (let hi = 0; hi < this.hammers.length; hi++) {
+      const hm = this.hammers[hi];
       const { x, y } = hm.def;
-      if (!near(x, y)) continue;
+      if (!near(x, y) || !this.zoneOn(this.hammerZone[hi])) continue;
       const h = hm.height;
       g.fillStyle(C.shadow, 0.25 + 0.45 * (1 - h)).fillEllipse(x, y + 4, 150 + 60 * h, 46 + 20 * h);
       const w = hm.warn;
@@ -377,7 +433,7 @@ export class ForgeLevel {
 
     // 蒸汽：一团团浅灰圆，按像素层画（落在美术像素格上）
     this.vents.forEach((v, i) => {
-      if (!near(v.def.x, v.def.y)) return;
+      if (!near(v.def.x, v.def.y) || !this.zoneOn(this.ventZone[i])) return;
       // 天花板上的喷口（占位：一个暗色圆罩，挂在头顶）
       air.fillStyle(0x000000, 1).fillCircle(v.def.x, v.def.y - 300, 30);
       air.fillStyle(C.rod, 1).fillCircle(v.def.x, v.def.y - 300, 26);
@@ -394,7 +450,85 @@ export class ForgeLevel {
         if (rs[k] > 3) st.fillStyle(C.steam, 1).fillCircle(p.x, p.y, rs[k]);
       });
     });
+    this.drawFloors(g);
+    this.drawLevers(g);
     for (const l of this.layers) l.render();
+  }
+
+  /**
+   * 升降地板的占位：预警时边缘一圈洋红虚线（越到最后闪得越快）+ 地板一暗一亮地抖；沉下去是一个坑（最外一圈黑、里面暗红发光的铁水、
+   * 中间一块沉在底下的暗钢板）；升回来时坑一圈圈收小。正式图是逐帧画的下沉动画
+   */
+  private drawFloors(g: Phaser.GameObjects.Graphics): void {
+    const cam = this.scene.cameras.main;
+    for (const z of this.shape.zones) {
+      const ph = this.floors.phase(z.id);
+      if (ph === 'up') continue;
+      if (z.x1 < cam.scrollX - 100 || z.x0 > cam.scrollX + cam.width + 100 || z.y1 < cam.scrollY - 100 || z.y0 > cam.scrollY + cam.height + 100) continue;
+      const k = this.floors.progress(z.id);
+      const w = z.x1 - z.x0;
+      const h = z.y1 - z.y0;
+      if (ph === 'warn') {
+        const hz = 3 + 9 * k;
+        const on = Math.sin(this.t * hz * TAU) > 0;
+        // 整块一暗一亮（人在工段深处也看得到；GameScene 另外让镜头跟着抖）+ 边缘两圈洋红虚线
+        g.fillStyle(0x000000, on ? 0.28 + 0.22 * k : 0.06).fillRect(z.x0, z.y0, w, h);
+        const a = (on ? 0.9 : 0.45) * FEEL.telegraph.alphaMul + 0.3 * k;
+        this.dashedRect(g, z.x0 + 10, z.y0 + 10, w - 20, h - 20, COLORS.danger, a);
+        this.dashedRect(g, z.x0 + 70, z.y0 + 70, w - 140, h - 140, COLORS.danger, a * 0.6);
+        continue;
+      }
+      // 沉着 / 升着：整块地板一起往下沉——四周露出一圈发光的缝，板子越沉越暗、缝越宽；升回来反过来
+      const d = ph === 'sunk' ? Math.min(1, k * 4) : 1 - k;
+      const gap = 30 + 90 * d;
+      g.fillStyle(C.pitDark, 1).fillRect(z.x0, z.y0, w, h);
+      g.fillStyle(C.pitGlow, 1).fillRect(z.x0 + 8, z.y0 + 8, w - 16, h - 16);
+      g.fillStyle(C.pitHot, 1).fillRect(z.x0 + 8, z.y0 + 8, w - 16, Math.max(4, gap * 0.35));
+      const plate = Phaser.Display.Color.Interpolate.ColorWithColor(
+        Phaser.Display.Color.ValueToColor(C.floor), Phaser.Display.Color.ValueToColor(C.pitPlate), 100, Math.round(d * 100));
+      g.fillStyle(Phaser.Display.Color.GetColor(plate.r, plate.g, plate.b), 1).fillRect(z.x0 + gap, z.y0 + gap, w - gap * 2, h - gap * 2);
+      // 板子上沿被铁水照亮的一条
+      g.fillStyle(C.pitHot, 0.6 + 0.4 * d).fillRect(z.x0 + gap, z.y0 + gap, w - gap * 2, 4);
+    }
+  }
+
+  /** 拉杆：一根铜柄（拉过、冷却中是倒下的暗色），地上一条管线连到它管的那块区域 */
+  private drawLevers(g: Phaser.GameObjects.Graphics): void {
+    this.levers.forEach((l, i) => {
+      const z = this.shape.zone(l.zone);
+      if (z) {
+        const tx = Math.max(z.x0 + 40, Math.min(z.x1 - 40, l.x));
+        const ty = Math.max(z.y0 + 40, Math.min(z.y1 - 40, l.y));
+        g.fillStyle(C.leverPipe, 1);
+        g.fillRect(Math.min(l.x, tx) - 4, l.y - 4, Math.abs(tx - l.x) + 8, 8);
+        g.fillRect(tx - 4, Math.min(l.y, ty) - 4, 8, Math.abs(ty - l.y) + 8);
+      }
+      const cd = this.floors.leverCd[i];
+      g.fillStyle(0x000000, 1).fillRect(l.x - 14, l.y - 6, 28, 14);
+      g.fillStyle(C.leverDark, 1).fillRect(l.x - 12, l.y - 4, 24, 10);
+      // 柄：能拉的时候竖着、亮；拉过倒向一边、暗
+      if (cd > 0) {
+        g.fillStyle(C.leverDark, 1).fillRect(l.x - 2, l.y - 10, 26, 6);
+      } else {
+        g.fillStyle(0x000000, 1).fillRect(l.x - 5, l.y - 44, 10, 42);
+        g.fillStyle(C.lever, 1).fillRect(l.x - 3, l.y - 42, 6, 38).fillCircle(l.x, l.y - 44, 7);
+      }
+    });
+  }
+
+  private dashedRect(g: Phaser.GameObjects.Graphics, x: number, y: number, w: number, h: number, color: number, alpha: number): void {
+    const T = FEEL.telegraph;
+    const step = T.dash + T.gap;
+    const t = T.width;
+    g.fillStyle(color, Math.min(1, alpha));
+    for (let d = 0; d < w; d += step) {
+      const len = Math.min(T.dash, w - d);
+      g.fillRect(x + d, y, len, t).fillRect(x + d, y + h - t, len, t);
+    }
+    for (let d = 0; d < h; d += step) {
+      const len = Math.min(T.dash, h - d);
+      g.fillRect(x, y + d, t, len).fillRect(x + w - t, y + d, t, len);
+    }
   }
 
   private dashedCircle(g: Phaser.GameObjects.Graphics, x: number, y: number, r: number, color: number, alpha: number): void {
@@ -417,6 +551,13 @@ export class ForgeLevel {
       const x = b.x0 + rng.next() * (b.x1 - b.x0);
       const y = b.y0 + rng.next() * (b.y1 - b.y0);
       if (this.shape.clearance(x, y) < clear) continue;
+      // 会沉的区域不摆物件（沉下去时会悬在坑上）
+      const z = this.shape.zoneAt(x, y);
+      if (z && this.layout.sinkOrder.includes(z.id)) continue;
+      // 也别贴着会沉的工段摆（沉下去会悬在坑边）
+      const m = 150;
+      if (this.shape.zones.some((q) => this.layout.sinkOrder.includes(q.id) && x > q.x0 - m && x < q.x1 + m && y > q.y0 - m && y < q.y1 + m)) continue;
+      if (this.levers.some((l) => Math.hypot(l.x - x, l.y - y) < 160)) continue;
       if (this.belts.some((t) => x > t.x0 - 90 && x < t.x1 + 90 && y > t.y0 - 90 && y < t.y1 + 90)) continue;
       if (this.hammers.some((h) => Math.hypot(h.def.x - x, h.def.y - y) < FORGE.hammer.radius + 80)) continue;
       return { x, y };
@@ -428,5 +569,12 @@ export class ForgeLevel {
   lights(add: (x: number, y: number, r: number, color: number, k: number) => void): void {
     for (const f of this.furnaces) add(f.x, f.y, 380, C.furnace, 0.55 + 0.12 * Math.sin(this.t * 2.3 + f.phase) + 0.06 * Math.sin(this.t * 7.1 + f.phase * 2));
     for (const f of this.flashes) add(f.x, f.y, 300, 0xfff0d0, f.t / 0.25);
+    // 沉下去的区域：坑里的铁水往上照（暗红，几盏铺开）
+    for (const z of this.shape.zones) {
+      const ph = this.floors.phase(z.id);
+      if (ph !== 'sunk' && ph !== 'rise') continue;
+      const k = ph === 'sunk' ? Math.min(1, this.floors.progress(z.id) * 4) : 1 - this.floors.progress(z.id);
+      for (let x = z.x0 + 400; x < z.x1; x += 700) for (let y = z.y0 + 400; y < z.y1; y += 700) add(x, y, 520, C.pitGlow, 0.7 * k);
+    }
   }
 }

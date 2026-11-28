@@ -4358,7 +4358,8 @@ export class GameScene extends Phaser.Scene {
     const placed: { x: number; y: number }[] = [];
     const gap2 = PROPS.minGap * PROPS.minGap;
     const [r0, r1] = PROPS.ring;
-    for (let tries = 0; placed.length < PROPS.count && tries < PROPS.count * 50; tries++) {
+    const want = this.forge ? Math.round(PROPS.count * FORGE.propsMul) : PROPS.count;
+    for (let tries = 0; placed.length < want && tries < PROPS.count * 50; tries++) {
       let x: number;
       let y: number;
       if (this.forge) {
@@ -5379,13 +5380,56 @@ export class GameScene extends Phaser.Scene {
   private updateForge(dt: number): void {
     const F = this.forge!;
     const speed = this.dying ? 0 : gearSpec(this.drive.gear).speed;
-    const ev = F.update(dt, this.kx, this.ky, speed);
+    const ev = F.update(dt, this.kx, this.ky, speed, this.elapsed, PLAYER.radius);
+    if (ev.lever >= 0) this.sfxOr('sfx_forge_lever', 'sfx_gear_clank', { volume: 0.8 });
+    for (const id of ev.floor.warn) {
+      const z = F.shape.zone(id);
+      if (z && this.nearCamera((z.x0 + z.x1) / 2, (z.y0 + z.y1) / 2)) this.sfxOr('sfx_forge_floor_warn', 'sfx_gear_clank', { volume: 0.9 });
+    }
+    for (const id of ev.floor.sink) this.forgeSink(id);
+    // 站在要沉的地板上：镜头一直轻轻抖，越到最后抖得越厉害（地板在抖）
+    const kz = F.shape.zoneAt(this.kx, this.ky);
+    if (kz && F.floors.phase(kz.id) === 'warn') this.feel.trauma(dt * (0.25 + 0.6 * F.floors.progress(kz.id)));
     for (const h of ev.warns) if (this.nearCamera(h.x, h.y)) this.sfxOr('sfx_forge_hammer_warn', 'sfx_gear_clank', { volume: 0.6 });
     for (const h of ev.slams) this.forgeSlam(h.x, h.y);
     for (const v of ev.hiss) if (this.nearCamera(v.x, v.y)) this.sfxOr('sfx_forge_steam_hiss', 'sfx_cooldown', { volume: 0.5 });
     for (const v of ev.bursts) {
       if (!this.nearCamera(v.x, v.y)) continue;
       this.sfxOr('sfx_forge_steam_burst', 'sfx_cooldown', { volume: 0.7 });
+    }
+  }
+
+  /**
+   * 一块地板沉进熔炉（2026-11-28 Jacky 点头的升降地板）：那块上的怪烧死（BOSS 另算）；骑士没跑掉掉血、被弹回最近的地板。
+   * 场地已经在 ForgeLevel 里关掉了，这里只结算人和怪
+   */
+  private forgeSink(id: string): void {
+    const F = this.forge!;
+    const z = F.shape.zone(id);
+    if (!z) return;
+    const inZone = (x: number, y: number) => x >= z.x0 && x <= z.x1 && y >= z.y0 && y <= z.y1;
+    let kills = 0;
+    for (const e of this.active) {
+      if (!e.active || e.kind === 'boss' || !inZone(e.x, e.y)) continue;
+      if (this.hitEnemy(e, 1e9, -Math.PI / 2, 0, false)) kills++;
+    }
+    if (kills > 0) this.feel.massKill('blast', kills);
+    // 地上的零件一起掉进去
+    for (const o of this.orbs) {
+      if (!o.active || !inZone(o.x, o.y)) continue;
+      o.active = false;
+      o.sprite.setVisible(false);
+    }
+    if (inZone(this.kx, this.ky) && !this.dying) {
+      this.damageKnight(FORGE.floor.knightDamage);
+      // 弹回最近的地板：朝「夹回场内」的那一点弹出去
+      const c = F.shape.clamp(this.kx, this.ky, PLAYER.radius);
+      const d = Math.hypot(c.x - this.kx, c.y - this.ky) || 1;
+      F.knock(((c.x - this.kx) / d) * FORGE.floor.bounce, ((c.y - this.ky) / d) * FORGE.floor.bounce);
+    }
+    if (this.nearCamera((z.x0 + z.x1) / 2, (z.y0 + z.y1) / 2) || inZone(this.kx, this.ky)) {
+      this.feel.bigTrauma(FEEL.trauma.eliteKill * 0.8);
+      this.sfxOr('sfx_forge_floor_sink', 'sfx_mortar_land', { volume: 1 });
     }
   }
 

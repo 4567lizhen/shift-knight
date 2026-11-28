@@ -32,6 +32,8 @@ export interface Clamped {
 
 export interface ArenaShape {
   readonly kind: 'circle' | 'rects';
+  /** 形状变一次加一（地板沉下去 / 升上来）；流场看到变了就重算 */
+  readonly version: number;
   /** 点在场内（不算自身半径） */
   inside(x: number, y: number): boolean;
   /** 把半径 r 的东西夹回场内；hit = 碰到了边 */
@@ -70,6 +72,7 @@ export function lastInside(shape: ArenaShape, ax: number, ay: number, bx: number
 
 export class CircleShape implements ArenaShape {
   readonly kind = 'circle';
+  readonly version = 0;
   constructor(readonly cx: number, readonly cy: number, readonly R: number) {}
 
   inside(x: number, y: number): boolean {
@@ -108,28 +111,73 @@ export class CircleShape implements ArenaShape {
 
 const inRect = (r: Rect, x: number, y: number) => x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1;
 
+/** 场地的一块区域（2026-11-28 Jacky：「把这个整个房间分成五个区域，然后每个区域在一定时间的时候会动」）：on = 现在能不能走 */
+export interface Zone extends Rect {
+  id: string;
+  on: boolean;
+}
+
 /**
- * 几块长方形拼起来（rects 的并集），再挖掉 holes（不能走的块，比如中间的大机器）。
+ * 几块长方形区域拼起来（开着的区域的并集），再挖掉 holes（不能走的块，比如中间的大机器）。
  * 长方形之间可以贴边、可以重叠；边界按「一侧在场内、另一侧在场外」自动算出来，接缝不算墙。
+ * 区域可以中途关掉（地板沉进熔炉）再打开：setZone 之后边界重算、version 加一。
  */
 export class RectShape implements ArenaShape {
   readonly kind = 'rects';
-  readonly edges: readonly Edge[];
+  readonly zones: Zone[];
+  /** 现在的边界（关掉的区域四周也算） */
+  edges: Edge[] = [];
+  /** 所有区域都开着时的边界 = 外墙（刷怪、画墙用，不随地板升降变） */
+  readonly outer: readonly Edge[];
+  version = 0;
   private readonly box: Rect;
+  private on: Rect[] = [];
 
-  constructor(readonly rects: readonly Rect[], readonly holes: readonly Rect[] = []) {
+  constructor(rects: readonly (Rect & { id?: string })[], readonly holes: readonly Rect[] = []) {
     if (rects.length === 0) throw new Error('RectShape: 至少要一块长方形');
+    this.zones = rects.map((r, i) => ({ x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1, id: r.id ?? String(i), on: true }));
     this.box = {
       x0: Math.min(...rects.map((r) => r.x0)),
       y0: Math.min(...rects.map((r) => r.y0)),
       x1: Math.max(...rects.map((r) => r.x1)),
       y1: Math.max(...rects.map((r) => r.y1)),
     };
-    this.edges = buildEdges(rects, holes, (x, y) => this.inside(x, y));
+    this.rebuild();
+    this.outer = this.edges;
+  }
+
+  /** 现在开着的区域 */
+  get rects(): readonly Rect[] {
+    return this.on;
+  }
+
+  zone(id: string): Zone | undefined {
+    return this.zones.find((z) => z.id === id);
+  }
+
+  /** (x, y) 在哪块区域里（开着关着都算；两块贴边时取先列出来的那块） */
+  zoneAt(x: number, y: number): Zone | null {
+    return this.zones.find((z) => inRect(z, x, y)) ?? null;
+  }
+
+  /** 开 / 关一块区域；真的变了返回 true（边界重算、version 加一） */
+  setZone(id: string, on: boolean): boolean {
+    const z = this.zone(id);
+    if (!z || z.on === on) return false;
+    z.on = on;
+    this.rebuild();
+    return true;
+  }
+
+  private rebuild(): void {
+    this.on = this.zones.filter((z) => z.on);
+    // 全关了也给一个空边界（不会发生：关卡里总有区域开着）
+    this.edges = this.on.length > 0 ? buildEdges(this.zones, this.holes, (x, y) => this.inside(x, y)) : [];
+    this.version++;
   }
 
   inside(x: number, y: number): boolean {
-    if (!this.rects.some((r) => inRect(r, x, y))) return false;
+    if (!this.on.some((r) => inRect(r, x, y))) return false;
     // 挖掉的块：边上算场内（墙脚），只有严格在里面才算场外
     return !this.holes.some((h) => x > h.x0 && x < h.x1 && y > h.y0 && y < h.y1);
   }
@@ -195,12 +243,14 @@ export class RectShape implements ArenaShape {
     return { x: px, y: py, hit };
   }
 
+  /** 刷怪只在外墙边上（沉下去的地板边上不冒怪）；那一段外墙所在的区域关着就重抽 */
   edgeSpawn(px: number, py: number, rng: Rng, inset: number, avoid: number, tries = 8) {
-    const total = this.edges.reduce((s, e) => s + e.len, 0);
+    const list = this.outer;
+    const total = list.reduce((s, e) => s + e.len, 0);
     const sample = () => {
       let t = rng.next() * total;
-      let e = this.edges[this.edges.length - 1];
-      for (const c of this.edges) {
+      let e = list[list.length - 1];
+      for (const c of list) {
         if (t <= c.len) {
           e = c;
           break;
@@ -216,9 +266,11 @@ export class RectShape implements ArenaShape {
       };
     };
     let far = sample();
+    for (let i = 0; i < 12 && !this.inside(far.x, far.y); i++) far = sample();
     let farD = Math.hypot(far.x - px, far.y - py);
     for (let i = 0; i < tries; i++) {
       const p = sample();
+      if (!this.inside(p.x, p.y)) continue;
       const d = Math.hypot(p.x - px, p.y - py);
       if (d >= avoid) return p;
       if (d > farD) {

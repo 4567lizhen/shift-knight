@@ -61,6 +61,9 @@ export class Lighting {
   private readonly clip: Phaser.GameObjects.Graphics;
   /** 不按第一关的圆擦黑场外（第二关锻造室是长方形场地，2026-11-28） */
   noClip = false;
+  /** 这一关的环境光（null = 用 LIGHTING 里的；第二关锻造室比地牢亮一点，2026-11-28） */
+  ambient: number | null = null;
+  groundAmbient: number | null = null;
   private static readonly TEX = 'light_radial';
   private static readonly FILL = 'light_fill';
   private static readonly TEX_SIZE = 128;
@@ -114,9 +117,9 @@ export class Lighting {
       return;
     }
     const k = LIGHTING.pale;
-    this.paint(this.main, LIGHTING.ambient, lights, (c) => pale(c, k));
+    this.paint(this.main, this.ambient ?? LIGHTING.ambient, lights, (c) => pale(c, k));
     // 地面那张少吃一点灯（灯下的地面也别比东西亮，A3：灯旁地面约 66/255）
-    if (this.ground) this.paint(this.ground, LIGHTING.ground.ambient, lights, (c) => pale(c, LIGHTING.ground.pale), false, LIGHTING.ground.lightMul);
+    if (this.ground) this.paint(this.ground, this.groundAmbient ?? LIGHTING.ground.ambient, lights, (c) => pale(c, LIGHTING.ground.pale), false, LIGHTING.ground.lightMul);
     if (this.glow) this.paint(this.glow, 0x000000, lights, (c) => c, true);
   }
 

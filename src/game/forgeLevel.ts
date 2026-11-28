@@ -17,6 +17,8 @@ import { SinkingFloors, type FloorEvents, type Lever } from '../rules/forgeFloor
 import { Rng } from '../rules/rng';
 import { TAU } from '../rules/geometry';
 import { PixelLayer, bakePixel } from './pixelLayer';
+import { ART } from './assets';
+import { snap, ysort } from './lighting';
 
 /** 占位配色（提议的方向：冷钢地、暗红的墙后机器）。美术到了就不用了 */
 const C = {
@@ -117,7 +119,7 @@ export class ForgeLevel {
   private readonly hammerZone: string[];
   private readonly ventZone: string[];
   /** 墙后熔炉口的位置（打暗红的光） */
-  readonly furnaces: { x: number; y: number; phase: number }[] = [];
+  readonly furnaces: { x: number; y: number; wallY: number; phase: number }[] = [];
   private readonly puffs: Puff[][] = [];
   private readonly groundG: Phaser.GameObjects.Graphics;
   private readonly airG: Phaser.GameObjects.Graphics;
@@ -127,6 +129,14 @@ export class ForgeLevel {
   private t = 0;
   private knockX = 0;
   private knockY = 0;
+  /** 正式素材（forge_px_*，2026-11-28 第一批）：有图就用图，没图画占位 */
+  private readonly has = (id: string) => this.scene.textures.exists(id);
+  private beltSprites: { s: Phaser.GameObjects.TileSprite; belt: number; n: number; fps: number; rev: boolean }[] = [];
+  private hammerArt: { head: Phaser.GameObjects.Image; rod: Phaser.GameObjects.TileSprite }[] = [];
+  private ventArt: Phaser.GameObjects.Image[] = [];
+  private leverArt: Phaser.GameObjects.Sprite[] = [];
+  /** 熔炼槽有图时槽底半宽（世界像素）：图的槽底是 32 格里第 11–20 格 */
+  private bedHalf = 22;
   /** 刚砸完的锤：打一下光（秒） */
   readonly flashes: { x: number; y: number; t: number }[] = [];
 
@@ -179,12 +189,17 @@ export class ForgeLevel {
     const w = b.x1 - b.x0 + pad * 2;
     const h = b.y1 - b.y0 + pad * 2;
     const rng = new Rng(7);
+    const artFloor = this.has('forge_px_floor');
+    const artTrough = this.has('forge_px_trough');
+    const artAnvil = this.has('forge_px_anvil');
+    const artWall = this.has('forge_px_wall');
+    const artCap = this.has('forge_px_cap');
 
-    // 地面：铆接钢板（每块 128×96，隔行错开半块），缝、四角铆钉、零星油污
+    // 地面：铆接钢板（每块 128×96，隔行错开半块），缝、四角铆钉、零星油污（没有正式地砖时的占位）
     const floor = this.scene.make.graphics({ x: 0, y: 0 }, false);
     const PW = 128;
     const PH = 96;
-    for (const r of this.shape.rects) {
+    for (const r of artFloor ? [] : this.shape.rects) {
       for (let y = Math.floor(r.y0 / PH) * PH; y < r.y1; y += PH) {
         const shift = (Math.floor(y / PH) % 2) * (PW / 2);
         for (let x = Math.floor((r.x0 - shift) / PW) * PW + shift; x < r.x1; x += PW) {
@@ -204,8 +219,8 @@ export class ForgeLevel {
       }
     }
     for (const hole of this.shape.holes) floor.fillStyle(C.machine, 1).fillRect(hole.x0, hole.y0, hole.x1 - hole.x0, hole.y1 - hole.y0);
-    // 传送带底座、铁砧（贴地的，不挡路）
-    for (const bt of this.belts) {
+    // 传送带底座、铁砧（贴地的，不挡路）；有传送带的图就不画底座（图自己有导轨）
+    for (const bt of this.has('forge_px_belt_h') ? [] : this.belts) {
       floor.fillStyle(C.beltFrame, 1).fillRect(bt.x0 - 8, bt.y0 - 8, bt.x1 - bt.x0 + 16, bt.y1 - bt.y0 + 16);
       floor.fillStyle(C.beltBed, 1).fillRect(bt.x0, bt.y0, bt.x1 - bt.x0, bt.y1 - bt.y0);
       // 两头的滚筒
@@ -221,16 +236,18 @@ export class ForgeLevel {
       Math.abs(t.x1 - t.x0) + tc + pad * 2, Math.abs(t.y1 - t.y0) + tc + pad * 2,
     ] as const;
     const { cx, cy } = this;
-    for (const t of this.layout.troughs) floor.fillStyle(C.troughLipDark, 1).fillRect(...seg(t, 4));
-    for (const t of this.layout.troughs) floor.fillStyle(C.troughLip, 1).fillRect(...seg(t, 0));
-    for (const t of this.layout.troughs) floor.fillStyle(C.troughBed, 1).fillRect(...seg(t, -10));
-    for (const hm of this.hammers) {
+    const troughs = artTrough ? [] : this.layout.troughs;
+    for (const t of troughs) floor.fillStyle(C.troughLipDark, 1).fillRect(...seg(t, 4));
+    for (const t of troughs) floor.fillStyle(C.troughLip, 1).fillRect(...seg(t, 0));
+    for (const t of troughs) floor.fillStyle(C.troughBed, 1).fillRect(...seg(t, -10));
+    for (const hm of artAnvil ? [] : this.hammers) {
       const { x, y } = hm.def;
       floor.fillStyle(C.anvil, 1).fillRect(x - 70, y - 30, 140, 64);
       floor.fillStyle(C.anvilTop, 1).fillRect(x - 64, y - 30, 128, 10);
       floor.fillStyle(C.seam, 1).fillRect(x - 70, y + 30, 140, 4);
     }
-    bakePixel(this.scene, floor, x0, y0, w, h, -10);
+    const floorRt = bakePixel(this.scene, floor, x0, y0, w, h, -10);
+    this.stampFloor(floorRt, artFloor, artTrough, artAnvil);
 
     // 墙后机器（场外）+ 北墙墙面 + 其余几面墙顶
     const wall = this.scene.make.graphics({ x: 0, y: 0 }, false);
@@ -246,30 +263,166 @@ export class ForgeLevel {
         if (sh > 0.85) wall.fillStyle(C.rod, 1).fillCircle(mx, my, 26).fillStyle(C.machine, 1).fillCircle(mx, my, 10);
       }
     }
-    for (const e of this.shape.outer) this.drawEdge(wall, e, rng);
-    bakePixel(this.scene, wall, x0, y0 - WALL_FACE, w, h + WALL_FACE, -9);
+    for (const e of this.shape.outer) this.drawEdge(wall, e, rng, artWall, artCap);
+    const wallRt = bakePixel(this.scene, wall, x0, y0 - WALL_FACE, w, h + WALL_FACE, -9);
+    this.stampWalls(wallRt, artWall, artCap, rng);
+    this.makeSprites();
+  }
+
+  /** 往烤好的像素贴图上按美术像素盖一张图（左上角对到世界坐标 wx, wy；angle 只用 0 / ±90 / 180，像素转直角不变形） */
+  private stamper(rt: Phaser.GameObjects.RenderTexture) {
+    const img = this.scene.make.image({ x: 0, y: 0, key: '__WHITE' }, false).setOrigin(0);
+    return (key: string, frame: number, wx: number, wy: number, angle = 0, cropW?: number) => {
+      img.setTexture(key, frame).setAngle(angle);
+      if (cropW !== undefined) img.setCrop(0, 0, cropW, img.frame.height);
+      else img.setCrop();
+      rt.draw(img, Math.round((wx - rt.x) / 2), Math.round((wy - rt.y) / 2));
+    };
+  }
+
+  /** 地砖（大多数格子用素板）、熔炼槽（按相邻接法挑帧）、铁砧 */
+  private stampFloor(rt: Phaser.GameObjects.RenderTexture, artFloor: boolean, artTrough: boolean, artAnvil: boolean): void {
+    const stamp = this.stamper(rt);
+    const rng = new Rng(11);
+    if (artFloor) {
+      const e = ART.get('forge_px_floor') as { frames?: number; plainFrames?: number } | undefined;
+      const n = e?.frames ?? 1;
+      const plain = Math.max(1, Math.min(n, e?.plainFrames ?? n));
+      const T = 64;
+      const b = this.shape.bounds();
+      for (let y = b.y0; y < b.y1; y += T) {
+        for (let x = b.x0; x < b.x1; x += T) {
+          // 这一格只要有一点在场内就铺（出到墙外那一截会被墙顶、墙面盖住）
+          const pts = [[x + 2, y + 2], [x + T - 2, y + 2], [x + 2, y + T - 2], [x + T - 2, y + T - 2], [x + T / 2, y + T / 2]];
+          if (!this.shape.zones.some((z) => pts.some(([px, py]) => px >= z.x0 && px <= z.x1 && py >= z.y0 && py <= z.y1))) continue;
+          const f = rng.next() < 0.8 ? Math.floor(rng.next() * plain) : Math.floor(rng.next() * n);
+          stamp('forge_px_floor', f, x, y);
+        }
+      }
+    }
+    if (artTrough) {
+      const conn = ((ART.get('forge_px_trough') as { connections?: number[] } | undefined)?.connections) ?? [];
+      const set = new Set(this.trough.map((t) => `${t.ix},${t.iy}`));
+      const M = FORGE.molten.cell;
+      for (const t of this.trough) {
+        const mask = (set.has(`${t.ix},${t.iy - 1}`) ? 1 : 0) | (set.has(`${t.ix + 1},${t.iy}`) ? 2 : 0)
+          | (set.has(`${t.ix},${t.iy + 1}`) ? 4 : 0) | (set.has(`${t.ix - 1},${t.iy}`) ? 8 : 0);
+        const f = conn.indexOf(mask);
+        if (f < 0) continue;
+        stamp('forge_px_trough', f, this.cx + t.ix * M - M / 2, this.cy + t.iy * M - M / 2);
+      }
+      this.bedHalf = 10;
+    }
+    if (artAnvil) {
+      const fr = this.scene.textures.getFrame('forge_px_anvil');
+      for (const hm of this.hammers) stamp('forge_px_anvil', 0, hm.def.x - fr.width, hm.def.y - fr.height);
+    }
+  }
+
+  /** 北墙墙面（立柱周期平铺）+ 熔炉口 + 墙顶（北墙顶上、南墙、东西墙转 90°，警示条朝场内） */
+  private stampWalls(rt: Phaser.GameObjects.RenderTexture, artWall: boolean, artCap: boolean, rng: Rng): void {
+    const stamp = this.stamper(rt);
+    const tex = this.scene.textures;
+    const wallFr = artWall ? tex.getFrame('forge_px_wall', 0) : null;
+    const WF = wallFr ? wallFr.height * 2 : WALL_FACE;
+    const nWall = artWall ? ((ART.get('forge_px_wall')?.frames) ?? 1) : 0;
+    const capFr = artCap ? tex.getFrame('forge_px_cap', 0) : null;
+    const cw = capFr ? capFr.width * 2 : 0;
+    const ch = capFr ? capFr.height * 2 : 0;
+    for (const e of this.shape.outer) {
+      const x0 = Math.min(e.ax, e.bx);
+      const x1 = Math.max(e.ax, e.bx);
+      const y0 = Math.min(e.ay, e.by);
+      const y1 = Math.max(e.ay, e.by);
+      if (e.ny === 1) {
+        if (wallFr) {
+          const tw = wallFr.width * 2;
+          for (let x = x0; x < x1; x += tw) stamp('forge_px_wall', Math.floor(rng.next() * nWall), x, y0 - WF, 0, x + tw > x1 ? (x1 - x) / 2 : undefined);
+        }
+        if (capFr) for (let x = x0; x < x1; x += cw) stamp("forge_px_cap", 0, x, y0 - WF - ch, 0, x + cw > x1 ? (x1 - x) / 2 : undefined);
+      } else if (capFr && e.ny === -1) {
+        // 南墙：转 180°，警示条朝上（场内）；转过以后图在落点的左上方
+        for (let x = x0; x < x1; x += cw) stamp("forge_px_cap", 0, x + cw, y0 + ch, 180);
+      } else if (capFr && e.nx === 1) {
+        // 西墙（场在右边）：逆时针转 90°，警示条朝右；转过以后图在落点的右上方
+        for (let y = y0; y < y1; y += cw) stamp('forge_px_cap', 0, x0 - ch, y + cw, -90);
+      } else if (capFr && e.nx === -1) {
+        // 东墙（场在左边）：顺时针转 90°，警示条朝左；转过以后图在落点的左下方
+        for (let y = y0; y < y1; y += cw) stamp('forge_px_cap', 0, x0 + ch, y, 90);
+      }
+    }
+    if (this.has('forge_px_furnace')) {
+      const fr = tex.getFrame('forge_px_furnace');
+      for (const f of this.furnaces) stamp('forge_px_furnace', 0, f.x - fr.width, f.wallY - fr.height * 2);
+    }
+  }
+
+  /** 会动的：传送带（按帧换图的平铺精灵，每条带按宽度并排几条）、锤头和连杆、天花板喷口、拉杆 */
+  private makeSprites(): void {
+    const sc = this.scene;
+    for (const s of this.beltSprites) s.s.destroy();
+    this.beltSprites = [];
+    this.belts.forEach((bt, i) => {
+      const horiz = bt.dir === 'E' || bt.dir === 'W';
+      const id = horiz ? 'forge_px_belt_h' : 'forge_px_belt_v';
+      if (!this.has(id)) return;
+      const e = ART.get(id);
+      const fr = sc.textures.getFrame(id, 0);
+      const lane = (horiz ? fr.height : fr.width) * 2;
+      const across = horiz ? bt.y1 - bt.y0 : bt.x1 - bt.x0;
+      const n = Math.max(1, Math.round(across / lane));
+      for (let k = 0; k < n; k++) {
+        const x = horiz ? bt.x0 : bt.x0 + k * lane;
+        const y = horiz ? bt.y0 + k * lane : bt.y0;
+        const w = horiz ? bt.x1 - bt.x0 : lane;
+        const h = horiz ? lane : bt.y1 - bt.y0;
+        const s = sc.add.tileSprite(snap(x), snap(y), w, h, id, 0).setOrigin(0).setTileScale(2).setDepth(-8);
+        this.beltSprites.push({ s, belt: i, n: e?.frames ?? 1, fps: e?.fps ?? 30, rev: bt.dir === 'W' || bt.dir === 'N' });
+      }
+    });
+    this.hammerArt = [];
+    if (this.has('forge_px_hammer') && this.has('forge_px_rod')) {
+      for (const _ of this.hammers) {
+        const head = sc.add.image(0, 0, 'forge_px_hammer').setOrigin(0.5, 1).setScale(2).setDepth(DEPTH.actors + 1.21);
+        const rodFr = sc.textures.getFrame('forge_px_rod');
+        const rod = sc.add.tileSprite(0, 0, rodFr.width * 2, 1600, 'forge_px_rod').setOrigin(0.5, 1).setTileScale(2).setDepth(DEPTH.actors + 1.2);
+        this.hammerArt.push({ head, rod });
+      }
+    }
+    this.ventArt = this.has('forge_px_vent')
+      ? this.vents.map((v) => sc.add.image(snap(v.def.x), snap(v.def.y - 300), 'forge_px_vent').setScale(2).setDepth(DEPTH.actors + 1.25))
+      : [];
+    this.leverArt = this.has('forge_px_lever')
+      ? this.levers.map((l) => sc.add.sprite(snap(l.x), snap(l.y + 6), 'forge_px_lever', 0).setOrigin(0.5, 1).setScale(2).setDepth(ysort(l.y)))
+      : [];
   }
 
   /** 一段边：朝南的（北墙，ny = 1）画墙面；其余画墙顶 */
-  private drawEdge(g: Phaser.GameObjects.Graphics, e: Edge, rng: Rng): void {
+  private drawEdge(g: Phaser.GameObjects.Graphics, e: Edge, rng: Rng, artWall = false, artCap = false): void {
     const x0 = Math.min(e.ax, e.bx);
     const x1 = Math.max(e.ax, e.bx);
     const y0 = Math.min(e.ay, e.by);
     const y1 = Math.max(e.ay, e.by);
     if (e.ny === 1) {
       // 北墙：墙面从墙脚往上 WALL_FACE，横着几道铁箍，顶上一条墙顶；墙后每隔一段一个熔炉口（打暗红光）
-      g.fillStyle(C.wallFace, 1).fillRect(x0, y0 - WALL_FACE, x1 - x0, WALL_FACE);
-      g.fillStyle(C.wallBand, 1);
-      for (const k of [0.25, 0.55, 0.8]) g.fillRect(x0, y0 - WALL_FACE * k, x1 - x0, 6);
-      g.fillStyle(C.seam, 1);
-      for (let x = x0 + 64; x < x1; x += 128) g.fillRect(x, y0 - WALL_FACE, 3, WALL_FACE);
-      g.fillStyle(C.wallTop, 1).fillRect(x0 - CAP, y0 - WALL_FACE - CAP, x1 - x0 + CAP * 2, CAP);
+      if (!artWall) {
+        g.fillStyle(C.wallFace, 1).fillRect(x0, y0 - WALL_FACE, x1 - x0, WALL_FACE);
+        g.fillStyle(C.wallBand, 1);
+        for (const k of [0.25, 0.55, 0.8]) g.fillRect(x0, y0 - WALL_FACE * k, x1 - x0, 6);
+        g.fillStyle(C.seam, 1);
+        for (let x = x0 + 64; x < x1; x += 128) g.fillRect(x, y0 - WALL_FACE, 3, WALL_FACE);
+      }
+      if (!artCap) g.fillStyle(C.wallTop, 1).fillRect(x0 - CAP, y0 - WALL_FACE - CAP, x1 - x0 + CAP * 2, CAP);
       g.fillStyle(0x000000, 0.35).fillRect(x0, y0, x1 - x0, 10);
       for (let x = x0 + 300 + rng.next() * 200; x < x1 - 200; x += 520 + rng.next() * 240) {
-        g.fillStyle(C.capEdge, 1).fillRect(x - 46, y0 - WALL_FACE + 26, 92, 64);
-        g.fillStyle(C.furnace, 1).fillRect(x - 38, y0 - WALL_FACE + 34, 76, 48);
-        this.furnaces.push({ x, y: y0 - WALL_FACE * 0.55, phase: rng.next() * TAU });
+        if (!this.has('forge_px_furnace')) {
+          g.fillStyle(C.capEdge, 1).fillRect(x - 46, y0 - WALL_FACE + 26, 92, 64);
+          g.fillStyle(C.furnace, 1).fillRect(x - 38, y0 - WALL_FACE + 34, 76, 48);
+        }
+        this.furnaces.push({ x: Math.round(x / 2) * 2, y: y0 - WALL_FACE * 0.55, wallY: y0, phase: rng.next() * TAU });
       }
+    } else if (artCap) {
+      // 有墙顶的图：stampWalls 里盖
     } else if (e.ny === -1) {
       // 南边：墙顶压在场地下沿
       g.fillStyle(C.cap, 1).fillRect(x0 - CAP, y0, x1 - x0 + CAP * 2, CAP);
@@ -445,7 +598,14 @@ export class ForgeLevel {
     // 传送带的板条（占位：板条往箭头方向走；正式图是逐帧画的传送带动画）
     const slat = 32;
     const shift = (this.t * FORGE.belt.speed) % slat;
-    for (const b of this.liveBelts()) {
+    for (const bs of this.beltSprites) {
+      const on = this.zoneOn(this.beltZone[bs.belt]);
+      bs.s.setVisible(on);
+      if (!on) continue;
+      const f = Math.floor(this.t * bs.fps) % bs.n;
+      bs.s.setFrame(bs.rev ? bs.n - 1 - f : f);
+    }
+    for (const b of this.beltSprites.length > 0 ? [] : this.liveBelts()) {
       if (b.x1 < vx0 || b.x0 > vx1 || b.y1 < vy0 || b.y0 > vy1) continue;
       const [dx, dy] = BELT_VEC[b.dir];
       g.fillStyle(C.beltSlat, 1);
@@ -462,7 +622,11 @@ export class ForgeLevel {
     for (let hi = 0; hi < this.hammers.length; hi++) {
       const hm = this.hammers[hi];
       const { x, y } = hm.def;
-      if (!near(x, y) || !this.zoneOn(this.hammerZone[hi])) continue;
+      if (!near(x, y) || !this.zoneOn(this.hammerZone[hi])) {
+        this.hammerArt[hi]?.head.setVisible(false);
+        this.hammerArt[hi]?.rod.setVisible(false);
+        continue;
+      }
       const h = hm.height;
       g.fillStyle(C.shadow, 0.25 + 0.45 * (1 - h)).fillEllipse(x, y + 4, 150 + 60 * h, 46 + 20 * h);
       const w = hm.warn;
@@ -473,6 +637,17 @@ export class ForgeLevel {
       // 预警时锤头往上提一点、抖一下（蓄力）
       const lift = w > 0 ? 18 * w + Math.sin(this.t * 60) * 2 * w : 0;
       const hy = y - 34 - h * H.hang - lift;
+      const art = this.hammerArt[hi];
+      if (art) {
+        // 锤头砸地那一面落在铁砧中间；连杆从锤头顶上一直伸到画面外
+        const by = snap(y + 8 - h * H.hang - lift);
+        art.head.setPosition(snap(x), by).setVisible(true);
+        // 连杆从锤头顶上伸到天花板（铁砧上方 FORGE.hammer.ceiling 像素），不横穿整个屏幕
+        const rodBottom = by - art.head.displayHeight + 12;
+        const rodH = Math.max(0, Math.round((rodBottom - (y - H.ceiling)) / 2) * 2);
+        art.rod.setPosition(snap(x), rodBottom).setSize(art.rod.width, rodH).setVisible(rodH > 0);
+        continue;
+      }
       air.fillStyle(C.rod, 1).fillRect(x - 12, hy - 1200, 24, 1200 - 30);
       air.fillStyle(0x000000, 1).fillRect(x - 64, hy - 44, 128, 78);
       air.fillStyle(C.hammerDark, 1).fillRect(x - 62, hy - 42, 124, 74);
@@ -483,11 +658,15 @@ export class ForgeLevel {
 
     // 蒸汽：一团团浅灰圆，按像素层画（落在美术像素格上）
     this.vents.forEach((v, i) => {
-      if (!near(v.def.x, v.def.y) || !this.zoneOn(this.ventZone[i])) return;
-      // 天花板上的喷口（占位：一个暗色圆罩，挂在头顶）
-      air.fillStyle(0x000000, 1).fillCircle(v.def.x, v.def.y - 300, 30);
-      air.fillStyle(C.rod, 1).fillCircle(v.def.x, v.def.y - 300, 26);
-      air.fillStyle(C.capEdge, 1).fillCircle(v.def.x, v.def.y - 296, 14);
+      const on = this.zoneOn(this.ventZone[i]);
+      this.ventArt[i]?.setVisible(on);
+      if (!near(v.def.x, v.def.y) || !on) return;
+      // 天花板上的喷口（没有图时的占位：一个暗色圆罩，挂在头顶）
+      if (!this.ventArt[i]) {
+        air.fillStyle(0x000000, 1).fillCircle(v.def.x, v.def.y - 300, 30);
+        air.fillStyle(C.rod, 1).fillCircle(v.def.x, v.def.y - 300, 26);
+        air.fillStyle(C.capEdge, 1).fillCircle(v.def.x, v.def.y - 296, 14);
+      }
       // 不透明（挡视线就挡实），叠在一起不会一块深一块浅；散的时候一团团缩小，不是变透明。
       // 先画一圈偏暗、往下错一点的底（看得出一团团的体积），再画亮的面
       const ca = v.cycle.phase === 'hiss' ? 0.6 : v.cloud.a;
@@ -554,7 +733,7 @@ export class ForgeLevel {
     const front = (this.moltenT * M.flowSpeed) / M.cell;
     const step = Math.floor(this.t * 10);
     const half = M.cell / 2;
-    const inner = half - 10;
+    const inner = this.bedHalf;
     const full = new Set<string>();
     for (const c of this.trough) if (front - c.d >= 1) full.add(`${c.ix},${c.iy}`);
     for (const c of this.trough) {
@@ -684,6 +863,14 @@ export class ForgeLevel {
         g.fillRect(tx - 4, Math.min(l.y, ty) - 4, 8, Math.abs(ty - l.y) + 8);
       }
       const cd = this.floors.leverCd[i];
+      const spr = this.leverArt[i];
+      if (spr) {
+        // 拉了以后按 12 帧/秒播到最后一帧停住（手柄倒下），冷却完回到第 0 帧
+        const n = spr.texture.frameTotal - 1;
+        const since = FORGE.floor.leverCooldownSec - cd;
+        spr.setFrame(cd > 0 ? Math.min(n - 1, Math.floor(since * 12)) : 0);
+        return;
+      }
       g.fillStyle(0x000000, 1).fillRect(l.x - 14, l.y - 6, 28, 14);
       g.fillStyle(C.leverDark, 1).fillRect(l.x - 12, l.y - 4, 24, 10);
       // 柄：能拉的时候竖着、亮；拉过倒向一边、暗

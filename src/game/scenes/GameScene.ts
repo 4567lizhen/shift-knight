@@ -652,7 +652,11 @@ export class GameScene extends Phaser.Scene {
     this.fxG = this.add.graphics().setDepth(20);
     this.fxLayer = new PixelLayer(this, this.fxG, 20);
     this.lighting = LIGHTING.enabled && !DEBUG.view ? new Lighting(this) : null;
-    if (this.lighting && this.forge) this.lighting.noClip = true;
+    if (this.lighting && this.forge) {
+      this.lighting.noClip = true;
+      this.lighting.ambient = FORGE.ambient.main;
+      this.lighting.groundAmbient = FORGE.ambient.ground;
+    }
     // 骑士的灯（蛋形、会扩缩一档）几种半径 × 各个朝向的图先画好，免得第一次转身时卡一下
     const KS = LIGHTING.pixel.stepArt * PIXEL.scale;
     // 平滑灯（LIGHTING.knight.smooth）用一张平滑贴图转着画，不用先画像素朝向图

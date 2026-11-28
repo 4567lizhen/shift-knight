@@ -62,11 +62,11 @@ export const FORGE_LAYOUTS: Record<'A' | 'B' | 'C', ForgeLayout> = {
     holes: [],
     start: [0, 300],
     belts: [
-      // 西「传送工段」：上面一条往中厅送、下面一条往外送
-      { x0: -3300, y0: -520, x1: -1500, y1: -330, dir: 'E' },
-      { x0: -3300, y0: 330, x1: -1500, y1: 520, dir: 'W' },
-      // 南「流水线」：从工段尽头往北，把怪送到工段口那台锤底下
-      { x0: -95, y0: 1720, x1: 95, y1: 3100, dir: 'N' },
+      // 西「传送工段」：上面一条往中厅送、下面一条往外送。宽度 = 传送带图的整数倍（横带一条 74 像素，两条并排 148）
+      { x0: -3300, y0: -520, x1: -1500, y1: -372, dir: 'E' },
+      { x0: -3300, y0: 372, x1: -1500, y1: 520, dir: 'W' },
+      // 南「流水线」：从工段尽头往北，把怪送到工段口那台锤底下（竖带一条 100 像素，两条并排 200）
+      { x0: -100, y0: 1720, x1: 100, y1: 3100, dir: 'N' },
     ],
     hammers: [
       // 东「冲压工段」：三台错开排
@@ -126,11 +126,12 @@ export const FORGE = {
    * 锻造锤：固定落点（地上一块铁砧），平时吊在半空。每台各自等 idle 秒 → 预警 warnSec（洋红虚线圈 + 链条声）→ 砸下 dropSec → 停 holdSec → 升回 riseSec。
    * 砸到底那一刻：半径 radius 内骑士吃 knightDamage（照常有受伤后的无敌时间）、怪吃 enemyDamage，都按爆炸的方式掀飞（launchMul 乘在爆炸力度上）。
    * hang：吊在最高处时锤头在铁砧上方多少屏幕像素（画的时候往上挪）。
+   * ceiling：天花板在铁砧上方多少屏幕像素（连杆画到这里为止）。
    * knightKnock：骑士被砸飞的初速（px/s，背离锤心），knockDecay：每秒衰减（越大停得越快；初速 / 衰减 ≈ 飞多远，约 190 px）
    */
   hammer: {
     idle: [5, 9], first: [2, 8], warnSec: 1.0, dropSec: 0.12, holdSec: 0.45, riseSec: 1.1,
-    radius: 150, knightDamage: 20, enemyDamage: 90, launchMul: 0.9, hang: 220, knightKnock: 1150, knockDecay: 6,
+    radius: 150, knightDamage: 20, enemyDamage: 90, launchMul: 0.9, hang: 220, knightKnock: 1150, knockDecay: 6, ceiling: 640,
   } satisfies HammerCfg & Record<string, unknown>,
   /**
    * 蒸汽炉：天花板上固定几处。每处等 idle 秒 → 嘶嘶响、冒小股汽 hissSec → 喷 burstSec（一团汽从三成大涨满）→ 满着 lingerSec → 散 fadeSec。
@@ -161,6 +162,11 @@ export const FORGE = {
    * steps：雾有几档浓度（按档换图，一格格多出雾，不整体淡入）
    */
   flood: { idle: [80, 120], first: [70, 110], hissSec: 1.5, riseSec: 2.5, holdSec: 8, fadeSec: 3, steps: 4 } satisfies FloodCfg & Record<string, unknown>,
+  /**
+   * 环境光（2026-11-28 概念图 1「冷钢地、热四周」比地牢亮一档、偏冷）：main = 全部、ground = 地面再多乘的那张。
+   * 地牢是 0x8c8ea0 / 0x70737a（src/data/pixel.ts 的 LIGHTING）。假设，要 Jacky 看
+   */
+  ambient: { main: 0x9ea2b4, ground: 0x80848e },
   /** 能打碎的物件：会沉的工段里不摆（沉下去会悬在坑上），只摆在中厅，所以数量乘 propsMul（不然挤满中厅） */
   propsMul: 0.35,
   /** 怪绕路的流场：格子边长、格子中心离墙至少多远算能走、多久按骑士位置重算一次（秒） */

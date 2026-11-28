@@ -1,9 +1,12 @@
-"""锻造室机械敌人导出：raw 里 PixelLab 的动作帧 → public/assets/art/enemies/px/，登记 manifest（编号 enemy_<种类>[_<动作>]）。
+"""锻造室机械敌人导出：raw 里 PixelLab 的动作帧 → public/assets/art/enemies/px/，登记 manifest（编号 enemy_<种类>[_elite][_<动作>]）。
 
-    python tools/art/px_forge_enemies_export.py walk           走路 + 动作（同一个怪的几段放进同一帧大小、同一锚点）
-    python tools/art/px_forge_enemies_export.py glow           发光层：本体里最亮的毒绿像素抠成 <编号>_glow（叠在本体上、不受压暗）
+    python tools/art/px_forge_enemies_export.py walk [怪 ...]          普通怪：走路 + 动作 + 死法（同一个怪的几段放进同一帧大小、同一锚点）
+    python tools/art/px_forge_enemies_export.py elite [怪 ...]         精英（1.5 倍原生，角色文件夹 <怪>_elite）
+    python tools/art/px_forge_enemies_export.py glow                   发光层：毒绿灯（和炉渣炮开炮的铁水）抠成 <编号>_glow，叠在本体上、不受压暗
 
 和第一关一样：怪只出一个朝向（朝右或朝右下），往左时代码水平翻转；锁敌人色板（含毒绿）。只读本地文件，不联网。
+死法：按 DEATH_KINDS 的先后挑「整段过质检」的，最多 5 种，依次放进 _death、_death2 … _death5（游戏有哪张用哪张）；
+没填满的空位把以前的旧图和 manifest 记录拿掉。
 """
 import json
 import sys
@@ -21,37 +24,48 @@ ROOT = Path(__file__).resolve().parents[2]
 SRC = ROOT / 'raw' / 'art' / 'pixellab' / 'production' / 'forge_enemies'
 ART = X.ART
 SCALE = X.SCALE
+CHOSEN = SRC / 'chosen.json'
 
-# 一组 = 同一个怪的几段：(编号, 角色, 动作, 朝向, fps, 循环)
-GROUPS = {
-    'roller': ([('enemy_cog_roller', 'roller', 'walk', 'south-east', 14, True),
-                ('enemy_cog_roller_death', 'roller', 'death', 'south-east', 12, False), ('enemy_cog_roller_death2', 'roller', 'death2', 'south-east', 12, False),
-                ('enemy_cog_roller_death3', 'roller', 'death3', 'south-east', 12, False)], '滚轮仔'),
-    'welder': ([('enemy_welder', 'welder', 'walk', 'east', 12, True),
-                ('enemy_welder_torch', 'welder', 'torch', 'east', 12, False),
-                ('enemy_welder_death', 'welder', 'death', 'east', 12, False), ('enemy_welder_death2', 'welder', 'death2', 'east', 12, False),
-                ('enemy_welder_death3', 'welder', 'death3', 'east', 12, False)], '焊工'),
-    'drone': ([('enemy_hook_drone', 'drone', 'walk', 'south-east', 14, True),
-                ('enemy_hook_drone_death', 'drone', 'death', 'south-east', 12, False), ('enemy_hook_drone_death2', 'drone', 'death2', 'south-east', 12, False),
-                ('enemy_hook_drone_death3', 'drone', 'death3', 'south-east', 12, False),
-                ('enemy_hook_drone_death4', 'drone', 'death4', 'south-east', 12, False)], '钩爪无人机'),
-    'ramcart': ([('enemy_ram_cart', 'ramcart', 'walk', 'east', 10, True),
-                 ('enemy_ram_cart_charge', 'ramcart', 'charge', 'east', 16, True),
-                ('enemy_ram_cart_death', 'ramcart', 'death', 'east', 12, False), ('enemy_ram_cart_death2', 'ramcart', 'death2', 'east', 12, False),
-                ('enemy_ram_cart_death3', 'ramcart', 'death3', 'east', 12, False)], '冲车'),
-    'mortar': ([('enemy_slag_mortar', 'mortar', 'walk', 'east', 10, True),
-                ('enemy_slag_mortar_fire', 'mortar', 'fire', 'east', 12, False),
-                ('enemy_slag_mortar_death', 'mortar', 'death', 'east', 12, False), ('enemy_slag_mortar_death2', 'mortar', 'death2', 'east', 12, False),
-                ('enemy_slag_mortar_death3', 'mortar', 'death3', 'east', 12, False),
-                ('enemy_slag_mortar_death4', 'mortar', 'death4', 'east', 12, False)], '炉渣炮'),
-    'bomb': ([('enemy_boiler_bomb', 'bomb', 'walk', 'south-east', 12, True),
-              ('enemy_boiler_bomb_fuse', 'bomb', 'fuse', 'south-east', 16, True),
-                ('enemy_boiler_bomb_death', 'bomb', 'death', 'south-east', 12, False), ('enemy_boiler_bomb_death2', 'bomb', 'death2', 'south-east', 12, False)], '锅炉炸弹'),
+# 怪: (编号前缀, 朝向, 走路 fps, [(动作后缀, 候选动作（先找前面的）, fps, 循环)], 名字)
+ENEMY = {
+    'roller': ('enemy_cog_roller', 'south-east', 14, [], '滚轮仔'),
+    'welder': ('enemy_welder', 'east', 12, [('torch', ('torch',), 12, False)], '焊工'),
+    'drone': ('enemy_hook_drone', 'south-east', 14, [], '钩爪无人机'),
+    # charge2 / fire2：2026-11-28 收尾重出的版本（冲锋要和走路看得出差别、开炮要像铁水），没有就用第一版
+    'ramcart': ('enemy_ram_cart', 'east', 10, [('charge', ('charge3', 'charge2', 'charge'), 16, True)], '冲车'),
+    'mortar': ('enemy_slag_mortar', 'east', 10, [('fire', ('fire3', 'fire2', 'fire'), 12, False)], '炉渣炮'),
+    'bomb': ('enemy_boiler_bomb', 'south-east', 12, [('fuse', ('fuse',), 16, True)], '锅炉炸弹'),
 }
+# 死法候选（描述在 px_forge_enemies.py 的 DEATH）：death / death2 的火星、甲片常被散点质检拦下，death3 以后的零件都连在身上
+DEATH_KINDS = ('death', 'death2', 'death3', 'death4', 'death5', 'death6', 'death7', 'death8')
+MAX_DEATHS = 5
+# 导出时补一圈纯黑外描边（亮的边外面补一格、暗的边改纯黑）：无人机旋翼尖是亮黄铜、原图没描边（2026-11-28 质检缺描边 12.9%）
+OUTLINE = {'drone'}
+# 色板多带一条铁水橙（和锻造室地图的 MOLTEN 一样）：炉渣炮开炮的炮口要像铁水，敌人色板里没有橙
+MOLTEN = ['#5c1a0c', '#8a2a10', '#c0481a', '#f08a2a', '#ffd27a']
+MOLTEN_GROUPS = {'mortar'}
+
+_hexes = PAL.hexes
 
 
-def anim_folder(key, kind, direction):
-    info = json.loads((SRC / key / 'character.json').read_text(encoding='utf-8'))
+def _forge_hexes(kind='base'):
+    if kind == 'forge_molten':
+        return list(dict.fromkeys(_hexes('enemy') + MOLTEN))
+    return _hexes(kind)
+
+
+PAL.hexes = _forge_hexes                     # 只在这个脚本里多认一种色板，不动共用的 px_palette
+
+
+def base_key(ck):
+    return ck[:-len('_elite')] if ck.endswith('_elite') else ck
+
+
+def anim_folder(ck, kind, direction):
+    p = SRC / ck / 'character.json'
+    if not p.exists():
+        return None
+    info = json.loads(p.read_text(encoding='utf-8'))
     # 动作名是「<动作> <朝向>」；整名精确匹配（death 不能匹配到 death2）
     hits = [a for a in info['animations'] if (a.get('display_name') or '') == f'{kind} {direction}' and direction in a['directions']]
     if not hits:
@@ -59,144 +73,192 @@ def anim_folder(key, kind, direction):
     return hits[-1]['folder'].split('/', 1)[1]
 
 
-CHOSEN = SRC / 'chosen.json'
-
-
-def _chosen_frames(key, kind, direction):
-    """质检重出挑中的那版（px_forge_enemies.py redo / px_forge_enemies_fix.py fix 记在 chosen.json）：(帧, 起始姿势是不是已经扔了)；没有就 None"""
+def _chosen(ck, kind, direction):
     if not CHOSEN.exists():
         return None
-    c = json.loads(CHOSEN.read_text(encoding='utf-8')).get(f'{key}:{kind}:{direction}')
-    if not c:
-        return None
-    d = SRC / c['folder'] / direction
-    return [Image.open(f).convert('RGBA') for f in sorted(d.glob('*.png'))], bool(c.get('dropped'))
+    return json.loads(CHOSEN.read_text(encoding='utf-8')).get(f'{ck}:{kind}:{direction}')
 
 
-def _is_v3(key, kind):
-    """v3 文字动作（死法也是）：第 0 帧是起始姿势（角色底图）。模板动作（焊工原来的走路）不是"""
+def _is_v3(ck, kind):
+    """v3 文字动作（死法也是）：第 0 帧是起始姿势（角色底图）。模板动作（焊工的走路）不是"""
     import px_forge_enemies as FE
-    a = FE.ACTIONS.get(key, {}).get(kind)
+    a = FE.ACTIONS.get(base_key(ck), {}).get(kind)
     return a is None or a.get('mode') == 'v3'
 
 
-def _debris_ok(img):
+def frames_of(ck, kind, direction, loop):
+    """导出会用到的帧：质检重出挑中的那版（chosen.json）优先，没有就用角色上的那段；循环动作扔掉起始姿势。没有返回 None"""
+    c = _chosen(ck, kind, direction)
+    if c:
+        d = SRC / c['folder'] / direction
+        fr, dropped = [Image.open(f).convert('RGBA') for f in sorted(d.glob('*.png'))], bool(c.get('dropped'))
+    else:
+        folder = anim_folder(ck, kind, direction)
+        if folder is None:
+            return None
+        fr, dropped = S.anim_frames(SRC / ck, folder)[direction], False
+    # 循环动作扔掉起始姿势那帧（不然每圈在底图上顿一下）；单次动作（喷火、开炮、死法）从底图起手，留着
+    return fr[1:] if (loop and _is_v3(ck, kind) and not dropped) else fr
+
+
+def debris_ok(img):
     sys.path.insert(0, str(ROOT / 'tools'))
     import sprite_qc as Q
     r, _ = Q.check(img)
     return r['small_holes'] == 0 and r['strays'] == 0
 
 
-def _unpublish(eids):
+def strict_ok(img):
+    sys.path.insert(0, str(ROOT / 'tools'))
+    import sprite_qc as Q
+    r, _ = Q.check(img)
+    return r['small_holes'] == 0 and r['strays'] == 0 and r['parts'] == 0
+
+
+def _drop_from_manifest(ids, why):
     """从 public 和 manifest 里拿掉这几段（连发光层）"""
-    if not eids:
-        return
     m = json.loads(X.MANIFEST.read_text(encoding='utf-8'))
-    drop = set(eids) | {e + '_glow' for e in eids}
-    for a in m['assets']:
-        if a['id'] in drop:
-            (ROOT / 'public' / 'assets' / a['path']).unlink(missing_ok=True)
+    drop = set(ids) | {e + '_glow' for e in ids}
+    hit = [a for a in m['assets'] if a['id'] in drop]
+    if not hit:
+        return
+    for a in hit:
+        (ROOT / 'public' / 'assets' / a['path']).unlink(missing_ok=True)
     m['assets'] = [a for a in m['assets'] if a['id'] not in drop]
     X.MANIFEST.write_text(json.dumps(m, ensure_ascii=False), encoding='utf-8')
     X.upsert([])                                           # 按 manifest 原来的排版（一行一条）重写一遍
-    print('  不过质检、不发布：', ', '.join(eids))
+    print(f'  {why}：', ', '.join(a['id'] for a in hit))
 
 
-def export_group(items, label):
-    frames = {}
-    for eid, key, kind, direction, fps, loop in items:
-        ch = _chosen_frames(key, kind, direction)
-        if ch:
-            fr, dropped = ch
+def export_enemy(key, elite=False):
+    prefix, direction, wfps, acts, label = ENEMY[key]
+    ck = key + ('_elite' if elite else '')
+    pid = prefix + ('_elite' if elite else '')
+    if not (SRC / ck / 'character.json').exists():
+        print('  还没有角色', ck)
+        return []
+    frames, info = {}, {}
+    need_fix = []
+    for eid, kinds, fps, loop in [(pid, ('walk',), wfps, True)] + [(f'{pid}_{suf}', ks, fps, lp) for suf, ks, fps, lp in acts]:
+        # 候选里先挑整段过质检的（走路全 0；喷火、开炮、冲锋按死法那样放过故意的断块），都不过才用排最前、已经有的那个
+        got = [(kind, fr) for kind in kinds if (fr := frames_of(ck, kind, direction, loop)) is not None]
+        ok = [(k, fr) for k, fr in got if all((debris_ok(f) if k.startswith(('fire', 'torch')) else strict_ok(f)) for f in fr)]
+        if ok or got:
+            kind, fr = (ok or got)[0]
+            frames[eid], info[eid] = fr, (kind, fps, loop)
+            if not ok:
+                need_fix.append(f'{kind}')
+                print('  没有整段过质检的版本，先用', ck, kind)
         else:
-            folder = anim_folder(key, kind, direction)
-            if folder is None:
-                print('  还没有', key, kind, direction)
-                continue
-            fr, dropped = S.anim_frames(SRC / key, folder)[direction], False
-        # 循环动作扔掉起始姿势那帧（不然每圈在底图上顿一下）；单次动作（喷火、开炮、死法）从底图起手，留着
-        frames[eid] = fr[1:] if (loop and _is_v3(key, kind) and not dropped) else fr
-    # 死法是可选的（游戏按 _death、_death2 … 有哪张用哪张，缺的跳过）：有一帧过不了质检（小洞 / 散点；断块是故意飞出去的碎片，放行）
-    # 就整段不发布，public 里同名的旧图和 manifest 记录一起删掉（2026-11-28：规矩是不过关不进游戏，不在图上补）
-    gone = [eid for eid, key, kind, *_ in items if eid in frames and kind.startswith('death') and not all(_debris_ok(f) for f in frames[eid])]
-    for eid in gone:
-        del frames[eid]
-    _unpublish(gone)
+            print('  还没有', ck, kinds)
+    slots = [f'{pid}_death'] + [f'{pid}_death{i}' for i in range(2, MAX_DEATHS + 1)]
+    # 精英：走路、动作都整段过质检，而且至少有一种死法过，才发布原生大图；差一样就整套不发布（游戏里退回普通图放大 ELITE.scale）
+    elite_ok = not elite or (len(frames) == 1 + len(acts) and not need_fix)
+    passing, failed = [], []
+    for kind in DEATH_KINDS:
+        if len(passing) == MAX_DEATHS:
+            break
+        fr = frames_of(ck, kind, direction, False)
+        if fr is None:
+            continue
+        (passing if all(debris_ok(f) for f in fr) else failed).append((kind, fr))
+    for slot, (kind, fr) in zip(slots, passing):
+        frames[slot], info[slot] = fr, (kind, 12, False)
+    if failed:
+        print('  死法不过质检、不用：', ', '.join(k for k, _ in failed))
+    if elite and not (elite_ok and passing):
+        _drop_from_manifest([pid] + [f'{pid}_{suf}' for suf, *_ in acts] + slots,
+                            f'精英还不够格（没过质检：{", ".join(need_fix) or "无"}；过关死法 {len(passing)} 种），整套不发布')
+        return []
+    _drop_from_manifest(slots[len(passing):], '死法空位，拿掉旧图')
     if not frames:
         return []
-    strips, cell, base = X.strip_from(frames, list(frames), 'enemy')
+    if key in OUTLINE:
+        import px_forge_export as FX
+        frames = {eid: [FX.black_outline(f) for f in fr] for eid, fr in frames.items()}
+    strips, cell, base = X.strip_from(frames, list(frames), 'forge_molten' if key in MOLTEN_GROUPS else 'enemy')
     (ART / 'enemies' / 'px').mkdir(parents=True, exist_ok=True)
     out = []
-    for eid, key, kind, direction, fps, loop in items:
-        if eid not in frames:
-            continue
+    face = '朝右' if direction == 'east' else '朝右下（3/4 正面）'
+    for eid, fr in frames.items():
+        kind, fps, loop = info[eid]
         fname = eid.replace('enemy_', '')
         strips[eid].save(ART / 'enemies' / 'px' / f'{fname}.png', optimize=True)
-        hs = [S.bbox_of(f)[3] - S.bbox_of(f)[1] for f in frames[eid]]
-        face = '朝右' if direction == 'east' else '朝右下（3/4 正面）'
+        hs = [S.bbox_of(f)[3] - S.bbox_of(f)[1] for f in fr]
         e = {'id': eid, 'type': 'spritesheet', 'path': f'art/enemies/px/{fname}.png', 'frameWidth': cell, 'frameHeight': cell,
-             'frames': len(frames[eid]), 'fps': fps, 'displayHeight': cell * SCALE, 'origin': [0.5, round(base / cell, 4)],
+             'frames': len(fr), 'fps': fps, 'displayHeight': cell * SCALE, 'origin': [0.5, round(base / cell, 4)],
              'pixelArt': True, 'status': 'sample',
-             'note': f'锻造室机械敌人 {label}：{kind}，{face}，{len(frames[eid])} 帧，身体 {min(hs)}–{max(hs)} 像素高；往左时代码翻转'}
+             'note': f'锻造室机械敌人 {label}{"（精英，1.5 倍原生）" if elite else ""}：{kind}，{face}，{len(fr)} 帧，'
+                     f'身体 {min(hs)}–{max(hs)} 像素高；往左时代码翻转'}
         if not loop:
             e['loop'] = False
         if kind.startswith('death'):
             # 倒下：最后一帧是残骸，多停一下（和第一关的死亡图一样）
-            e['hold'] = [1] * (len(frames[eid]) - 1) + [2]
+            e['hold'] = [1] * (len(fr) - 1) + [2]
         out.append(e)
     X.upsert(out)
-    print(label, [(e['id'], e['frames'], e['frameWidth']) for e in out])
+    print(label + ('（精英）' if elite else ''), [(e['id'], e['frames'], e['frameWidth']) for e in out])
     return out
 
 
-def export_glow(prefixes=('enemy_cog_roller', 'enemy_welder', 'enemy_hook_drone', 'enemy_ram_cart', 'enemy_slag_mortar', 'enemy_boiler_bomb')):
-    """本体里的毒绿发光件（锁色板后最亮的毒绿 #7CFF4F）抠成同帧同尺寸同锚点的 <编号>_glow"""
+# 发光层：毒绿 #7CFF4F 原样抠出来；炉渣炮开炮的铁水亮橙 / 亮黄也发光。
+# 无人机的镜头锁色板后是暗绿 #3D8F2A（身上别处没有这个绿），按毒绿发光（2026-11-28 收尾：无人机要有发光层）
+GLOW_KEEP = ['#7cff4f', '#f08a2a', '#ffd27a']
+GLOW_AS_GREEN = {'enemy_hook_drone': ['#3d8f2a']}
+
+
+def export_glow(prefixes=tuple(v[0] for v in ENEMY.values())):
     man = json.loads(X.MANIFEST.read_text(encoding='utf-8'))
-    glow = np.array(PAL.rgb('#7cff4f'), np.uint8)
-    add = []
-    stale = []
+    green = np.array(PAL.rgb('#7cff4f'), np.uint8)
+    add, stale = [], []
     for a in man['assets']:
         if not a['id'].startswith(prefixes) or a['id'].endswith('_glow'):
             continue
         im = np.asarray(Image.open(ROOT / 'public' / 'assets' / a['path']).convert('RGBA'))
-        m = (im[..., :3] == glow).all(-1) & (im[..., 3] > 0)
-        if not m.any():
-            print('  没有发光像素', a['id'])
-            stale.append(a['id'])                      # 以前那版有发光层、这版没有：旧的发光层得拿掉，不然叠在新身子上
-            continue
+        solid = im[..., 3] > 0
         out = np.zeros_like(im)
-        out[m] = list(glow) + [255]
+        n = 0
+        for h in GLOW_KEEP:
+            m = (im[..., :3] == np.array(PAL.rgb(h), np.uint8)).all(-1) & solid
+            out[m] = im[m]
+            n += int(m.sum())
+        for pre, cols in GLOW_AS_GREEN.items():
+            if a['id'].startswith(pre):
+                for h in cols:
+                    m = (im[..., :3] == np.array(PAL.rgb(h), np.uint8)).all(-1) & solid
+                    out[m] = list(green) + [255]
+                    n += int(m.sum())
+        if n == 0:
+            print('  没有发光像素', a['id'])
+            stale.append(a['id'] + '_glow')            # 以前那版有发光层、这版没有：旧的得拿掉，不然叠在新身子上
+            continue
         rel = a['path'].replace('.png', '_glow.png')
         Image.fromarray(out, 'RGBA').save(ROOT / 'public' / 'assets' / rel)
         e = {k: v for k, v in a.items() if k not in ('note', 'status')}
         e.update({'id': a['id'] + '_glow', 'path': rel, 'status': 'sample',
-                  'note': f'{a["id"]} 的发光件（毒绿），和本体同帧同尺寸同锚点，叠在本体上、不受环境光压暗。'})
+                  'note': f'{a["id"]} 的发光件（毒绿灯 / 铁水），和本体同帧同尺寸同锚点，叠在本体上、不受环境光压暗。'})
         add.append(e)
-        print(e['id'], int(m.sum()), '像素')
+        print(e['id'], n, '像素')
     X.upsert(add)
     ids = {a['id'] for a in man['assets']}
-    _unpublish_glow([s + '_glow' for s in stale if s + '_glow' in ids])
-
-
-def _unpublish_glow(gids):
-    if not gids:
-        return
-    m = json.loads(X.MANIFEST.read_text(encoding='utf-8'))
-    for a in m['assets']:
-        if a['id'] in gids:
-            (ROOT / 'public' / 'assets' / a['path']).unlink(missing_ok=True)
-    m['assets'] = [a for a in m['assets'] if a['id'] not in gids]
-    X.MANIFEST.write_text(json.dumps(m, ensure_ascii=False), encoding='utf-8')
-    X.upsert([])
-    print('  拿掉旧的发光层：', ', '.join(gids))
+    stale = [s for s in stale if s in ids]
+    if stale:
+        m = json.loads(X.MANIFEST.read_text(encoding='utf-8'))
+        for a in m['assets']:
+            if a['id'] in stale:
+                (ROOT / 'public' / 'assets' / a['path']).unlink(missing_ok=True)
+        m['assets'] = [a for a in m['assets'] if a['id'] not in stale]
+        X.MANIFEST.write_text(json.dumps(m, ensure_ascii=False), encoding='utf-8')
+        X.upsert([])
+        print('  拿掉旧的发光层：', ', '.join(stale))
 
 
 if __name__ == '__main__':
     sys.stdout.reconfigure(encoding='utf-8')
     cmd = sys.argv[1] if len(sys.argv) > 1 else ''
-    if cmd == 'walk':
-        for k in (sys.argv[2:] or GROUPS):
-            export_group(*GROUPS[k])
+    if cmd in ('walk', 'elite'):
+        for k in (sys.argv[2:] or ENEMY):
+            export_enemy(k, elite=cmd == 'elite')
     elif cmd == 'glow':
         export_glow()
     else:

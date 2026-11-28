@@ -4,6 +4,7 @@
     python tools/art/px_forge_enemies.py anim <名字> <动作> [朝向]    给角色加一个动作（一个朝向约 1 次）
     python tools/art/px_forge_enemies.py redo <名字> <动作> <朝向> [种子 ...]   质检不过的动作换种子重出
     python tools/art/px_forge_enemies.py remake <名字> <朝向> [种子 ...]       底图自带洞的角色换种子重建（每个种子约 2 次）
+    python tools/art/px_forge_enemies.py elite <名字> [种子]          精英：普通怪放大 1.5 倍当参考建 <名字>_elite（之后 anim / redo 用 <名字>_elite）
     python tools/art/px_forge_enemies.py fetch <名字>                重新下载（不花次数）
 
 角色状态记在 raw/art/pixellab/production/forge_enemies/state.json；记账走 px_production.step。
@@ -47,6 +48,7 @@ CHARS = {
 
 V3 = lambda desc: dict(mode='v3', frame_count=8, action_description=desc)  # noqa: E731
 # 死法（2026-11-28）：机器没有血，倒下是散架 / 炸开；最后一帧是躺在地上的残骸（代码把它留一会儿再变灰收走）
+ATTACHED = 'every part stays attached to the body, no flying pieces, no sparks, no smoke puffs, no loose particles'
 DEATH = {
     'death': 'is destroyed: it shudders, sparks fly out of its joints, then it falls apart and collapses backwards into a pile of broken '
              'parts lying flat on the ground, and stays there as a broken wreck',
@@ -61,6 +63,15 @@ DEATH = {
     'death4': 'is destroyed: its light goes dark and it sinks down and folds in on itself into one compact solid dented heap pressed '
               'flat against the ground; all of its parts stay pressed tightly together with no gaps between them, nothing falls off, '
               'no flying pieces, no sparks, no smoke',
+    # 2026-11-28 Jacky 定了样子，每种补到 5 种死法：都照 death3 / death4 的路子（零件连在身上、不飞碎片），动作各不一样
+    'death5': 'is destroyed: its light goes dark and it topples forward onto its front and lies flat face down, dented and still; '
+              + ATTACHED,
+    'death6': 'is destroyed: it spins halfway around, wobbles, then keels over onto its back and lies still as its light flickers out; '
+              + ATTACHED,
+    'death7': 'is destroyed: its legs or wheels buckle and it drops straight down, crumpling into a squashed dented heap, its light '
+              'goes dark; ' + ATTACHED,
+    'death8': 'is destroyed: it shudders hard, rears back, then slumps over sideways and lies on its side, dented and still, its light '
+              'goes dark; ' + ATTACHED,
 }
 ACTIONS = {
     'roller': {'walk': V3('rolling forward fast, the cog wheel turns, the little body in the hub stays upright, a smooth seamless loop')},
@@ -73,11 +84,31 @@ ACTIONS = {
                          'a smooth seamless loop')},
     'ramcart': {'walk': V3('driving forward slowly, the thick wheels turning, exhaust puffing, a smooth seamless loop'),
                 'charge': V3('charging forward at full speed, wheels spinning fast, the battering ram thrust forward, the cart leaning '
-                             'forward, exhaust smoke, a smooth seamless loop')},
+                             'forward, exhaust smoke, a smooth seamless loop'),
+                # 收尾（2026-11-28）：第一版冲锋和走路几乎一样。车身整个往前压、撞锤伸得更长，一眼看得出在冲
+                'charge2': V3('ramming forward at full speed: the whole cart tilts steeply forward with its nose down and its rear lifted, '
+                              'the battering ram piston is pushed far out in front, much longer than when driving, the wheels spin fast '
+                              'and the cart shakes; every part stays attached, no smoke puffs, a smooth seamless loop'),
+                # charge2 车身还是几乎不动：点名变化最大的两样——撞锤伸出去一倍长、车灯变亮
+                'charge3': V3('full-speed ram attack loop: the steel battering ram shoots far out of the front of the cart and stays '
+                              'extended at double its normal length, the two headlights blaze bright, the front of the cart dips low, '
+                              'the wheels spin fast; every part stays attached, no smoke puffs, a smooth seamless loop')},
     'mortar': {'walk': V3('crawling forward slowly on its caterpillar tracks, the treads turning, a smooth seamless loop'),
                'fire': V3('stands still and fires the mortar once: the barrel kicks down from the recoil and one solid round flash of '
                           'glowing slag appears attached to the muzzle, a single connected shape with no loose particles, then it '
-                          'settles back to the starting pose')},
+                          'settles back to the starting pose'),
+               # 收尾（2026-11-28）：第一版炮口闪白光、炮尾喷绿。炮口喷出一大团亮橙铁水光（色板多给一条铁水橙，同锻造室地图的 MOLTEN）
+               'fire2': dict(V3('stands still and fires the mortar once: the barrel kicks down from the recoil and one big round blob of '
+                                'glowing bright orange and yellow molten iron bursts out of the muzzle, attached to the muzzle, then it shrinks '
+                                'back into the barrel and the mortar settles back to the starting pose; nothing comes out of the back, '
+                                'no green, no loose particles'),
+                             palette=['#5c1a0c', '#8a2a10', '#c0481a', '#f08a2a', '#ffd27a']),
+               # fire2 的闪光跑到了炮管另一头：这台的炮口就是挂着绿镜头的那一头（右端），点名从那一头出
+               'fire3': dict(V3('fires once: the green lens at the right end of the cannon barrel slides open and a big round blob of '
+                                'glowing bright orange molten iron bursts out of that right end of the barrel, the barrel kicks back, '
+                                'then the glow fades and the lens closes again; nothing comes out of the left end, no green flash, '
+                                'every part stays attached, no loose particles'),
+                             palette=['#5c1a0c', '#8a2a10', '#c0481a', '#f08a2a', '#ffd27a'])},
     'bomb': {'walk': V3('waddling forward on its stubby legs, rocking from side to side, a smooth seamless loop'),
              'fuse': V3('trembling and swelling with pressure, the gauge needle spins, steam whistles out of the chimney, '
                         'the belly glows hotter and hotter, a smooth seamless loop')},
@@ -142,12 +173,42 @@ def do_chars(s, *keys):
     return {'chars': got}
 
 
+def animate_retry(cid, note='', **params):
+    """同时在跑的任务满了网站回 429（没接单、不扣次数）：等一会儿再交（2026-11-28 几条出图线一起跑时撞上过，丢了几段）"""
+    import time
+    for _ in range(40):
+        try:
+            return P.animate(cid, note=note, **params)
+        except Exception as e:  # noqa: BLE001
+            if '429' not in str(e):
+                raise
+            time.sleep(30)
+    raise SystemExit('429 等了 20 分钟还是满的')
+
+
+def base_key(key):
+    """精英（<怪>_elite）用普通怪的动作描述"""
+    return key[:-len('_elite')] if key.endswith('_elite') else key
+
+
+def action_params(key, kind):
+    """一段动作的接口参数；ACTIONS 里带 palette 的在敌人色板上多加这几个颜色"""
+    a = ACTIONS[base_key(key)]
+    params = dict(a[kind]) if kind in a else V3('the machine ' + DEATH[kind])
+    extra = params.pop('palette', None)
+    tp = PAL.target_palette('enemy')
+    if extra:
+        tp = {'colors': list(dict.fromkeys(tp['colors'] + extra)), 'name': tp['name'] + ' + molten'}
+    params['target_palette'] = tp
+    return params
+
+
 def do_anim(s, key, kind, direction='east'):
     st = load()
     cid = st[key]['id']
-    params = dict(ACTIONS[key][kind]) if kind in ACTIONS[key] else V3('the machine ' + DEATH[kind])
-    params.update(directions=[direction], animation_name=f'{kind} {direction}', target_palette=PAL.target_palette('enemy'))
-    r = P.animate(cid, note=f'锻造室敌人：{key} {kind} {direction}', **params)
+    params = action_params(key, kind)
+    params.update(directions=[direction], animation_name=f'{kind} {direction}')
+    r = animate_retry(cid, note=f'锻造室敌人：{key} {kind} {direction}', **params)
     done = P.wait_jobs(r.get('background_job_ids') or [])
     bad = [j for j, v in done.items() if v.get('status') != 'completed']
     for j in bad:
@@ -178,9 +239,9 @@ def do_redo(s, key, kind, direction, *seeds):
     cid = st[key]['id']
     jobs = []
     for sd in seeds or ('8101', '8102', '8103'):
-        params = dict(ACTIONS[key][kind]) if kind in ACTIONS[key] else V3('the machine ' + DEATH[kind])
-        params.update(directions=[direction], animation_name=f'{kind}#{sd} {direction}', target_palette=PAL.target_palette('enemy'), seed=int(sd))
-        r = P.animate(cid, note=f'锻造室敌人重出：{key} {kind} 种子 {sd}', **params)
+        params = action_params(key, kind)
+        params.update(directions=[direction], animation_name=f'{kind}#{sd} {direction}', seed=int(sd))
+        r = animate_retry(cid, note=f'锻造室敌人重出：{key} {kind} 种子 {sd}', **params)
         jobs.append((sd, r.get('animation_group_id'), r.get('background_job_ids') or []))
     done = P.wait_jobs([j for _, _, js in jobs for j in js])
     c = P.get_character(cid)
@@ -279,12 +340,82 @@ def do_remake(s, key, direction, *seeds):
     return {'remake': key, 'tried': tried, 'picked': pick[0] if pick else None}
 
 
+# ---- 精英（2026-11-28 Jacky 定了样子以后：照第一关 tools/art/px_elite.py 的做法，造型和普通怪一模一样，原生 1.5 倍重画）
+DIRS = {'roller': 'south-east', 'welder': 'east', 'drone': 'south-east', 'ramcart': 'east', 'mortar': 'east', 'bomb': 'south-east'}
+ELITE_SCALE = 1.5
+
+
+def _b64(im):
+    import base64
+    import io
+    buf = io.BytesIO()
+    im.save(buf, 'PNG')
+    return {'type': 'base64', 'base64': base64.b64encode(buf.getvalue()).decode(), 'format': 'png'}
+
+
+def _resize(im, desc, direction, note):
+    """PixelLab /resize：像素画智能放大到 1.5 倍（画布边长取 4 的倍数）"""
+    import base64
+    import io
+    from PIL import Image
+    w, h = im.size
+    tw, th = int(round(w * ELITE_SCALE / 4)) * 4, int(round(h * ELITE_SCALE / 4)) * 4
+    body = {'description': desc, 'reference_image': _b64(im), 'reference_image_size': {'width': w, 'height': h},
+            'target_size': {'width': tw, 'height': th}, 'view': 'low top-down', 'direction': direction, 'no_background': True}
+    r = P.call('POST', '/resize', body, timeout=300)
+    P.log_usage('/resize', body, r, note)
+    img = r.get('image') or {}
+    data = img.get('base64') if isinstance(img, dict) else img
+    if not data and r.get('background_job_id'):
+        j = P.wait_job(r['background_job_id'], quiet=True)
+        img = (j.get('last_response') or {}).get('image') or {}
+        data = img.get('base64') if isinstance(img, dict) else img
+    return Image.open(io.BytesIO(base64.b64decode(data))).convert('RGBA')
+
+
+def char_desc(key):
+    """建角色用的描述（重建过的三种带上「画实、不留缝」那句）"""
+    c = CHARS[key]
+    return c['desc'].replace(', ' + LOOK, ', ' + SOLID[key] + ', ' + LOOK) if key in SOLID else c['desc']
+
+
+def do_elite(s, key, seed='6100'):
+    """普通怪的南、要用的那个朝向图 → /resize 放大 1.5 倍 → v3 参考模式建精英角色 <怪>_elite；下载后查要用的朝向底图"""
+    from PIL import Image
+    desc = char_desc(key)
+    direction = DIRS[key]
+    ek = key + '_elite'
+    ref = OUT / ek / 'ref'
+    ref.mkdir(parents=True, exist_ok=True)
+    big = {}
+    for d in dict.fromkeys(['south', direction]):
+        im = Image.open(OUT / key / 'rotations' / f'{d}.png').convert('RGBA')
+        big[d] = _resize(im, desc, d, f'锻造室精英 {key} 放大 {d}')
+        big[d].save(ref / f'{d}.png')
+        print('  放大', d, im.size, '→', big[d].size, flush=True)
+    body = {'description': desc, 'reference_image': _b64(big['south']), 'direction_images': {direction: _b64(big[direction])},
+            'n_directions': 8, 'view': 'low top-down', 'template_id': CHARS[key]['template'], 'no_background': True,
+            'name': f'forge elite {key}', 'seed': int(seed)}
+    r = P.call('POST', '/create-character-v3', body, timeout=300)
+    P.log_usage('/create-character-v3', body, r, f'锻造室精英 {key}')
+    edit_json(STATE, lambda d: d.__setitem__(ek, {'id': r['character_id'], 'seed': seed}))
+    if r.get('background_job_id'):
+        j = P.wait_job(r['background_job_id'], quiet=True)
+        if j.get('status') != 'completed':
+            print('失败', json.dumps(j.get('last_response'), ensure_ascii=False)[:400])
+            return {'elite': ek, 'failed': True}
+    P.fetch_character(r['character_id'], OUT / ek)
+    q = _base_ok(OUT / ek, direction)
+    print(f'  {ek} 底图：洞 {q[0]} 散点 {q[1]} 断块 {q[2]}' + ('  ← 过' if q == (0, 0, 0) else ''), flush=True)
+    return {'elite': ek, 'base_qc': list(q)}
+
+
 def do_fetch(s, key):
     P.fetch_character(load()[key]['id'], OUT / key)
     return {'fetch': key}
 
 
-STEPS = {'chars': (20, do_chars), 'anim': (3, do_anim), 'redo': (10, do_redo), 'remake': (8, do_remake), 'fetch': (0, do_fetch)}
+STEPS = {'chars': (20, do_chars), 'anim': (3, do_anim), 'redo': (10, do_redo), 'remake': (8, do_remake), 'elite': (8, do_elite), 'fetch': (0, do_fetch)}
 
 if __name__ == '__main__':
     sys.stdout.reconfigure(encoding='utf-8')

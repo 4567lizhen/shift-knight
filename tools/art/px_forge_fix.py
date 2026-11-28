@@ -81,7 +81,20 @@ F.OBJS.update({
     'roller_h2': (64, 32, 'high top-down', _ROLLER_H), 'roller_h2i': (64, 32, 'high top-down', _ROLLER_H + ' ', 'old_roller_h'),
     'press2': (112, 144, 'high top-down', _PRESS), 'press2i': (112, 144, 'high top-down', _PRESS + ' ', 'old_press'),
 })
-STRENGTH = {'pillar': 120, 'pillar5': 30, 'pillar6': 60, 'pillar7': 150, 'pillar8': 150, 'roller_v2i': 150, 'roller_h2i': 150, 'press2i': 150}
+# 横传送带两条边上的亮黄虚线（像现代警戒线，主线 2026-11-28 核对时发现）：照现在的带子重出，边改成暗色铸铁 + 一排铆钉；尺寸、板条间距不变
+_BELT_H = ('a straight horizontal conveyor belt seen from above: a dark belt made of heavy iron slats running left to right, '
+           'along its top edge and its bottom edge a plain dark cast-iron side rail with a single row of small round iron rivets, '
+           'soot-blackened, the belt runs straight off both ends, ' + NO_MODERN + 'no yellow, no brass, ' + FLAT)
+F.OBJS.update({'belt_h3': (128, 64, 'high top-down', _BELT_H, 'old_belt_h'), 'belt_h3b': (128, 64, 'high top-down', _BELT_H + ' ', 'old_belt_h')})
+# 第二次：第一次导轨整条没了（只剩一片竖板条）——写明上下各一根凸起的铁导轨，起始图影响开大
+_BELT_H2 = ('a straight horizontal conveyor belt seen from above, exactly like the input image but with plain iron rails: the middle is a dark '
+            'belt of evenly spaced iron slats; along the top edge and along the bottom edge runs a raised dark grey cast-iron rail, each rail '
+            'has one straight row of small round iron rivets; soot-blackened, the belt runs straight off both ends, ' + NO_MODERN + 'no yellow, ' + FLAT)
+F.OBJS.update({'belt_h4': (128, 64, 'high top-down', _BELT_H2, 'old_belt_h'), 'belt_h4b': (128, 64, 'high top-down', _BELT_H2 + ' ', 'old_belt_h'),
+               'belt_h4f': (128, 64, 'high top-down', _BELT_H2.replace('exactly like the input image but with plain iron rails', 'with plain iron rails'))})
+# 第三次：不带起始图的导轨对了但带子 42 格高（要 31）：画布压矮
+F.OBJS.update({'belt_h5a': (128, 40, 'high top-down', F.OBJS['belt_h4f'][3] + '  '), 'belt_h5b': (128, 48, 'high top-down', F.OBJS['belt_h4f'][3] + '   ')})
+STRENGTH = {'pillar': 120, 'pillar5': 30, 'pillar6': 60, 'pillar7': 150, 'pillar8': 150, 'roller_v2i': 150, 'roller_h2i': 150, 'press2i': 150, 'belt_h3': 150, 'belt_h3b': 100, 'belt_h4': 200, 'belt_h4b': 250}
 _orig_body = F._mapobj_body
 
 
@@ -234,6 +247,33 @@ def anim(name='forge_press2_6903', seed='6911', frames='8', drift='0.15', pad='0
     print('动画', len(imgs), '帧 →', out.name, '余额差', round(before - P.generations_left(), 2), flush=True)
 
 
+
+def pixen_belt(seed='7101'):
+    """横传送带：现在的带子平铺 8 段（128 宽、周期 16）放进 128×128，用 edit-image-pixen 只改两条导轨（亮黄虚线 → 暗铸铁 + 一排铆钉），
+    板条的位置和间距照旧，切回 16 宽一段还能平铺。（map-objects 起始图 ≤150 导轨整条没了、≥200 黄虚线照抄，不带起始图的板条周期 13 接不上 16 宽）"""
+    import base64, io
+    import pixellab as P
+    src = Image.open(ROOT / 'public' / 'assets' / 'art' / 'forge' / 'forge_belt_h.png').convert('RGBA').crop((0, 0, 16, 37))
+    c = Image.new('RGBA', (128, 128))
+    for i in range(8):
+        c.alpha_composite(src, (i * 16, 45))
+    b = io.BytesIO(); c.save(b, 'PNG')
+    body = {'image': {'type': 'base64', 'base64': base64.b64encode(b.getvalue()).decode()},
+            'description': ('Repaint ONLY the two side rails of this conveyor belt: the bright yellow dashes along the top rail and along the bottom rail '
+                            'become plain dark cast iron with a row of small round iron rivets (dark grey, no yellow, no stripes). Keep the belt slats, '
+                            'their positions and spacing, the size and everything else exactly the same. The belt is completely solid: no holes, no see-through gaps.'),
+            'seed': int(seed), 'no_background': True}
+    before = P.generations_left()
+    r = P.call('POST', '/edit-image-pixen', body, timeout=300)
+    P.log_usage('/edit-image-pixen', {k: v for k, v in body.items() if k != 'image'}, {k: v for k, v in r.items() if k != 'image'}, f'forge_belt_h_pixen_{seed}')
+    jid = r.get('background_job_id')
+    res = (P.wait_job(jid, quiet=True).get('last_response') or {}) if jid else r
+    img = res.get('image') or (res.get('images') or [None])[0]
+    data = img.get('base64') if isinstance(img, dict) else img
+    Image.open(io.BytesIO(base64.b64decode(data))).save(F.IMG / f'forge_belt_h_pixen_{seed}.png')
+    print('pixen', seed, '余额差', round(before - P.generations_left(), 2), flush=True)
+
+
 # ---------------------------------------------------------------- 导出
 MANIFEST = ROOT / 'public' / 'assets' / 'manifest.art.json'
 
@@ -316,6 +356,39 @@ def export_press():
     export_obj('forge_press2_6903', 'forge_px_mach_press', 'forge_mach_press.png', (0.5, 1.0),
                '{w}×{h} 像素。墙后冲压机：铸铁拱座 + 两根铆钉立柱 + 顶梁齿轮，中间螺杆压头对着模块（2026-11-28 去掉黄黑警示条重出，换成中世纪的螺旋压机）。'
                '静止一帧：逐帧动画试了 4 次，压头一砸整台机器都被压扁 8 格左右，没用。锚点底边中间')
+
+
+def export_belt_h(name='forge_belt_h_pixen_7104', rail=3, rail_b=4, step=2, fps=30, pad=3, H=37):
+    """横传送带：切一段 16 宽（板条周期），上下各 rail 行导轨不动，中间带面每帧往右错 step 格（周期内循环，和原来的做法一样），
+    上下各垫 pad 行透明，凑回原来的 16×37、8 帧、每帧 2 格。上下沿描纯黑，左右是平铺接缝不描。"""
+    import numpy as np
+    import px_forge_export as FX
+    import px_spire_export as X
+    im = Image.open(F.IMG / f'{name}.png').convert('RGBA')
+    a = np.asarray(im.crop(im.getbbox())).copy()
+    a[..., 3] = np.where(a[..., 3] > 127, 255, 0)
+    d, per, x0 = FX.best_period(a, 16, 16)
+    seg = np.asarray(FX.snap_list(Image.fromarray(a[:, x0:x0 + per].copy(), 'RGBA'), FX.OBJ_PAL)).copy()
+    seg[0, :, :3] = FX.BLACK
+    seg[-1, :, :3] = FX.BLACK
+    lo, hi = rail, seg.shape[0] - rail_b
+    frames = []
+    for k in range(per // step):
+        f = seg.copy()
+        f[lo:hi] = np.roll(seg[lo:hi], k * step, axis=1)
+        c = np.zeros((H, per, 4), np.uint8)              # 帧高照旧 37：上面空 pad 行，下面空剩下的
+        c[pad:pad + seg.shape[0]] = f
+        r = X.qc(c)
+        if r['small_holes'] or r['strays'] or r['parts']:
+            raise SystemExit(f'第 {k} 帧不过关 {r}')
+        frames.append(Image.fromarray(c, 'RGBA'))
+    W, H = FX.save_sheet(frames, FX.ART / 'forge_belt_h.png')
+    set_entry({'id': 'forge_px_belt_h', 'type': 'spritesheet', 'path': 'art/forge/forge_belt_h.png', 'frameWidth': W, 'frameHeight': H,
+               'frames': len(frames), 'fps': fps, 'displayHeight': H * 2, 'pixelArt': True, 'status': 'sample', 'band': [lo + pad, hi + pad],
+               'note': f'锻造室传送带（横）每帧 {W}×{H}，{len(frames)} 帧一圈、每帧板条往右走 {step} 像素（{fps} 帧/秒 = 每秒 {step * fps} 美术像素 = 游戏里 '
+                       f'{step * fps * 2} 像素）；上下两条暗铸铁导轨不动（2026-11-28 去掉导轨上的亮黄虚线，PixelLab 照原带子重画导轨，板条间距不变）。'
+                       '顺着带子方向平铺；反方向倒着播。band = 带面占的行'})
+    print('横传送带', len(frames), '帧', W, 'x', H, '周期', per, '差', round(d, 2), 'band', [lo + pad, hi + pad])
 
 
 def export_terrain(src='raw/art/levelui/pixellab/terrain2_v3_9810/terrain2_v3.png'):
@@ -412,7 +485,10 @@ if __name__ == '__main__':
         print(F.do_objs(None, *args))
     elif cmd == 'export':
         for what in args:
-            {'cap': export_cap, 'rim': export_rim, 'terrain': export_terrain, 'pillar': export_pillar, 'rollers': export_rollers, 'press': export_press}[what]()
+            {'cap': export_cap, 'rim': export_rim, 'terrain': export_terrain, 'pillar': export_pillar, 'rollers': export_rollers, 'press': export_press, 'belt_h': export_belt_h}[what]()
+    elif cmd == 'pixen_belt':
+        for sd in args or ['7101']:
+            pixen_belt(sd)
     elif cmd == 'anim':
         anim(*args)
     elif cmd == 'pillar_v2':

@@ -2,6 +2,7 @@
 
     python tools/art/forge_fix_preview.py          # → review/美术样张/锻造室/样张_去警示条_铁柱.png
     python tools/art/forge_fix_preview.py rollers  # → review/美术样张/锻造室/样张_滚筒_冲压机.png
+    python tools/art/forge_fix_preview.py belt_h   # → review/美术样张/锻造室/样张_横传送带.png / .gif
 
 - 北墙：新墙顶（forge_px_cap）在墙面上面，墙面照旧；西墙只有墙顶（转 90°，铆钉边朝场内）。
 - 右半边一块会沉的地板：四周新钢边（forge_px_rim，竖边转 90°），画在工段那一侧。
@@ -102,7 +103,7 @@ def main():
     print('→', OUT)
 
 
-if __name__ == '__main__' and sys.argv[1:2] != ['rollers']:
+if __name__ == '__main__' and sys.argv[1:2] not in (['rollers'], ['belt_h']):
     main()
 
 
@@ -154,3 +155,47 @@ def rollers_press():
 
 if __name__ == '__main__' and sys.argv[1:2] == ['rollers']:
     rollers_press()
+
+
+def belt_h():
+    """横传送带新旧对照：→ review/美术样张/锻造室/样张_横传送带.png（静的）+ 样张_横传送带.gif（8 帧在走）。上旧下新，两头装滚筒；右边放竖带对照（没改）。"""
+    old_sheet = Image.open(IMG / 'old_belt_h_sheet.png').convert('RGBA')
+    old = [old_sheet.crop((i * 16, 0, (i + 1) * 16, 37)) for i in range(old_sheet.width // 16)]
+    new = frames('forge_px_belt_h')
+    rv = frames('forge_px_roller_v')[0]
+    bv = frames('forge_px_belt_v')
+    fl = frames('forge_px_floor')
+    w, h = 260, 120
+
+    def frame(k):
+        c = Image.new('RGBA', (w, h))
+        for y in range(0, h, 32):
+            for x in range(0, w, 32):
+                c.alpha_composite(fl[(x // 32 + y // 32) % 5], (x, y))
+        for row, src in ((0, old), (1, new)):
+            y = 12 + row * 52
+            for x in range(20, 180, 16):
+                c.alpha_composite(src[k % len(src)], (x, y))
+            for x in (20, 180):
+                c.alpha_composite(rv, (x - rv.width // 2, y + 18 - rv.height // 2))
+        for y in range(0, h, bv[0].height):
+            c.alpha_composite(bv[k % len(bv)], (200, y))
+        a = np.asarray(c).astype(float)
+        a[..., :3] *= np.array([0x9e, 0xa2, 0xb4]) / 255 * 0.9
+        return Image.fromarray(a.astype(np.uint8)).resize((w * 3, h * 3), Image.NEAREST)
+
+    font = ImageFont.truetype('C:/Windows/Fonts/msyh.ttc', 16)
+    shots = []
+    for k in range(8):
+        f = frame(k)
+        out = Image.new('RGBA', (f.width, f.height + 30), (24, 24, 26, 255))
+        ImageDraw.Draw(out).text((10, 5), '上：旧（导轨亮黄虚线）  下：新（暗铸铁导轨）  右：竖带（没改，素铜边）  放大 3 倍', font=font, fill=(255, 225, 150))
+        out.alpha_composite(f, (0, 30))
+        shots.append(out.convert('RGB'))
+    shots[0].save(OUT.parent / '样张_横传送带.png')
+    shots[0].save(OUT.parent / '样张_横传送带.gif', save_all=True, append_images=shots[1:], duration=1000 // 15, loop=0)
+    print('→', OUT.parent / '样张_横传送带.png', '/ .gif')
+
+
+if __name__ == '__main__' and sys.argv[1:2] == ['belt_h']:
+    belt_h()

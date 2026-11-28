@@ -64,6 +64,13 @@ const C = {
   steamShade: 0x9c9c96,
 } as const;
 
+/** 从 a 到 b 每隔 step 一块；最后一块对齐到 b（和前一块叠一点，不伸出去） */
+function runs(a: number, b: number, step: number): number[] {
+  const out: number[] = [];
+  for (let p = a; p < b; p += step) out.push(Math.min(p, b - step));
+  return out;
+}
+
 /** 北墙（看得到墙面）多高，屏幕像素 */
 const WALL_FACE = 150;
 /** 其余几面墙顶多宽 */
@@ -132,6 +139,7 @@ export class ForgeLevel {
   /** 正式素材（forge_px_*，2026-11-28 第一批）：有图就用图，没图画占位 */
   private readonly has = (id: string) => this.scene.textures.exists(id);
   private beltSprites: { s: Phaser.GameObjects.TileSprite; belt: number; n: number; fps: number; rev: boolean }[] = [];
+  private beltEnds: { s: Phaser.GameObjects.Image; belt: number }[] = [];
   private hammerArt: { head: Phaser.GameObjects.Image; rod: Phaser.GameObjects.TileSprite }[] = [];
   private ventArt: Phaser.GameObjects.Image[] = [];
   private leverArt: Phaser.GameObjects.Sprite[] = [];
@@ -438,14 +446,17 @@ export class ForgeLevel {
         }
         if (capFr) for (let x = x0; x < x1; x += cw) stamp("forge_px_cap", 0, x, y0 - WF - ch, 0, x + cw > x1 ? (x1 - x) / 2 : undefined);
       } else if (capFr && e.ny === -1) {
-        // 南墙：转 180°，警示条朝上（场内）；转过以后图在落点的左上方
-        for (let x = x0; x < x1; x += cw) stamp("forge_px_cap", 0, x + cw, y0 + ch, 180);
-      } else if (capFr && e.nx === 1) {
-        // 西墙（场在右边）：逆时针转 90°，警示条朝右；转过以后图在落点的右上方
-        for (let y = y0; y < y1; y += cw) stamp('forge_px_cap', 0, x0 - ch, y + cw, -90);
-      } else if (capFr && e.nx === -1) {
-        // 东墙（场在左边）：顺时针转 90°，警示条朝左；转过以后图在落点的左下方
-        for (let y = y0; y < y1; y += cw) stamp('forge_px_cap', 0, x0 + ch, y, 90);
+        // 南墙：转 180°，警示条朝上（场内）；转过以后图在落点的左上方。最后一块对齐到墙的尽头（不伸出去）
+        for (const x of runs(x0, x1, cw)) stamp('forge_px_cap', 0, x + cw, y0 + ch, 180);
+      } else if (capFr && e.nx !== 0) {
+        // 东西墙：两头是房间的凸角时多铺一截，盖住北墙墙面侧边和墙顶的那个角（上头）、南墙墙顶的那个角（下头）
+        const top = this.cornerAt(x0, y0, 1, e.nx) ? WF + ch : 0;
+        const bot = this.cornerAt(x0, y1, -1, e.nx) ? ch : 0;
+        for (const y of runs(y0 - top, y1 + bot, cw)) {
+          // 西墙（场在右边）：逆时针转 90°，警示条朝右，图在落点的右上方；东墙：顺时针转 90°，警示条朝左，图在落点的左下方
+          if (e.nx === 1) stamp('forge_px_cap', 0, x0 - ch, y + cw, -90);
+          else stamp('forge_px_cap', 0, x0 + ch, y, 90);
+        }
       }
     }
     if (this.has('forge_px_furnace')) {
@@ -454,11 +465,22 @@ export class ForgeLevel {
     }
   }
 
+  /**
+   * 竖墙的这一头是不是房间的凸角：(x, y) 上有一段横的外墙（ny = 北墙 1 / 南墙 -1），而且它往场内那一侧（nx）伸出去。
+   * 凸角那块（竖墙墙顶和横墙之间）没人盖，要竖墙墙顶多铺一截；凹角（拐进来的角）不用
+   */
+  private cornerAt(x: number, y: number, ny: number, nx: number): boolean {
+    return this.shape.outer.some((h) => h.ny === ny && h.ay === y
+      && ((h.ax === x && Math.sign(h.bx - h.ax) === nx) || (h.bx === x && Math.sign(h.ax - h.bx) === nx)));
+  }
+
   /** 会动的：传送带（按帧换图的平铺精灵，每条带按宽度并排几条）、锤头和连杆、天花板喷口、拉杆 */
   private makeSprites(): void {
     const sc = this.scene;
     for (const s of this.beltSprites) s.s.destroy();
+    for (const s of this.beltEnds) s.s.destroy();
     this.beltSprites = [];
+    this.beltEnds = [];
     this.belts.forEach((bt, i) => {
       const horiz = bt.dir === 'E' || bt.dir === 'W';
       const id = horiz ? 'forge_px_belt_h' : 'forge_px_belt_v';
@@ -475,6 +497,12 @@ export class ForgeLevel {
         const h = horiz ? lane : bt.y1 - bt.y0;
         const s = sc.add.tileSprite(snap(x), snap(y), w, h, id, 0).setOrigin(0).setTileScale(2).setDepth(-8);
         this.beltSprites.push({ s, belt: i, n: e?.frames ?? 1, fps: e?.fps ?? 30, rev: bt.dir === 'W' || bt.dir === 'N' });
+        // 两头收口：一根横跨带子的滚筒压在尽头上（横带用竖的滚筒，竖带用横的）
+        const rid = horiz ? 'forge_px_roller_v' : 'forge_px_roller_h';
+        if (this.has(rid)) {
+          const ends = horiz ? [[x, y + h / 2], [x + w, y + h / 2]] : [[x + w / 2, y], [x + w / 2, y + h]];
+          for (const [ex, ey] of ends) this.beltEnds.push({ s: sc.add.image(snap(ex), snap(ey), rid).setScale(2).setDepth(-7.9), belt: i });
+        }
       }
     });
     this.hammerArt = [];
@@ -713,6 +741,7 @@ export class ForgeLevel {
       const f = Math.floor(this.t * bs.fps) % bs.n;
       bs.s.setFrame(bs.rev ? bs.n - 1 - f : f);
     }
+    for (const be of this.beltEnds) be.s.setVisible(this.zoneOn(this.beltZone[be.belt]));
     for (const b of this.beltSprites.length > 0 ? [] : this.liveBelts()) {
       if (b.x1 < vx0 || b.x0 > vx1 || b.y1 < vy0 || b.y0 > vy1) continue;
       const [dx, dy] = BELT_VEC[b.dir];

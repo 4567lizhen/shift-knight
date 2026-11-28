@@ -117,6 +117,29 @@ OBJS = {
     'decal_shavings': (32, 32, 'high top-down', 'a few small scattered metal shavings, two bolts and a nut lying flat on the ground, seen from above, ' + FLAT),
     'decal_grate': (32, 32, 'high top-down', 'a small square steel floor vent grate set flush into a steel floor, dark slots, seen from above, ' + FLAT),
     'decal_patch': (32, 32, 'high top-down', 'a small bolted steel repair patch plate on a steel floor, four bolts, seen from above, ' + FLAT),
+    # 传送带两头的收口（2026-11-28 主线：收尾）：滚筒端盖，横带一个、竖带一个
+    'belt_end_h': (32, 48, 'high top-down',
+                   'the end of a horizontal industrial conveyor belt seen from above: a heavy bolted steel roller drum housing that the belt '
+                   'runs into from the left, rounded end on the right, a yellow and black hazard stripe, nothing else, ' + FLAT),
+    'belt_end_v': (64, 32, 'high top-down',
+                   'the end of a vertical industrial conveyor belt seen from above: a heavy bolted steel roller drum housing lying across, '
+                   'the belt runs into it from the top, rounded end at the bottom, a yellow and black hazard stripe, nothing else, ' + FLAT),
+    # 端盖第一次单独出，画风尺寸都对不上：拿用上的传送带原图当起始图，画同一条带子、两头加滚筒罩，再从两头切
+    'belt_cap_h': (128, 64, 'high top-down',
+                   'the same straight horizontal conveyor belt, but now both its left end and its right end are capped by a heavy rounded '
+                   'steel roller housing with bolts, ' + FLAT, 'forge_belt_h_6304'),
+    'belt_cap_v': (64, 128, 'high top-down',
+                   'the same straight vertical conveyor belt, but now both its top end and its bottom end are capped by a heavy rounded '
+                   'steel roller housing with bolts, ' + FLAT, 'forge_belt_v_6305'),
+    # 第三次：不画「带子的尽头」，只要一根横跨带子的滚筒（像素尺寸对准带宽：横带 37、竖带 50）
+    'roller_v': (32, 48, 'high top-down',
+                 'one short thick steel roller drum seen from above, standing vertically from the very top of the image to the very bottom, '
+                 'a rounded metal cylinder with a bolted dark steel bracket cap at its top end and at its bottom end, '
+                 'yellow and black hazard paint on the brackets, nothing else, ' + FLAT),
+    'roller_h': (64, 32, 'high top-down',
+                 'one short thick steel roller drum seen from above, lying horizontally from the very left of the image to the very right, '
+                 'a rounded metal cylinder with a bolted dark steel bracket cap at its left end and at its right end, '
+                 'yellow and black hazard paint on the brackets, nothing else, ' + FLAT),
     'lever': (48, 64, 'high top-down',
               'a big industrial floor lever: a small riveted steel base box with a long brass handle tilted upward and a round brass knob '
               'on its end, seen from the front at a slight top-down angle, nothing else, ' + FLAT),
@@ -153,9 +176,13 @@ def do_trough(s, seed='6200'):
     return {'trough': f'{seed}:{n}'}
 
 
-def _mapobj_body(desc, w, h, view, seed):
-    return {'description': desc, 'image_size': {'width': w, 'height': h}, 'view': view,
+def _mapobj_body(desc, w, h, view, seed, init=None, strength=300):
+    body = {'description': desc, 'image_size': {'width': w, 'height': h}, 'view': view,
             'outline': 'single color outline', 'shading': 'medium shading', 'detail': 'high detail', 'seed': seed}
+    if init:   # 起始图：拿已经用上的原图（raw/…/img/<名字>.png）当底，画风和尺寸跟它对得上
+        body['init_image'] = _b64(IMG / f'{init}.png')
+        body['init_image_strength'] = strength
+    return body
 
 
 def do_objs(s, *names):
@@ -171,9 +198,9 @@ def do_objs(s, *names):
         ids = []
         for raw in batch:
             n, _, sd = raw.partition('@')
-            w, h, view, desc = OBJS[n]
+            w, h, view, desc, *rest = OBJS[n]
             seed = int(sd) if sd else 6300 + list(OBJS).index(n)
-            body = _mapobj_body(desc, w, h, view, seed)
+            body = _mapobj_body(desc, w, h, view, seed, init=rest[0] if rest else None)
             r = P.call('POST', '/map-objects', body)
             P.log_usage('/map-objects', body, r, f'forge_{n}_{seed}')
             jobs[r['background_job_id']] = f'forge_{n}_{seed}'

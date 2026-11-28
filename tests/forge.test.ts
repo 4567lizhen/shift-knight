@@ -3,9 +3,14 @@ import { CircleShape, RectShape, lastInside } from '../src/rules/arenaShape';
 import { FlowField, needsFlowField } from '../src/rules/flowField';
 import { Hammer, PhaseCycle, SteamFlood, SteamVent, beltPush, steamCover, troughField } from '../src/rules/forge';
 import { SinkingFloors } from '../src/rules/forgeFloor';
+import { bombStep, canGrab, dropBack, inTorch, inertia, welderStep, type BombState, type WelderState } from '../src/rules/forgeEnemies';
+import { SpawnDirector } from '../src/rules/spawn';
+import { levelEnemies } from '../src/rules/levels';
 import { Rng } from '../src/rules/rng';
 import { FORGE, FORGE_LAYOUTS } from '../src/data/forge';
-import { ARENA } from '../src/data/balance';
+import { ARENA, ENEMIES } from '../src/data/balance';
+import { FORGE_ENEMIES, FORGE_ENEMY_MOVES } from '../src/data/forgeEnemies';
+import { MAP } from '../src/data/map';
 
 const L = { x0: 0, y0: 0, x1: 1000, y1: 400 };
 // L 形：下面一条 1000×400，左上再接一块 400×600
@@ -407,5 +412,90 @@ describe('锻造室：熔炼槽和满地低雾', () => {
     fl.update(FORGE.flood.holdSec + FORGE.flood.fadeSec);
     expect(fl.level).toBe(0);
     expect(fl.cycle.phase).toBe('idle');
+  });
+});
+
+describe('锻造室：机械敌人的动法', () => {
+  it('滚轮的惯性：慢慢追上目标速度，转向不是瞬间的', () => {
+    let v = { vx: 150, vy: 0 };
+    v = inertia(v.vx, v.vy, -1, 0, 150, FORGE_ENEMY_MOVES.roller.accel, 0.1);
+    expect(v.vx).toBeGreaterThan(0); // 掉头 0.1 秒后还在往原方向滑
+    for (let i = 0; i < 30; i++) v = inertia(v.vx, v.vy, -1, 0, 150, FORGE_ENEMY_MOVES.roller.accel, 0.1);
+    expect(v.vx).toBeLessThan(-140);
+  });
+
+  it('焊工：贴近 → 焊枪亮 → 喷火（只报一次）→ 缓一下 → 再走', () => {
+    const c = FORGE_ENEMY_MOVES.welder;
+    let s: { state: WelderState; t: number; flare: boolean } = { state: 'walk', t: 0, flare: false };
+    s = welderStep(s.state, s.t, 300, 1 / 60, c);
+    expect(s.state).toBe('walk');
+    s = welderStep(s.state, s.t, 50, 1 / 60, c);
+    expect(s.state).toBe('aim');
+    let flares = 0;
+    const seen = new Set<string>();
+    // 一轮 = 焊枪亮 + 喷 + 缓；只跑一轮那么久（再久就开始第二轮了）
+    const n = Math.floor((c.aimSec + c.fireSec + c.recoverSec) * 60);
+    for (let i = 0; i < n; i++) {
+      s = welderStep(s.state, s.t, 50, 1 / 60, c);
+      if (s.flare) flares++;
+      seen.add(s.state);
+    }
+    expect(flares).toBe(1);
+    expect([...seen]).toEqual(expect.arrayContaining(['fire', 'recover']));
+  });
+
+  it('焊枪的火：前面一小股扇形', () => {
+    expect(inTorch(0, 0, 0, 60, 0, 78, 22 * Math.PI / 180)).toBe(true);
+    expect(inTorch(0, 0, 0, 60, 40, 78, 22 * Math.PI / 180)).toBe(false);
+    expect(inTorch(0, 0, 0, -30, 0, 78, 22 * Math.PI / 180)).toBe(false);
+    expect(inTorch(0, 0, 0, 100, 0, 78, 22 * Math.PI / 180)).toBe(false);
+  });
+
+  it('锅炉：靠近开始升压，fuseSec 后炸一次；骑士跑开也照样炸', () => {
+    const c = FORGE_ENEMY_MOVES.bomb;
+    let s: { state: BombState; t: number; boom: boolean } = { state: 'walk', t: 0, boom: false };
+    s = bombStep(s.state, s.t, 100, 1 / 60, c);
+    expect(s.state).toBe('fuse');
+    let booms = 0;
+    for (let i = 0; i < 120; i++) {
+      s = bombStep(s.state, s.t, 900, 1 / 60, c);
+      if (s.boom) booms++;
+    }
+    expect(booms).toBe(1);
+  });
+
+  it('无人机：最多抓 maxCarry 颗，打下来掉 1.5 倍', () => {
+    const c = FORGE_ENEMY_MOVES.drone;
+    expect(canGrab(c.maxCarry - 1, c.maxCarry)).toBe(true);
+    expect(canGrab(c.maxCarry, c.maxCarry)).toBe(false);
+    expect(dropBack(4, c.dropMul)).toBe(6);
+    expect(dropBack(0, c.dropMul)).toBe(0);
+  });
+
+  it('第二关的刷怪表只刷这六种机器；第一关的表里没有它们', () => {
+    const t0 = MAP.difficulty[1].timeOffset;
+    const d = new SpawnDirector(t0, FORGE_ENEMIES);
+    const rng = new Rng(3);
+    const seen = new Set<string>();
+    for (let i = 0; i < 600 * 10; i++) for (const o of d.update(t0 + i / 10, 0.1, 0, rng)) seen.add(o.id);
+    expect(seen).toEqual(new Set(['cog_roller', 'welder', 'hook_drone', 'ram_cart', 'boiler_bomb', 'slag_mortar']));
+    for (const id of Object.keys(FORGE_ENEMIES)) expect(Object.keys(ENEMIES)).not.toContain(id);
+    // 不给表 = 第一关那批（第一关不受影响）
+    const d1 = new SpawnDirector(0);
+    expect(d1.available(600)).toContain('cog_rat');
+    expect(d1.available(600)).not.toContain('welder');
+  });
+
+  it('出场时间：这一关开打就有滚轮，焊工晚 30 秒', () => {
+    const t0 = MAP.difficulty[1].timeOffset;
+    const d = new SpawnDirector(t0, FORGE_ENEMIES);
+    expect(d.available(t0 + 1)).toEqual(['cog_roller']);
+    expect(d.available(t0 + 31)).toEqual(['cog_roller', 'welder']);
+  });
+
+  it('关卡选择：第二关列的是这六种，按出场先后', () => {
+    const list = levelEnemies(MAP.difficulty[1].timeOffset, MAP.floorSec, FORGE_ENEMIES);
+    expect(list).toEqual(['cog_roller', 'welder', 'hook_drone', 'ram_cart', 'boiler_bomb', 'slag_mortar']);
+    expect(levelEnemies(0, MAP.floorSec, ENEMIES)).not.toContain('welder');
   });
 });

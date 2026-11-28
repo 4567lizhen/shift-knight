@@ -1,0 +1,299 @@
+"""第二关锻造室的六种机械敌人（2026-11-28 Jacky：「可以，开做」；方案 docs/调研/锻造室-机械敌人.md，概念图 review/美术样张/锻造室/概念_敌人阵容_带名字.png）。
+
+    python tools/art/px_forge_enemies.py chars [名字 ...]           建角色（8 朝向，只用朝右；每个约 2 次）
+    python tools/art/px_forge_enemies.py anim <名字> <动作> [朝向]    给角色加一个动作（一个朝向约 1 次）
+    python tools/art/px_forge_enemies.py redo <名字> <动作> <朝向> [种子 ...]   质检不过的动作换种子重出
+    python tools/art/px_forge_enemies.py remake <名字> <朝向> [种子 ...]       底图自带洞的角色换种子重建（每个种子约 2 次）
+    python tools/art/px_forge_enemies.py fetch <名字>                重新下载（不花次数）
+
+角色状态记在 raw/art/pixellab/production/forge_enemies/state.json；记账走 px_production.step。
+颜色按方案：身子暖色（暗铁、黄铜、锈棕）好在冷蓝灰钢板地上跳出来；每台只有一点毒绿的灯（眼睛、镜头、核心）。
+"""
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import pixellab as P  # noqa: E402
+import px_palette as PAL  # noqa: E402
+import px_production as PR  # noqa: E402
+
+OUT = PR.OUT / 'forge_enemies'
+STATE = OUT / 'state.json'
+
+LOOK = ('a machine built in a forge, no flesh at all, warm dark iron, brass and rusty orange-brown riveted plates, '
+        'its only light is one small glowing toxic green part, simple readable shapes, flat colors, no cast shadow')
+
+CHARS = {
+    'roller': dict(size=32, template='custom', desc=(
+        'tiny enemy robot that is a single rolling brass cog wheel standing upright, a small riveted iron body sits in the hub '
+        'with one glowing toxic green eye, ' + LOOK)),
+    'welder': dict(size=44, template='mannequin', desc=(
+        'hunched two-legged worker robot enemy, a boiler-shaped riveted torso, thin jointed iron legs, one arm ends in a welding '
+        'torch with a tiny flame tip, a round glowing toxic green visor, ' + LOOK)),
+    'drone': dict(size=32, template='custom', desc=(
+        'small flying drone robot enemy, a round riveted body with two small spinning brass rotors on top, a magnetic grabber '
+        'claw dangling underneath, one glowing toxic green lens, flying, ' + LOOK)),
+    'ramcart': dict(size=68, template='custom', desc=(
+        'big heavy boxy armored cart robot enemy on thick iron wheels, a huge steel battering ram piston sticking out of its front, '
+        'exhaust pipes on top, two glowing toxic green headlights, a yellow and black hazard stripe on its side, ' + LOOK)),
+    'mortar': dict(size=68, template='custom', desc=(
+        'big squat tracked turret robot enemy on caterpillar tracks, a short wide mortar barrel pointing up at an angle with glowing '
+        'molten slag inside it, one glowing toxic green sensor eye, ' + LOOK)),
+    'bomb': dict(size=40, template='custom', desc=(
+        'small round pot-bellied boiler robot enemy on two stubby iron legs, a pressure gauge on its side, a little whistle chimney '
+        'on top, one glowing toxic green eye, ' + LOOK)),
+}
+
+V3 = lambda desc: dict(mode='v3', frame_count=8, action_description=desc)  # noqa: E731
+# 死法（2026-11-28）：机器没有血，倒下是散架 / 炸开；最后一帧是躺在地上的残骸（代码把它留一会儿再变灰收走）
+DEATH = {
+    'death': 'is destroyed: it shudders, sparks fly out of its joints, then it falls apart and collapses backwards into a pile of broken '
+             'parts lying flat on the ground, and stays there as a broken wreck',
+    'death2': 'is destroyed: a small burst of sparks and smoke pops out of its body, plates fly off, it tips over sideways and lies '
+              'on the ground as a smoking broken wreck',
+    # 2026-11-28 质检：上面两种按描述就会画出飞出去的火星、甲片——散点（≤6 格的碎块）质检一律不放，逐帧补也补不掉。
+    # 这一种所有零件都连在身上（火光、碎片让代码的倒地特效来出）
+    'death3': 'is destroyed: it jolts and shudders, its glowing light flickers and goes dark, then it slumps and collapses onto the '
+              'ground as one dented broken heap; every part stays attached to the body, no flying pieces, no sparks, no smoke puffs, '
+              'no loose particles',
+    # 无人机、炉渣炮倒下时旋翼 / 炮管和身子之间常留 1–2 格的缝（小洞）、或者掉下来成散点：这一种让它整个缩成一坨
+    'death4': 'is destroyed: its light goes dark and it sinks down and folds in on itself into one compact solid dented heap pressed '
+              'flat against the ground; all of its parts stay pressed tightly together with no gaps between them, nothing falls off, '
+              'no flying pieces, no sparks, no smoke',
+}
+ACTIONS = {
+    'roller': {'walk': V3('rolling forward fast, the cog wheel turns, the little body in the hub stays upright, a smooth seamless loop')},
+    'welder': {'walk': dict(template_action='walking'),
+               # 第一版写的「喷一股火」会带出飞散的火星（散点）：改成一整股连在焊枪嘴上的火（2026-11-28）
+               'torch': V3('stops and leans forward, the welding torch arm flares into one short solid bright flame jet attached to '
+                           'the torch nozzle, the flame is a single connected shape with no loose sparks, then the flame dies and it '
+                           'settles back to the starting pose')},
+    'drone': {'walk': V3('hovering in the air, the two rotors spinning, the body bobbing gently up and down, the claw swaying, '
+                         'a smooth seamless loop')},
+    'ramcart': {'walk': V3('driving forward slowly, the thick wheels turning, exhaust puffing, a smooth seamless loop'),
+                'charge': V3('charging forward at full speed, wheels spinning fast, the battering ram thrust forward, the cart leaning '
+                             'forward, exhaust smoke, a smooth seamless loop')},
+    'mortar': {'walk': V3('crawling forward slowly on its caterpillar tracks, the treads turning, a smooth seamless loop'),
+               'fire': V3('stands still and fires the mortar once: the barrel kicks down from the recoil and one solid round flash of '
+                          'glowing slag appears attached to the muzzle, a single connected shape with no loose particles, then it '
+                          'settles back to the starting pose')},
+    'bomb': {'walk': V3('waddling forward on its stubby legs, rocking from side to side, a smooth seamless loop'),
+             'fuse': V3('trembling and swelling with pressure, the gauge needle spins, steam whistles out of the chimney, '
+                        'the belly glows hotter and hotter, a smooth seamless loop')},
+}
+
+
+def load():
+    return json.loads(STATE.read_text(encoding='utf-8')) if STATE.exists() else {}
+
+
+def save(st):
+    OUT.mkdir(parents=True, exist_ok=True)
+    STATE.write_text(json.dumps(st, ensure_ascii=False, indent=2), encoding='utf-8')
+
+
+def edit_json(path, fn):
+    """几条出图进程同时跑时，state.json / chosen.json 只许「加锁 → 现读 → 改 → 写」，
+    不许开头读一份、跑完再整份写回（2026-11-28 踩过：重建焊工的进程把我改好的滚轮仔编号写回了旧的，后面两段动作出在了错的角色上）"""
+    import os
+    import time
+    lock = Path(str(path) + '.lock')
+    for _ in range(600):
+        try:
+            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            break
+        except FileExistsError:
+            if time.time() - lock.stat().st_mtime > 60:      # 别的进程死在锁里
+                lock.unlink(missing_ok=True)
+            time.sleep(0.1)
+    else:
+        raise SystemExit(f'{lock} 一直被占着')
+    try:
+        d = json.loads(Path(path).read_text(encoding='utf-8')) if Path(path).exists() else {}
+        out = fn(d)
+        d = d if out is None else out
+        Path(path).write_text(json.dumps(d, ensure_ascii=False, indent=2), encoding='utf-8')
+        return d
+    finally:
+        os.close(fd)
+        lock.unlink(missing_ok=True)
+
+
+def do_chars(s, *keys):
+    st = load()
+    jobs = {}
+    for i, key in enumerate(keys or CHARS):
+        c = CHARS[key]
+        r = P.create_character(c['desc'], size=c['size'], view='low top-down', seed=7000 + 41 * i,
+                               name=f'forge {key}', template_id=c['template'], detail='low detail',
+                               outline='single color black outline', note=f'锻造室敌人：{key}')
+        edit_json(STATE, lambda d, k=key, v={'id': r['character_id']}: d.__setitem__(k, v))
+        jobs[r['background_job_id']] = key
+    done = P.wait_jobs(list(jobs))
+    got = {}
+    for j, key in jobs.items():
+        if done[j].get('status') != 'completed':
+            print('失败', key, json.dumps(done[j].get('last_response'), ensure_ascii=False)[:300])
+            continue
+        P.fetch_character(st[key]['id'], OUT / key)
+        got[key] = 'ok'
+        print('  ', key, 'ok', flush=True)
+    return {'chars': got}
+
+
+def do_anim(s, key, kind, direction='east'):
+    st = load()
+    cid = st[key]['id']
+    params = dict(ACTIONS[key][kind]) if kind in ACTIONS[key] else V3('the machine ' + DEATH[kind])
+    params.update(directions=[direction], animation_name=f'{kind} {direction}', target_palette=PAL.target_palette('enemy'))
+    r = P.animate(cid, note=f'锻造室敌人：{key} {kind} {direction}', **params)
+    done = P.wait_jobs(r.get('background_job_ids') or [])
+    bad = [j for j, v in done.items() if v.get('status') != 'completed']
+    for j in bad:
+        print('失败', key, kind, json.dumps(done[j].get('last_response'), ensure_ascii=False)[:300])
+    P.fetch_character(cid, OUT / key)
+    print('  ', key, kind, 'ok' if not bad else 'failed', flush=True)
+    return {'anim': f'{key}:{kind}:{direction}', 'failed_jobs': len(bad)}
+
+
+CHOSEN = OUT / 'chosen.json'
+
+
+def _qc_folder(folder):
+    """原始帧逐帧质检：小洞 / 散点 / 断块都是 0 才算过（死法里故意飞出去的碎片除外，那个另说）"""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    import sprite_qc as Q  # noqa: E402
+    from PIL import Image
+    out = []
+    for f in sorted(Path(folder).glob('*.png')):
+        r, _ = Q.check(Image.open(f))
+        out.append(r['small_holes'] == 0 and r['strays'] == 0 and r['parts'] == 0)
+    return out
+
+
+def do_redo(s, key, kind, direction, *seeds):
+    """质检不过的动作换种子重出：每个种子一版，下载后对原始帧跑质检，记下最好的那版（整段全过优先、坏帧最少）到 chosen.json，导出时用它"""
+    st = load()
+    cid = st[key]['id']
+    jobs = []
+    for sd in seeds or ('8101', '8102', '8103'):
+        params = dict(ACTIONS[key][kind]) if kind in ACTIONS[key] else V3('the machine ' + DEATH[kind])
+        params.update(directions=[direction], animation_name=f'{kind}#{sd} {direction}', target_palette=PAL.target_palette('enemy'), seed=int(sd))
+        r = P.animate(cid, note=f'锻造室敌人重出：{key} {kind} 种子 {sd}', **params)
+        jobs.append((sd, r.get('animation_group_id'), r.get('background_job_ids') or []))
+    done = P.wait_jobs([j for _, _, js in jobs for j in js])
+    c = P.get_character(cid)
+    by_gid = {a.get('animation_group_id'): a for a in (c.get('animations') or [])}
+    best = None
+    for sd, gid, js in jobs:
+        a = by_gid.get(gid)
+        if not a or not all(done.get(j, {}).get('status') == 'completed' for j in js):
+            print('失败', key, kind, sd)
+            continue
+        folder = OUT / key / 'redo' / f'{kind}_{sd}'
+        for d in a.get('directions') or []:
+            if d['direction'] != direction:
+                continue
+            for i, url in enumerate(d.get('frames') or []):
+                P._download(url, folder / direction / f'{i:02d}.png')
+        res = _qc_folder(folder / direction)
+        n_ok = sum(res)
+        print(f'  {key} {kind} 种子 {sd}：{n_ok}/{len(res)} 帧过关' + ('  ← 整段全过' if n_ok == len(res) else ''), flush=True)
+        score = (n_ok == len(res), n_ok - len(res))
+        if best is None or score > best[0]:
+            best = (score, str(folder.relative_to(OUT)), n_ok, len(res))
+    if best:
+        k = f'{key}:{kind}:{direction}'
+
+        def put(chosen):
+            old = chosen.get(k)
+            # 旧记录指向的文件夹不在了（角色重建后旧版挪去 _old）就不算数
+            if old is None or not (OUT / old['folder']).exists() or tuple(best[0]) > tuple(old.get('score', (False, -99))):
+                chosen[k] = {'folder': best[1], 'ok': best[2], 'frames': best[3], 'score': list(best[0])}
+        edit_json(CHOSEN, put)
+    return {'redo': f'{key}:{kind}', 'best': best[1:] if best else None}
+
+
+# 重建角色时补的话（2026-11-28 质检：滚轮仔、焊工、无人机的底图自带小洞——齿轮环和轮毂之间、焊枪和火之间、旋翼上的缝；
+# 动作从底图长出来，换动作种子修不好，只能换角色）
+SOLID = {
+    'roller': 'the cog wheel is one solid filled disc with teeth around it, the hub body fills the middle completely, no spokes, '
+              'no see-through gaps anywhere inside the wheel',
+    'welder': 'the welding torch flame is attached directly to the torch nozzle with no gap',
+    'drone': 'the two rotors are drawn as solid filled brass discs, no gaps or see-through slits in the rotors or anywhere in the body',
+}
+
+
+def _base_ok(folder, direction):
+    """角色底图（要用的那个朝向）质检：小洞 / 散点 / 断块都是 0 才算过"""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    import sprite_qc as Q  # noqa: E402
+    from PIL import Image
+    r, _ = Q.check(Image.open(Path(folder) / 'rotations' / f'{direction}.png'))
+    return r['small_holes'], r['strays'], r['parts']
+
+
+def do_remake(s, key, direction, *seeds):
+    """底图有洞的角色换种子重建：每个种子建一个候选（约 2 次），下载后查要用的那个朝向；第一个全过的顶替原角色
+    （原角色的文件夹整个挪到 _old/<名字>，chosen.json 里它的记录删掉——旧动作不能跟新角色混用）"""
+    import shutil
+    st = load()
+    c = CHARS[key]
+    desc = c['desc'].replace(', ' + LOOK, ', ' + SOLID.get(key, '') + ', ' + LOOK)
+    jobs = {}
+    for sd in seeds or ('7301', '7302', '7303'):
+        r = P.create_character(desc, size=c['size'], view='low top-down', seed=int(sd), name=f'forge {key} {sd}',
+                               template_id=c['template'], detail='low detail', outline='single color black outline',
+                               note=f'锻造室敌人重建：{key} 种子 {sd}')
+        jobs[r['background_job_id']] = (sd, r['character_id'])
+    done = P.wait_jobs(list(jobs))
+    pick = None
+    tried = {}
+    for j, (sd, cid) in jobs.items():
+        if done[j].get('status') != 'completed':
+            print('失败', key, sd)
+            continue
+        folder = OUT / '_cand' / f'{key}_{sd}'
+        P.fetch_character(cid, folder)
+        q = _base_ok(folder, direction)
+        tried[sd] = q
+        print(f'  {key} 种子 {sd}：洞 {q[0]} 散点 {q[1]} 断块 {q[2]}' + ('  ← 过' if q == (0, 0, 0) else ''), flush=True)
+        if q == (0, 0, 0) and pick is None:
+            pick = (sd, cid, folder)
+    if pick:
+        sd, cid, folder = pick
+        old = OUT / key
+        if old.exists():
+            dst = OUT / '_old' / key
+            if dst.exists():
+                shutil.rmtree(dst)
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(old), str(dst))
+        shutil.copytree(folder, old)
+        def put(d):
+            d.setdefault('_old', {})[key] = d.get(key)
+            d[key] = {'id': cid, 'seed': sd}
+        edit_json(STATE, put)
+        edit_json(CHOSEN, lambda ch: {k: v for k, v in ch.items() if not k.startswith(key + ':')})
+    return {'remake': key, 'tried': tried, 'picked': pick[0] if pick else None}
+
+
+def do_fetch(s, key):
+    P.fetch_character(load()[key]['id'], OUT / key)
+    return {'fetch': key}
+
+
+STEPS = {'chars': (20, do_chars), 'anim': (3, do_anim), 'redo': (10, do_redo), 'remake': (8, do_remake), 'fetch': (0, do_fetch)}
+
+if __name__ == '__main__':
+    sys.stdout.reconfigure(encoding='utf-8')
+    name = sys.argv[1] if len(sys.argv) > 1 else ''
+    if name not in STEPS:
+        raise SystemExit(__doc__)
+    cost, fn = STEPS[name]
+    args = sys.argv[2:]
+    try:
+        PR.step('forge_enemy_' + name + ('_' + '_'.join(args) if args else ''), cost, fn, *args)
+    except P.ApiError as e:
+        raise SystemExit(str(e))

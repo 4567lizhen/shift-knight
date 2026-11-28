@@ -1,5 +1,6 @@
 import type { ArenaShape } from '../../rules/arenaShape';
 import type { Rng } from '../../rules/rng';
+import type { EnemyTable } from '../../rules/spawn';
 import type { Lighting } from '../lighting';
 import type { Enemy } from '../scenes/GameScene';
 
@@ -50,8 +51,8 @@ export interface Level {
   confine?(x: number, y: number, r: number): { x: number; y: number };
   /** 怪往骑士走的方向（锻造室的流场绕墙）；null = 直接朝骑士 */
   steer?(x: number, y: number): { x: number; y: number; direct: boolean } | null;
-  /** 怪站在传送带上被带着走的速度 */
-  belt?(x: number, y: number): { vx: number; vy: number };
+  /** 怪站在传送带上被带着走的速度（e = 哪只怪：会飞的不吃传送带） */
+  belt?(x: number, y: number, e?: Enemy): { vx: number; vy: number };
   /** 这一关自己刷怪（教学关的木头人）：true = 不走正常的刷怪和 BOSS */
   readonly ownSpawns?: boolean;
   /** 开场（骑士站起来）的时候：教学关从这里开始教 */
@@ -62,4 +63,19 @@ export interface Level {
   onEnemyKilled?(e: Enemy): boolean;
   /** 骑士过热爆了一次 */
   onOverheat?(): void;
+
+  // ---- 这一关自己的怪（2026-11-28 各关独立：锻造室的六种机器；第一关、村庄不实现这些，行为和原来一样）
+  /** 这一关刷哪些怪（编号 → 数值、出场时间）；不给 = 第一关那批 ENEMIES */
+  readonly enemies?: EnemyTable;
+  /** 一只怪刚刷出来（怪的对象会被重复用：这一关自己给怪记的状态在这里清掉） */
+  onEnemySpawned?(e: Enemy): void;
+  /**
+   * move = 'level' 的怪这一帧怎么走（这一关自己的动法）：toK = 往骑士（或绕墙时往拐角）的方向，d = 到骑士的直线距离，
+   * direct = 看得到骑士。返回速度（不含击退、传送带）
+   */
+  moveEnemy?(e: Enemy, dt: number, toK: number, d: number, direct: boolean): { vx: number; vy: number };
+  /** 怪被场地挡住（夹回场内）的那一帧：冲车冲锋撞墙会愣一下 */
+  onEnemyWall?(e: Enemy): void;
+  /** 一颗迫击炮弹落地（from = 打它的那只怪的编号）：炉渣炮的弹落地留铁水 */
+  onShellLanded?(x: number, y: number, from: string | undefined): void;
 }

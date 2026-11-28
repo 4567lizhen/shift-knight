@@ -14,6 +14,9 @@ import type { ArenaShape } from '../../rules/arenaShape';
 import type { Rng } from '../../rules/rng';
 import { snap, type Lighting } from '../lighting';
 import type { AddLight, Level } from './level';
+import { FORGE_ENEMIES } from '../../data/forgeEnemies';
+import { ForgeEnemies } from './forgeEnemies';
+import type { Enemy } from '../scenes/GameScene';
 
 /**
  * 第二关：锻造室（2026-11-28 从 GameScene 拆出来；场地、机关本体在 src/game/forgeLevel.ts，这里是它和游戏的接口：
@@ -25,12 +28,17 @@ export class ForgeMap implements Level {
   readonly startX: number;
   readonly startY: number;
   readonly propCount = Math.round(PROPS.count * FORGE.propsMul);
+  /** 这一关只刷自己的六种机器（src/data/forgeEnemies.ts），第一关的怪不出 */
+  readonly enemies = FORGE_ENEMIES;
+  /** 六种机器怎么动、怎么打（src/game/levels/forgeEnemies.ts） */
+  readonly mechs: ForgeEnemies;
 
   constructor(readonly g: GameScene, seed: number) {
     this.f = new ForgeLevel(g, WORLD.cx, WORLD.cy, seed);
     this.arena = this.f.shape;
     this.startX = this.f.startX;
     this.startY = this.f.startY;
+    this.mechs = new ForgeEnemies(g);
   }
 
   build(): void {
@@ -44,8 +52,9 @@ export class ForgeMap implements Level {
     L.groundAmbient = FORGE.ambient.ground;
   }
 
-  update(dt: number): void {
+  update(dt: number, realDt: number): void {
     this.updateForge(dt);
+    this.mechs.update(dt, realDt);
   }
 
   render(): void {
@@ -54,6 +63,37 @@ export class ForgeMap implements Level {
 
   lights(add: AddLight): void {
     this.f.lights((x, y, r, c, k) => add(x, y, r, c, k));
+    this.mechs.lights(add);
+  }
+
+  drawGround(gg: Phaser.GameObjects.Graphics): void {
+    this.mechs.drawGround(gg);
+  }
+
+  drawFx(g: Phaser.GameObjects.Graphics): void {
+    this.mechs.drawFx(g);
+  }
+
+  onEnemySpawned(e: Enemy): void {
+    this.mechs.spawned(e);
+  }
+
+  moveEnemy(e: Enemy, dt: number, toK: number, d: number, direct: boolean): { vx: number; vy: number } {
+    return this.mechs.move(e, dt, toK, d, direct);
+  }
+
+  onEnemyWall(e: Enemy): void {
+    this.mechs.wall(e);
+  }
+
+  onShellLanded(x: number, y: number, from: string | undefined): void {
+    this.mechs.shellLanded(x, y, from);
+  }
+
+  /** 无人机掉回抓走的零件、锅炉被打死原地泄压；照常掉零件 */
+  onEnemyKilled(e: Enemy): boolean {
+    this.mechs.killed(e);
+    return false;
   }
 
   /** 离头顶上最近那面北墙越近镜头抬得越高，看得到墙后面的机器 */
@@ -82,7 +122,9 @@ export class ForgeMap implements Level {
     return this.f.steer(x, y);
   }
 
-  belt(x: number, y: number): { vx: number; vy: number } {
+  /** 站在传送带上的怪被带着走（会飞的无人机不算） */
+  belt(x: number, y: number, e?: Enemy): { vx: number; vy: number } {
+    if (e && this.mechs.flying(e)) return { vx: 0, vy: 0 };
     return this.f.belt(x, y);
   }
 
@@ -122,7 +164,7 @@ export class ForgeMap implements Level {
     const inZone = (x: number, y: number) => x >= z.x0 && x <= z.x1 && y >= z.y0 && y <= z.y1;
     let kills = 0;
     for (const e of this.g.active) {
-      if (!e.active || e.kind === 'boss' || !inZone(e.x, e.y)) continue;
+      if (!e.active || e.kind === 'boss' || this.mechs.flying(e) || !inZone(e.x, e.y)) continue;
       if (this.g.hitEnemy(e, 1e9, -Math.PI / 2, 0, false)) kills++;
     }
     if (kills > 0) this.g.feel.massKill('blast', kills);

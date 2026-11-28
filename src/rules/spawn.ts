@@ -1,12 +1,17 @@
-import { ENEMIES, ELITE, SPAWN, type EnemyId } from '../data/balance';
+import { ENEMIES, ELITE, SPAWN, type EnemySpec } from '../data/balance';
 import type { Rng } from './rng';
 
+/**
+ * 一关的怪表：编号 → 数值、出场时间（2026-11-28 各关独立：第一关那批是 ENEMIES，锻造室自己的在 src/data/forgeEnemies.ts，
+ * 由关卡模块的 Level.enemies 给出来）。出场时间和难度一样按整条时间线算（后面的层从 MAP.difficulty 的 timeOffset 接着往后）
+ */
+export type EnemyTable = Readonly<Record<string, EnemySpec>>;
+
 export interface SpawnOrder {
-  id: EnemyId;
+  /** 怪的编号（这一关怪表里的键） */
+  id: string;
   elite: boolean;
 }
-
-const IDS = Object.keys(ENEMIES) as EnemyId[];
 
 /** 按时间决定刷什么、刷多快。到 BOSS 时间由场景叫停。 */
 export class SpawnDirector {
@@ -15,9 +20,12 @@ export class SpawnDirector {
   /** 无尽模式改上限（rules/score.ts endlessScale）：每秒最多刷几只、同屏最多几只、精英几秒一只；不给就用 SPAWN / ELITE */
   limits: { maxRate?: number; maxAlive?: number; eliteEvery?: number } = {};
 
-  /** startAt：时间线从第几秒起（后面的层从后期开始，精英也按这个时间往后排） */
-  constructor(startAt = 0) {
+  private readonly ids: string[];
+
+  /** startAt：时间线从第几秒起（后面的层从后期开始，精英也按这个时间往后排）；table：这一关刷哪些怪（不给 = 第一关那批） */
+  constructor(startAt = 0, private readonly table: EnemyTable = ENEMIES) {
     this.nextElite = startAt + ELITE.everySec;
+    this.ids = Object.keys(table);
   }
 
   rate(t: number): number {
@@ -25,16 +33,16 @@ export class SpawnDirector {
   }
 
   /** t 秒时这种怪的刷怪权重：没到出场时间是 0；有逐渐退场的，按时间线性降到 0 */
-  weightAt(id: EnemyId, t: number): number {
-    const e = ENEMIES[id];
+  weightAt(id: string, t: number): number {
+    const e = this.table[id];
     if (t < e.appearAt) return 0;
     if (e.fadeFrom === undefined || e.fadeTo === undefined || t <= e.fadeFrom) return e.weight;
     if (t >= e.fadeTo) return 0;
     return e.weight * (1 - (t - e.fadeFrom) / (e.fadeTo - e.fadeFrom));
   }
 
-  available(t: number): EnemyId[] {
-    return IDS.filter((id) => this.weightAt(id, t) > 0);
+  available(t: number): string[] {
+    return this.ids.filter((id) => this.weightAt(id, t) > 0);
   }
 
   /** 推进 dt 秒，返回这一帧要刷的怪。alive 达到上限时不刷。 */
@@ -43,7 +51,7 @@ export class SpawnDirector {
     if (t >= this.nextElite) {
       this.nextElite += this.limits.eliteEvery ?? ELITE.everySec;
       const pool = this.available(t);
-      out.push({ id: rng.pickWeighted(pool, (id) => this.weightAt(id, t) * ENEMIES[id].hp), elite: true });
+      out.push({ id: rng.pickWeighted(pool, (id) => this.weightAt(id, t) * this.table[id].hp), elite: true });
     }
     this.acc += this.rate(t) * dt;
     const pool = this.available(t);

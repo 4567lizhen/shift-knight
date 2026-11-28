@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { PIXEL } from '../../data/pixel';
 import { UI } from '../../data/hud';
 import { MAP } from '../../data/map';
-import { BOSS, ENEMIES, SERPENT, SHIFT } from '../../data/balance';
+import { BOSS, ENEMIES, SERPENT, SHIFT, type EnemySpec } from '../../data/balance';
 import { BESTIARY, LEVELS, LEVEL_UI, type LevelDef } from '../../data/levels';
 import { endlessUnlocked, enemyKnown, levelEnemies, levelKnown, levelPlayable } from '../../rules/levels';
 import { progress } from '../progress';
@@ -258,7 +258,7 @@ export class LevelSelectScene extends Phaser.Scene {
     // 右栏：敌人方块（一排 perRow 个）、BOSS 方块 + 最高分
     const T = LEVEL_UI.tile;
     const rx = tx + tfw + 14;
-    const kinds = lv.tutorial ? ['dummy'] : levelEnemies(MAP.difficulty[lv.floor - 1].timeOffset, MAP.floorSec, ENEMIES as unknown as Record<string, { appearAt: number; weight: number; fadeTo?: number }>);
+    const kinds = lv.tutorial ? ['dummy'] : levelEnemies(MAP.difficulty[lv.floor - 1].timeOffset, MAP.floorSec, lv.enemies ?? ENEMIES);
     kinds.forEach((k, i) => {
       const x = rx + (i % T.perRow) * (T.size + T.gap);
       const y = cy + 6 + Math.floor(i / T.perRow) * (T.size + T.gap);
@@ -448,7 +448,9 @@ export class LevelSelectScene extends Phaser.Scene {
     const [tx, ty, tw] = slot<Box>(id, 'text', [110, 30, 93, 112]);
     const diff = lv.tutorial ? null : MAP.difficulty[lv.floor - 1];
     const serp = kind === 'serpent';
-    const spec = kind === 'boss' || serp ? null : ENEMIES[kind as keyof typeof ENEMIES];
+    // 这一关自己的怪表（锻造室的机器在 LEVELS 的 enemies 里），不写就是第一关那批
+    const table: Readonly<Record<string, EnemySpec>> = lv.enemies ?? ENEMIES;
+    const spec = kind === 'boss' || serp ? null : table[kind];
     const hp = Math.round(spec ? spec.hp * (diff?.hpMul ?? 1) : serp ? (SERPENT.segs * SERPENT.segHp + SERPENT.headHp) * (diff?.hpMul ?? 1) : BOSS.hp * (diff?.bossHpMul ?? 1));
     const speed = spec ? spec.speed : serp ? SERPENT.speed : BOSS.speed;
     const dmg = spec ? spec.contactDamage : serp ? SERPENT.contactHead : BOSS.contactDamage;

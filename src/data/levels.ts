@@ -1,3 +1,5 @@
+import type { EnemySpec } from './balance';
+import { FORGE_BESTIARY, FORGE_ENEMIES } from './forgeEnemies';
 import { MAP } from './map';
 
 /**
@@ -29,22 +31,24 @@ export interface LevelDef {
   lit: boolean;
   fog: boolean;
   vignette: boolean;
+  /** 这一关自己的怪（关卡选择列「会出哪些怪」用；游戏里由关卡模块的 Level.enemies 给）；不写 = 第一关那批 ENEMIES */
+  enemies?: Readonly<Record<string, EnemySpec>>;
 }
 
 export type LevelMap = 'village' | 'dungeon' | 'forge';
 
 /** 各关自己的场地、曲子、光照（按关卡编号） */
-const LEVEL_LOOK: Record<number, Pick<LevelDef, 'map' | 'music' | 'lit' | 'fog' | 'vignette'>> = {
+const LEVEL_LOOK: Record<number, Pick<LevelDef, 'map' | 'music' | 'lit' | 'fog' | 'vignette' | 'enemies'>> = {
   0: { map: 'village', music: { id: 'music_village', single: true, ambience: 'amb_village' }, lit: false, fog: false, vignette: false },
   1: { map: 'dungeon', music: { id: 'music_main', single: false, ambience: null }, lit: true, fog: true, vignette: true },
-  2: { map: 'forge', music: { id: 'music_main', single: false, ambience: null }, lit: true, fog: true, vignette: true },
+  2: { map: 'forge', music: { id: 'music_main', single: false, ambience: null }, lit: true, fog: true, vignette: true, enemies: FORGE_ENEMIES },
   3: { map: 'dungeon', music: { id: 'music_main', single: false, ambience: null }, lit: true, fog: true, vignette: true },
 };
 
 export const LEVELS: readonly LevelDef[] = [
   { id: 0, floor: 0, tutorial: true, comicAfter: null, terrain: 'A village at the edge of the castle. Training dummies only - learn to shift.' },
   { id: 1, floor: 1, tutorial: false, comicAfter: 2, terrain: 'An abandoned dungeon in the dark. Glowing acid pools burn anyone who wades through.' },
-  { id: 2, floor: 2, tutorial: false, comicAfter: 3, terrain: 'The forge halls. Hotter, faster and tougher machine-beasts pour out of every gate.' },
+  { id: 2, floor: 2, tutorial: false, comicAfter: 3, terrain: 'The forge: five steel halls on belts, drop hammers and floors that sink into molten iron. Only machines here.' },
   { id: 3, floor: 3, tutorial: false, comicAfter: 4, terrain: 'The top of the spire, where Malvex waits. Only the strongest machines remain.' },
 ].map((l) => ({
   ...l,
@@ -90,6 +94,8 @@ export const BESTIARY: Record<string, { name: string; blurb: string }> = {
   mortar_beetle: { name: 'Mortar Beetle', blurb: 'Keeps its distance and lobs shells. Watch the ground for the warning ring.' },
   boss: { name: 'Malvex', blurb: 'The mad tinkerer who rebuilt the beasts. Flame cones, summons, and a brutal charge.' },
   serpent: { name: 'Sludge Serpent', blurb: 'A sewer snake mutated by radiation. Break its body ring by ring, then strike the head.' },
+  // 第二关锻造室自己的机器（src/data/forgeEnemies.ts）
+  ...FORGE_BESTIARY,
 };
 
 /**

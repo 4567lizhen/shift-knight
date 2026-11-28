@@ -1,0 +1,59 @@
+import type { EnemySpec } from './balance';
+import { MAP } from './map';
+
+/**
+ * 第二关锻造室自己的六种机器（方案 docs/调研/锻造室-机械敌人.md，2026-11-28 Jacky：「可以」）。
+ * 各关独立（2026-11-28 Jacky）：第一关的怪在这一关不出，这一关的怪也不进第一关那张 ENEMIES；
+ * 游戏里由 ForgeMap 的 Level.enemies 交给刷怪，关卡选择从 LEVELS 的 enemies 读。行为在 src/game/levels/forgeEnemies.ts。
+ * 数全是假设。
+ */
+export type ForgeEnemyId = 'cog_roller' | 'welder' | 'hook_drone' | 'ram_cart' | 'boiler_bomb' | 'slag_mortar';
+
+/** 第二关的刷怪时间线接着第一关往后（难度、刷怪密度都按整条时间线算），这一关开打时是第几秒 */
+const T0 = MAP.difficulty[1].timeOffset;
+
+/**
+ * appearAt 这里写「这一关开打后第几秒开始出」：滚轮 0:00、焊工 0:30、无人机 1:30、冲车 3:00、锅炉 4:00、炉渣炮 5:00。
+ * 生命再乘这一层的 MAP.difficulty hpMul（1.8）。move = level 的由锻造室模块自己管怎么走；冲车照冲锋的走、炉渣炮照远程的走
+ */
+const SPECS: Record<ForgeEnemyId, EnemySpec> = {
+  cog_roller: { hp: 10, speed: 150, radius: 13, contactDamage: 5, move: 'level', energy: 1, appearAt: 0, weight: 10 },
+  welder: { hp: 28, speed: 80, radius: 21, contactDamage: 8, move: 'level', energy: 2, appearAt: 30, weight: 7 },
+  hook_drone: { hp: 14, speed: 165, radius: 14, contactDamage: 6, move: 'level', energy: 1, appearAt: 90, weight: 4 },
+  ram_cart: { hp: 80, speed: 70, radius: 32, contactDamage: 15, move: 'charger', energy: 5, appearAt: 180, weight: 2 },
+  boiler_bomb: { hp: 20, speed: 105, radius: 18, contactDamage: 4, move: 'level', energy: 2, appearAt: 240, weight: 2.5 },
+  slag_mortar: { hp: 95, speed: 45, radius: 32, contactDamage: 6, move: 'ranged', energy: 6, appearAt: 300, weight: 1.5 },
+};
+
+/** 刷怪用的怪表：出场时间换成整条时间线上的秒数 */
+export const FORGE_ENEMIES: Readonly<Record<ForgeEnemyId, EnemySpec>> = Object.fromEntries(
+  Object.entries(SPECS).map(([id, s]) => [id, { ...s, appearAt: T0 + s.appearAt }]),
+) as Record<ForgeEnemyId, EnemySpec>;
+
+/**
+ * 六种的动法参数（规则 src/rules/forgeEnemies.ts）：
+ * roller：accel 每秒追上目标速度的比例（越小越像惯性大、转得慢）。
+ * welder：range 内停下、aimSec 焊枪变亮、fireSec 喷火（火长 len、半宽角 halfDeg，伤 damage）、recoverSec 缓一下。
+ * drone：pickR 飞过零件多近能抓、maxCarry 最多抓几颗、dropMul 打下来掉多少倍。会飞：不吃传送带，不掉进沉下去的地板。
+ * ram：冲锋撞墙愣 wallStunSec 秒。
+ * bomb：range 内开始升压、fuseSec 后炸（半径 radius、伤骑士 damage、伤怪 enemyDamage）；先被打死就原地泄压爆一下（只伤怪 popDamage、半径 popRadius）。
+ * slag：炉渣弹落地留一摊铁水（puddleR、puddleSec 秒、每秒 puddleDps）
+ */
+export const FORGE_ENEMY_MOVES = {
+  roller: { accel: 2.2 },
+  welder: { range: 80, aimSec: 0.5, fireSec: 0.25, recoverSec: 0.6, len: 78, halfDeg: 22, damage: 12 },
+  drone: { pickR: 34, maxCarry: 5, dropMul: 1.5 },
+  ram: { wallStunSec: 1.0 },
+  bomb: { range: 120, fuseSec: 1.0, radius: 110, damage: 25, enemyDamage: 60, popRadius: 90, popDamage: 45 },
+  slag: { puddleR: 46, puddleSec: 2, puddleDps: 12 },
+} as const;
+
+/** 关卡选择图鉴里的名字和一句话（英文，比赛版只做英文） */
+export const FORGE_BESTIARY: Record<ForgeEnemyId, { name: string; blurb: string }> = {
+  cog_roller: { name: 'Cog Roller', blurb: 'A brass cog with a grudge. Fast and heavy, it overshoots every turn.' },
+  welder: { name: 'Welder Bot', blurb: 'Stops close, its torch flares, then a short jet of fire. Watch for the magenta cone.' },
+  hook_drone: { name: 'Hook Drone', blurb: 'Steals the parts you leave on the floor. Shoot it down and they come back with interest.' },
+  ram_cart: { name: 'Ram Cart', blurb: 'Aims, then rams in a straight line. Lure it under a hammer or onto a sinking floor.' },
+  boiler_bomb: { name: 'Boiler Bomb', blurb: 'Builds up pressure and bursts. Break it first and the blast only hurts its friends.' },
+  slag_mortar: { name: 'Slag Mortar', blurb: 'Lobs molten slag from afar. The puddles burn for a while.' },
+};

@@ -59,7 +59,8 @@ export interface Enemy {
   x: number;
   y: number;
   r: number;
-  kind: EnemyId | 'boss';
+  /** 'boss'，或这一关怪表里的编号（第一关那批是 EnemyId，锻造室的在 src/data/forgeEnemies.ts） */
+  kind: string;
   spec: EnemySpec | null;
   sprite: Phaser.GameObjects.Sprite;
   hp: number;
@@ -152,6 +153,8 @@ const TURN_IDLE: TurnSnapshot = { kind: 'none', side: 0, lead: 0, entered: false
 interface Hazard {
   /** shell 迫击炮弹；burn 烧地；spit 巨蛇吐的酸团（从 ox, oy 飞过来，落地炸开留一滩 puddle）；puddle 酸滩（骑士站进去每 0.5 秒掉一次血） */
   kind: 'shell' | 'burn' | 'spit' | 'puddle';
+  /** 谁打的（怪的编号）：落地时告诉这一关（Level.onShellLanded） */
+  from?: string;
   ox?: number;
   oy?: number;
   tick?: number;
@@ -376,7 +379,7 @@ export class GameScene extends Phaser.Scene {
   private clangAt = -1;
   /** 这一层的难度（MAP.difficulty）；null = 调试直接开局的老规矩 */
   private floorDiff: { timeOffset: number; hpMul: number; bossHpMul: number } | null = null;
-  private clearing: { t: number; rewarded: boolean } | null = null;
+  clearing: { t: number; rewarded: boolean } | null = null;
   intro: { t: number; dashed: boolean; art: boolean } | null = null;
   /** 零档（零档射击改造）：现在的速度（降到 0 档后慢慢停）；按住 Shift 多久了、扫射了多久（-1 = 没在扫，真实秒）；子弹时间开着没 */
   private zeroV = 0;
@@ -514,7 +517,7 @@ export class GameScene extends Phaser.Scene {
     this.combo = new Combo(PLAYER.comboWindowSec);
     this.book = new UpgradeBook();
     this.rng = new Rng(DEBUG.seed);
-    this.director = new SpawnDirector();
+    this.director = new SpawnDirector(0, this.level.enemies);
     this.floorDiff = null;
     this.grid = new SpatialGrid<Enemy>(WORLD.width, WORLD.height, WORLD.gridCell, MAX_ENEMY_R);
     this.enemies = [];
@@ -1552,7 +1555,7 @@ export class GameScene extends Phaser.Scene {
     this.bossSpawned = false;
     this.boss = null;
     this.winning = false;
-    this.director = new SpawnDirector(this.floorDiff.timeOffset);
+    this.director = new SpawnDirector(this.floorDiff.timeOffset, this.level.enemies);
     // 这一关开场时要做的（教学关从这里开始教）
     this.level.begin?.();
     // 开场：骑士躺着 → 站起来 → 起跑。这段时间不刷怪、不能操作
@@ -2242,15 +2245,16 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** 同一种怪有几个外观时随机挑一个已加载的；都没加载就用第一个（会画占位块） */
-  private pickEnemyTexture(id: EnemyId): string {
-    const t = ENEMY_TEXTURE[id];
+  private pickEnemyTexture(id: string): string {
+    // 这一关自己的怪（不在 ENEMY_TEXTURE 里）：图的编号就是 enemy_<编号>
+    const t = ENEMY_TEXTURE[id] ?? `enemy_${id}`;
     if (typeof t === 'string') return t;
     const ok = t.filter((k) => this.textures.exists(k));
     // 外观只是好看，用独立的随机数，不占玩法的固定种子序列（?seed 复现时刷怪不受影响）
     return ok.length > 0 ? ok[Math.floor(Math.random() * ok.length)] : t[0];
   }
 
-  spawnEnemy(id: EnemyId | 'boss', elite: boolean, x: number, y: number): Enemy {
+  spawnEnemy(id: string, elite: boolean, x: number, y: number): Enemy {
     let e = this.enemies.find((x) => !x.active);
     const plain = id === 'boss' ? 'boss_malvex' : this.pickEnemyTexture(id);
     // 精英怪有原生大图（<编号>_elite，动作和发光照旧接在后面）就原样显示；没有才把普通图放大 ELITE.scale 倍
@@ -2265,7 +2269,8 @@ export class GameScene extends Phaser.Scene {
       };
       this.enemies.push(e);
     }
-    const spec = id === 'boss' ? null : ENEMIES[id];
+    const table: Readonly<Record<string, EnemySpec>> = this.level.enemies ?? ENEMIES;
+    const spec = id === 'boss' ? null : table[id];
     const scaleMul = elite ? ELITE.scale : 1;
     e.x = x;
     e.y = y;
@@ -2309,6 +2314,7 @@ export class GameScene extends Phaser.Scene {
       this.active.push(e);
       e.listed = true;
     }
+    this.level.onEnemySpawned?.(e);
     return e;
   }
 
@@ -2316,7 +2322,7 @@ export class GameScene extends Phaser.Scene {
    * 换怪的动作图（冲锋、开炮、喷火、召唤）；action 为 null 时换回走路图。
    * 没有这张动作图就什么都不做。只播一遍的动作至少保持到播完。
    */
-  private enemyAction(e: Enemy, action: string | null, holdSec = 0): void {
+  enemyAction(e: Enemy, action: string | null, holdSec = 0): void {
     const base = e.baseTex;
     const tex = action ? `${base}_${action}` : base;
     if (!this.textures.exists(tex)) return;
@@ -2421,6 +2427,10 @@ export class GameScene extends Phaser.Scene {
           break;
         case 'still':
           break;
+        case 'level':
+          // 这一关自己的动法（锻造室的滚轮、焊工、无人机、锅炉）
+          ({ vx, vy } = this.level.moveEnemy?.(e, dt, toK, d, !st || st.direct) ?? { vx: 0, vy: 0 });
+          break;
         case 'ranged': {
           const want = d > RANGED.keepDistance + 40 ? 1 : d < RANGED.keepDistance - 40 ? -1 : 0;
           const side = toK + Math.PI / 2;
@@ -2431,7 +2441,7 @@ export class GameScene extends Phaser.Scene {
           if (e.fireT <= ENEMY_ACTIONS.fireLeadSec && e.fireT + dt > ENEMY_ACTIONS.fireLeadSec && d < 700) this.enemyAction(e, ENEMY_ACTIONS.fire);
           if (e.fireT <= 0 && d < 700) {
             e.fireT = RANGED.fireEverySec;
-            this.hazards.push({ kind: 'shell', x: kx, y: ky, r: RANGED.blastRadius, t: RANGED.telegraphSec, life: RANGED.telegraphSec, damage: RANGED.blastDamage });
+            this.hazards.push({ kind: 'shell', x: kx, y: ky, r: RANGED.blastRadius, t: RANGED.telegraphSec, life: RANGED.telegraphSec, damage: RANGED.blastDamage, from: e.kind });
             this.audio.sfx('sfx_mortar_fire');
             if (e.actionT <= 0) this.enemyAction(e, ENEMY_ACTIONS.fire);
           }
@@ -2440,7 +2450,7 @@ export class GameScene extends Phaser.Scene {
       }
       // 锻造室：站在传送带上的怪也被带着走
       if (this.level.belt) {
-        const b = this.level.belt(e.x, e.y);
+        const b = this.level.belt(e.x, e.y, e);
         vx += b.vx;
         vy += b.vy;
       }
@@ -2469,6 +2479,7 @@ export class GameScene extends Phaser.Scene {
       const c = this.arena.clamp(e.x, e.y, e.r);
       e.x = c.x;
       e.y = c.y;
+      if (c.hit) this.level.onEnemyWall?.(e);
     }
 
     // 接触伤害 + 冲刺伤害 + 精灵同步
@@ -2653,7 +2664,7 @@ export class GameScene extends Phaser.Scene {
     return true;
   }
 
-  private killEnemy(e: Enemy, dir = Math.atan2(e.y - this.ky, e.x - this.kx)): void {
+  killEnemy(e: Enemy, dir = Math.atan2(e.y - this.ky, e.x - this.kx)): void {
     e.active = false;
     e.sprite.setVisible(false).setActive(false).stop();
     e.glow?.setVisible(false);
@@ -2973,6 +2984,7 @@ export class GameScene extends Phaser.Scene {
         if (Math.hypot(this.kx - h.x, this.ky - h.y) < h.r + PLAYER.radius) this.damageKnight(h.damage);
         this.addFx({ kind: 'ring', x: h.x, y: h.y, r: h.r, life: 0.25, color: COLORS.danger });
         this.audio.sfx('sfx_mortar_land');
+        this.level.onShellLanded?.(h.x, h.y, h.from);
       } else if (h.kind === 'spit' && h.t <= 0) {
         // 巨蛇的酸团落地：炸开，留一滩酸
         const P = SERPENT.spit;
@@ -3011,7 +3023,7 @@ export class GameScene extends Phaser.Scene {
 
   // ———————————————————————————— 能量球 ————————————————————————————
 
-  private dropOrb(x: number, y: number, value: number): void {
+  dropOrb(x: number, y: number, value: number): void {
     let o = this.orbs.find((o) => !o.active);
     if (!o) {
       // 2026-11-24「光」：能量球不再画在光照上面（怪堆里最亮的 0.5% 像素有八九成是能量球，调研 10），改到站立物体下面、只吃主光照：
@@ -3203,7 +3215,7 @@ export class GameScene extends Phaser.Scene {
   /**
    * 在场地边缘随机一点冒出一只怪（2026-11-27 去掉了下水道出入口）：SPAWN.appear 秒内一格格显形、往场内慢慢走，显形完才算进场
    */
-  private spawnAtEdge(id: EnemyId | 'boss', elite: boolean): Enemy {
+  private spawnAtEdge(id: string, elite: boolean): Enemy {
     const A = SPAWN.appear;
     const p = this.arena.edgeSpawn(this.kx, this.ky, this.rng, ARENA.edgeInset, ARENA.avoidNearPlayer);
     const e = this.spawnEnemy(id, elite, p.x, p.y);
@@ -3373,7 +3385,7 @@ export class GameScene extends Phaser.Scene {
     this.winning = false;
     this.mode = 'endless';
     this.endlessAt = this.elapsed;
-    this.director = new SpawnDirector(this.elapsed + (this.floorDiff?.timeOffset ?? 0));
+    this.director = new SpawnDirector(this.elapsed + (this.floorDiff?.timeOffset ?? 0), this.level.enemies);
     this.controls.enabled = true;
     this.knight.clearTint();
     this.iframes = 1.5;

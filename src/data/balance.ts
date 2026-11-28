@@ -325,7 +325,8 @@ export const WORLD = {
 };
 
 export type EnemyId = 'cog_rat' | 'goblin_wild' | 'rivet_goblin' | 'steel_bat' | 'iron_boar' | 'mortar_beetle' | 'dummy';
-export type EnemyMove = 'chase' | 'wobble' | 'orbit' | 'charger' | 'ranged' | 'still';
+/** level：这一关的模块自己管怎么走（Level.moveEnemy；锻造室的滚轮、焊工、无人机、锅炉，2026-11-28） */
+export type EnemyMove = 'chase' | 'wobble' | 'orbit' | 'charger' | 'ranged' | 'still' | 'level';
 
 export interface EnemySpec {
   hp: number;

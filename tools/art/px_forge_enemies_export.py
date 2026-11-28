@@ -130,9 +130,36 @@ def outline_light_edges(im):
                     q.append((ny, nx))
         return ~opq & ~seen
 
+    def small_parts(mask, limit=8):
+        """mask 里四连通、不超过 limit 格的小块"""
+        h, w = mask.shape
+        seen = np.zeros_like(mask)
+        out = np.zeros_like(mask)
+        for y0, x0 in zip(*np.nonzero(mask)):
+            if seen[y0, x0]:
+                continue
+            seen[y0, x0] = True
+            q, comp = deque([(y0, x0)]), [(y0, x0)]
+            while q:
+                y, x = q.popleft()
+                for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    ny, nx = y + dy, x + dx
+                    if 0 <= ny < h and 0 <= nx < w and mask[ny, nx] and not seen[ny, nx]:
+                        seen[ny, nx] = True
+                        q.append((ny, nx))
+                        comp.append((ny, nx))
+            if len(comp) <= limit:
+                for y, x in comp:
+                    out[y, x] = True
+        return out
+
     before = holes(op)
-    for _ in range(4):
-        new = holes(op | add) & ~before
+    small_before = small_parts(before)
+    # 新洞两种：本来能走到外面的空当被封住；本来是一个大空当（腿和身子之间），补边把它切出一个小洞（MK II 踩踏抬起的腿）。
+    # 撤掉封口的格子后，缺口可能还被外面一圈补边封着，一直撤到没有新洞为止
+    for _ in range(64):
+        after = holes(op | add)
+        new = (after & ~before) | (small_parts(after) & ~small_before)
         if not new.any():
             break
         near = np.zeros_like(op)

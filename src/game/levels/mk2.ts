@@ -3,7 +3,7 @@ import { PLAYER } from '../../data/balance';
 import { FEEL } from '../../data/feel';
 import { MAP } from '../../data/map';
 import { MK2 } from '../../data/mk2';
-import { PIXEL } from '../../data/pixel';
+import { ENEMY_GLOW, LIGHTING, PIXEL } from '../../data/pixel';
 import { COLORS } from '../../data/placeholders';
 import { MUSIC_FADE } from '../../data/audio';
 import { RectShape } from '../../rules/arenaShape';
@@ -12,7 +12,7 @@ import {
   RamTracker, beamAngles, beamHits, fanAngles, inSector, missileDrops, pickCore, pickCrawler, pickWalker, platesLeft, turnToward,
   type CoreMove, type Mk2Phase,
 } from '../../rules/mk2';
-import { AUDIO } from '../assets';
+import { AUDIO, displayScale, originOf } from '../assets';
 import type { ForgeLevel } from '../forgeLevel';
 import { snap, ysort } from '../lighting';
 import type { Enemy, GameScene } from '../scenes/GameScene';
@@ -78,6 +78,13 @@ export class Mk2Boss {
   private flashes: { x: number; y: number; r: number; t: number; color: number }[] = [];
   private readonly walls: RectShape;
   private readonly gfx: Phaser.GameObjects.Graphics;
+  /** 正式像素图（tools/art/px_mk2.py 出的，编号 mk2_<形态>[_<动作>]）；没图就用 gfx 画的占位 */
+  private spr: Phaser.GameObjects.Sprite | null = null;
+  private glowImg: Phaser.GameObjects.Image | null = null;
+  private faceLeft = false;
+  private curTex = '';
+  /** 内核倒下的图还要播多久（播完淡掉） */
+  private deathT = 0;
   private readonly hpMul: number;
   private readonly total: number;
 
@@ -167,7 +174,10 @@ export class Mk2Boss {
       this.flashes[i].t -= realDt;
       if (this.flashes[i].t <= 0) this.flashes.splice(i, 1);
     }
-    if (this.phase === 'dead') return;
+    if (this.phase === 'dead') {
+      this.deathT = Math.max(0, this.deathT - realDt);
+      return;
+    }
     if (g.dying || g.clearing || g.winning) {
       this.syncParts();
       return;
@@ -193,12 +203,18 @@ export class Mk2Boss {
     }
   }
 
-  /** 脚放回身子两边（没在踩的那只） */
+  /** 有步行机的像素图：脚的判定跟着身子走（图是一整张，脚不能单独挪） */
+  private get walkerArt(): boolean {
+    return this.g.textures.exists('mk2_walker');
+  }
+
+  /** 脚放回身子两边（没图时，正在踩的那只不动） */
   private placeFeet(): void {
     const P = MK2.p1.foot;
+    const art = this.walkerArt;
     for (const i of [0, 1]) {
-      if (this.act?.kind === 'stomp' && this.act.foot === i) continue;
-      if (this.act?.kind === 'stomp' && this.act.step === 2) continue;
+      if (!art && this.act?.kind === 'stomp' && this.act.foot === i) continue;
+      if (!art && this.act?.kind === 'stomp' && this.act.step === 2) continue;
       this.footPos[i].x = this.x + (i === 0 ? -P.dx : P.dx);
       this.footPos[i].y = this.y + P.dy;
       this.lift[i] = 0;
@@ -297,7 +313,8 @@ export class Mk2Boss {
     const P = MK2.p1.stomp;
     const alive = [0, 1].filter((i) => !this.footDead[i]);
     const pickFrom = alive.length > 0 ? alive : [0, 1];
-    const i = pickFrom.sort((a, b) => Math.hypot(this.footPos[a].x - this.g.kx, this.footPos[a].y - this.g.ky)
+    // 有图：图里抬的是朝骑士那条腿（图朝骑士翻转），就用骑士那一侧的脚
+    const i = this.walkerArt ? (this.g.kx < this.x ? 0 : 1) : pickFrom.sort((a, b) => Math.hypot(this.footPos[a].x - this.g.kx, this.footPos[a].y - this.g.ky)
       - Math.hypot(this.footPos[b].x - this.g.kx, this.footPos[b].y - this.g.ky))[0];
     const f = this.footPos[i];
     const a = Math.atan2(this.g.ky - f.y, this.g.kx - f.x);
@@ -310,26 +327,41 @@ export class Mk2Boss {
   private stepStomp(a: Act, dt: number): void {
     const P = MK2.p1.stomp;
     const i = a.foot!;
+    const o = MK2.p1.foot;
+    const art = this.walkerArt;
     if (a.step === 0) {
-      // 抬脚：脚往落点那边挪、越抬越高
-      const k = 1 - Math.max(0, a.t) / P.warn;
-      this.lift[i] = Math.sin(Math.min(1, k) * Math.PI * 0.5) * 90;
-      this.footPos[i].x += (a.x! - this.footPos[i].x) * Math.min(1, dt * 6);
-      this.footPos[i].y += (a.y! - this.footPos[i].y) * Math.min(1, dt * 6);
-      if (a.t <= 0) {
-        a.step = 1;
-        a.t = P.plant;
-        this.footPos[i].x = a.x!;
-        this.footPos[i].y = a.y!;
-        this.lift[i] = 0;
-        this.slam(a.x!, a.y!, P.radius, P.damage, P.push, 'sfx_mk2_stomp');
-        // 身子跟着往那边挪半步
-        const o = MK2.p1.foot;
-        this.x += (a.x! - (i === 0 ? -o.dx : o.dx) - this.x) * 0.5;
-        this.y += (a.y! - o.dy - this.y) * 0.5;
+      if (art) {
+        // 有图：整个身子往落点那边挪，抬起的那条腿正好落在预警圈上
+        const k = Math.min(1, dt * 4);
+        this.x += (a.x! - (i === 0 ? -o.dx : o.dx) - this.x) * k;
+        this.y += (a.y! - o.dy - this.y) * k;
         const c = this.F.shape.clamp(this.x, this.y, MK2.p1.bodyR);
         this.x = c.x;
         this.y = c.y;
+        this.placeFeet();
+      } else {
+        // 占位：脚往落点那边挪、越抬越高
+        const k = 1 - Math.max(0, a.t) / P.warn;
+        this.lift[i] = Math.sin(Math.min(1, k) * Math.PI * 0.5) * 90;
+        this.footPos[i].x += (a.x! - this.footPos[i].x) * Math.min(1, dt * 6);
+        this.footPos[i].y += (a.y! - this.footPos[i].y) * Math.min(1, dt * 6);
+      }
+      if (a.t <= 0) {
+        a.step = 1;
+        a.t = P.plant;
+        this.lift[i] = 0;
+        this.slam(a.x!, a.y!, P.radius, P.damage, P.push, 'sfx_mk2_stomp');
+        if (art) this.placeFeet();
+        else {
+          this.footPos[i].x = a.x!;
+          this.footPos[i].y = a.y!;
+          // 身子跟着往那边挪半步
+          this.x += (a.x! - (i === 0 ? -o.dx : o.dx) - this.x) * 0.5;
+          this.y += (a.y! - o.dy - this.y) * 0.5;
+          const c = this.F.shape.clamp(this.x, this.y, MK2.p1.bodyR);
+          this.x = c.x;
+          this.y = c.y;
+        }
       }
     } else if (a.t <= 0) {
       this.act = null;
@@ -855,6 +887,7 @@ export class Mk2Boss {
     if (e === this.core) {
       // 整只 BOSS 倒下：走游戏原来的 BOSS 死法（大爆炸、过关）
       this.phase = 'dead';
+      this.deathT = 2.5;
       this.core = null;
       this.act = null;
       this.bullets = [];
@@ -994,12 +1027,77 @@ export class Mk2Boss {
   render(): void {
     const g = this.gfx;
     g.clear();
+    if (this.renderArt()) return;
     if (this.phase === 'dead') return;
     g.setDepth(ysort(this.y + 40));
     const flash = (e: Enemy | null) => !!e && e.flashT > 0;
     if (this.phase === 'intro' || this.phase === 'walker' || this.phase === 'kneel') this.drawWalker(g, flash);
     else if (this.phase === 'crawler') this.drawCrawler(g, flash(this.cockpit));
     else if (this.phase === 'core') this.drawCore(g, flash(this.core));
+  }
+
+  /** 这一刻该放哪段正式图：形态的循环那段（走 / 爬 / 待机），出招时换成那一招；没有这个形态的图返回 null */
+  private artTex(): string | null {
+    const form = this.phase === 'crawler' ? 'cockpit' : this.phase === 'core' || this.phase === 'dead' ? 'core' : 'walker';
+    const base = `mk2_${form}`;
+    if (!this.g.textures.exists(base)) return null;
+    const a = this.act;
+    let act: string | null = null;
+    if (this.phase === 'dead') act = 'death';
+    else if (form === 'walker') {
+      if (this.phase === 'kneel') act = 'kneel';
+      else if (a?.kind === 'stomp') act = 'stomp';
+      else if (a?.kind === 'sweep') act = 'sweep';
+      else if (a?.kind === 'missiles') act = 'missile';
+      else if (a?.kind === 'gun' && a.step >= 1) act = 'gun';
+    } else if (form === 'cockpit') {
+      if (a?.kind === 'dash' && a.step === 1) act = 'dash';
+      else if (a?.kind === 'rocket' || a?.kind === 'fan') act = 'fire';
+    } else if (a && a.step === 0 && (a.kind === 'spin' || a.kind === 'burst' || a.kind === 'pulse')) act = 'fire';
+    return act && this.g.textures.exists(`${base}_${act}`) ? `${base}_${act}` : base;
+  }
+
+  /** 有正式图就用图（同一张图的发光层叠在光照上面，同敌人）；返回 false = 没图，照旧画占位 */
+  private renderArt(): boolean {
+    const tex = this.artTex();
+    if (!tex || (this.phase === 'dead' && this.deathT <= 0)) {
+      this.spr?.setVisible(false);
+      this.glowImg?.setVisible(false);
+      return !!tex;
+    }
+    const g = this.g;
+    if (!this.spr) this.spr = g.add.sprite(this.x, this.y, tex);
+    const s = this.spr;
+    if (this.curTex !== tex) {
+      this.curTex = tex;
+      const key = `${tex}:loop`;
+      if (g.anims.exists(key)) s.play(key);
+      else s.setTexture(tex, 0);
+      s.setOrigin(...originOf(tex)).setScale(displayScale(g, tex));
+    }
+    // 还没有倒下的动画：停在死的那一帧，跟着下面的透明度淡掉
+    if (this.phase === 'dead' && !tex.endsWith('_death') && s.anims.isPlaying) s.anims.pause();
+    // 锚点在脚底：步行机两只靴子盖住脚的判定圈；驾驶舱、内核的腿落在判定圈中间
+    const A = MK2.art;
+    const footY = this.phase === 'crawler' ? A.cockpitFootY : this.phase === 'core' || this.phase === 'dead' ? A.coreFootY : A.walkerFootY;
+    const flash = this.parts().some((e) => e.flashT > 0 && !e.invuln);
+    // 朝骑士翻转；踩、扫的时候锁住朝向（抬起的腿 / 扫的方向不能半路换边）
+    if (this.act?.kind !== 'stomp' && this.act?.kind !== 'sweep') this.faceLeft = g.kx < this.x;
+    s.setPosition(snap(this.x), snap(this.y + footY)).setDepth(ysort(this.y + 40)).setFlipX(this.faceLeft).setVisible(true);
+    if (flash) s.setTintFill(0xffffff);
+    else s.clearTint();
+    // 骑士在它身后、被图挡住：半透明，免得看不见骑士（格子四周有透明边，按画出来的那块算：中间 60% 宽、去掉顶上 10%）
+    const b = s.getBounds();
+    const behind = g.ky < this.y + 40 && Math.abs(g.kx - s.x) < b.width * 0.3 && g.ky > b.top + b.height * 0.1;
+    s.setAlpha((this.phase === 'dead' ? Math.min(1, this.deathT / 0.8) : 1) * (behind ? MK2.behindAlpha : 1));
+    const gk = `${tex}${ENEMY_GLOW.suffix}`;
+    if (g.textures.exists(gk)) {
+      if (!this.glowImg) this.glowImg = g.add.image(0, 0, gk).setDepth(LIGHTING.depth + ENEMY_GLOW.depthAboveLighting);
+      const gl = this.glowImg;
+      if (gl.texture.key !== gk || gl.frame.name !== s.frame.name) gl.setTexture(gk, s.frame.name);
+      gl.setPosition(s.x, s.y).setOrigin(s.originX, s.originY).setScale(s.scaleX, s.scaleY).setFlipX(s.flipX).setAlpha(s.alpha).setVisible(!flash);
+    } else this.glowImg?.setVisible(false);
+    return true;
   }
 
   private drawWalker(g: Phaser.GameObjects.Graphics, flash: (e: Enemy | null) => boolean): void {

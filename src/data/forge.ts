@@ -51,7 +51,7 @@ export const FORGE_LAYOUTS: Record<'A' | 'B' | 'C', ForgeLayout> = {
       { x0: 0, y0: 1910, x1: 1700, y1: 2100, dir: 'W' },
       { x0: -2790, y0: -500, x1: -2600, y1: 1100, dir: 'N' },
     ],
-    hammers: [{ x: 250, y: -2005 }, { x: 2695, y: 760 }, { x: -250, y: 2005 }, { x: -2695, y: -760 }, { x: 900, y: -500 }, { x: -900, y: 500 }],
+    hammers: [], // 2026-11-28 固定锤子去掉了，改成随机落的铁柱（FORGE.pillar）
     steam: [
       { x: -1600, y: -1000 }, { x: 1600, y: 1000 }, { x: 1500, y: -1050 }, { x: -1500, y: 1050 },
       { x: 3000, y: -1100 }, { x: -3000, y: 1100 }, { x: 1500, y: 2300 }, { x: -1500, y: -2300 },
@@ -68,12 +68,7 @@ export const FORGE_LAYOUTS: Record<'A' | 'B' | 'C', ForgeLayout> = {
       // 南「流水线」：从工段尽头往北，把怪送到工段口那台锤底下（竖带一条 100 像素，两条并排 200）
       { x0: -100, y0: 1720, x1: 100, y1: 3100, dir: 'N' },
     ],
-    hammers: [
-      // 东「冲压工段」：三台错开排
-      { x: 1900, y: -350 }, { x: 2550, y: 350 }, { x: 3150, y: -350 },
-      // 南「流水线」：传送带尽头一台、旁边一台
-      { x: 0, y: 1580 }, { x: -650, y: 2550 },
-    ],
+    hammers: [], // 2026-11-28 固定锤子去掉了，改成随机落的铁柱（FORGE.pillar）
     steam: [
       // 北「熔炉工段」三个
       { x: -600, y: -2950 }, { x: 550, y: -2450 }, { x: -450, y: -1850 },
@@ -109,7 +104,7 @@ export const FORGE_LAYOUTS: Record<'A' | 'B' | 'C', ForgeLayout> = {
       { x0: -2800, y0: -95, x1: -1200, y1: 95, dir: 'E' },
       { x0: 1200, y0: -95, x1: 2800, y1: 95, dir: 'W' },
     ],
-    hammers: [{ x: -1550, y: -1150 }, { x: 1550, y: -1150 }, { x: -1550, y: 1150 }, { x: 1550, y: 1150 }],
+    hammers: [], // 2026-11-28 固定锤子去掉了，改成随机落的铁柱（FORGE.pillar）
     steam: [{ x: -2500, y: -1700 }, { x: 2500, y: -1700 }, { x: -2500, y: 1700 }, { x: 2500, y: 1700 }, { x: -600, y: -1500 }, { x: 600, y: 1500 }],
   },
 };
@@ -129,6 +124,24 @@ export const FORGE = {
    * ceiling：天花板在铁砧上方多少屏幕像素（连杆画到这里为止）。
    * knightKnock：骑士被砸飞的初速（px/s，背离锤心），knockDecay：每秒衰减（越大停得越快；初速 / 衰减 ≈ 飞多远，约 190 px）
    */
+  /**
+   * 落锤 → 随机落的方形铁柱（2026-11-28 Jacky：「它不是在固定位置落下来，它是随机去落，而且是挑玩家周围的位置随机去落，对玩家的走位产生影响」，
+   * 规则在 src/rules/forgePillars.ts，画在 src/game/forgePillars.ts）。上面的 hammer 和三种布局的 hammers 列表不再用（列表清空了）。
+   * firstSec 开打后第几秒落第一根，之后每 every 秒（随机）一根；落在离骑士 ring 的一圈里，aheadChance 的概率挑在前进方向 ±aheadDeg 度里；
+   * 脚印是边长 2 × half 的方块（世界像素）。阶段：阴影从 shadowFrom 倍慢慢长到满、越来越深（warnSec）→ 砸下来 dropSec → 压在地上 holdSec（实心，人和怪都过不去）
+   * → 缓缓升回去 riseSec（前 solidRise 那一段还算实心）。
+   * 砸下来那一刻：脚印里的怪直接压死（BOSS 不算），骑士在脚印里吃 crushKnight 并被推出去；脚印外 shockR 以内（从柱子中心量）是冲击波：
+   * 骑士吃 shockKnight、怪吃 shockEnemy，都被推开（knightKnock 骑士被推开的初速）。fallPx：柱子在天上时比落地位置高多少（画面外）。
+   * seeThrough：柱子挡住骑士时，骑士身边半径 r（美术像素）的那一圈柱子挖空，边上 dither 格用网点过渡。
+   * BOSS 战不落新的。数都是假设
+   */
+  pillar: {
+    firstSec: 12, every: [6, 9] as [number, number], ring: [260, 560] as [number, number], aheadDeg: 70, aheadChance: 0.75, tries: 14,
+    half: 80, warnSec: 1.4, dropSec: 0.14, holdSec: 2, riseSec: 1.2, solidRise: 0.25,
+    shadowFrom: 0.3, shadowAlpha: [0.25, 0.65] as [number, number], wallPad: 30,
+    crushKnight: 40, shockR: 160, shockKnight: 10, shockEnemy: 60, knightKnock: 950, fallPx: 900,
+    seeThrough: { r: 26, dither: 6, liftPx: 30 },
+  },
   hammer: {
     idle: [5, 9], first: [2, 8], warnSec: 1.0, dropSec: 0.12, holdSec: 0.45, riseSec: 1.1,
     radius: 150, knightDamage: 20, enemyDamage: 90, launchMul: 0.9, hang: 220, knightKnock: 1150, knockDecay: 6, ceiling: 640,

@@ -51,6 +51,7 @@ import { PixelLayer } from '../pixelLayer';
 import { ART, AUDIO, displayScale, originOf } from '../assets';
 import { AudioBus } from '../audioBus';
 import { Controls } from '../controls';
+import { Grade, type GradeActor } from '../grade';
 import { FeelDirector } from '../feel';
 import { settings } from '../settings';
 import { MusicEngine } from '../music';
@@ -305,6 +306,8 @@ export class GameScene extends Phaser.Scene {
   private knightPrefix: string | null = null;
   private flames!: Flames;
   atmosphere!: Atmosphere;
+  /** 这一关的统一调色（LevelDef.grade；没有就不调） */
+  private grade: Grade | null = null;
   /** 场地形状：第二关锻造室是长方形拼接（forge），其余是圆 */
   private arena!: ArenaShape;
   /**
@@ -620,6 +623,9 @@ export class GameScene extends Phaser.Scene {
       vignette: this.levelDef.vignette,
       clip: ab ? { cx: (ab.x0 + ab.x1) / 2, cy: (ab.y0 + ab.y1) / 2, r: (ab.x1 - ab.x0) / 2 } : null,
     });
+    // 统一调色：场景吃满，骑士、怪、掉落物少吃（观察器里不调）
+    const GD = this.levelDef.grade;
+    this.grade = GD && !DEBUG.view ? Grade.create(this, { lut: GD.lut, actors: GD.actors }) : null;
     this.flameLight = 0;
     this.overheatFlashT = 0;
     this.feel = new FeelDirector(this, this.kx, this.ky);
@@ -715,6 +721,7 @@ export class GameScene extends Phaser.Scene {
       this.fxLayer.render();
       this.level.render(realDt);
       this.renderLights(realDt);
+      this.gradeActors();
       return;
     }
     const dt = this.feel.frame(realDt);
@@ -763,8 +770,19 @@ export class GameScene extends Phaser.Scene {
     this.level.render(dt);
     this.trailFx.layer.render();
     this.renderLights(realDt);
+    this.gradeActors();
     this.music.apply({ gear: this.drive.gear, heatFrac: this.drive.heatFrac, locked: this.drive.locked, timeScale: this.feel.timeScale, ducked: false, punchDuck: this.duckT > 0 ? FEEL.juice.duck.mul : 1 });
     this.updateLoops();
+  }
+
+  /** 统一调色的「哪里是角色」：骑士、怪、能量球和零件、血瓶（它们只吃一部分调色，跳得出来） */
+  private gradeActors(): void {
+    if (!this.grade) return;
+    const list: GradeActor[] = [this.knight];
+    for (const e of this.active) if (e.active) list.push(e.sprite);
+    for (const o of this.orbs) if (o.active) list.push(o.sprite);
+    for (const p of this.potions) list.push(p.img);
+    this.grade.actors(list);
   }
 
   /** 引擎声跟着档位变调变响；过热锁档时引擎压低、叠上冷却的嘶嘶声 */
@@ -4041,6 +4059,7 @@ export class GameScene extends Phaser.Scene {
     if (fluid) {
       for (const p of this.breakProps.all) if (p.sprite.visible) casters.push({ sprite: p.sprite });
       for (const p of this.potions) if (p.img.visible) casters.push({ sprite: p.img, x: p.x, y: p.y });
+      this.level.waders?.(casters);
       fluid.wade(casters);
     }
   }

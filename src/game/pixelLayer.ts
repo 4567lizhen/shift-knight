@@ -5,6 +5,21 @@ import { PIXEL } from '../data/pixel';
  * 渲染贴图的边长取偶数：奇数边长（比如 641）的贴图在 GPU 上会被补成偶数，显示时整张错开 / 拉伸 1 个像素，
  * 美术像素就不再是整齐的 2×2（完美像素，2026-11-24 查出来的）。
  */
+/**
+ * 画进自己贴图的着色器（setRenderToTexture）画完后，切回它开画之前正在画的那张图。
+ * Phaser 3.90 的 Shader.flush 画完一律切回屏幕（setFramebuffer(null)）：镜头加了后期（统一调色，grade.ts）以后，
+ * 镜头正在往后期的中间图上画，被它切回屏幕，后面的光照、雾、角色就全画丢了（2026-11-29 实测：开调色以后只剩地面）
+ */
+export function keepFramebuffer(shader: Phaser.GameObjects.Shader): void {
+  const r = shader.renderer as Phaser.Renderer.WebGL.WebGLRenderer;
+  const flush = shader.flush.bind(shader);
+  shader.flush = (): void => {
+    const prev = r.currentFramebuffer;
+    flush();
+    if (prev) r.setFramebuffer(prev, false);
+  };
+}
+
 export function even(n: number): number {
   const k = Math.ceil(n);
   return k % 2 === 0 ? k : k + 1;

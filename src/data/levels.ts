@@ -36,17 +36,23 @@ export interface LevelDef {
   vignette: boolean;
   /** 这一关自己的怪（关卡选择列「会出哪些怪」用；游戏里由关卡模块的 Level.enemies 给）；不写 = 第一关那批 ENEMIES */
   enemies?: Readonly<Record<string, EnemySpec>>;
+  /**
+   * 统一调色（2026-11-29 Jacky 看过美术会话的三关调色对照图点头：「可以，照这个接」「都可以接」；src/game/grade.ts）：
+   * lut = 调色表的图编号；场景吃满，骑士、怪、掉落物只吃 actors；界面不调。不写 = 不调色
+   */
+  grade?: { lut: string; actors: number };
 }
 
 export type LevelMap = 'village' | 'dungeon' | 'forge';
 
 /** 各关自己的场地、曲子、光照（按关卡编号） */
-const LEVEL_LOOK: Record<number, Pick<LevelDef, 'map' | 'music' | 'lit' | 'fog' | 'vignette' | 'enemies'>> = {
-  0: { map: 'village', music: { id: 'music_village', single: true, ambience: 'amb_village' }, lit: false, fog: false, vignette: false },
+const LEVEL_LOOK: Record<number, Pick<LevelDef, 'map' | 'music' | 'lit' | 'fog' | 'vignette' | 'enemies' | 'grade'>> = {
+  0: { map: 'village', music: { id: 'music_village', single: true, ambience: 'amb_village' }, lit: false, fog: false, vignette: false, grade: { lut: 'village_lut', actors: 0.35 } },
   // 2026-11-28 Jacky 点头：第一关先换成贴地的流体雾（第三关暂时借地牢的场地，跟着一起）；锻造室有自己的蒸汽，先不动
-  1: { map: 'dungeon', music: { id: 'music_main', single: false, ambience: null }, lit: true, fog: 'fluid', vignette: true },
-  2: { map: 'forge', music: { id: 'music_main', single: false, ambience: null }, lit: true, fog: true, vignette: true, enemies: FORGE_ENEMIES },
-  3: { map: 'dungeon', music: { id: 'music_main', single: false, ambience: null }, lit: true, fog: 'fluid', vignette: true },
+  1: { map: 'dungeon', music: { id: 'music_main', single: false, ambience: null }, lit: true, fog: 'fluid', vignette: true, grade: { lut: 'dungeon_lut', actors: 0.35 } },
+  2: { map: 'forge', music: { id: 'music_main', single: false, ambience: null }, lit: true, fog: true, vignette: true, enemies: FORGE_ENEMIES, grade: { lut: 'forge_lut', actors: 0.35 } },
+  // 第三关还没有自己的场地和调色，借地牢的（场地、调色一起借）
+  3: { map: 'dungeon', music: { id: 'music_main', single: false, ambience: null }, lit: true, fog: 'fluid', vignette: true, grade: { lut: 'dungeon_lut', actors: 0.35 } },
 };
 
 export const LEVELS: readonly LevelDef[] = [

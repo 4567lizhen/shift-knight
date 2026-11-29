@@ -3,6 +3,7 @@ import type { BloodKind } from '../../data/feel';
 import type { ArenaShape } from '../../rules/arenaShape';
 import type { Rng } from '../../rules/rng';
 import type { EnemyTable } from '../../rules/spawn';
+import type { FogWader } from '../fluidFog';
 import type { Lighting } from '../lighting';
 import type { Enemy } from '../scenes/GameScene';
 
@@ -39,6 +40,8 @@ export interface Level {
   drawGround?(g: import('phaser').GameObjects.Graphics): void;
   /** 这一关自己的光源 */
   lights(add: AddLight): void;
+  /** 这一关自己立着的场景小件（地牢的火盆、火把……）：要被地上的流体雾没过脚，加进 out */
+  waders?(out: FogWader[]): void;
   /** 骑士靠近北墙时镜头往上抬多少（屏幕像素） */
   cameraLift(): number;
 

@@ -3,7 +3,7 @@ import { FOG_FLUID } from '../data/fog';
 import { PIXEL } from '../data/pixel';
 import { FogFluid, fillFogBase, makeFogNoise } from '../rules/fogFluid';
 import { Rng } from '../rules/rng';
-import { even } from './pixelLayer';
+import { even, keepFramebuffer } from './pixelLayer';
 import { frameFeet } from './frameFeet';
 import type { Lighting } from './lighting';
 
@@ -213,6 +213,7 @@ export class FluidFog {
     this.shader.uniforms.uGlow.value = glTex(lighting?.glow) ?? this.detailTex;
     if (!lighting) this.shader.uniforms.uLit.value.z = 0;
     this.shader.setRenderToTexture(`${key}_out`);
+    keepFramebuffer(this.shader);
     this.image = scene.add.image(0, 0, `${key}_out`).setOrigin(0).setScrollFactor(0).setScale(s).setDepth(L.depth);
     // 没过小腿：inv = 「不是小腿的地方」（白），legs = 雾里只留小腿那一截
     this.inv = scene.make.renderTexture({ width: aw, height: ah }, false).setOrigin(0);

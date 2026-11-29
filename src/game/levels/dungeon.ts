@@ -9,6 +9,8 @@ import { ACID_LOOK, BACK_WALL, LIQUID, REFLECT, WALL_FOOT, CEILING, DECALS, DEPT
 import { snap, ysort } from '../lighting';
 import { Reflections } from '../reflections';
 import { LiquidIdle } from '../liquidIdle';
+import { DungeonFixtures } from './dungeonFixtures';
+import type { FogWader } from '../fluidFog';
 import { FOG_FLUID } from '../../data/fog';
 import { bakePixel, even } from '../pixelLayer';
 import { ART, displayScale, originOf } from '../assets';
@@ -53,6 +55,8 @@ export class DungeonLevel implements Level {
   private liquidLayers: (Phaser.GameObjects.RenderTexture | Phaser.GameObjects.Image)[] = [];
   /** 没人碰时液面自己的起伏、涟漪、岸边轻拍（有美术的毒液图才有） */
   private liquidIdle: LiquidIdle | null = null;
+  /** 场景套件里要代码摆的：火盆、蜡烛、火把、炉栅、蒸汽口、滴水、月光斑（2026-11-29） */
+  private fixtures!: DungeonFixtures;
   /** 场地边缘的暗光（东西南几面矮墙，LIGHTING.rim） */
   private rimLights: { x: number; y: number }[] = [];
   /** 墙上齿轮的咬合点：下次崩火花的倒计时、灯闪的剩余时间 */
@@ -99,6 +103,8 @@ export class DungeonLevel implements Level {
     }
     this.liquidLayers = [];
     this.setupLiquids();
+    this.fixtures = new DungeonFixtures(g);
+    this.fixtures.build();
     this.bubbleT = this.acid.map(() => Math.random());
     this.reflections = new Reflections(g, REFLECT.depth);
     this.scatterDecals();
@@ -118,6 +124,11 @@ export class DungeonLevel implements Level {
   update(dt: number): void {
     this.updateAcid(dt);
     this.updateGears(dt);
+    this.fixtures.update(dt);
+  }
+
+  waders(out: FogWader[]): void {
+    this.fixtures.waders(out);
   }
 
   /** 天花板水管跟着镜头（视差）、液面倒影：镜头定下来之后 */
@@ -149,6 +160,7 @@ export class DungeonLevel implements Level {
       add(p.x, p.y, p.reach * A.radiusMul, COLORS.toxic, A.intensity * (1 + A.flicker * Math.sin(this.g.elapsed * TAU * A.flickerHz + i * 1.7)));
     }
     for (const p of this.rimLights) add(p.x, p.y, LIGHTING.rim.radius, LIGHTING.rim.color, LIGHTING.rim.intensity);
+    this.fixtures.lights(add, this.g.elapsed);
   }
 
   /** 骑士靠近北墙时镜头往上抬多少（屏幕像素），让墙和墙后机械进画面 */
@@ -177,9 +189,9 @@ export class DungeonLevel implements Level {
     return !!this.waterMask && maskAt(this.waterMask, x, y);
   }
 
-  /** 腐蚀液里（再让开 pad）不能放东西 */
+  /** 腐蚀液里（再让开 pad）、场景小件旁边不能放东西 */
   blocked(x: number, y: number, pad: number): boolean {
-    return this.acid.some((p) => Math.hypot(p.x - x, p.y - y) < p.reach + pad);
+    return this.acid.some((p) => Math.hypot(p.x - x, p.y - y) < p.reach + pad) || this.fixtures.near(x, y, 0);
   }
 
   /** 要倒映的角色：看得见、在镜头里、脚底在某摊液面附近（倒影从脚底往下伸），按前后排好 */

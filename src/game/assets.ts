@@ -15,8 +15,13 @@ export interface ArtEntry {
   pixelArt?: boolean;
   /** 精灵条动画是否循环；开炮、召唤这类只播一遍的写 false */
   loop?: boolean;
-  /** 会发光的场景道具：x、y 是离锚点的美术像素，radius 是屏幕像素，color 如 "#FFB46A" */
-  light?: { x: number; y: number; radius: number; color: string };
+  /**
+   * 会发光的场景道具：x、y 是离锚点的美术像素，color 如 "#FFB46A"，intensity 亮度（不写 = 1）。
+   * radius：能打碎的物件（箱子、油桶）按屏幕像素用；地牢场景套件（dungeon_px_*，2026-11-29 美术会话交接写的「美术像素」）按美术像素用
+   */
+  light?: { x: number; y: number; radius: number; color: string; intensity?: number };
+  /** 平贴在地上的（炉栅、蒸汽口、月光斑……）：不按脚底排前后 */
+  flat?: boolean;
   /**
    * 每帧停几拍（长度 = 帧数，1 拍 = 1 / fps 秒）。不写就是每帧 1 拍。
    * 给节奏不均匀的循环用：比如滑轮「蹬一下、滑一段」，蹬的那帧 1 拍、滑的那帧 3 拍（调研：匀速播放显得机械）

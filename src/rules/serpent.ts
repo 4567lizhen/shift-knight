@@ -11,6 +11,7 @@ import { steer, wrapAngle } from './geometry';
  * 还没游出洞的那几节（路还不够长）算「在地底」：不显示、打不到、碰不到。
  *
  * 招式（这里只决定「什么时候、往哪」，伤害、特效、预警画面在 GameScene）：
+ *   emerge 出场：从洞里游出来，不朝骑士去，先绕着出场那块地方转一圈（lap），转完、整条都出来了才开始打；
  *   roam 追着骑士游（离得近时偏一点角度绕着走，不一头撞上去）+ 左右扭（wiggle）；
  *   aimLunge 往后缩、对准骑士 → lunge 沿直线猛冲；aimSpit 停一下 → spit 往骑士附近吐几团酸；
  *   phase2 起：coil 绕着骑士转圈越收越紧，身上随机一节鼓包发亮（pustuleWarn）→ 炸开（pustuleBurst）；
@@ -91,6 +92,11 @@ export interface SerpentSpec {
   /** 离场地边多近开始往回拐 */
   edgeMargin: number;
   emergeSpeed: number;
+  /**
+   * 出场绕的那一圈（扁椭圆，圆心由调用方给）：两个半径；蛇头追圈上自己前面 lead 弧度处的那一点；转弯比平时快 turnMul 倍（圈的两头弯得急）；
+   * 绕几圈；最多绕 maxSec 秒（圈有一大半在场地外面、绕不过去时不会卡在出场里）
+   */
+  lap: { rx: number; ry: number; lead: number; turnMul: number; laps: number; maxSec: number };
   lunge: { everySec: number; finalEverySec: number; aimSec: number; aimSpeedMul: number; dashSpeed: number; dashSec: number };
   spit: { everySec: number; aimSec: number; count: number; countP2: number; spread: number };
   coil: { everySec: number; sec: number; r0: number; r1: number; angSpeed: number; turnMul: number };
@@ -129,6 +135,13 @@ export interface Arena {
   r: number;
 }
 
+/** 出场绕的那一圈绕着哪：圆心（定在地上，不跟着骑士走）、顺着哪边绕（1 = 屏幕上顺时针，-1 = 逆时针） */
+export interface Lap {
+  cx: number;
+  cy: number;
+  sign: 1 | -1;
+}
+
 export class Serpent {
   x: number;
   y: number;
@@ -150,16 +163,30 @@ export class Serpent {
   private biasSign = 1;
   private biasT = 0;
   private finalSent = false;
+  /** 出场那一圈：蛇头现在在圈的哪个角度上、已经绕过去多少弧度 */
+  private lapPhi = 0;
+  private lapTurned = 0;
 
+  /**
+   * lap = 出场先绕哪一圈（2026-11-29 Jacky：「出场的时候不要直接冲向玩家，而是围绕着场地先转一圈」）；
+   * 不给就照 heading 游出来、朝骑士去
+   */
   constructor(
     private readonly S: SerpentSpec,
     hole: Pt,
     heading: number,
     private readonly arena: Arena,
+    private readonly lap: Lap | null = null,
   ) {
     this.x = hole.x;
     this.y = hole.y;
     this.heading = heading;
+    if (lap) {
+      // 一出洞就顺着圈的方向走（切线），不朝圆心（骑士出场时站的地方）去
+      const L = S.lap;
+      this.lapPhi = Math.atan2((hole.y - lap.cy) / L.ry, (hole.x - lap.cx) / L.rx);
+      this.heading = Math.atan2(lap.sign * L.ry * Math.cos(this.lapPhi), -lap.sign * L.rx * Math.sin(this.lapPhi));
+    }
     this.trail = new Trail(hole, 3, (S.headGap + S.segs * S.spacing) * 1.5 + 200);
     this.segs = Array.from({ length: S.segs }, (_, i) => ({ alive: true, d: S.headGap + i * S.spacing, x: hole.x, y: hole.y, submerged: true, warnT: 0 }));
     this.lungeT = S.lunge.everySec * 0.6;
@@ -180,6 +207,11 @@ export class Serpent {
     s.alive = false;
     s.warnT = 0;
     if (this.aliveCount === 0) this.final = true;
+  }
+
+  /** 出场那一圈还没绕完 */
+  get lapping(): boolean {
+    return !!this.lap && this.mode === 'emerge' && this.lapTurned < this.S.lap.laps * Math.PI * 2 && this.t < this.S.lap.maxSec;
   }
 
   /** 现在的游动速度：分阶段，少一节快一点 */
@@ -212,8 +244,20 @@ export class Serpent {
     this.modeT -= dt;
     switch (this.mode) {
       case 'emerge': {
-        // 从洞里往骑士那边游出来，整条都出来了才开始打
         spd = S.emergeSpeed;
+        const lap = this.lap;
+        if (lap && this.lapping) {
+          // 先绕一圈：蛇头追圈上自己前面一点，在圈里圈外都会贴回圈上；圈定在地上，骑士跑到哪都不追
+          const L = S.lap;
+          const phi = Math.atan2((this.y - lap.cy) / L.ry, (this.x - lap.cx) / L.rx);
+          this.lapTurned += lap.sign * wrapAngle(phi - this.lapPhi);
+          this.lapPhi = phi;
+          const a = phi + lap.sign * L.lead;
+          desired = Math.atan2(lap.cy + Math.sin(a) * L.ry - this.y, lap.cx + Math.cos(a) * L.rx - this.x) + wiggle * 0.5;
+          turn *= L.turnMul;
+          break;
+        }
+        // 绕完了（或者没有圈）：往骑士那边游，整条都出来了才开始打
         desired = toK + wiggle * 0.5;
         const last = this.segs[this.segs.length - 1];
         if (this.trail.total >= last.d) {

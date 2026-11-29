@@ -255,6 +255,8 @@ export class GameScene extends Phaser.Scene {
   drive!: Drivetrain;
   progression!: Progression;
   combo!: Combo;
+  /** 最近杀的那只流什么血（界面上档位表那把剑沾的血用） */
+  killBlood: BloodKind = 'red';
   book!: UpgradeBook;
   rng!: Rng;
   private director!: SpawnDirector;
@@ -2868,6 +2870,8 @@ export class GameScene extends Phaser.Scene {
     this.feel.death(e.x, e.y, dir, e.elite);
     if (e.kind === 'dummy') this.feel.bleed(e.x, e.y - e.r * 0.5, dir, Phaser.Math.Between(...FEEL.blood.kill), this.bloodColor(e), 80);
     else this.blood.kill(e.x, e.y, e.r, dir, this.bloodKind(e), e.elite, this.drive.gear >= BLOOD.heavyGear);
+    // 档位表那把剑上沾的血：最近杀的这一只流什么
+    this.killBlood = this.bloodKind(e);
     if (e.elite) {
       this.feel.bigTrauma(FEEL.trauma.eliteKill);
       this.feel.hitstop('eliteKill', true);

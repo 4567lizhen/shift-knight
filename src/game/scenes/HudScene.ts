@@ -244,6 +244,8 @@ export class HudScene extends Phaser.Scene {
       locked,
       hold: gm.shiftHold,
       gun: gearSpec(gm.drive.gear).attack.kind === 'thrust',
+      combo: gm.combo.count,
+      blood: gm.killBlood,
     });
 
     this.comboMeter.update(live ? Math.min(delta / 1000, 1 / 20) : 0, gm.combo.count);

@@ -3,6 +3,7 @@ import { UI } from '../data/hud';
 import { PIXEL } from '../data/pixel';
 import { digitFrame, gearBars, chargeHeight, heatLevel } from '../rules/gauge';
 import { FireSmoke } from './fireSmoke';
+import { GaugeBlood } from './gaugeBlood';
 import { SpriteOutline } from './spriteOutline';
 import { artBox } from './hudLayout';
 import type { GaugeState } from './shiftGauge';
@@ -23,6 +24,8 @@ export class BoilerGauge {
   private readonly blade: Phaser.GameObjects.Image;
   /** 剑身的图描边是深灰棕（只有四成是黑的），垫一圈纯黑（UI 统一黑边，2026-11-27） */
   private readonly bladeEdge: SpriteOutline;
+  /** 剑上的血：盖在剑身上面的一层格子（剑的图不动，game/gaugeBlood.ts） */
+  private readonly blood: GaugeBlood;
   private readonly glint: Phaser.GameObjects.Image;
   private readonly boiler: Phaser.GameObjects.Image;
   /** 烧红那段：压暗红的本体、叠加发光、最上沿的亮线、快过热时整台闪的那层 */
@@ -90,6 +93,8 @@ export class BoilerGauge {
     // ① 剑、挥剑亮光（同一帧剑身整块染成亮色，只露一条窄带扫过去）、光点
     this.blade = img(B.bladeId, at(...B.blade));
     this.bladeEdge = new SpriteOutline(scene, this.blade);
+    // 剑上的血（连杀越多越多）：紧贴在剑身上面，挥剑的亮光、档位光点、锅炉都在它上面；光点座那几块不沾，档位照样看得清
+    this.blood = new GaugeBlood(scene, this.blade, [B.bladeId, B.transition.bladeId], B.sockets.map(([x, y]) => [x, y, B.socketSize, B.socketSize] as const));
     this.glint = img(B.bladeId, at(...B.blade)).setTintFill(B.glint.color).setAlpha(B.glint.alpha).setVisible(false);
     this.lights = scene.add.graphics();
     const muzzleId = `${G.id}_muzzle`;
@@ -202,6 +207,7 @@ export class BoilerGauge {
     this.blade.setX(this.x0 + B.blade[0] * PIXEL.scale - kick);
     this.updateGlint(dt);
     this.bladeEdge.sync();
+    this.blood.update(dt, st.combo, st.blood, () => this.rand());
 
     this.denyT = Math.max(0, this.denyT - dt);
     const flash = (st.warn && Math.floor(this.clock * G.warnBlinkHz * 2) % 2 === 0) || (this.denyT > 0 && Math.floor(this.denyT / 0.06) % 2 === 0);

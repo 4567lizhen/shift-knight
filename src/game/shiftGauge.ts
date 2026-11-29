@@ -1,11 +1,12 @@
 import Phaser from 'phaser';
-import { FEEL } from '../data/feel';
+import { FEEL, type BloodKind } from '../data/feel';
 import { UI } from '../data/hud';
 import { PIXEL } from '../data/pixel';
 import { CogTicker, Morph, arcFrame, chargeHeight, digitFrame, gearBars, heatLevel, litSegments } from '../rules/gauge';
 import { fireTone } from '../rules/pixelFire';
 import { NoiseFire } from '../rules/noiseFire';
 import { FireSmoke } from './fireSmoke';
+import { GaugeBlood } from './gaugeBlood';
 import { ART } from './assets';
 import { PxText } from './pixelFont';
 
@@ -22,6 +23,9 @@ export interface GaugeState {
   hold: number;
   /** 这一档的攻击是突刺（4、5 档）：表上的剑变成枪 */
   gun: boolean;
+  /** 现在连杀多少、最近杀的那只流什么血：剑上的血跟着涨（不给 = 剑上不沾血：教学板、说明页上的表） */
+  combo?: number;
+  blood?: BloodKind;
 }
 
 type Rect = [number, number, number, number];
@@ -81,6 +85,8 @@ export class ShiftGauge {
   private bladeImg: Phaser.GameObjects.Image | null = null;
   private bladeAt: [number, number] = [0, 0];
   private readonly morph = new Morph();
+  /** 剑上的血：盖在剑身那一层上面的一层格子（剑的图不动，game/gaugeBlood.ts） */
+  private blood: GaugeBlood | null = null;
   private gBlade: Phaser.GameObjects.Graphics | null = null;
   private glintSpr: Phaser.GameObjects.Sprite | null = null;
   private muzzleSpr: Phaser.GameObjects.Sprite | null = null;
@@ -139,6 +145,8 @@ export class ShiftGauge {
       if (has(`${G.id}_blade`) && a!.blade) {
         this.bladeAt = at(a!.blade);
         this.bladeImg = img(`${G.id}_blade`, ...this.bladeAt);
+        // 剑上的血：紧贴在剑身上面、数字和小灯下面
+        this.blood = new GaugeBlood(scene, this.bladeImg, [`${G.id}_blade`]);
       } else {
         this.gBlade = scene.add.graphics();
       }
@@ -296,6 +304,7 @@ export class ShiftGauge {
       const kick = this.recoilT > 0 ? G.weapon.recoilPx * PIXEL.scale : 0;
       this.bladeImg.setPosition(this.bladeAt[0] - kick, this.bladeAt[1]);
     }
+    this.blood?.update(dt, st.combo, st.blood, () => this.rand());
   }
 
   /** 没有剑变枪 / 亮光 / 枪口火的图时，代码画的占位：从剑尖伸出一根枪管、沿刃扫一道白光、枪口一朵火 */

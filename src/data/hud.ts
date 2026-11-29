@@ -260,6 +260,15 @@ export const UI = {
      * fallback：还没有美术的 blade / glint / muzzle 图时代码画的占位——剑尖位置、刃的上下两条边的 y、刃从哪里开始、枪管多长、
      * 变形几帧、亮光和枪口火各多久（美术像素 / 秒）
      */
+    /**
+     * 剑上的血（rules/bladeBlood.ts）。2026-11-29 Jacky：「随着这个角色连杀数不断变多……那个剑上，能不能就是越来越积累越来越多的血渍，
+     * 就是绿的或者红的血都可以。在不影响我们目前素材的情况下去做」——剑的图不动，血是代码画在剑身那一层上面的一层格子，只落在剑身上（不盖黑描边）。
+     * 沾血的面积 = maxFrac × (1 − e^(−连杀数 / halfAt))：连杀 10 约 14%、25 约 30%、50 约 47%、100 约 62%，封顶 70%。
+     * 每杀一只溅一块（size 格见方，顺着剑身拖 streak ÷ streakPer 格），一帧最多 perFrame 块；血是谁的就是什么颜色（红 / 哥布林绿 / 机械黑油）；
+     * 刚溅上去 wetSec 秒是湿的（几格亮的），darkSec 秒后变暗；连杀一断，clearSec 秒里分 clearSteps 步一格格掉干净。
+     * outlineLum：图里比这个还暗的像素算黑描边，不沾血。数是假设
+     */
+    blood: { maxFrac: 0.7, halfAt: 45, size: [2, 3] as readonly [number, number], streak: [0, 260] as readonly [number, number], streakPer: 60, perFrame: 3, wetSec: 0.5, darkSec: 8, clearSec: 1.2, clearSteps: 4, outlineLum: 40 },
     weapon: {
       fps: 24,
       recoilPx: 1,

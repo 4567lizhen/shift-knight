@@ -22,9 +22,14 @@ export interface ForgeLayout {
   levers: readonly Lever[];
   /** 按时间轮流沉的顺序（空 = 不沉） */
   sinkOrder: readonly string[];
-  /** 地上预留的熔炼槽（平时空的、冷的，BOSS 进场时铁水从 troughSources 灌进来）；坐标对齐到 FORGE.molten.cell */
+  /**
+   * 铁水渠（坐标对齐到 FORGE.molten.cell）：开局铁水桶浇满中间的圆池（pool）以后，铁水从 troughSources（挨着圆池的那几格）沿渠往外流，
+   * 之后一直满着（2026-11-29 Jacky 定）。没有圆池的布局（A、C）没有渠
+   */
   troughs: readonly TroughSeg[];
   troughSources: readonly (readonly [number, number])[];
+  /** 中间的圆形铁水池：圆心、半径（世界像素，相对场地中心）。只有它烫骑士 */
+  pool?: { x: number; y: number; r: number };
 }
 
 /**
@@ -53,7 +58,8 @@ export const FORGE_LAYOUTS: Record<'A' | 'B' | 'C', ForgeLayout> = {
   B: {
     rects: [R('c', -1300, -1300, 1300, 1300), R('n', -1100, -3300, 1100, -1300), R('e', 1300, -1000, 3500, 1000), R('s', -1100, 1300, 1100, 3300), R('w', -3500, -1000, -1300, 1000)],
     holes: [],
-    start: [0, 300],
+    // 骑士出生在圆池正下方（Jacky：「玩家出生在铁水罐的下方」），站在往南那条渠上（渠不伤人），侧身朝西；浇完往西跑
+    start: [0, 352],
     hammers: [], // 2026-11-28 固定锤子去掉了，改成随机落的铁柱（FORGE.pillar）
     steam: [
       // 北「熔炉工段」三个
@@ -67,14 +73,19 @@ export const FORGE_LAYOUTS: Record<'A' | 'B' | 'C', ForgeLayout> = {
       { x: 1200, y: 1180, zone: 's' }, { x: -1200, y: 1180, zone: 'w' },
     ],
     sinkOrder: ['n', 'e', 's', 'w'],
-    // 熔炼槽：中厅一圈方环，四条支沟从各工段尽头（熔炉那头）通进来
+    // 新布局（2026-11-29 Jacky：「可以，就这样」，图 review/美术样张/锻造室/第二关_新布局提议_圆池水渠井口.png）：
+    // 圆池在中厅正中；四条主渠沿十字四条臂一直走到平台边（铁水从边上流进铁水海），每条臂跨一次「中厅 / 工段」交界；
+    // 每个工段两段短支渠，尽头是制造仓的位子（井口 96×64 = 屏幕 192×128，渠接在它正面底下）
+    pool: { x: 0, y: 0, r: 224 },
     troughs: [
-      { x0: -768, y0: -768, x1: 768, y1: -768 }, { x0: -768, y0: 768, x1: 768, y1: 768 },
-      { x0: -768, y0: -768, x1: -768, y1: 768 }, { x0: 768, y0: -768, x1: 768, y1: 768 },
-      { x0: 0, y0: -3072, x1: 0, y1: -768 }, { x0: 512, y0: 768, x1: 512, y1: 3072 },
-      { x0: -3264, y0: 0, x1: -768, y1: 0 }, { x0: 768, y0: 0, x1: 3264, y1: 0 },
+      { x0: 0, y0: -256, x1: 0, y1: -3264 }, { x0: 256, y0: 0, x1: 3456, y1: 0 },
+      { x0: -256, y0: 0, x1: -3456, y1: 0 }, { x0: 0, y0: 256, x1: 0, y1: 3264 },
+      { x0: 0, y0: -2240, x1: -576, y1: -2240 }, { x0: 0, y0: -2816, x1: 576, y1: -2816 },
+      { x0: 2240, y0: 0, x1: 2240, y1: -384 }, { x0: 3008, y0: 0, x1: 3008, y1: -384 },
+      { x0: -2240, y0: 0, x1: -2240, y1: -384 }, { x0: -3008, y0: 0, x1: -3008, y1: -384 },
+      { x0: 0, y0: 2432, x1: 576, y1: 2432 }, { x0: 0, y0: 3008, x1: -576, y1: 3008 },
     ],
-    troughSources: [[0, -3072], [512, 3072], [-3264, 0], [3264, 0]],
+    troughSources: [[0, -256], [256, 0], [-256, 0], [0, 256]],
   },
   C: {
     rects: [R('n', -3000, -2200, 3000, -600), R('s', -3000, 600, 3000, 2200), R('w', -3000, -600, -1000, 600), R('e', 1000, -600, 3000, 600)],
@@ -189,12 +200,25 @@ export const FORGE = {
     knightDamage: 25, bounce: 900, leverRadius: 46,
   } satisfies Omit<FloorCfg, 'order'> & Record<string, unknown>,
   /**
-   * 熔炼槽（2026-11-28 Jacky：「BOSS 出场的时候就可以转成第二种的暖色的地板……等 BOSS 出场的时候，这些熔炼液直接进场」）：
-   * 平时空槽；BOSS 进场那一刻铁水从源头往里流，前沿每秒走 flowSpeed 像素，走到的格子灌满。cell：槽宽 = 格子边长。
-   * 灌满的槽每 lightEvery 格一盏暖光；整个中厅再铺几盏大而淡的暖光（warm），地面整体变暖但压在骑士的热量光下面。
-   * 铁水槽在 BOSS 战里烫不烫，等 MK II 方案（现在只是画面）
+   * 铁水渠（2026-11-29 改：开局浇满圆池以后从圆池往外流，之后一直满着；原来是 BOSS 进场才从各工段尽头往中厅灌，拿掉了）：
+   * 前沿每秒走 flowSpeed 像素，走到的格子灌满。cell：渠宽 = 格子边长。
+   * 灌满的渠每 lightEvery 格一盏暖光；整个中厅再铺几盏大而淡的暖光（warm），地面整体变暖但压在骑士的热量光下面。
+   * 水渠不伤人（Jacky：「只有圆池伤人」）
    */
-  molten: { cell: 64, flowSpeed: 700, lightEvery: 3, lightRadius: 220, lightK: 0.45, warm: { radius: 900, k: 0.22, every: 1100 } },
+  molten: { cell: 64, flowSpeed: 110, lightEvery: 3, lightRadius: 220, lightK: 0.45, warm: { radius: 900, k: 0.22, every: 1100 } },
+  /**
+   * 开局浇铁水（2026-11-29 Jacky 定；规则 src/rules/forgePour.ts）：骑士站起来以后先静 waitSec → 桶降 lowerSec → 倾斜 tiltSec → 浇 pourSec（圆池一点点满）
+   * → 回正 untiltSec（这时骑士能动了）→ 吊上去 raiseSec。浇的时候镜头往上抬 cameraLift，圆池和桶都在画面里。
+   * 桶停在圆池圆心上方 hang 屏幕像素（桶底），从画面上方 fromAbove 降下来；桶身 bucketW × bucketH（占位）。网址带 ?t= / ?boss / ?bossonly 直接浇完
+   */
+  pour: {
+    waitSec: 0.6, lowerSec: 2.2, tiltSec: 0.8, pourSec: 4.5, untiltSec: 0.7, raiseSec: 2.0,
+    cameraLift: 300, hang: 110, fromAbove: 760, bucketW: 160, bucketH: 128,
+  },
+  /** 圆池：骑士中心进到圆里（再往里 inset）每 tick 秒掉 dps × tick 血（只烫骑士，不烫怪——照第一关毒液）；圆池上不落铁柱、不摆物件。数是假设 */
+  pool: { dps: 16, tick: 0.5, inset: 12, glow: { radius: 420, k: 0.55 } },
+  /** 铁水往下淌的占位（正式的逐帧等美术出）：流出平台边那一截多长（edge）、工段沉下去时渠口往坑里淌多长（joint），屏幕像素 */
+  pourFall: { edge: 70, joint: 90 },
   /**
    * 满地低雾（「蒸汽弥漫」，偶尔出现）：每隔 idle 秒一次（开局第一次在 first 秒），嘶嘶 hissSec → 涨 riseSec → 满 holdSec → 散 fadeSec。
    * steps：雾有几档浓度（按档换图，一格格多出雾，不整体淡入）

@@ -619,7 +619,7 @@ export class GameScene extends Phaser.Scene {
     this.hp = this.stats.maxHp;
     this.kx = this.level.startX;
     this.ky = this.level.startY;
-    this.heading = -Math.PI / 2;
+    this.heading = this.level.startHeading ?? -Math.PI / 2;
     this.steamT = 0;
     this.warnSparkT = 0;
 
@@ -977,7 +977,8 @@ export class GameScene extends Phaser.Scene {
       this.zeroV0 = speed;
       this.zeroSlideT = 0;
     }
-    if (this.parked) speed = 0;
+    // 停车；或者开场里这一关要骑士站着看（锻造室开局浇铁水）
+    if (this.parked || (this.intro && this.level.holdIntro?.())) speed = 0;
     let nx = this.kx + Math.cos(this.heading) * speed * moveDt;
     let ny = this.ky + Math.sin(this.heading) * speed * moveDt;
     // 场地带着走（锻造室的传送带、被锤子砸飞；只推着走，不改朝向）
@@ -1712,6 +1713,8 @@ export class GameScene extends Phaser.Scene {
     const I = MAP.intro;
     const N = this.intro!;
     N.t += dt;
+    // 这一关要骑士站起来以后先看一会儿（锻造室开局浇铁水）：停在站起来那一刻，不冲出去
+    if (N.t > I.riseSec && this.level.holdIntro?.()) N.t = I.riseSec;
     if (!N.art) {
       const k = Math.min(1, N.t / I.riseSec);
       const steps = [0x2a2530, 0x55505a, 0x8a8590, 0xc8c4cc, 0xffffff];

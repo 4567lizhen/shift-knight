@@ -36,6 +36,8 @@ export class ForgeMap implements Level {
   readonly arena: ArenaShape;
   readonly startX: number;
   readonly startY: number;
+  /** 开局站在圆池正下方、侧身朝西（浇完一放开往西跑，不会一头冲进圆池）；没有圆池的布局照旧朝北 */
+  readonly startHeading: number | undefined;
   readonly propCount = Math.round(PROPS.count * FORGE.propsMul);
   /** 这一关只刷自己的六种机器（src/data/forgeEnemies.ts），第一关的怪不出 */
   readonly enemies = FORGE_ENEMIES;
@@ -78,6 +80,7 @@ export class ForgeMap implements Level {
     this.warn = new ForgeWarnings(g);
     this.startX = this.f.startX;
     this.startY = this.f.startY;
+    this.startHeading = this.f.pool ? Math.PI : undefined;
     this.mechs = new ForgeEnemies(g);
   }
 
@@ -216,9 +219,14 @@ export class ForgeMap implements Level {
     return false;
   }
 
-  /** 不抬（2026-11-29 第二关不要墙了，原来靠近北墙时抬镜头是为了看墙后的机器） */
+  /** 开局浇铁水时镜头往上抬，圆池和吊下来的桶都在画面里；浇完放回来（2026-11-29 第二关不要墙了，原来靠近北墙时抬镜头是为了看墙后的机器） */
   cameraLift(): number {
-    return 0;
+    return this.f.pour?.holdKnight ? FORGE.pour.cameraLift : 0;
+  }
+
+  /** 开局骑士站起来以后先看着铁水桶浇完再冲出去 */
+  holdIntro(): boolean {
+    return this.f.pour?.holdKnight ?? false;
   }
 
   /** 场内随机一块空地（离墙、铁砧远一点），避开开局位置 */
@@ -279,8 +287,12 @@ export class ForgeMap implements Level {
     const speed = this.g.dying ? 0 : gearSpec(this.g.drive.gear).speed;
     const ev = F.update(dt, this.g.kx, this.g.ky, speed, this.g.elapsed, PLAYER.radius);
     if (ev.lever >= 0) this.g.sfxOr('sfx_forge_lever', 'sfx_gear_clank', { volume: 0.8 });
-    // BOSS 进场：铁水灌进地上的熔炼槽（Jacky：「等 BOSS 出场的时候，这些熔炼液直接进场」）
-    if (this.g.bossSpawned) F.startMolten();
+    // 开局浇铁水：桶开始降、开始浇的声音（借现有的顶着，正式的等音频会话）；圆池烫骑士
+    for (const p of ev.pour) {
+      if (p === 'lower') this.g.sfxOr('sfx_forge_pour_chain', 'sfx_gear_clank', { volume: 0.7 });
+      if (p === 'pour') this.g.sfxOr('sfx_forge_pour', 'sfx_forge_floor_sink', { volume: 0.8 });
+    }
+    if (ev.poolBurn > 0) this.g.damageKnight(ev.poolBurn);
     if (ev.flood.includes('hiss')) this.g.sfxOr('sfx_forge_flood', 'sfx_cooldown', { volume: 0.9 });
     for (const id of ev.floor.warn) {
       const z = F.shape.zone(id);
@@ -345,6 +357,7 @@ export class ForgeMap implements Level {
       const px = x + dx * e;
       const py = y + dy * e;
       if (!F.shape.inside(px, py)) return false;
+      if (F.nearPool(px, py, 0)) return false;
       const z = F.shape.zoneAt(px, py);
       if (z && F.floors.phase(z.id) !== 'up') return false;
     }

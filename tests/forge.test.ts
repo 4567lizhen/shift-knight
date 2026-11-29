@@ -355,21 +355,23 @@ describe('锻造室：五块区域和升降地板', () => {
 });
 
 describe('锻造室：熔炼槽和满地低雾', () => {
-  it('熔炼槽：从源头沿槽数格子，方环和四条支沟都接得上', () => {
+  it('铁水渠：从圆池旁边的四个源头往外数格子，四条主渠都通到平台边，八段支渠都接得上', () => {
     const B = FORGE_LAYOUTS.B;
     const f = troughField(B.troughs, B.troughSources, FORGE.molten.cell);
-    expect(f.size).toBeGreaterThan(100);
-    // 源头是 0；环上的格子都有距离（四条支沟都通到环上）
+    expect(f.size).toBeGreaterThan(200);
     for (const [sx, sy] of B.troughSources) expect(f.get(`${sx / 64},${sy / 64}`)).toBe(0);
-    for (let i = -12; i <= 12; i++) {
-      expect(f.has(`${i},-12`)).toBe(true);
-      expect(f.has(`${i},12`)).toBe(true);
-      expect(f.has(`-12,${i}`)).toBe(true);
-      expect(f.has(`12,${i}`)).toBe(true);
+    // 从圆池往外一格格走
+    expect(f.get('0,-5')).toBe(1);
+    expect(f.get('0,-6')).toBe(2);
+    // 四条主渠的尽头（平台边上那一格）、八段支渠的尽头都有距离
+    for (const k of ['0,-51', '54,0', '-54,0', '0,51', '-9,-35', '9,-44', '35,-6', '47,-6', '-35,-6', '-47,-6', '9,38', '-9,47']) expect(f.has(k), k).toBe(true);
+    // 所有渠都在场地里、不压在圆池里
+    const s = new RectShape(B.rects, B.holes);
+    for (const k of f.keys()) {
+      const [ix, iy] = k.split(',').map(Number);
+      expect(s.inside(ix * 64, iy * 64), `渠 ${k} 出了场地`).toBe(true);
+      expect(Math.hypot(ix * 64, iy * 64), `渠 ${k} 压在圆池里`).toBeGreaterThan(B.pool!.r);
     }
-    // 北支沟的前沿是一格格往南走的
-    expect(f.get('0,-47')).toBe(1);
-    expect(f.get('0,-46')).toBe(2);
   });
 
   it('熔炼槽不压在铁砧、拉杆上', () => {

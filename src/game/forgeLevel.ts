@@ -152,6 +152,8 @@ export class ForgeLevel {
   private machines: { s: Phaser.GameObjects.Image | Phaser.GameObjects.Sprite; light?: { x: number; y: number; r: number } }[] = [];
   /** 熔炼槽有图时槽底半宽（世界像素）：图的槽底是 32 格里第 11–20 格 */
   private bedHalf = 22;
+  /** 铺了铁格栅的那几格的中心（底下透一点暗红光） */
+  private readonly grateSpots: { x: number; y: number; phase: number }[] = [];
   /** 刚砸完的锤：打一下光（秒） */
   readonly flashes: { x: number; y: number; t: number }[] = [];
 
@@ -204,7 +206,8 @@ export class ForgeLevel {
     const w = b.x1 - b.x0 + pad * 2;
     const h = b.y1 - b.y0 + pad * 2;
     const rng = new Rng(7);
-    const artFloor = this.has('forge_px_floor');
+    // 整张钢板地面（forge_px_deck）到了就用它，小方砖（forge_px_floor）只是它没到时的退路
+    const artFloor = this.has('forge_px_deck') || this.has('forge_px_floor');
     const artTrough = this.has('forge_px_trough');
     const artAnvil = this.has('forge_px_anvil');
     const artWall = this.has('forge_px_wall');
@@ -302,7 +305,9 @@ export class ForgeLevel {
   private stampFloor(rt: Phaser.GameObjects.RenderTexture, artFloor: boolean, artTrough: boolean, artAnvil: boolean): void {
     const stamp = this.stamper(rt);
     const rng = new Rng(11);
-    if (artFloor) {
+    const deck = this.has('forge_px_deck');
+    if (deck) this.stampDeck(stamp);
+    else if (artFloor) {
       const e = ART.get('forge_px_floor') as { frames?: number; plainFrames?: number } | undefined;
       const n = e?.frames ?? 1;
       const plain = Math.max(1, Math.min(n, e?.plainFrames ?? n));
@@ -318,7 +323,7 @@ export class ForgeLevel {
         }
       }
     }
-    this.stampDecals(stamp, rng);
+    if (!deck) this.stampDecals(stamp, rng);
     if (artTrough) {
       const conn = ((ART.get('forge_px_trough') as { connections?: number[] } | undefined)?.connections) ?? [];
       const set = new Set(this.trough.map((t) => `${t.ix},${t.iy}`));
@@ -336,6 +341,46 @@ export class ForgeLevel {
     if (artAnvil) {
       const fr = this.scene.textures.getFrame('forge_px_anvil');
       for (const hm of this.hammers) stamp('forge_px_anvil', 0, hm.def.x - fr.width, hm.def.y - fr.height);
+    }
+  }
+
+  /**
+   * 整张钢板地面（FORGE.deck）：一行行铺嵌板，隔行整体错开半块；每块从 forge_px_deck 里随机挑一帧（左右相邻不重样），
+   * 少数换成铁格栅（压着熔炼槽、传送带、拉杆的那几格不放格栅）。出到墙外的那一截被墙顶、墙面盖住
+   */
+  private stampDeck(stamp: (key: string, frame: number, wx: number, wy: number) => void): void {
+    const D = FORGE.deck;
+    const e = ART.get('forge_px_deck') as { frames?: number; grates?: number[] } | undefined;
+    const n = e?.frames ?? 1;
+    const grates = (e?.grates ?? []).filter((i) => i < n);
+    const plates = Array.from({ length: n }, (_, i) => i).filter((i) => !grates.includes(i));
+    if (plates.length === 0) return;
+    const rng = new Rng(D.seed);
+    const b = this.shape.bounds();
+    const M = FORGE.molten.cell;
+    const busy = (x0: number, y0: number, x1: number, y1: number) =>
+      this.trough.some((t) => {
+        const tx = this.cx + t.ix * M;
+        const ty = this.cy + t.iy * M;
+        return tx > x0 - M && tx < x1 + M && ty > y0 - M && ty < y1 + M;
+      })
+      || this.belts.some((t) => t.x1 > x0 && t.x0 < x1 && t.y1 > y0 && t.y0 < y1)
+      || this.levers.some((l) => l.x > x0 - 40 && l.x < x1 + 40 && l.y > y0 - 40 && l.y < y1 + 40);
+    for (let r = Math.floor((b.y0 - this.cy) / D.bayH); this.cy + r * D.bayH < b.y1; r++) {
+      const y = this.cy + r * D.bayH;
+      const shift = (((r % 2) + 2) % 2) * D.stagger;
+      let last = -1;
+      for (let c = Math.floor((b.x0 - this.cx - shift) / D.bayW); this.cx + c * D.bayW + shift < b.x1; c++) {
+        const x = this.cx + c * D.bayW + shift;
+        if (!this.shape.zones.some((z) => x < z.x1 && x + D.bayW > z.x0 && y < z.y1 && y + D.bayH > z.y0)) continue;
+        const grate = grates.length > 0 && rng.next() < D.grateChance && !busy(x, y, x + D.bayW, y + D.bayH);
+        const pool = grate ? grates : plates;
+        let f = pool[Math.floor(rng.next() * pool.length)];
+        for (let k = 0; k < 4 && f === last && pool.length > 1; k++) f = pool[Math.floor(rng.next() * pool.length)];
+        stamp('forge_px_deck', f, x, y);
+        if (grate) this.grateSpots.push({ x: x + D.bayW / 2, y: y + D.bayH / 2, phase: rng.next() * TAU });
+        last = f;
+      }
     }
   }
 
@@ -1078,6 +1123,13 @@ export class ForgeLevel {
   lights(add: (x: number, y: number, r: number, color: number, k: number) => void): void {
     for (const f of this.furnaces) add(f.x, f.y, 380, C.furnace, 0.55 + 0.12 * Math.sin(this.t * 2.3 + f.phase) + 0.06 * Math.sin(this.t * 7.1 + f.phase * 2));
     for (const f of this.flashes) add(f.x, f.y, 300, 0xfff0d0, f.t / 0.25);
+    // 铁格栅底下透上来的暗红（只算镜头附近的）
+    const GL = FORGE.deck.grateLight;
+    const cam = this.scene.cameras.main;
+    for (const s of this.grateSpots) {
+      if (s.x < cam.scrollX - 300 || s.x > cam.scrollX + cam.width + 300 || s.y < cam.scrollY - 300 || s.y > cam.scrollY + cam.height + 300) continue;
+      add(s.x, s.y, GL.radius, GL.color, GL.k * (0.85 + 0.15 * Math.sin(this.t * 1.7 + s.phase)));
+    }
     for (const m of this.machines) if (m.light) add(m.light.x, m.light.y, m.light.r, C.furnace, 0.55 + 0.1 * Math.sin(this.t * 3.1 + m.light.x));
     // 铁水槽：灌满的格子每几格一盏暖光；灌了以后中厅再铺几盏大而淡的暖光（地面整体变暖，压在骑士的光下面）
     if (this.moltenT >= 0) {

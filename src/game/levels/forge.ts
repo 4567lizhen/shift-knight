@@ -21,6 +21,8 @@ import { Mk2Boss } from './mk2';
 import type { Enemy } from '../scenes/GameScene';
 import { PillarDropper, type Pillar } from '../../rules/forgePillars';
 import { PillarView } from '../forgePillars';
+import { ForgeSockets } from '../forgeSockets';
+import type { FloorSocket } from '../../rules/forgeSocket';
 import type { Clamped } from '../../rules/arenaShape';
 
 /**
@@ -42,6 +44,10 @@ export class ForgeMap implements Level {
   /** 随机落的方形铁柱（2026-11-28 换掉固定的液压锤；规则 src/rules/forgePillars.ts，画面 src/game/forgePillars.ts） */
   readonly pillars = new PillarDropper(FORGE.pillar);
   private readonly pillarView: PillarView;
+  /** 机关井口（2026-11-29）：机关从地板下面升起来的那套（规则 src/rules/forgeSocket.ts，画面 src/game/forgeSockets.ts） */
+  readonly sockets: ForgeSockets;
+  /** 网址带 ?socket：开局位置旁边摆一个井口，自己一遍遍升起、收回（给 Jacky 看样子用，正常游戏里没有） */
+  private socketDemo: { s: FloorSocket; t: number } | null = null;
 
   constructor(readonly g: GameScene, seed: number) {
     this.f = new ForgeLevel(g, WORLD.cx, WORLD.cy, seed);
@@ -64,6 +70,7 @@ export class ForgeMap implements Level {
       bounds: () => shape.bounds(),
     };
     this.pillarView = new PillarView(g);
+    this.sockets = new ForgeSockets(g);
     this.startX = this.f.startX;
     this.startY = this.f.startY;
     this.mechs = new ForgeEnemies(g);
@@ -71,6 +78,13 @@ export class ForgeMap implements Level {
 
   build(): void {
     this.f.buildStatic();
+    if (new URLSearchParams(window.location.search).has('socket')) {
+      // 演示：一个会动的（开局位置右上）、一个一直盖着的（左下），都对齐到 64 的玩法格
+      const C = FORGE.molten.cell;
+      const s = this.sockets.add(WORLD.cx + C * 4.5, WORLD.cy + C * 1, 'forge_px_pillar');
+      this.sockets.add(WORLD.cx - C * 4.5, WORLD.cy + C * 4, 'forge_px_pillar');
+      if (s) this.socketDemo = { s, t: 0 };
+    }
   }
 
   /** 锻造室比地牢亮一档、偏冷；光照不裁圆（场地是长方形拼的） */
@@ -82,6 +96,7 @@ export class ForgeMap implements Level {
 
   update(dt: number, realDt: number): void {
     this.updateForge(dt);
+    this.updateSockets(dt);
     this.mechs.update(dt, realDt);
     this.mk2?.update(dt, realDt);
   }
@@ -108,17 +123,20 @@ export class ForgeMap implements Level {
   render(): void {
     this.f.render(this.g.kx, this.g.ky);
     this.pillarView.render(this.pillars.pillars, this.g.kx, this.g.ky);
+    this.sockets.render();
     this.mk2?.render();
   }
 
   lights(add: AddLight): void {
     this.f.lights((x, y, r, c, k) => add(x, y, r, c, k));
+    this.sockets.lights((x, y, r, c, k) => add(x, y, r, c, k));
     this.mechs.lights(add);
     this.mk2?.lights(add);
   }
 
   drawGround(gg: Phaser.GameObjects.Graphics): void {
     this.pillarView.drawShadows(gg, this.pillars.pillars);
+    this.sockets.drawGround(gg);
     this.mechs.drawGround(gg);
     this.mk2?.drawGround(gg);
   }
@@ -188,6 +206,28 @@ export class ForgeMap implements Level {
   }
 
   /** 锻造室每帧：流场、锤子、蒸汽往前走；锤子砸到底结算，预警和蒸汽放声 */
+  /** 井口：走阶段、配声音和震屏；演示用的那个自己循环（盖着 → 升起 → 立一会儿 → 收回） */
+  private updateSockets(dt: number): void {
+    const S = FORGE.socket;
+    const d = this.socketDemo;
+    if (d) {
+      if (d.s.phase === 'closed' || d.s.phase === 'up') d.t += dt;
+      if (d.s.phase === 'closed' && d.t >= S.demoIdleSec && d.s.raise()) d.t = 0;
+      if (d.s.phase === 'up' && d.t >= S.demoHoldSec && d.s.lower()) d.t = 0;
+    }
+    for (const ev of this.sockets.update(dt)) {
+      if (!this.g.nearCamera(ev.socket.x, ev.socket.y)) continue;
+      for (const p of ev.entered) {
+        if (p === 'opening' || p === 'closing') this.g.sfxOr('sfx_forge_socket_door', 'sfx_forge_lever', { volume: 0.7 });
+        if (p === 'rising' || p === 'lowering') this.g.sfxOr('sfx_forge_socket_lift', 'sfx_gear_clank', { volume: 0.6 });
+        if (p === 'up' || p === 'closed') {
+          this.g.sfxOr('sfx_forge_socket_lock', 'sfx_gear_clank', { volume: 0.8 });
+          if (p === 'up') this.g.feel.trauma(0.18);
+        }
+      }
+    }
+  }
+
   private updateForge(dt: number): void {
     const F = this.f;
     const speed = this.g.dying ? 0 : gearSpec(this.g.drive.gear).speed;

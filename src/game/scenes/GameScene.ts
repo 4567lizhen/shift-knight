@@ -4354,9 +4354,8 @@ export class GameScene extends Phaser.Scene {
     // （原来路从洞心开始 = 球心在洞心，球底已经越过前洞沿 22 像素：横着出洞的体节一直有小半个球压在洞沿外面，
     //   怎么裁都不对——2026-11-29 Jacky：「球出土的时候……一个球体的下半部分看不见」）
     this.serpentLift = this.burrow.contact(this.serpentSegs[0].sprite);
-    // 出场不直接冲向骑士：先绕着骑士这一刻站的地方转一圈（定在地上，不跟着他走），方向随机（rules/serpent.ts 的 lap）
-    const lap = { cx: this.kx, cy: this.ky, sign: (this.rng.next() < 0.5 ? -1 : 1) as 1 | -1 };
-    this.serpent = new Serpent(S, { x: hx, y: hy - this.serpentLift }, toK, { cx: WORLD.cx, cy: WORLD.cy, r: ARENA.radius - 60 }, lap);
+    // 出场不直接冲向骑士：先绕整个场地一圈，再回来找他（rules/serpent.ts 的 lap）
+    this.serpent = new Serpent(S, { x: hx, y: hy - this.serpentLift }, toK, { cx: WORLD.cx, cy: WORLD.cy, r: ARENA.radius - 60 }, true);
     this.serpentSink = { head: BURROW.rise.head.depth, segs: this.serpentSegs.map(() => BURROW.rise.seg.depth), tail: BURROW.rise.seg.depth };
     // 吼一声：场上的小怪全震死（Jacky：「其他的小怪就不再生成了，或者直接被 boss 打死就可以了」）
     let n = 0;

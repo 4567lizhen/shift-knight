@@ -1850,79 +1850,129 @@ describe('污泥巨蛇', () => {
     expect(d).toBeLessThan(SERPENT.spacing * 1.05);
   });
 
-  it('出场先绕一圈：不朝骑士去，绕的是出场时他站的那块地方；绕完、整条出来了才开始打', () => {
-    // 骑士出场时站在 (0, 0)，洞在他前方 380（八个方向都试，两个绕向都试）
-    for (let deg = 0; deg < 360; deg += 45) {
-      for (const sign of [1, -1] as const) {
-        const a = (deg * Math.PI) / 180;
-        const hole = { x: Math.cos(a) * 380, y: Math.sin(a) * 380 };
-        const s = new Serpent(SERPENT, hole, Math.atan2(-hole.y, -hole.x), arena, { cx: 0, cy: 0, sign });
-        expect(s.lapping).toBe(true);
-        let t = 0;
-        let lapEnd = -1;
-        let emerged = -1;
-        let minD = Infinity;
-        let turned = 0;
-        let prev = Math.atan2(s.y, s.x);
-        for (let i = 0; i < 60 * 20 && emerged < 0; i++) {
-          // 骑士站着不动
-          if (s.update(1 / 60, 0, 0, rnd).some((e) => e.type === 'emerged')) emerged = t;
-          t += 1 / 60;
-          if (lapEnd < 0) {
-            minD = Math.min(minD, Math.hypot(s.x, s.y));
-            const now = Math.atan2(s.y, s.x);
-            let d = now - prev;
-            if (d > Math.PI) d -= Math.PI * 2;
-            if (d < -Math.PI) d += Math.PI * 2;
-            turned += d * sign;
-            prev = now;
-            if (!s.lapping) lapEnd = t;
-            // 绕圈的时候还没开打
-            expect(s.mode).toBe('emerge');
+  // 出场时骑士在哪（相对场地中心）、朝哪边跑；洞在他前方 holeDy
+  const holeFor = (kx: number, ky: number, deg: number): { x: number; y: number } => {
+    const a = (deg * Math.PI) / 180;
+    return { x: kx + Math.cos(a) * SERPENT.holeDy, y: ky + Math.sin(a) * SERPENT.holeDy };
+  };
+
+  it('出场先绕整个场地一圈：不朝骑士去，贴着场地边绕回出洞的方位，再回来找他才开打', () => {
+    const cases: [number, number, number][] = [[0, 0, 0], [0, -700, -90], [0, -700, 90], [1500, 0, 0], [1500, 0, 180], [1500, 0, -90], [-900, 1200, 45]];
+    for (const [kx, ky, deg] of cases) {
+      const hole = holeFor(kx, ky, deg);
+      const s = new Serpent(SERPENT, hole, Math.atan2(ky - hole.y, kx - hole.x), arena, true);
+      const R = s.lapRadius;
+      expect(R).toBeGreaterThan(arena.r * 0.7);
+      let t = 0;
+      let emerged = -1;
+      let turned = 0;
+      let prev = Math.atan2(s.y, s.x);
+      let nearEarly = Infinity;
+      let onRingAt = -1;
+      for (let i = 0; i < 60 * 60 && emerged < 0; i++) {
+        const lapping = s.lapping;
+        // 骑士站着不动
+        if (s.update(1 / 60, kx, ky, rnd).some((e) => e.type === 'emerged')) emerged = t;
+        t += 1 / 60;
+        const dc = Math.hypot(s.x, s.y);
+        if (t < 2) nearEarly = Math.min(nearEarly, Math.hypot(s.x - kx, s.y - ky));
+        if (lapping) {
+          let d = Math.atan2(s.y, s.x) - prev;
+          if (d > Math.PI) d -= Math.PI * 2;
+          if (d < -Math.PI) d += Math.PI * 2;
+          turned += d;
+          prev = Math.atan2(s.y, s.x);
+          if (onRingAt < 0 && dc > R - 80) onRingAt = t;
+          // 贴上圈以后就一直贴着场地边走，不往里拐、不出场地
+          if (onRingAt > 0 && t > onRingAt + 1.5) {
+            expect(dc).toBeGreaterThan(R - 90);
+            expect(dc).toBeLessThan(R + 130);
           }
         }
-        // 蛇头一直离他站的地方远远的（原来 0.9 秒就撞到他身上）
-        expect(minD).toBeGreaterThan(200);
-        // 真的绕了一整圈，方向对
-        expect(turned).toBeGreaterThan(Math.PI * 2 * 0.98);
-        // 一圈六秒左右；绕完整条蛇也差不多出完了，马上开打
-        expect(lapEnd).toBeGreaterThan(4.5);
-        expect(lapEnd).toBeLessThan(8);
-        expect(emerged).toBeGreaterThanOrEqual(lapEnd - 1 / 60 - 1e-9);
-        expect(emerged).toBeLessThan(lapEnd + 1.5);
-        expect(s.segs.every((g) => !g.submerged)).toBe(true);
-        expect(s.mode).toBe('roam');
+        // 绕圈、往回走的时候都还没开打
+        if (emerged < 0) expect(s.mode).toBe('emerge');
       }
+      // 头两秒蛇头离他远远的（原来 0.9 秒就撞到他身上）
+      expect(nearEarly).toBeGreaterThan(250);
+      // 真的贴着场地边绕了一整圈
+      expect(onRingAt).toBeGreaterThan(0);
+      expect(Math.abs(turned)).toBeGreaterThan(Math.PI * 2 * 0.98);
+      // 从破土到开打十几秒（照出洞的速度绕要三十多秒）
+      expect(emerged).toBeGreaterThan(9);
+      expect(emerged).toBeLessThan(20);
+      // 开打时已经回到他附近，整条都出来了
+      expect(Math.hypot(s.x - kx, s.y - ky)).toBeLessThan(SERPENT.lap.backDist + 40);
+      expect(s.segs.every((g) => !g.submerged)).toBe(true);
+      expect(s.mode).toBe('roam');
     }
   });
 
-  it('出场那一圈定在地上：骑士跑开了也不追，绕完才去找他', () => {
-    const s = new Serpent(SERPENT, { x: 380, y: 0 }, Math.PI, arena, { cx: 0, cy: 0, sign: 1 });
-    let far = 0;
+  it('出场绕圈永远不把骑士围住：他身边 1000 像素里的蛇身，从他那看过去至少空着小半圈', () => {
+    // 2026-11-29 Jacky：「永远不要绕骑士一圈，你绕骑士一圈，他根本就出不去，他不死了吗？」
+    const R = arena.r - SERPENT.lap.margin;
+    const cases: [number, number, number][] = [[0, 0, 0], [0, -700, 90], [1500, 0, 180], [R, 0, 90], [R - 300, 0, 0], [-900, 1200, 45]];
+    for (const [kx, ky, deg] of cases) {
+      const hole = holeFor(kx, ky, deg);
+      const hc = Math.hypot(hole.x, hole.y);
+      const cl = hc > arena.r - 400 ? (arena.r - 400) / hc : 1;
+      const s = new Serpent(SERPENT, { x: hole.x * cl, y: hole.y * cl }, 0, arena, true);
+      let worst = Math.PI * 2;
+      let done = false;
+      for (let i = 0; i < 60 * 60 && !done; i++) {
+        done = s.update(1 / 60, kx, ky, rnd).some((e) => e.type === 'emerged');
+        const angs = [{ x: s.x, y: s.y }, ...s.segs.filter((g) => !g.submerged)]
+          .filter((p) => Math.hypot(p.x - kx, p.y - ky) < 1000)
+          .map((p) => Math.atan2(p.y - ky, p.x - kx))
+          .sort((a, b) => a - b);
+        if (angs.length < 2) continue;
+        let gap = angs[0] + Math.PI * 2 - angs[angs.length - 1];
+        for (let j = 1; j < angs.length; j++) gap = Math.max(gap, angs[j] - angs[j - 1]);
+        worst = Math.min(worst, gap);
+      }
+      expect(done).toBe(true);
+      // 最大的空档至少 150°（绕骑士一圈的那一版只剩 40° 左右）
+      expect(worst).toBeGreaterThan((150 * Math.PI) / 180);
+    }
+  });
+
+  it('出场绕圈时骑士正好在场地边上：离他近了就慢下来，绕回他附近就停，不从画面外高速碾过去', () => {
+    const R = arena.r - SERPENT.lap.margin;
+    const kx = R;
+    const ky = 0;
+    const hole = holeFor(kx, ky, 90);
+    const s = new Serpent(SERPENT, hole, 0, arena, true);
     let t = 0;
-    while (s.lapping && t < 20) {
-      // 骑士往右上跑远了
-      s.update(1 / 60, 3000 + t * 300, -2000, rnd);
+    let emerged = -1;
+    let px = s.x;
+    let py = s.y;
+    let fast = 0;
+    let minLate = Infinity;
+    for (let i = 0; i < 60 * 60 && emerged < 0; i++) {
+      if (s.update(1 / 60, kx, ky, rnd).some((e) => e.type === 'emerged')) emerged = t;
       t += 1 / 60;
-      far = Math.max(far, Math.hypot(s.x, s.y));
+      const v = Math.hypot(s.x - px, s.y - py) * 60;
+      px = s.x;
+      py = s.y;
+      const dk = Math.hypot(s.x - kx, s.y - ky);
+      fast = Math.max(fast, v);
+      // 离他 backDist 以内不快过出洞的速度
+      if (dk <= SERPENT.lap.backDist) expect(v).toBeLessThanOrEqual(SERPENT.emergeSpeed * 1.02);
+      // 出洞那几秒过后，绕回来的时候不贴到他身上
+      if (t > 6) minLate = Math.min(minLate, dk);
     }
-    // 蛇头没离开那一圈
-    expect(far).toBeLessThan(700);
-    // 绕完以后往骑士那边去
-    const d0 = Math.hypot(s.x - 4000, s.y + 2000);
-    for (let i = 0; i < 120; i++) s.update(1 / 60, 4000, -2000, rnd);
-    expect(Math.hypot(s.x - 4000, s.y + 2000)).toBeLessThan(d0 - 200);
+    // 离他远的时候确实跑得快
+    expect(fast).toBeGreaterThan(SERPENT.lap.speed * 0.9);
+    expect(emerged).toBeGreaterThan(9);
+    expect(emerged).toBeLessThan(25);
+    expect(minLate).toBeGreaterThan(SERPENT.lap.backDist - 40);
   });
 
-  it('出场那一圈有一大半在场地外面（洞开在场地边上）：不会一直卡在出场里', () => {
-    const edge = arena.r - 100;
-    const s = new Serpent(SERPENT, { x: edge, y: 0 }, Math.PI, arena, { cx: edge + 300, cy: 0, sign: 1 });
-    let emerged = false;
+  it('出场绕圈时骑士一直追着蛇头跑：最多 maxSec 秒，不会一直绕下去', () => {
+    const hole = holeFor(0, -700, -90);
+    const s = new Serpent(SERPENT, hole, 0, arena, true);
     let t = 0;
-    for (; t < 30 && !emerged; t += 1 / 60) {
-      emerged = s.update(1 / 60, 0, 0, rnd).some((e) => e.type === 'emerged');
-      expect(Math.hypot(s.x, s.y)).toBeLessThanOrEqual(arena.r + 1e-6);
-    }
+    let emerged = false;
+    for (; t < 80 && !emerged; t += 1 / 60) emerged = s.update(1 / 60, s.x + 300, s.y, rnd).some((e) => e.type === 'emerged');
     expect(emerged).toBe(true);
     expect(t).toBeLessThan(SERPENT.lap.maxSec + 3);
   });

@@ -11,7 +11,7 @@ import { steer, wrapAngle } from './geometry';
  * 还没游出洞的那几节（路还不够长）算「在地底」：不显示、打不到、碰不到。
  *
  * 招式（这里只决定「什么时候、往哪」，伤害、特效、预警画面在 GameScene）：
- *   emerge 出场：从洞里游出来，不朝骑士去，先绕着出场那块地方转一圈（lap），转完、整条都出来了才开始打；
+ *   emerge 出场：从洞里游出来，不朝骑士去，斜着游到场地边、贴着边绕整个场地一圈（lap），绕完回到骑士附近才开始打；
  *   roam 追着骑士游（离得近时偏一点角度绕着走，不一头撞上去）+ 左右扭（wiggle）；
  *   aimLunge 往后缩、对准骑士 → lunge 沿直线猛冲；aimSpit 停一下 → spit 往骑士附近吐几团酸；
  *   phase2 起：coil 绕着骑士转圈越收越紧，身上随机一节鼓包发亮（pustuleWarn）→ 炸开（pustuleBurst）；
@@ -93,10 +93,12 @@ export interface SerpentSpec {
   edgeMargin: number;
   emergeSpeed: number;
   /**
-   * 出场绕的那一圈（扁椭圆，圆心由调用方给）：两个半径；蛇头追圈上自己前面 lead 弧度处的那一点；转弯比平时快 turnMul 倍（圈的两头弯得急）；
-   * 绕几圈；最多绕 maxSec 秒（圈有一大半在场地外面、绕不过去时不会卡在出场里）
+   * 出场绕整个场地一圈：圈离场地边 margin；出洞后往外斜着走（和「正往外」夹 spiralDeg 度），离圈 blend 以内开始摆正、贴到圈上；
+   * 整条出洞以前照 emergeSpeed 游，出完加速到 speed（每秒加 accel）；绕 laps 圈（从出洞那一刻的方位算起，绕回同一个方位）；
+   * 绕完朝骑士回来，离他 backDist 时开打，最后 brakeDist 这一段从 speed 减到平时的速度；转弯比平时快 turnMul 倍；
+   * 最多 maxSec 秒（防卡死）
    */
-  lap: { rx: number; ry: number; lead: number; turnMul: number; laps: number; maxSec: number };
+  lap: { margin: number; spiralDeg: number; blend: number; speed: number; accel: number; laps: number; backDist: number; brakeDist: number; turnMul: number; maxSec: number };
   lunge: { everySec: number; finalEverySec: number; aimSec: number; aimSpeedMul: number; dashSpeed: number; dashSec: number };
   spit: { everySec: number; aimSec: number; count: number; countP2: number; spread: number };
   coil: { everySec: number; sec: number; r0: number; r1: number; angSpeed: number; turnMul: number };
@@ -135,13 +137,6 @@ export interface Arena {
   r: number;
 }
 
-/** 出场绕的那一圈绕着哪：圆心（定在地上，不跟着骑士走）、顺着哪边绕（1 = 屏幕上顺时针，-1 = 逆时针） */
-export interface Lap {
-  cx: number;
-  cy: number;
-  sign: 1 | -1;
-}
-
 export class Serpent {
   x: number;
   y: number;
@@ -163,30 +158,31 @@ export class Serpent {
   private biasSign = 1;
   private biasT = 0;
   private finalSent = false;
-  /** 出场那一圈：蛇头现在在圈的哪个角度上、已经绕过去多少弧度 */
+  /** 出场那一圈：往哪边绕（1 = 屏幕上顺时针，-1 = 逆时针，0 = 还没挑）、蛇头在场地的哪个方位、已经绕过去多少弧度、现在游多快 */
+  private lapSign: 1 | -1 | 0 = 0;
   private lapPhi = 0;
   private lapTurned = 0;
+  private lapSpd = 0;
+  /** 出场走到哪一步：out 往场地边游 + 绕圈；back 绕完了，回去找骑士；done 开打了（或者这条蛇出场不绕圈） */
+  private lapStage: 'out' | 'back' | 'done';
 
   /**
-   * lap = 出场先绕哪一圈（2026-11-29 Jacky：「出场的时候不要直接冲向玩家，而是围绕着场地先转一圈」）；
-   * 不给就照 heading 游出来、朝骑士去
+   * lap = 出场先绕整个场地一圈（2026-11-29 Jacky：「出场的时候不要直接冲向玩家，而是围绕着场地先转一圈」；
+   * 第一版我做成绕骑士出场位置一屏大小的一圈，蛇身把他围死了——「是在整个场地上绕一圈，不是绕骑士一圈。永远不要绕骑士一圈，
+   * 你绕骑士一圈，他根本就出不去，他不死了吗？」）。不给就照 heading 游出来、朝骑士去
    */
   constructor(
     private readonly S: SerpentSpec,
     hole: Pt,
     heading: number,
     private readonly arena: Arena,
-    private readonly lap: Lap | null = null,
+    lap = false,
   ) {
     this.x = hole.x;
     this.y = hole.y;
     this.heading = heading;
-    if (lap) {
-      // 一出洞就顺着圈的方向走（切线），不朝圆心（骑士出场时站的地方）去
-      const L = S.lap;
-      this.lapPhi = Math.atan2((hole.y - lap.cy) / L.ry, (hole.x - lap.cx) / L.rx);
-      this.heading = Math.atan2(lap.sign * L.ry * Math.cos(this.lapPhi), -lap.sign * L.rx * Math.sin(this.lapPhi));
-    }
+    this.lapStage = lap ? 'out' : 'done';
+    this.lapSpd = S.emergeSpeed;
     this.trail = new Trail(hole, 3, (S.headGap + S.segs * S.spacing) * 1.5 + 200);
     this.segs = Array.from({ length: S.segs }, (_, i) => ({ alive: true, d: S.headGap + i * S.spacing, x: hole.x, y: hole.y, submerged: true, warnT: 0 }));
     this.lungeT = S.lunge.everySec * 0.6;
@@ -209,9 +205,14 @@ export class Serpent {
     if (this.aliveCount === 0) this.final = true;
   }
 
-  /** 出场那一圈还没绕完 */
+  /** 出场那一圈还没绕完（往场地边游的那一段也算） */
   get lapping(): boolean {
-    return !!this.lap && this.mode === 'emerge' && this.lapTurned < this.S.lap.laps * Math.PI * 2 && this.t < this.S.lap.maxSec;
+    return this.mode === 'emerge' && this.lapStage === 'out';
+  }
+
+  /** 出场那一圈的半径（离场地中心） */
+  get lapRadius(): number {
+    return this.arena.r - this.S.lap.margin;
   }
 
   /** 现在的游动速度：分阶段，少一节快一点 */
@@ -245,22 +246,61 @@ export class Serpent {
     switch (this.mode) {
       case 'emerge': {
         spd = S.emergeSpeed;
-        const lap = this.lap;
-        if (lap && this.lapping) {
-          // 先绕一圈：蛇头追圈上自己前面一点，在圈里圈外都会贴回圈上；圈定在地上，骑士跑到哪都不追
-          const L = S.lap;
-          const phi = Math.atan2((this.y - lap.cy) / L.ry, (this.x - lap.cx) / L.rx);
-          this.lapTurned += lap.sign * wrapAngle(phi - this.lapPhi);
-          this.lapPhi = phi;
-          const a = phi + lap.sign * L.lead;
-          desired = Math.atan2(lap.cy + Math.sin(a) * L.ry - this.y, lap.cx + Math.cos(a) * L.rx - this.x) + wiggle * 0.5;
-          turn *= L.turnMul;
+        const L = S.lap;
+        const last = this.segs[this.segs.length - 1];
+        const out = this.trail.total >= last.d;
+        if (this.lapStage === 'done') {
+          // 不绕圈的：往骑士那边游，整条都出来了才开始打
+          desired = toK + wiggle * 0.5;
+          if (out) {
+            this.mode = 'roam';
+            ev.push({ type: 'emerged' });
+          }
           break;
         }
-        // 绕完了（或者没有圈）：往骑士那边游，整条都出来了才开始打
-        desired = toK + wiggle * 0.5;
-        const last = this.segs[this.segs.length - 1];
-        if (this.trail.total >= last.d) {
+        turn *= L.turnMul;
+        if (this.lapStage === 'out') {
+          // 绕整个场地一圈：先往外斜着游到场地边，贴着边绕。圈是场地的，骑士在哪都不追
+          const R = this.lapRadius;
+          const dx = this.x - this.arena.cx;
+          const dy = this.y - this.arena.cy;
+          const dc = Math.hypot(dx, dy);
+          // 正在场地中心时「往外」没有方向：就当背着骑士是往外
+          const phi = dc > 1 ? Math.atan2(dy, dx) : toK + Math.PI;
+          const spiral = L.spiralDeg * (Math.PI / 180);
+          if (this.lapSign === 0) {
+            // 往哪边绕：两个斜着往外的方向里，挑离骑士远的那个（差不多就随机），一出洞就照这个方向走
+            const off = (sg: number): number => Math.abs(wrapAngle(phi + sg * spiral - toK));
+            const a = off(1);
+            const b = off(-1);
+            this.lapSign = Math.abs(a - b) < 0.05 ? (rand() < 0.5 ? -1 : 1) : a > b ? 1 : -1;
+            this.heading = phi + this.lapSign * spiral;
+            this.lapPhi = phi;
+          }
+          this.lapTurned += this.lapSign * wrapAngle(phi - this.lapPhi);
+          this.lapPhi = phi;
+          // 离圈远：往外斜着走；到了圈上：顺着圈；冲过头：往里收
+          const k = Math.max(-1, Math.min(1, (R - dc) / L.blend));
+          desired = phi + this.lapSign * (Math.PI / 2 - k * spiral) + wiggle * 0.5 * Math.max(0, k);
+          // 整条出洞以前照出洞的速度游，出完加速。骑士要是正好在圈附近：离他 backDist + brakeDist 以内就慢下来，
+          // 到 backDist 以内不快过出洞的速度——不会有一条每秒一千多像素的蛇从画面外撞到他身上
+          const near = Math.max(0, Math.min(1, (dist - L.backDist) / L.brakeDist));
+          const want = out ? S.emergeSpeed + Math.max(0, L.speed - S.emergeSpeed) * near : S.emergeSpeed;
+          this.lapSpd = Math.min(want, this.lapSpd + L.accel * dt);
+          spd = this.lapSpd;
+          // 绕满了；或者最后四分之一圈里已经绕回骑士附近（他正好在场地边上）：到此为止，不从他身上碾过去
+          const full = L.laps * Math.PI * 2;
+          if (this.lapTurned >= full || (out && this.lapTurned >= full - Math.PI / 2 && dist <= L.backDist) || this.t >= L.maxSec) this.lapStage = 'back';
+          break;
+        }
+        // 绕完了：回去找骑士，快到了减速，离他 backDist 时开打
+        desired = toK;
+        const base = this.speed();
+        const far = Math.max(0, Math.min(1, (dist - L.backDist) / L.brakeDist));
+        this.lapSpd = Math.min(this.lapSpd + L.accel * dt, base + (Math.max(base, L.speed) - base) * far);
+        spd = this.lapSpd;
+        if (out && (dist <= L.backDist || this.t >= L.maxSec * 1.5)) {
+          this.lapStage = 'done';
           this.mode = 'roam';
           ev.push({ type: 'emerged' });
         }
@@ -347,9 +387,9 @@ export class Serpent {
         break;
       }
     }
-    // 离场地边太近：往中间拐（扑咬照冲，冲到边上停住）
+    // 离场地边太近：往中间拐（扑咬照冲，冲到边上停住；出场贴着边绕圈时也不拐）
     const dc = Math.hypot(this.x - this.arena.cx, this.y - this.arena.cy);
-    if (this.mode !== 'lunge' && dc > this.arena.r - this.S.edgeMargin) {
+    if (this.mode !== 'lunge' && !this.lapping && dc > this.arena.r - this.S.edgeMargin) {
       const toC = Math.atan2(this.arena.cy - this.y, this.arena.cx - this.x);
       const w = Math.min(1, (dc - (this.arena.r - this.S.edgeMargin)) / this.S.edgeMargin);
       desired = wrapAngle(desired + wrapAngle(toC - desired) * w);

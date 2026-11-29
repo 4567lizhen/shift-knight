@@ -101,6 +101,8 @@ export class ForgeLevel {
   private poolArt: Phaser.GameObjects.Image | null = null;
   /** 铁水桶的正式图（美术会话 2026-11-29）：桶身（四段动画换帧）、上面接到画面外的链子、落点的水花；没有图是 null，画占位 */
   private ladle: { body: Phaser.GameObjects.Image; chain: Phaser.GameObjects.TileSprite; splash: Phaser.GameObjects.Image } | null = null;
+  /** 这一帧平台边的铁水落进湖的地方（世界坐标），画完交给铁水湖 */
+  private readonly impactPts: { x: number; y: number; seed: number }[] = [];
   /** 往下淌的铁水（forge_px_spill 竖着接 + 底下一朵水花），按位置记着，这一帧没用到的藏起来 */
   private readonly spills = new Map<string, { s: Phaser.GameObjects.TileSprite; splash: Phaser.GameObjects.Image }>();
   private readonly spillUsed = new Set<string>();
@@ -1125,7 +1127,9 @@ export class ForgeLevel {
     }
 
     this.spillUsed.clear();
+    this.impactPts.length = 0;
     this.drawMolten(g, near);
+    this.drawEdgePours(g, near);
     this.drawFloors(g);
     this.drawJoints(g, near);
     for (const [k, v] of this.spills) {
@@ -1136,6 +1140,14 @@ export class ForgeLevel {
     if (this.ladle) this.updateLadle();
     else this.drawBucket(air);
     this.drawLevers(g);
+    // 离镜头近的几个落点交给铁水湖
+    if (this.sea) {
+      const cam = this.scene.cameras.main;
+      const cx = cam.scrollX + cam.width / 2;
+      const cy = cam.scrollY + cam.height / 2;
+      this.impactPts.sort((a, b) => Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy));
+      this.sea.setImpacts(this.impactPts.slice(0, FORGE.pourImpact.max));
+    }
     this.sea?.update(this.t);
     this.surface?.update(this.t);
     for (const l of this.layers) l.render();
@@ -1319,12 +1331,30 @@ export class ForgeLevel {
         const py = y - inner + 4 + Math.floor((hash(c.iy * 5 + i, c.ix * 3 + step, 91) * (inner * 2 - 8)) / 2) * 2;
         g.fillStyle(i === 0 ? C.molten3 : C.molten2, 1).fillRect(px, py, 2, 2);
       }
-      // 流出平台边：从渠口往外一截铁水往下淌（占位；正式的逐帧等美术出）
-      if (c.open && !this.nearPool(x, y, M.cell)) {
-        for (const [dx, dy, bit] of [[0, -1, 1], [1, 0, 2], [0, 1, 4], [-1, 0, 8]] as const) {
-          if (!(c.open & bit)) continue;
-          this.pourOut(g, x + dx * half, y + dy * half, dx, dy, 'edge', c.ix * 31 + c.iy);
-        }
+    }
+  }
+
+  /**
+   * 流出平台边：灌满的渠流到平台边的那几格，从渠口往外一截铁水往下淌、落进湖里（正式的逐帧图等美术出）。
+   * 2026-11-29 修：原来写在旧的铁水画法里，圆池、水渠换成着色器以后那段一开头就返回了，平台边的铁水流一直没画出来
+   */
+  private drawEdgePours(g: Phaser.GameObjects.Graphics, near: (x: number, y: number) => boolean): void {
+    const front = this.front;
+    if (front < 0) return;
+    const M = FORGE.molten.cell;
+    const half = M / 2;
+    for (const c of this.trough) {
+      if (!c.open || front - c.d < 1) continue;
+      const x = this.cx + c.ix * M;
+      const y = this.cy + c.iy * M;
+      if (!near(x, y) || this.nearPool(x, y, M)) continue;
+      // 这格所在的工段沉下去了：渠口在铁水里，不往外淌
+      const z = this.shape.zones.find((q) => x >= q.x0 && x <= q.x1 && y >= q.y0 && y <= q.y1);
+      const ph = z ? this.floors.phase(z.id) : 'up';
+      if (ph !== 'up' && ph !== 'warn') continue;
+      for (const [dx, dy, bit] of [[0, -1, 1], [1, 0, 2], [0, 1, 4], [-1, 0, 8]] as const) {
+        if (!(c.open & bit)) continue;
+        this.pourOut(g, x + dx * half, y + dy * half, dx, dy, 'edge', c.ix * 31 + c.iy);
       }
     }
   }
@@ -1334,6 +1364,13 @@ export class ForgeLevel {
    * 朝南（往镜头这边）的从边上一直淌下去，朝东西的在边外面往下淌，朝北的流到平台 / 中厅后面看不见，只在边外冒一朵水花。没图画占位（drawFall）
    */
   private pourOut(g: Phaser.GameObjects.Graphics, x: number, y: number, dx: number, dy: number, kind: 'edge' | 'joint', seed: number): void {
+    // 流出平台的那几股：记下落进湖的地方（湖面在那里翻亮、荡涟漪；FORGE.pourImpact）
+    if (kind === 'edge') {
+      const F = FORGE.pourFall;
+      const ix = dx === 0 ? x : x + dx * F.sideOut;
+      const iy = dy === -1 ? y - F.behind : dx === 0 ? y + F.edgeSouth : y - F.sideUp + F.edgeSide;
+      this.impactPts.push({ x: ix, y: iy, seed });
+    }
     if (!this.has('forge_px_spill')) {
       this.drawFall(g, x, y, dx, dy, kind === 'edge' ? FORGE.pourFall.edge : FORGE.pourFall.joint, seed);
       return;

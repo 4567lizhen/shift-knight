@@ -37,6 +37,7 @@ uniform vec4 uBoil2;
 uniform float uChurn;
 uniform vec4 uHeave;
 uniform vec4 uRip;
+uniform vec4 uImp[8];
 uniform vec4 uFloodR[4];
 uniform float uFloodF[4];
 uniform vec4 uLake;
@@ -228,6 +229,21 @@ void main() {
   }
   // 漫过来的铁水最前面那一圈最亮
   if (floodEdge) heat = max(heat, 0.93);
+  // 平台边的铁水落进湖里的地方：落点那一小片被冲得翻亮，一圈圈涟漪往外荡
+  for (int i = 0; i < 8; i++) {
+    vec4 c = uImp[i];
+    if (c.w < 0.5) continue;
+    vec2 dv = p - c.xy;
+    float d = length(vec2(dv.x, dv.y * IFLAT));
+    if (d > IREACH + 2.0) continue;
+    if (d < ICHURN * (0.8 + 0.4 * vn(p * 0.3 + vec2(t * 3.0, c.z), 701.0))) heat = max(heat, 0.88 + 0.1 * vn(p * 0.5 + vec2(0.0, t * 6.0), 703.0));
+    for (int k = 0; k < IRINGS; k++) {
+      float R = fract(t * ISPEED / IREACH + c.z + float(k) / float(IRINGS)) * IREACH;
+      float fade = 1.0 - R / IREACH;
+      if (R > ICHURN && abs(d - R) < 1.0) heat = max(heat, 0.6 + 0.35 * fade);
+      else if (R > ICHURN && abs(d - (R - 2.0)) < 0.8) heat = min(heat, mix(heat, 0.25, fade));
+    }
+  }
   if (inPool) {
     heat += 0.08 * uChurn;
     // 拱起的那一片：被底下的气顶起来的表层——撑开的表皮颜色深一点，上面裂出白热的缝，边上不规则、一圈暗边（不是光滑的球）
@@ -342,6 +358,10 @@ export class ForgeSea {
   private readonly bufB = new Float32Array(FORGE.melt.bubbles.max * 4);
   private readonly bufL = new Float32Array(FORGE.melt.bubbles.max);
   private readonly floodR = new Float32Array(16);
+  private readonly imp = new Float32Array(32);
+  /** 这一帧铁水落进湖的地方（世界坐标），冒泡用 */
+  private impacts: { x: number; y: number }[] = [];
+  private impAcc = 0;
   private readonly floodF = new Float32Array(4);
   private spawnAcc = 0;
   /** 圆池里离下一个大泡还有多久 */
@@ -419,7 +439,12 @@ export class ForgeSea {
       .replace(/RGAP/g, M.erupt.ripple.gap.toFixed(3))
       .replace(/RLIFE/g, M.erupt.ripple.life.toFixed(3))
       .replace(/RSPEED/g, M.erupt.ripple.speed.toFixed(2))
-      .replace(/FJAG/g, FORGE.sinkLook.jag.toFixed(2));
+      .replace(/FJAG/g, FORGE.sinkLook.jag.toFixed(2))
+      .replace(/IFLAT/g, FORGE.pourImpact.flat.toFixed(2))
+      .replace(/IREACH/g, FORGE.pourImpact.reach.toFixed(2))
+      .replace(/ICHURN/g, FORGE.pourImpact.churn.toFixed(2))
+      .replace(/IRINGS/g, String(FORGE.pourImpact.rings))
+      .replace(/ISPEED/g, FORGE.pourImpact.speed.toFixed(2));
     // 水渠里渣块离块心最远几个美术像素：渠宽（美术像素）× channelSlag 的一半
     const slagR = opts.channelWidth ? (opts.channelWidth / s) * M.channelSlag * 0.5 : 999;
     const Bo = M.boil;
@@ -445,6 +470,8 @@ export class ForgeSea {
       // 要喷发时池心拱起那一片（这一层的美术像素：中心、半径、拱到几成）；爆了以后的涟漪（中心、几时开始、有没有）
       uHeave: { type: '4f', value: { x: 0, y: 0, z: 0, w: 0 } },
       // 沉下去的工段（这一层的美术像素：左上右下）、铁水从四边漫进来多深（0 = 没有）；漫到的地方按铁水湖画（流向、快慢、多烫）
+      // 平台边铁水落进湖的地方（这一层的美术像素：x、y、错开的相位、有没有）
+      uImp: { type: '4fv', value: this.imp },
       uFloodR: { type: '4fv', value: this.floodR },
       uFloodF: { type: '1fv', value: this.floodF },
       uLake: { type: '4f', value: { x: lx / ll, y: ly / ll, z: ll, w: M.temp.lake } },
@@ -489,6 +516,24 @@ export class ForgeSea {
     const U = this.shader.uniforms;
     U.uView.value.x = ix;
     U.uView.value.y = iy;
+  }
+
+  /**
+   * 这一帧平台边的铁水落进湖的地方（世界坐标，最多 FORGE.pourImpact.max 个）：湖面在那里翻亮、荡涟漪、多冒泡。
+   * 湖有视差：世界上一点 W 在湖这一层的位置 = W − 镜头 × (1 − 视差)，每帧跟着镜头重算，看着就一直在那股铁水底下
+   */
+  setImpacts(pts: { x: number; y: number; seed: number }[]): void {
+    const cam = this.scene.cameras.main;
+    const s = PIXEL.scale;
+    this.imp.fill(0);
+    this.impacts = pts;
+    pts.forEach((q, i) => {
+      if (i >= 8) return;
+      this.imp[i * 4] = (q.x - cam.scrollX * (1 - this.par)) / s;
+      this.imp[i * 4 + 1] = (q.y - cam.scrollY * (1 - this.par)) / s;
+      this.imp[i * 4 + 2] = (q.seed * 0.618) % 1;
+      this.imp[i * 4 + 3] = 1;
+    });
   }
 
   /** 第 i 块沉下去的工段（世界坐标的长方形；null = 没有）：铁水从四边往里漫了 front 像素（世界像素） */
@@ -621,6 +666,20 @@ export class ForgeSea {
         }
       }
       for (let i = this.bubbles.length - 1; i >= 0; i--) if (t - this.bubbles[i].t0 > this.bubbles[i].life) this.bubbles.splice(i, 1);
+      // 铁水落进湖的地方多冒泡
+      if (this.impacts.length > 0) {
+        this.impAcc += FORGE.pourImpact.bubbles * this.impacts.length * dt;
+        while (this.impAcc >= 1) {
+          this.impAcc -= 1;
+          if (this.bubbles.length >= B.max) continue;
+          const q = this.impacts[Math.floor(Math.random() * this.impacts.length)];
+          const a = Math.random() * Math.PI * 2;
+          const d = 10 + Math.random() * 40;
+          const wx = q.x + Math.cos(a) * d;
+          const wy = q.y + Math.sin(a) * d * 0.6;
+          this.bubbles.push({ x: (wx - cam.scrollX * (1 - this.par)) / s, y: (wy - cam.scrollY * (1 - this.par)) / s, r: 3 + Math.random() * 3, t0: t, life: 0.6 + Math.random() * 0.4, kind: 'lake', popped: false });
+        }
+      }
       if (where && this.image.visible) {
         // 每秒试 tries 个点；某种铁水冒的概率 = rate / tries
         const tries = 60;

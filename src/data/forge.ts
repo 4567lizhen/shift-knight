@@ -351,6 +351,12 @@ export const FORGE = {
    */
   pourFall: { edge: 70, joint: 90, edgeSouth: 112, edgeSide: 72, sideOut: 26, sideUp: 10, behind: 26, scroll: 30 },
   /**
+   * 铁水从平台边流进湖的地方，湖面的反应（2026-11-29 Jacky：「这些铁水流到铁水湖当中的时候，也应该溅一点水花。所以说铁水湖应该也有反应」）：
+   * 落点那一小片被冲得翻亮（churn 美术像素）、一圈圈往外荡的涟漪（rings 圈，每秒荡 speed 美术像素，荡到 reach 美术像素淡掉；俯角压扁 flat），
+   * 落点附近每秒多冒 bubbles 个泡。同时最多 max 个落点（离镜头近的）。数是假设
+   */
+  pourImpact: { max: 8, churn: 7, rings: 2, speed: 22, reach: 30, flat: 1.7, bubbles: 2.5 },
+  /**
    * 环境光（2026-11-28 概念图 1「冷钢地、热四周」比地牢亮一档、偏冷）：main = 全部、ground = 地面再多乘的那张。
    * 地牢是 0x8c8ea0 / 0x70737a（src/data/pixel.ts 的 LIGHTING）。假设，要 Jacky 看
    */

@@ -360,8 +360,10 @@ describe('锻造室：五块区域和升降地板', () => {
       if (ev.sink.length && sinkAt < 0) sinkAt = t;
       if (ev.up.length && upAt < 0) upAt = t;
     }
-    expect(sinkAt).toBeCloseTo(cfg.warnSec, 1);
-    expect(upAt).toBeCloseTo(cfg.warnSec + cfg.sunkSec + cfg.riseSec, 1);
+    // 预警完先慢慢沉 sinkingSec 秒，沉到底才算沉下去
+    const sinking = cfg.sinkingSec ?? 0;
+    expect(sinkAt).toBeCloseTo(cfg.warnSec + sinking, 1);
+    expect(upAt).toBeCloseTo(cfg.warnSec + sinking + cfg.sunkSec + cfg.riseSec, 1);
   });
 
   it('拉杆：撞到就让它管的那块开始沉；冷却中、或那块已经在沉就不理', () => {

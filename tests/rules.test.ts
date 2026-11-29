@@ -2221,7 +2221,8 @@ describe('2026-11-29 难度：第一关伤害、BOSS 血量、零档打 BOSS、�
     expect(MAP.difficulty[0].dmgMul).toBeGreaterThan(1);
     expect(MAP.difficulty[1].dmgMul).toBe(1);
     expect(MAP.difficulty[0].bossHpMul).toBeGreaterThan(1);
-    expect(MAP.difficulty[1].bossHpMul).toBe(0.8);
+    // 2026-11-29 第二次：所有 BOSS 血量翻倍
+    expect(MAP.difficulty.map((d) => d.bossHpMul)).toEqual([3, 1.6, 2.4]);
     expect(MODS.zero.bossDamageMul).toBe(0.5);
   });
 });

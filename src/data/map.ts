@@ -29,12 +29,13 @@ export const MAP = {
    * dmgMul：这一层小怪打骑士的伤害倍数（撞人、甲虫炮弹；BOSS 的招不算）。
    * 2026-11-29 Jacky：「增加第一关的敌人伤害和boss血量」→ 第一关 dmgMul 1 → 1.4、bossHpMul 0.5 → 1.5
    * （巨蛇原来按小怪的 hpMul 算血、等于 ×1，现在改按 bossHpMul，所以实际是 1560 → 2340 血，多五成；0.5 是巨蛇之前给机械狂人定的，第一关已经没有机械狂人）。假设
+   * 同一天 Jacky 又说：「所有boss的生命值翻倍」→ 三层的 bossHpMul 都 × 2（1.5 → 3、0.8 → 1.6、1.2 → 2.4）：巨蛇 4680、MK II 和机械狂人都翻倍
    */
   // rateMul：普通模式这一层刷怪速度的倍数（SPAWN.normal，2026-11-28 每关都从低速起刷，后面的层整体快一点）
   difficulty: [
-    { timeOffset: 0, hpMul: 1, bossHpMul: 1.5, rateMul: 1, dmgMul: 1.4 },
-    { timeOffset: 180, hpMul: 1.8, bossHpMul: 0.8, rateMul: 1.25, dmgMul: 1 },
-    { timeOffset: 300, hpMul: 3, bossHpMul: 1.2, rateMul: 1.5, dmgMul: 1 },
+    { timeOffset: 0, hpMul: 1, bossHpMul: 3, rateMul: 1, dmgMul: 1.4 },
+    { timeOffset: 180, hpMul: 1.8, bossHpMul: 1.6, rateMul: 1.25, dmgMul: 1 },
+    { timeOffset: 300, hpMul: 3, bossHpMul: 2.4, rateMul: 1.5, dmgMul: 1 },
   ] as readonly { timeOffset: number; hpMul: number; bossHpMul: number; rateMul: number; dmgMul: number }[],
   /**
    * 每层的 BOSS（下标 = 第几层，0 是村庄没有）：2026-11-27 Jacky 定第一关是污泥巨蛇（SERPENT），第二、三关还没设计，先照旧是机械狂人

@@ -4,7 +4,8 @@
     python tools/art/px_rig_gen.py goblin_wild|goblin_wild_armed|goblin_mod [种子] [边长]
     python tools/art/px_rig_gen.py anim <图> <v3|mm> <动作> [种子] [帧数] [drift]   一张图直接出动作（约 1 次）→ _rig/anim_…/NN.png
     python tools/art/px_rig_gen.py fixrig <动作文件夹> <动作> [循环 1|0] [每帧最多几次] [种子] [只补这几帧 5,8]   逐帧补（不改像素，重出坏帧）
-    python tools/art/px_rig_gen.py base <候选名> <怪> [画布]    选中的候选原样放大画布 → _rig/<怪>_base.png（出动作用）
+    python tools/art/px_rig_gen.py base <候选名> <怪> [画布]
+    python tools/art/px_rig_gen.py big <怪> [画布 96] [倍数 1.5]   精英：普通版底图 /resize 原生放大 → _rig/<怪>_elite_base.png    选中的候选原样放大画布 → _rig/<怪>_base.png（出动作用）
 
 为什么这么做见 px_camera_rig.py 文件头。钥匙只从环境变量读（pixellab.py）；每次花次数记进 usage.jsonl。
 """
@@ -387,6 +388,38 @@ def base(src, key, size='64'):
     print(key, '←', src, im.size, '画布', n)
 
 
+def big(key, size='96', scale='1.5'):
+    """精英（2026-11-29，Jacky：「可以，接着改精英」）：普通版底图 → PixelLab /resize 原生放大 1.5 倍（同一个造型重画，不是代码拉伸），
+    放到 size 画布底部 → _rig/<怪>_elite_base.png，再照普通版一样出动作。"""
+    src = Image.open(OUT / f'{key}_base.png').convert('RGBA')
+    im = src.crop(src.getbbox())
+    pad = Image.new('RGBA', (im.width + 2, im.height + 2), (0, 0, 0, 0))
+    pad.alpha_composite(im, (1, 1))
+    w, h = pad.size
+    k = float(scale)
+    tw, th = int(round(w * k / 4)) * 4, int(round(h * k / 4)) * 4
+    body = {'description': SUBJECT.get(key, key), 'reference_image': b64(pad), 'reference_image_size': {'width': w, 'height': h},
+            'target_size': {'width': tw, 'height': th}, 'view': 'high top-down', 'direction': FACING.get(key, 'east'),
+            'no_background': True}
+    before = P.generations_left()
+    r = P.call('POST', '/resize', body, timeout=300)
+    img = r.get('image') or {}
+    data = img.get('base64') if isinstance(img, dict) else img
+    if not data and r.get('background_job_id'):
+        j = P.wait_job(r['background_job_id'], quiet=True)
+        img = (j.get('last_response') or {}).get('image') or {}
+        data = img.get('base64') if isinstance(img, dict) else img
+    P.log_usage('/resize', {k2: v for k2, v in body.items() if k2 != 'reference_image'}, {}, f'精英放大 {key}')
+    out = Image.open(io.BytesIO(base64.b64decode(data))).convert('RGBA')
+    out.save(OUT / f'{key}_elite_big_raw.png')
+    fig = out.crop(out.getbbox())
+    n = int(size)
+    c = Image.new('RGBA', (n, n), (0, 0, 0, 0))
+    c.alpha_composite(fig, ((n - fig.width) // 2, n - fig.height - 8))
+    c.save(OUT / f'{key}_elite_base.png')
+    print(key, pad.size, '→', out.size, '身子', fig.size, '花了', round(before - P.generations_left(), 2), '余额', P.generations_left(), flush=True)
+
+
 EDITS = {
     # 焊枪嘴那点常亮的小火苗，出动作时会跳开 1–2 格（散点）、倒下时烧成一团火星：平时熄火，喷火那段才点火（2026-11-28）
     'unlit': 'the welding torch is switched off: remove the small flame at the torch nozzle, the nozzle is plain dark metal, '
@@ -450,6 +483,8 @@ if __name__ == '__main__':
         adopt(*a[1:])
     elif a and a[0] == 'fixrig':
         fixrig(*a[1:])
+    elif a and a[0] == 'big':
+        big(*a[1:])
     elif a and a[0] == 'base':
         base(*a[1:])
     elif a and a[0] == 'edit':

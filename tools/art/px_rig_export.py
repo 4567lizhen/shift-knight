@@ -64,6 +64,32 @@ PICKS = {
         4: (_A.format('mod', 'gdeath4_8144'), list(range(0, 9))),
         5: (_A.format('mod', 'gdeath5_8255'), [0, 1, 2, 4, 5, 6, 7, 8]),
     },
+    # 精英：底图是普通版 /resize 放大（px_rig_gen.py big），96 画布
+    'goblin_wild_elite': {
+        'walk': (_A.format('wild_elite', 'gwalk_8502') + '_fixed', list(range(1, 9))),
+        1: (_A.format('wild_elite', 'gdeath1_8511'), [0, 3, 4, 5, 6, 7]),
+        2: (_A.format('wild_elite', 'gdeath2_8522'), [0, 1, 2, 4, 5, 6, 7, 8]),
+        3: (_A.format('wild_elite', 'gdeath3_8533'), [0, 1, 3, 4, 6, 7, 8]),
+        4: (_A.format('wild_elite', 'gdeath4_8544'), [0, 2, 3, 4, 5, 6]),
+        5: (_A.format('wild_elite', 'gdeath5_8555'), [0, 1, 4, 5, 6, 8]),
+    },
+    'goblin_wild_armed_elite': {
+        'walk': (_A.format('wild_armed_elite', 'gwalk_8501') + '_fixed', list(range(1, 9))),
+        1: (_A.format('wild_armed_elite', 'gdeath1_8511'), [0, 1, 3, 4, 5, 6, 7, 8]),
+        2: (_A.format('wild_armed_elite', 'gdeath2_8522'), list(range(0, 9))),
+        3: (_A.format('wild_armed_elite', 'gdeath3_8533'), [0, 1, 2, 4, 5, 6]),
+        4: (_A.format('wild_armed_elite', 'gdeath4_8544'), [0, 2, 3, 4, 5, 6, 7]),
+        5: (_A.format('wild_armed_elite', 'gdeath5_8555'), [0, 3, 4, 5, 6, 7, 8]),
+    },
+    'goblin_mod_elite': {
+        'walk': (_A.format('mod_elite', 'gwalk_8501') + '_fixed', list(range(1, 9))),
+        1: (_A.format('mod_elite', 'gdeath1_8511') + '_fixed', [0, 2, 3, 5, 6, 7, 8]),
+        2: (_A.format('mod_elite', 'gdeath2_8522'), [0, 2, 3, 4, 6, 8]),
+        3: (_A.format('mod_elite', 'gdeath3_8533'), [0, _A.format('mod_elite', 'gdeath3_8533') + '_fixcand/03_interp_9560_1.png', 4, 5, 6, 7, 8]),
+        4: (_A.format('mod_elite', 'gdeath4_8544'), [0, _A.format('mod_elite', 'gdeath4_8544') + '_fixcand/03_interp_9560_1.png', 4, 5, 6,
+                                                     _A.format('mod_elite', 'gdeath4_8544') + '_fixcand/08_back_9661_1.png']),
+        5: (_A.format('mod_elite', 'gdeath5_8555'), [0, 2, 3, 5, 6, 7, 8]),
+    },
 }
 
 GOBLINS = {
@@ -71,7 +97,39 @@ GOBLINS = {
     'goblin_wild': ('enemy_goblin_wild', '自然哥布林', 12),
     'goblin_wild_armed': ('enemy_goblin_wild_armed', '背刀的自然哥布林', 12),
     'goblin_mod': ('enemy_rivet_goblin', '改造哥布林', 12),
+    # 精英（2026-11-29）：普通版底图 /resize 原生放大（px_rig_gen.py big），同样走路 + 5 种倒下
+    'goblin_wild_elite': ('enemy_goblin_wild_elite', '精英自然哥布林', 12),
+    'goblin_wild_armed_elite': ('enemy_goblin_wild_armed_elite', '精英背刀的自然哥布林', 12),
+    'goblin_mod_elite': ('enemy_rivet_goblin_elite', '精英改造哥布林', 12),
 }
+
+# 发光层（规矩照 px_enemy_death.py）：毒绿 #7CFF4F 抠成 <编号>_glow，叠在本体上、不受环境光压暗。
+# 走路一直亮；倒下：前两帧亮、第 3 帧灭、第 4 帧暗亮一下、之后灭，灭了以后本体上的毒绿也压暗（「熄火」）。
+GLOW = np.array(PAL.rgb('#7cff4f'), np.uint8)
+GLOW_DIM = np.array(PAL.rgb('#3d8f2a'), np.uint8)
+DEAD_GLOW = np.array(PAL.rgb('#2b5e22'), np.uint8)
+GLOW_ON = [1.0, 1.0, 0.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+
+
+def glow_split(frames, dying):
+    """返回 (改过的本体帧, 发光帧 | None)。只换颜色，不动形状。"""
+    body, glow, has = [], [], False
+    for i, f in enumerate(frames):
+        a = np.asarray(f).copy()
+        m = (a[..., :3] == GLOW).all(-1) & (a[..., 3] > 0)
+        g = np.zeros_like(a)
+        k = (GLOW_ON[i] if i < len(GLOW_ON) else 0.0) if dying else 1.0
+        if m.any():
+            has = True
+            if k >= 1.0:
+                g[m] = list(GLOW) + [255]
+            elif k > 0:
+                g[m] = list(GLOW_DIM) + [255]
+            if k < 1.0:
+                a[m] = list(DEAD_GLOW) + [255]
+        body.append(Image.fromarray(a, 'RGBA'))
+        glow.append(Image.fromarray(g, 'RGBA'))
+    return body, (glow if has else None)
 
 
 def load(folder, idx):
@@ -116,17 +174,24 @@ def export(key, dry=False):
     base = feet - top
     out = []
     report = []
+    glows = []
     for k, frames in anims.items():
         sid = eid if k == 'walk' else (f'{eid}_death' if k == 1 else f'{eid}_death{k}')
+        frames, gl = glow_split(frames, k != 'walk')
         strip = Image.new('RGBA', (cell * len(frames), cell), (0, 0, 0, 0))
+        gstrip = Image.new('RGBA', strip.size, (0, 0, 0, 0)) if gl else None
         for i, f in enumerate(frames):
             c = f.crop((left, top, left + cell, top + cell))
             assert (np.asarray(c)[..., 3] > 0).sum() == (np.asarray(f)[..., 3] > 0).sum(), f'{sid} 第 {i} 帧被格子切到了'
             strip.paste(c, (i * cell, 0), c)
+            if gl:
+                gc = gl[i].crop((left, top, left + cell, top + cell))
+                gstrip.paste(gc, (i * cell, 0), gc)
             r, _ = Q.check(c)
             bad = {n: r[n] for n in ('small_holes', 'strays', 'parts') if r[n]}
             if bad:
                 report.append((sid, i, bad))
+        glows.append((sid, gstrip))
         hs = [bbox(f)[3] - bbox(f)[1] for f in frames]
         if k == 'walk':
             e = {'id': sid, 'type': 'spritesheet', 'path': f'art/enemies/px/{sid.replace("enemy_", "")}.png', 'frameWidth': cell,
@@ -144,12 +209,33 @@ def export(key, dry=False):
                          f'帧大小、锚点和走路图一样。',
                  'land': land}
         out.append((e, strip))
-    print(key, '格子', cell, '锚点', (0.5, round(base / cell, 4)), '段数', len(out), '坏帧', report or '无')
+    gouts, stale = [], []
+    for (e, _), (sid, gstrip) in zip(out, glows):
+        if gstrip is None:
+            stale.append(sid + '_glow')         # 旧图有发光层、新图没有毒绿：旧的得拿掉，不然叠在新身子上
+            continue
+        ge = {k2: v for k2, v in e.items() if k2 not in ('note', 'status')}
+        ge.update({'id': sid + '_glow', 'path': e['path'].replace('.png', '_glow.png'), 'status': 'sample',
+                   'note': f'{sid} 的发光件（毒绿），和本体同帧同尺寸同锚点，叠在本体上、不受环境光压暗。'
+                           + ('前两帧亮、第 3 帧灭、第 4 帧暗亮一下、之后灭（本体上的毒绿同时压暗）。' if sid != eid else '')})
+        gouts.append((ge, gstrip))
+    print(key, '格子', cell, '锚点', (0.5, round(base / cell, 4)), '段数', len(out), '发光层', len(gouts), '坏帧', report or '无')
     if not dry:
         ART.mkdir(parents=True, exist_ok=True)
-        for e, strip in out:
+        for e, strip in out + gouts:
             strip.save(X.ROOT / 'public' / 'assets' / e['path'], optimize=True)
-        X.upsert([e for e, _ in out])
+        X.upsert([e for e, _ in out + gouts])
+        import json
+        m = json.loads(X.MANIFEST.read_text(encoding='utf-8'))
+        gone = [a for a in m['assets'] if a['id'] in stale]
+        if gone:
+            for a in gone:
+                (X.ROOT / 'public' / 'assets' / a['path']).unlink(missing_ok=True)
+            keep = {a['id'] for a in gone}
+            m['assets'] = [a for a in m['assets'] if a['id'] not in keep]
+            X.MANIFEST.write_text(json.dumps(m, ensure_ascii=False), encoding='utf-8')
+            X.upsert([])
+            print('  拿掉旧的发光层：', ', '.join(sorted(keep)))
     return out, report
 
 

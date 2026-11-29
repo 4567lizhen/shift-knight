@@ -270,8 +270,10 @@ export const FORGE = {
    * 一个工段 2000 像素长，1 档 3 秒只跑 450，深处多半跑不掉——所以没跑掉不致命，只是扣一口血换位置。leverRadius：撞到拉杆的距离
    */
   // sinkingSec：预警完慢慢沉多久（2026-11-29 Jacky：平台「开始疯狂的震动，然后缓缓的沉到铁水湖里面」，这段时间骑士还能站在上面、能走开）
+  // 预警提前 2 秒（2026-11-29 Jacky：「第二关平台下降提示提前2秒」）：warnSec 3 → 5、firstAt 45 → 43，按时间轮流的那几块开始往下沉的时刻不变
+  // （第 48 秒，之后每 30 秒）。拉杆、MK II 撞塌是拉 / 撞那一下才开始预警，没法再早，所以它们沉下去比原来晚 2 秒
   floor: {
-    warnSec: 3, sinkingSec: 3, sunkSec: 8, riseSec: 2, firstAt: 45, everySec: 30, leverCooldownSec: 20,
+    warnSec: 5, sinkingSec: 3, sunkSec: 8, riseSec: 2, firstAt: 43, everySec: 30, leverCooldownSec: 20,
     knightDamage: 25, bounce: 900, leverRadius: 46,
   } satisfies Omit<FloorCfg, 'order'> & Record<string, unknown>,
   /**

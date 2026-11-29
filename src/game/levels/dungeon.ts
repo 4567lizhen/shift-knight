@@ -8,6 +8,8 @@ import { FEEL } from '../../data/feel';
 import { ACID_LOOK, BACK_WALL, LIQUID, REFLECT, WALL_FOOT, CEILING, DECALS, DEPTH, GROUND, HIGH_WALL, LIGHTING, MACHINERY, PIXEL, WALL, WALL_GEARS } from '../../data/pixel';
 import { snap, ysort } from '../lighting';
 import { Reflections } from '../reflections';
+import { LiquidIdle } from '../liquidIdle';
+import { FOG_FLUID } from '../../data/fog';
 import { bakePixel, even } from '../pixelLayer';
 import { ART, displayScale, originOf } from '../assets';
 import { DEBUG, type GameScene } from '../scenes/GameScene';
@@ -49,6 +51,8 @@ export class DungeonLevel implements Level {
   /** 液面倒影，和要当遮罩的液体层（现在是代码烤的毒液） */
   private reflections!: Reflections;
   private liquidLayers: (Phaser.GameObjects.RenderTexture | Phaser.GameObjects.Image)[] = [];
+  /** 没人碰时液面自己的起伏、涟漪、岸边轻拍（有美术的毒液图才有） */
+  private liquidIdle: LiquidIdle | null = null;
   /** 场地边缘的暗光（东西南几面矮墙，LIGHTING.rim） */
   private rimLights: { x: number; y: number }[] = [];
   /** 墙上齿轮的咬合点：下次崩火花的倒计时、灯闪的剩余时间 */
@@ -119,6 +123,7 @@ export class DungeonLevel implements Level {
   /** 天花板水管跟着镜头（视差）、液面倒影：镜头定下来之后 */
   render(dt: number): void {
     this.updateCeiling(dt);
+    this.liquidIdle?.update(this.g.elapsed);
     this.reflections.render(this.reflectCandidates(), this.liquidLayers, this.g.elapsed);
   }
 
@@ -222,6 +227,17 @@ export class DungeonLevel implements Level {
       const img = this.g.add.image(WORLD.cx, WORLD.cy, LIQUID.waterId).setOrigin(0.5).setScale(s).setVisible(false);
       this.waterMask = this.buildMask(LIQUID.waterId);
       this.liquidLayers.push(img);
+    }
+    // 液面待机动效：按毒液图 / 积水图（两张和地面同大同对齐），风向跟地上的雾一致
+    this.liquidIdle = null;
+    const m = this.acidMask ?? this.waterMask;
+    if (m) {
+      const B = FOG_FLUID.base;
+      this.liquidIdle = new LiquidIdle(
+        this.g,
+        { acid: this.acidMask ? LIQUID.acidId : null, water: this.waterMask ? LIQUID.waterId : null, w: m.w, h: m.h, x0: m.x0, y0: m.y0 },
+        { x: -B.driftX, y: -B.driftY },
+      );
     }
   }
   /** 读一张和地面对齐的整张图的不透明度（读一次缓存起来，重开一局不用再读） */
@@ -372,16 +388,7 @@ export class DungeonLevel implements Level {
     };
     for (const p of this.acid) {
       if ((p.x - this.g.kx) ** 2 + (p.y - this.g.ky) ** 2 > near2) continue;
-      // 慢慢游走的反光短线
-      const S = L.shimmer;
-      for (let i = 0; i < S.count; i++) {
-        const k = i * 1.73 + p.x * 0.001;
-        const x = p.x + p.reach * 0.6 * Math.sin(this.g.elapsed * 0.23 + k * 2.1);
-        const y = p.y + p.reach * ACID.squash * 0.5 * Math.cos(this.g.elapsed * 0.17 + k * 1.3);
-        const w = 10 + 14 * (0.5 + 0.5 * Math.sin(this.g.elapsed * 1.3 + k * 3));
-        g.fillStyle(L.glintColor, S.alpha * (0.4 + 0.6 * (0.5 + 0.5 * Math.sin(this.g.elapsed * 2.2 + k))));
-        hline(p, x - w / 2, x + w / 2, y, 2);
-      }
+      // 没人碰时液面自己的起伏、涟漪、岸边轻拍在 liquidIdle（着色器）；原来这里的游走反光短线由它代替（2026-11-29）
       // 骑士的光的倒影：从脚下往下一道竖光带，越远越窄越淡，一行行轻轻晃
       const R = L.reflect;
       if (R.enabled && Math.abs(this.g.kx - p.x) < p.reach + R.near && this.g.ky < p.y + p.reach && this.g.ky + R.length > p.y - p.reach) {

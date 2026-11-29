@@ -470,9 +470,9 @@ export class LevelSelectScene extends Phaser.Scene {
     // 这一关自己的怪表（锻造室的机器在 LEVELS 的 enemies 里），不写就是第一关那批
     const table: Readonly<Record<string, EnemySpec>> = lv.enemies ?? ENEMIES;
     const spec = kind === 'boss' || serp ? null : table[kind];
-    const hp = Math.round(spec ? spec.hp * (diff?.hpMul ?? 1) : serp ? (SERPENT.segs * SERPENT.segHp + SERPENT.headHp) * (diff?.hpMul ?? 1) : BOSS.hp * (diff?.bossHpMul ?? 1));
+    const hp = Math.round(spec ? spec.hp * (diff?.hpMul ?? 1) : serp ? (SERPENT.segs * SERPENT.segHp + SERPENT.headHp) * (diff?.bossHpMul ?? 1) : BOSS.hp * (diff?.bossHpMul ?? 1));
     const speed = spec ? spec.speed : serp ? SERPENT.speed : BOSS.speed;
-    const dmg = spec ? spec.contactDamage : serp ? SERPENT.contactHead : BOSS.contactDamage;
+    const dmg = spec ? Math.round(spec.contactDamage * (diff?.dmgMul ?? 1)) : serp ? SERPENT.contactHead : BOSS.contactDamage;
     const killed = progress().kills[kind] ?? 0;
     const body = `${tooLong ? `${full}\n` : ''}${info.blurb}\n\nHP ${hp}\nSPEED ${speed}\nDAMAGE ${dmg}\nDEFEATED ${killed}`;
     // 放不下就挡住、出滚动条（2026-11-28 Jacky：原来字从卡底下漏出去，压到按钮上）

@@ -25,14 +25,17 @@ export const MAP = {
   timelineSec: 600,
   /**
    * 每层多难（下标 = 第几层 − 1）：刷怪时间线从 timeOffset 秒起（后面的层开局就有后期的怪种、刷得更快），小怪生命 × hpMul，
-   * BOSS 生命 × bossHpMul（现在三层都是同一个 BOSS 机械狂人，以后换成每层自己的）。数都是假设
+   * BOSS 生命 × bossHpMul（这一层自己的 BOSS：第一关污泥巨蛇、第二关 MK II；机械狂人也吃它）。数都是假设
+   * dmgMul：这一层小怪打骑士的伤害倍数（撞人、甲虫炮弹；BOSS 的招不算）。
+   * 2026-11-29 Jacky：「增加第一关的敌人伤害和boss血量」→ 第一关 dmgMul 1 → 1.4、bossHpMul 0.5 → 1.5
+   * （巨蛇原来按小怪的 hpMul 算血、等于 ×1，现在改按 bossHpMul，所以实际是 1560 → 2340 血，多五成；0.5 是巨蛇之前给机械狂人定的，第一关已经没有机械狂人）。假设
    */
   // rateMul：普通模式这一层刷怪速度的倍数（SPAWN.normal，2026-11-28 每关都从低速起刷，后面的层整体快一点）
   difficulty: [
-    { timeOffset: 0, hpMul: 1, bossHpMul: 0.5, rateMul: 1 },
-    { timeOffset: 180, hpMul: 1.8, bossHpMul: 0.8, rateMul: 1.25 },
-    { timeOffset: 300, hpMul: 3, bossHpMul: 1.2, rateMul: 1.5 },
-  ] as readonly { timeOffset: number; hpMul: number; bossHpMul: number; rateMul: number }[],
+    { timeOffset: 0, hpMul: 1, bossHpMul: 1.5, rateMul: 1, dmgMul: 1.4 },
+    { timeOffset: 180, hpMul: 1.8, bossHpMul: 0.8, rateMul: 1.25, dmgMul: 1 },
+    { timeOffset: 300, hpMul: 3, bossHpMul: 1.2, rateMul: 1.5, dmgMul: 1 },
+  ] as readonly { timeOffset: number; hpMul: number; bossHpMul: number; rateMul: number; dmgMul: number }[],
   /**
    * 每层的 BOSS（下标 = 第几层，0 是村庄没有）：2026-11-27 Jacky 定第一关是污泥巨蛇（SERPENT），第二、三关还没设计，先照旧是机械狂人
    */

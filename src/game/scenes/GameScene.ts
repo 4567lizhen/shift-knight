@@ -30,6 +30,7 @@ import { UPGRADES, UpgradeBook, picksForLevel, statsFor, type UpgradeChoice } fr
 import { BLOOD, FEEL, type BloodKind } from '../../data/feel';
 import { BloodFx } from '../bloodFx';
 import { BOSS_POINTER, type SteerColorKey, UI } from '../../data/hud';
+import { potionChance } from '../../rules/potion';
 import { ENEMY_ACTIONS, ENEMY_DEATH, ENEMY_SHADOW, KNIGHT_DIRS, ORB_SPRITE, PICKUPS } from '../../data/sprites';
 import { ATMOSPHERE, DEPTH, ENEMY_GLOW, LIGHTING, PIXEL, PROPS } from '../../data/pixel';
 import { Lighting, OLD_LIGHT, snap, ysort } from '../lighting';
@@ -1993,7 +1994,9 @@ export class GameScene extends Phaser.Scene {
     this.feel.embers(mx + Math.cos(dir) * 14, my + Math.sin(dir) * 14, dir, 2);
     // 子弹从脚边的雾里穿过去，带起一道风
     this.atmosphere.fluid?.shot(this.kx, this.ky, e.x, e.y);
-    if (this.hitEnemy(e, gearSpec(Z.damageGear).attack.damage * this.stats.damageMul, dir, Z.knockback)) this.feel.punch(dir, FEEL.punch.kill1);
+    // 打 BOSS（巨蛇、MK II 的部位、机械狂人都是 kind 'boss'）伤害减半（Z.bossDamageMul）
+    const dmg = gearSpec(Z.damageGear).attack.damage * this.stats.damageMul * (e.kind === 'boss' ? Z.bossDamageMul : 1);
+    if (this.hitEnemy(e, dmg, dir, Z.knockback)) this.feel.punch(dir, FEEL.punch.kill1);
     this.drive.heat = Math.min(HEAT.max, this.drive.heat + Z.heatPerShot);
     this.zeroShotSfx(0.55);
     this.events.emit('strike', 'thrust');
@@ -2449,7 +2452,8 @@ export class GameScene extends Phaser.Scene {
     e.r = (spec ? spec.radius : BOSS.radius) * scaleMul;
     e.maxHp = e.hp = (spec ? spec.hp * (this.floorDiff?.hpMul ?? 1) * this.endlessHpMul : BOSS.hp * (this.floorDiff?.bossHpMul ?? 1)) * (elite ? ELITE.hpMul : 1);
     e.speed = spec ? spec.speed : BOSS.speed;
-    e.contact = spec ? spec.contactDamage : BOSS.contactDamage;
+    // 小怪撞人的伤害 × 这一层的 dmgMul（MAP.difficulty；BOSS 的招不算）
+    e.contact = spec ? spec.contactDamage * (this.floorDiff?.dmgMul ?? 1) : BOSS.contactDamage;
     e.energy = (spec ? spec.energy : 0) * (elite ? ELITE.energyMul : 1);
     e.kvx = e.kvy = 0;
     e.shove = null;
@@ -2627,7 +2631,7 @@ export class GameScene extends Phaser.Scene {
             const mz = !look ? [0, 0] : !e.elite ? look.muzzle : (look.eliteMuzzle ?? [look.muzzle[0] * ELITE.scale, look.muzzle[1] * ELITE.scale]);
             const mx = mz[0] * (this.kx < e.x ? -1 : 1);
             this.hazards.push({
-              kind: 'shell', x: kx, y: ky, r: RANGED.blastRadius, t: RANGED.telegraphSec, life: RANGED.telegraphSec, damage: RANGED.blastDamage, from: e.kind,
+              kind: 'shell', x: kx, y: ky, r: RANGED.blastRadius, t: RANGED.telegraphSec, life: RANGED.telegraphSec, damage: RANGED.blastDamage * (this.floorDiff?.dmgMul ?? 1), from: e.kind,
               ...(look ? { ox: e.x + mx, oy: e.y, lift: -mz[1], arc: SHELL_FLIGHT.arc } : {}),
             });
             this.audio.sfx('sfx_mortar_fire');
@@ -2946,8 +2950,8 @@ export class GameScene extends Phaser.Scene {
     if (this.clearing) return;
     // 教完以后自由练习刷的木头人不掉零件：木头人刷不完，掉的话就能在村里刷等级带进地牢
     if (noDrops) return;
-    // 血瓶（POTION）：按这只怪掉多少能量算概率，精英必掉
-    if ((e.elite && POTION.eliteDrop) || this.rng.next() < POTION.perEnergy * e.energy) this.dropPotion(e.x, e.y);
+    // 血瓶（POTION）：按这只怪掉多少能量算概率，精英另有一份概率（rules/potion.ts）
+    if (this.rng.next() < potionChance(e.elite, e.energy, POTION)) this.dropPotion(e.x, e.y);
     // 掉能量：小于 5 拆成多颗小球，大于等于 5 掉一颗大球
     const big = e.energy >= 5;
     const count = big ? 1 : e.energy;
@@ -4487,7 +4491,8 @@ export class GameScene extends Phaser.Scene {
   private emergeSerpent(hx: number, hy: number): void {
     const S = SERPENT;
     const toK = Math.atan2(this.ky - hy, this.kx - hx);
-    const hpMul = this.floorDiff?.hpMul ?? 1;
+    // 巨蛇是第一关的 BOSS：血量按这一层的 bossHpMul（2026-11-29 原来按小怪的 hpMul）
+    const hpMul = this.floorDiff?.bossHpMul ?? 1;
     const make = (tex: string, r: number, hp: number, contact: number, kind: string): Enemy => {
       const e = this.spawnEnemy('boss', false, hx, hy);
       const t = this.textures.exists(tex) ? tex : 'boss_malvex';

@@ -2203,3 +2203,25 @@ describe('污泥巨蛇', () => {
     expect(seen).toContain('spit');
   });
 });
+
+import { potionChance } from '../src/rules/potion';
+import { POTION, MODS } from '../src/data/balance';
+import { MAP } from '../src/data/map';
+
+describe('2026-11-29 难度：第一关伤害、BOSS 血量、零档打 BOSS、血瓶', () => {
+  it('血瓶：普通怪按能量算，精英不再必掉、但比普通怪更容易掉', () => {
+    expect(potionChance(false, 5, { perEnergy: 0.01, eliteChance: 0.6 })).toBeCloseTo(0.05);
+    expect(potionChance(true, 5, { perEnergy: 0.01, eliteChance: 0.6 })).toBeCloseTo(1 - 0.95 * 0.4);
+    expect(potionChance(true, 0, POTION)).toBeLessThan(1);
+    expect(potionChance(false, 1000, POTION)).toBe(1);
+    expect(POTION.perEnergy).toBeLessThan(0.015);
+  });
+
+  it('第一关小怪伤害加了、BOSS 血加了；第二关没动；零档打 BOSS 减半', () => {
+    expect(MAP.difficulty[0].dmgMul).toBeGreaterThan(1);
+    expect(MAP.difficulty[1].dmgMul).toBe(1);
+    expect(MAP.difficulty[0].bossHpMul).toBeGreaterThan(1);
+    expect(MAP.difficulty[1].bossHpMul).toBe(0.8);
+    expect(MODS.zero.bossDamageMul).toBe(0.5);
+  });
+});

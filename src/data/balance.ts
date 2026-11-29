@@ -97,6 +97,8 @@ export const MODS = {
     shots: [40, 60, 100] as readonly number[],
     rampMul: 3,
     damageGear: 4,
+    /** 打 BOSS（巨蛇、MK II 的部位、机械狂人）每发伤害再乘这个（2026-11-29 Jacky：「零档射击对boss的伤害减半」） */
+    bossDamageMul: 0.5,
     range: 260,
     /** 每发加多少热：2026-11-27 Jacky「100 发子弹会增加 75% 的热力值」（HEAT.max 100）；扫射期间 0 档不散热（drivetrain.zeroFiring） */
     heatPerShot: 0.75,
@@ -589,15 +591,19 @@ export const LEVELING = {
 /**
  * 血瓶（2026-11-28 Jacky：「骑士要有回复型的技能……有一些怪会掉血瓶，然后捡到这个血瓶会回血，但是这个血瓶的概率不能太高，不然的话就是在玩无双，
  * 但也不能太低，不然的话玩家前期或者后期很难活下来」）。怪死时按它掉多少能量算概率：perEnergy × 能量（齿轮鼠 1 → 1.5%，野猪 5 → 7.5%，甲虫 6 → 9%），
- * 精英必掉（eliteDrop）。一瓶回 healFrac × 最大生命；满血捡不起来（留在地上）；lifeSec 秒后消失，最后 blinkSec 秒一闪一闪；
+ * 精英按 eliteChance 的概率掉（原来必掉）。一瓶回 healFrac × 最大生命；满血捡不起来（留在地上）；lifeSec 秒后消失，最后 blinkSec 秒一闪一闪；
  * 骑士离它 pickR 以内捡起（× 拾取范围加成）。图编号 id（美术会话出），没到前画占位块（placeholderColor）；脚下一盏小灯 light。
  * 按一关 5 分钟约收 600 能量估，一关约 14 瓶（含精英 5 瓶）。数是假设
  */
 export const POTION = {
   id: 'pickup_potion',
-  /** 2026-11-28 Jacky 看了实测（4 分钟 2 瓶）：「血瓶的数量应该稍微加多一点，四分钟两瓶肯定不够」→ 0.006 → 0.015 */
-  perEnergy: 0.015,
-  eliteDrop: true,
+  /**
+   * 2026-11-28 Jacky 看了实测（4 分钟 2 瓶）：「血瓶的数量应该稍微加多一点，四分钟两瓶肯定不够」→ 0.006 → 0.015。
+   * 2026-11-29 Jacky：「减少血瓶掉落率」→ 0.01；精英从必掉改成 eliteChance 的概率（规则 src/rules/potion.ts）。
+   * 按上面的估法一关约 14 瓶 → 约 9 瓶（假设）
+   */
+  perEnergy: 0.01,
+  eliteChance: 0.6,
   healFrac: 0.2,
   lifeSec: 30,
   blinkSec: 5,

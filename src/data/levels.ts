@@ -58,7 +58,7 @@ const LEVEL_LOOK: Record<number, Pick<LevelDef, 'map' | 'music' | 'lit' | 'fog' 
 export const LEVELS: readonly LevelDef[] = [
   { id: 0, floor: 0, tutorial: true, comicAfter: null, terrain: 'A village at the edge of the castle. Training dummies only - learn to shift.' },
   { id: 1, floor: 1, tutorial: false, comicAfter: 2, terrain: 'An abandoned dungeon in the dark. Glowing acid pools burn anyone who wades through.' },
-  { id: 2, floor: 2, tutorial: false, comicAfter: 3, terrain: 'The forge: five steel halls on belts, drop hammers and floors that sink into molten iron. Only machines here.' },
+  { id: 2, floor: 2, tutorial: false, comicAfter: 3, terrain: 'The forge: five steel halls over molten iron, falling pillars and floors that sink into it. Only machines here.' },
   { id: 3, floor: 3, tutorial: false, comicAfter: 4, terrain: 'The top of the spire, where Malvex waits. Only the strongest machines remain.' },
 ].map((l) => ({
   ...l,

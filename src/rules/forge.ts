@@ -5,35 +5,7 @@
  */
 import type { Rng } from './rng';
 
-// ---------- 传送带 ----------
-
-export type BeltDir = 'E' | 'W' | 'N' | 'S';
-
-export interface BeltDef {
-  x0: number;
-  y0: number;
-  x1: number;
-  y1: number;
-  dir: BeltDir;
-}
-
-export const BELT_VEC: Record<BeltDir, readonly [number, number]> = { E: [1, 0], W: [-1, 0], N: [0, -1], S: [0, 1] };
-
-/**
- * 站在 (x, y) 的东西被传送带带着走的速度（px/s）。只加速度、不改朝向；
- * 叠在一起的传送带速度相加（布局里不叠，以防万一）。不在传送带上返回 0
- */
-export function beltPush(belts: readonly BeltDef[], x: number, y: number, speed: number): { vx: number; vy: number } {
-  let vx = 0;
-  let vy = 0;
-  for (const b of belts) {
-    if (x < b.x0 || x > b.x1 || y < b.y0 || y > b.y1) continue;
-    const [dx, dy] = BELT_VEC[b.dir];
-    vx += dx * speed;
-    vy += dy * speed;
-  }
-  return { vx, vy };
-}
+// 地面传送带 2026-11-29 拿掉了（Jacky：「把第二关传送带去掉，把这个元素去掉，我认为不太好」）
 
 // ---------- 按阶段循环的机关（锤子、蒸汽炉共用） ----------
 

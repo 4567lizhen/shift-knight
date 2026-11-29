@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CircleShape, RectShape, lastInside } from '../src/rules/arenaShape';
 import { FlowField, needsFlowField } from '../src/rules/flowField';
-import { Hammer, PhaseCycle, SteamFlood, SteamVent, beltPush, steamCover, troughField } from '../src/rules/forge';
+import { Hammer, PhaseCycle, SteamFlood, SteamVent, steamCover, troughField } from '../src/rules/forge';
 import { SinkingFloors } from '../src/rules/forgeFloor';
 import { bombStep, canGrab, dropBack, inTorch, inertia, welderStep, type BombState, type WelderState } from '../src/rules/forgeEnemies';
 import { SpawnDirector } from '../src/rules/spawn';
@@ -126,9 +126,6 @@ describe('arenaShape：长方形拼接的场地', () => {
       expect(s.inside(lay.start[0], lay.start[1]), key).toBe(true);
       for (const h of lay.hammers) expect(s.clearance(h.x, h.y), `${key} 锤`).toBeGreaterThan(FORGE.hammer.radius * 0.5);
       for (const v of lay.steam) expect(s.inside(v.x, v.y), `${key} 蒸汽`).toBe(true);
-      for (const b of lay.belts) {
-        expect(s.inside(b.x0, b.y0) && s.inside(b.x1, b.y1), `${key} 传送带`).toBe(true);
-      }
       // 面积：格子数一遍
       let n = 0;
       const b = s.bounds();
@@ -188,18 +185,6 @@ describe('flowField：怪绕路', () => {
 });
 
 describe('forge：三样机关', () => {
-  it('传送带：只带站在上面的，方向对', () => {
-    const belts = [{ x0: 0, y0: 0, x1: 100, y1: 20, dir: 'E' as const }];
-    expect(beltPush(belts, 50, 10, 120)).toEqual({ vx: 120, vy: 0 });
-    expect(beltPush(belts, 50, 40, 120)).toEqual({ vx: 0, vy: 0 });
-    expect(beltPush([{ ...belts[0], dir: 'N' }], 50, 10, 120)).toEqual({ vx: 0, vy: -120 });
-  });
-
-  it('传送带速度在 1 档和 2 档之间：1 档逆着走几乎走不动、但不会倒退', () => {
-    expect(FORGE.belt.speed).toBeGreaterThan(100);
-    expect(FORGE.belt.speed).toBeLessThan(150);
-  });
-
   it('阶段循环：按顺序走完回到 idle，一帧跨几个阶段也不漏', () => {
     const c = new PhaseCycle([{ name: 'a', sec: 1 }, { name: 'b', sec: 1 }], { idle: [2, 2], first: [0.5, 0.5] }, new Rng(1));
     expect(c.update(0.4)).toEqual([]);
@@ -387,14 +372,13 @@ describe('锻造室：熔炼槽和满地低雾', () => {
     expect(f.get('0,-46')).toBe(2);
   });
 
-  it('熔炼槽不压在传送带、铁砧、拉杆上', () => {
+  it('熔炼槽不压在铁砧、拉杆上', () => {
     const B = FORGE_LAYOUTS.B;
     const f = troughField(B.troughs, B.troughSources, 64);
     for (const k of f.keys()) {
       const [ix, iy] = k.split(',').map(Number);
       const x = ix * 64;
       const y = iy * 64;
-      for (const b of B.belts) expect(x + 32 > b.x0 && x - 32 < b.x1 && y + 32 > b.y0 && y - 32 < b.y1, `槽 ${k} 压在传送带上`).toBe(false);
       for (const h of B.hammers) expect(Math.hypot(h.x - x, h.y - y), `槽 ${k} 压在锤下`).toBeGreaterThan(FORGE.hammer.radius);
       for (const l of B.levers) expect(Math.hypot(l.x - x, l.y - y)).toBeGreaterThan(100);
     }

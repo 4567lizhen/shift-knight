@@ -35,7 +35,7 @@ export const FORGE_ENEMIES: Readonly<Record<ForgeEnemyId, EnemySpec>> = Object.f
  * 六种的动法参数（规则 src/rules/forgeEnemies.ts）：
  * roller：accel 每秒追上目标速度的比例（越小越像惯性大、转得慢）。
  * welder：range 内停下、aimSec 焊枪变亮、fireSec 喷火（火长 len、半宽角 halfDeg，伤 damage）、recoverSec 缓一下。
- * drone：pickR 飞过零件多近能抓、maxCarry 最多抓几颗、dropMul 打下来掉多少倍。会飞：不吃传送带，不掉进沉下去的地板。
+ * drone：pickR 飞过零件多近能抓、maxCarry 最多抓几颗、dropMul 打下来掉多少倍。会飞：不掉进沉下去的地板。
  * ram：冲锋撞墙愣 wallStunSec 秒。
  * bomb：range 内开始升压、fuseSec 后炸（半径 radius、伤骑士 damage、伤怪 enemyDamage）；先被打死就原地泄压爆一下（只伤怪 popDamage、半径 popRadius）。
  * slag：炉渣弹落地留一摊铁水（puddleR、puddleSec 秒、每秒 puddleDps）

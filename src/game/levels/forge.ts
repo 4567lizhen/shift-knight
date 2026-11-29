@@ -179,7 +179,7 @@ export class ForgeMap implements Level {
     return 0;
   }
 
-  /** 场内随机一块空地（离墙、传送带、铁砧远一点），避开开局位置 */
+  /** 场内随机一块空地（离墙、铁砧远一点），避开开局位置 */
   propSpot(rng: Rng): { x: number; y: number } | null {
     const fp = this.f.randomFloorPoint(rng, 160);
     if (!fp || Math.hypot(fp.x - this.startX, fp.y - this.startY) < PROPS.centerClear) return null;
@@ -200,19 +200,13 @@ export class ForgeMap implements Level {
     return 'oil';
   }
 
-  /** 传送带带着走、被锤子砸飞（只推着走，不改朝向） */
-  carry(x: number, y: number, dt: number): { x: number; y: number } {
-    return this.f.carry(x, y, dt);
+  /** 被锤子 / 铁柱砸飞（只推着走，不改朝向） */
+  carry(_x: number, _y: number, dt: number): { x: number; y: number } {
+    return this.f.carry(dt);
   }
 
   steer(x: number, y: number): { x: number; y: number; direct: boolean } | null {
     return this.f.steer(x, y);
-  }
-
-  /** 站在传送带上的怪被带着走（会飞的无人机不算） */
-  belt(x: number, y: number, e?: Enemy): { vx: number; vy: number } {
-    if (e && this.mechs.flying(e)) return { vx: 0, vy: 0 };
-    return this.f.belt(x, y);
   }
 
   /** 锻造室每帧：流场、锤子、蒸汽往前走；锤子砸到底结算，预警和蒸汽放声 */

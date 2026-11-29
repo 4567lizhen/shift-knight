@@ -1,7 +1,7 @@
 /**
  * 第二关锻造室 THE FORGE：场地、三样机关的灰盒（代码画的占位，美术定了再换图）。
- * GameScene 只在第二关建它，问它：场地形状（shape）、怪往哪儿走（steer）、站在这儿被带着走多少（carry / belt）、
- * 这一帧哪台锤砸下来了（update 的返回值）。画面全在这里：地面、平台的边（护栏、侧面、墩子）、传送带、铁砧、吊着的锤子、预警圈、蒸汽；
+ * GameScene 只在第二关建它，问它：场地形状（shape）、怪往哪儿走（steer）、骑士被砸飞带着走多少（carry）、
+ * 这一帧哪台锤砸下来了（update 的返回值）。画面全在这里：地面、平台的边（护栏、侧面、墩子）、铁砧、吊着的锤子、预警圈、蒸汽；
  * 地图外的铁水湖在 forgeSea.ts。2026-11-29 Jacky 定第二关不要墙（场地是铁水湖上的钢平台），北墙、墙顶、炉口、墙后的机器都拿掉了。
  * 规则在 src/rules/forge.ts / arenaShape.ts / flowField.ts，数在 src/data/forge.ts，都是假设。
  */
@@ -12,7 +12,7 @@ import { COLORS } from '../data/placeholders';
 import { DEPTH } from '../data/pixel';
 import { RectShape, type Rect } from '../rules/arenaShape';
 import { FlowField, needsFlowField } from '../rules/flowField';
-import { BELT_VEC, Hammer, SteamFlood, SteamVent, beltPush, troughField, type BeltDef, type HammerDef, type SteamDef } from '../rules/forge';
+import { Hammer, SteamFlood, SteamVent, troughField, type HammerDef, type SteamDef } from '../rules/forge';
 import type { FixedLight } from '../rules/groundMarks';
 import { hash } from '../rules/pixelNoise';
 import { SinkingFloors, type FloorEvents, type Lever } from '../rules/forgeFloor';
@@ -32,10 +32,6 @@ const C = {
   stain: 0x34363a,
   capEdge: 0x1c1c20,
   machine: 0x2a2624,
-  beltFrame: 0x26272b,
-  beltBed: 0x3b3c41,
-  beltSlat: 0x5a5c63,
-  beltStripe: 0x8a6a22,
   anvil: 0x2c2d33,
   anvilTop: 0x6a6b73,
   hammer: 0x8c8e96,
@@ -94,7 +90,6 @@ export class ForgeLevel {
   readonly flow: FlowField | null;
   readonly startX: number;
   readonly startY: number;
-  readonly belts: BeltDef[];
   readonly hammers: Hammer[];
   readonly vents: SteamVent[];
   readonly floors: SinkingFloors;
@@ -111,8 +106,7 @@ export class ForgeLevel {
   private readonly mistSprite: Phaser.GameObjects.TileSprite | null = null;
   private mistDrift = 0;
   readonly levers: Lever[];
-  /** 每条传送带 / 每台锤 / 每个蒸汽炉在哪块区域（那块沉下去时它们停） */
-  private readonly beltZone: string[];
+  /** 每台锤 / 每个蒸汽炉在哪块区域（那块沉下去时它们停） */
   private readonly hammerZone: string[];
   private readonly ventZone: string[];
   private readonly puffs: Puff[][] = [];
@@ -126,8 +120,6 @@ export class ForgeLevel {
   private knockY = 0;
   /** 正式素材（forge_px_*，2026-11-28 第一批）：有图就用图，没图画占位 */
   private readonly has = (id: string) => this.scene.textures.exists(id);
-  private beltSprites: { s: Phaser.GameObjects.TileSprite; belt: number; n: number; fps: number; rev: boolean }[] = [];
-  private beltEnds: { s: Phaser.GameObjects.Image; belt: number }[] = [];
   private hammerArt: { head: Phaser.GameObjects.Image; rod: Phaser.GameObjects.TileSprite }[] = [];
   private ventArt: Phaser.GameObjects.Image[] = [];
   private leverArt: Phaser.GameObjects.Sprite[] = [];
@@ -157,13 +149,11 @@ export class ForgeLevel {
     this.flow = needsFlowField(this.shape) ? new FlowField(this.shape, FORGE.flow.cell, FORGE.flow.clearance) : null;
     this.startX = L.start[0] + cx;
     this.startY = L.start[1] + cy;
-    this.belts = L.belts.map((b) => ({ ...b, x0: b.x0 + cx, y0: b.y0 + cy, x1: b.x1 + cx, y1: b.y1 + cy }));
     const rng = new Rng(seed);
     this.hammers = L.hammers.map((h) => new Hammer({ x: h.x + cx, y: h.y + cy }, FORGE.hammer, rng));
     this.vents = L.steam.map((v) => new SteamVent({ x: v.x + cx, y: v.y + cy }, FORGE.steam, rng));
     for (const _ of this.vents) this.puffs.push([]);
     const zoneOf = (x: number, y: number) => this.shape.zoneAt(x, y)?.id ?? '';
-    this.beltZone = this.belts.map((b) => zoneOf((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2));
     this.hammerZone = this.hammers.map((h) => zoneOf(h.def.x, h.def.y));
     this.ventZone = this.vents.map((v) => zoneOf(v.def.x, v.def.y));
     this.levers = L.levers.map((l) => ({ ...l, x: l.x + cx, y: l.y + cy }));
@@ -186,7 +176,7 @@ export class ForgeLevel {
     ];
   }
 
-  /** 地面、传送带底座、铁砧：画一次烤成像素贴图；平台的边、地图外的铁水湖 */
+  /** 地面、铁砧：画一次烤成像素贴图；平台的边、地图外的铁水湖 */
   buildStatic(): void {
     const b = this.shape.bounds();
     const pad = 420;
@@ -224,16 +214,6 @@ export class ForgeLevel {
       }
     }
     for (const hole of this.shape.holes) floor.fillStyle(C.machine, 1).fillRect(hole.x0, hole.y0, hole.x1 - hole.x0, hole.y1 - hole.y0);
-    // 传送带底座、铁砧（贴地的，不挡路）；有传送带的图就不画底座（图自己有导轨）
-    for (const bt of this.has('forge_px_belt_h') ? [] : this.belts) {
-      floor.fillStyle(C.beltFrame, 1).fillRect(bt.x0 - 8, bt.y0 - 8, bt.x1 - bt.x0 + 16, bt.y1 - bt.y0 + 16);
-      floor.fillStyle(C.beltBed, 1).fillRect(bt.x0, bt.y0, bt.x1 - bt.x0, bt.y1 - bt.y0);
-      // 两头的滚筒
-      const horiz = bt.dir === 'E' || bt.dir === 'W';
-      floor.fillStyle(C.beltStripe, 1);
-      if (horiz) floor.fillRect(bt.x0 - 8, bt.y0 - 8, 10, bt.y1 - bt.y0 + 16).fillRect(bt.x1 - 2, bt.y0 - 8, 10, bt.y1 - bt.y0 + 16);
-      else floor.fillRect(bt.x0 - 8, bt.y0 - 8, bt.x1 - bt.x0 + 16, 10).fillRect(bt.x0 - 8, bt.y1 - 2, bt.x1 - bt.x0 + 16, 10);
-    }
     // 熔炼槽（空的、冷的）：先画所有槽沿，再画所有槽底，接头处不会留一道沿
     const tc = FORGE.molten.cell;
     const seg = (t: { x0: number; y0: number; x1: number; y1: number }, pad: number) => [
@@ -320,7 +300,7 @@ export class ForgeLevel {
 
   /**
    * 整张钢板地面（FORGE.deck）：一行行铺嵌板，隔行整体错开半块；每块从 forge_px_deck 里随机挑一帧（左右相邻不重样），
-   * 少数换成铁格栅（压着熔炼槽、传送带、拉杆的那几格不放格栅）。出到墙外的那一截被墙顶、墙面盖住
+   * 少数换成铁格栅（压着熔炼槽、拉杆的那几格不放格栅）。出到墙外的那一截被墙顶、墙面盖住
    */
   private stampDeck(stamp: (key: string, frame: number, wx: number, wy: number) => void): void {
     const D = FORGE.deck;
@@ -338,7 +318,6 @@ export class ForgeLevel {
         const ty = this.cy + t.iy * M;
         return tx > x0 - M && tx < x1 + M && ty > y0 - M && ty < y1 + M;
       })
-      || this.belts.some((t) => t.x1 > x0 && t.x0 < x1 && t.y1 > y0 && t.y0 < y1)
       || this.levers.some((l) => l.x > x0 - 40 && l.x < x1 + 40 && l.y > y0 - 40 && l.y < y1 + 40);
     for (let r = Math.floor((b.y0 - this.cy) / D.bayH); this.cy + r * D.bayH < b.y1; r++) {
       const y = this.cy + r * D.bayH;
@@ -400,7 +379,7 @@ export class ForgeLevel {
 
   /**
    * 地上的固定机关收进框里（2026-11-29 Jacky 看了地板样板：「可以，接着做」）：
-   * 传送带坐在一个凹下去的槽床里（暗色）、四周一圈铁框，连两头的滚筒一起框住；拉杆底下垫一块带框的钢板。
+   * 拉杆底下垫一块带框的钢板（传送带原来也坐在带框的槽床里，2026-11-29 传送带拿掉了）。
    * 熔炼槽自己的图就带同一种框（forge_px_trough）。没有框的图就什么都不做
    */
   private stampFixtureFrames(
@@ -409,12 +388,6 @@ export class ForgeLevel {
   ): void {
     if (!this.has('forge_px_frame')) return;
     const F = FORGE.frames;
-    for (const bt of this.belts) {
-      const horiz = bt.dir === 'E' || bt.dir === 'W';
-      const mx = horiz ? F.beltEnd : F.beltSide;
-      const my = horiz ? F.beltSide : F.beltEnd;
-      this.stampFrame(rt, stamp, bt.x0 - mx, bt.y0 - my, bt.x1 + mx, bt.y1 + my, F.bed);
-    }
     for (const l of this.levers) {
       const x0 = Math.round((l.x - F.leverW / 2) / 2) * 2;
       const y0 = Math.round((l.y + F.leverDy - F.leverH / 2) / 2) * 2;
@@ -422,7 +395,7 @@ export class ForgeLevel {
     }
   }
 
-  /** 地面零碎（油污、焦痕、地格栅、补丁板）：撒在地砖上，躲开熔炼槽、传送带、铁砧、拉杆和墙边 */
+  /** 地面零碎（油污、焦痕、地格栅、补丁板）：撒在地砖上，躲开熔炼槽、铁砧、拉杆和墙边 */
   private stampDecals(stamp: (key: string, frame: number, wx: number, wy: number, angle?: number, cropW?: number) => void, rng: Rng, skip: readonly number[] = []): void {
     if (!this.has('forge_px_decal')) return;
     const n = ART.get('forge_px_decal')?.frames ?? 1;
@@ -437,7 +410,6 @@ export class ForgeLevel {
       const y = Math.round((b.y0 + rng.next() * (b.y1 - b.y0)) / 2) * 2;
       if (this.shape.clearance(x, y) < 60) continue;
       if (tset.has(`${Math.round((x - this.cx) / M)},${Math.round((y - this.cy) / M)}`)) continue;
-      if (this.belts.some((t) => x > t.x0 - 50 && x < t.x1 + 50 && y > t.y0 - 50 && y < t.y1 + 50)) continue;
       if (this.hammers.some((h) => Math.hypot(h.def.x - x, h.def.y - y) < 110)) continue;
       if (this.levers.some((l) => Math.hypot(l.x - x, l.y - y) < 90)) continue;
       stamp('forge_px_decal', frames[Math.floor(rng.next() * frames.length)], x - 32, y - 32);
@@ -608,37 +580,9 @@ export class ForgeLevel {
     return true;
   }
 
-  /** 会动的：传送带（按帧换图的平铺精灵，每条带按宽度并排几条）、锤头和连杆、天花板喷口、拉杆 */
+  /** 会动的：锤头和连杆、天花板喷口、拉杆 */
   private makeSprites(): void {
     const sc = this.scene;
-    for (const s of this.beltSprites) s.s.destroy();
-    for (const s of this.beltEnds) s.s.destroy();
-    this.beltSprites = [];
-    this.beltEnds = [];
-    this.belts.forEach((bt, i) => {
-      const horiz = bt.dir === 'E' || bt.dir === 'W';
-      const id = horiz ? 'forge_px_belt_h' : 'forge_px_belt_v';
-      if (!this.has(id)) return;
-      const e = ART.get(id);
-      const fr = sc.textures.getFrame(id, 0);
-      const lane = (horiz ? fr.height : fr.width) * 2;
-      const across = horiz ? bt.y1 - bt.y0 : bt.x1 - bt.x0;
-      const n = Math.max(1, Math.round(across / lane));
-      for (let k = 0; k < n; k++) {
-        const x = horiz ? bt.x0 : bt.x0 + k * lane;
-        const y = horiz ? bt.y0 + k * lane : bt.y0;
-        const w = horiz ? bt.x1 - bt.x0 : lane;
-        const h = horiz ? lane : bt.y1 - bt.y0;
-        const s = sc.add.tileSprite(snap(x), snap(y), w, h, id, 0).setOrigin(0).setTileScale(2).setDepth(-8);
-        this.beltSprites.push({ s, belt: i, n: e?.frames ?? 1, fps: e?.fps ?? 30, rev: bt.dir === 'W' || bt.dir === 'N' });
-        // 两头收口：一根横跨带子的滚筒压在尽头上（横带用竖的滚筒，竖带用横的）
-        const rid = horiz ? 'forge_px_roller_v' : 'forge_px_roller_h';
-        if (this.has(rid)) {
-          const ends = horiz ? [[x, y + h / 2], [x + w, y + h / 2]] : [[x + w / 2, y], [x + w / 2, y + h]];
-          for (const [ex, ey] of ends) this.beltEnds.push({ s: sc.add.image(snap(ex), snap(ey), rid).setScale(2).setDepth(-7.9), belt: i });
-        }
-      }
-    });
     this.hammerArt = [];
     if (this.has('forge_px_hammer') && this.has('forge_px_rod')) {
       for (const _ of this.hammers) {
@@ -661,19 +605,10 @@ export class ForgeLevel {
     return this.flow ? this.flow.steer(x, y) : null;
   }
 
-  /** 站在 (x, y) 被传送带带着的速度 */
-  belt(x: number, y: number): { vx: number; vy: number } {
-    return beltPush(this.liveBelts(), x, y, FORGE.belt.speed);
-  }
-
   /** 这块区域上的机关现在转不转（没沉、也不在往上升） */
   zoneOn(id: string): boolean {
     const ph = this.floors.phase(id);
     return id === '' || ph === 'up' || ph === 'warn';
-  }
-
-  private liveBelts(): BeltDef[] {
-    return this.belts.filter((_, i) => this.zoneOn(this.beltZone[i]));
   }
 
   /** BOSS 进场：铁水开始往槽里灌（只灌一次） */
@@ -694,10 +629,9 @@ export class ForgeLevel {
     this.knockY = vy;
   }
 
-  /** 骑士这一帧被传送带 + 砸飞带着走多少（位移） */
-  carry(x: number, y: number, dt: number): { x: number; y: number } {
-    const b = this.belt(x, y);
-    const out = { x: (b.vx + this.knockX) * dt, y: (b.vy + this.knockY) * dt };
+  /** 骑士这一帧被砸飞带着走多少（位移） */
+  carry(dt: number): { x: number; y: number } {
+    const out = { x: this.knockX * dt, y: this.knockY * dt };
     const k = Math.exp(-dt * FORGE.hammer.knockDecay);
     this.knockX *= k;
     this.knockY *= k;
@@ -804,7 +738,7 @@ export class ForgeLevel {
     }
   }
 
-  /** 每帧在镜头定下来之后：传送带、预警圈、锤子、蒸汽 */
+  /** 每帧在镜头定下来之后：预警圈、锤子、蒸汽 */
   render(kx: number, ky: number): void {
     const g = this.groundG.clear();
     const air = this.airG.clear();
@@ -815,28 +749,6 @@ export class ForgeLevel {
     const vx1 = cam.scrollX + cam.width + 300;
     const vy1 = cam.scrollY + cam.height + 300;
     const near = (x: number, y: number) => x > vx0 && x < vx1 && y > vy0 && y < vy1;
-
-    // 传送带的板条（占位：板条往箭头方向走；正式图是逐帧画的传送带动画）
-    const slat = 32;
-    const shift = (this.t * FORGE.belt.speed) % slat;
-    for (const bs of this.beltSprites) {
-      const on = this.zoneOn(this.beltZone[bs.belt]);
-      bs.s.setVisible(on);
-      if (!on) continue;
-      const f = Math.floor(this.t * bs.fps) % bs.n;
-      bs.s.setFrame(bs.rev ? bs.n - 1 - f : f);
-    }
-    for (const be of this.beltEnds) be.s.setVisible(this.zoneOn(this.beltZone[be.belt]));
-    for (const b of this.beltSprites.length > 0 ? [] : this.liveBelts()) {
-      if (b.x1 < vx0 || b.x0 > vx1 || b.y1 < vy0 || b.y0 > vy1) continue;
-      const [dx, dy] = BELT_VEC[b.dir];
-      g.fillStyle(C.beltSlat, 1);
-      if (dx !== 0) {
-        for (let x = b.x0 + ((dx > 0 ? shift : slat - shift) % slat); x < b.x1 - 6; x += slat) g.fillRect(x, b.y0 + 4, 6, b.y1 - b.y0 - 8);
-      } else {
-        for (let y = b.y0 + ((dy > 0 ? shift : slat - shift) % slat); y < b.y1 - 6; y += slat) g.fillRect(b.x0 + 4, y, b.x1 - b.x0 - 8, 6);
-      }
-    }
 
     // 锤子：地上的影子（锤子越低越深越小）、预警圈、吊着的锤头和连杆
     const H = FORGE.hammer;
@@ -1134,7 +1046,7 @@ export class ForgeLevel {
     }
   }
 
-  /** 场内随机一块空地（摆物件用）：离墙 clear 以上，不压在传送带、铁砧上 */
+  /** 场内随机一块空地（摆物件用）：离墙 clear 以上，不压在铁砧上 */
   randomFloorPoint(rng: Rng, clear: number): { x: number; y: number } | null {
     const b = this.shape.bounds();
     for (let i = 0; i < 40; i++) {
@@ -1148,7 +1060,6 @@ export class ForgeLevel {
       const m = 150;
       if (this.shape.zones.some((q) => this.layout.sinkOrder.includes(q.id) && x > q.x0 - m && x < q.x1 + m && y > q.y0 - m && y < q.y1 + m)) continue;
       if (this.levers.some((l) => Math.hypot(l.x - x, l.y - y) < 160)) continue;
-      if (this.belts.some((t) => x > t.x0 - 90 && x < t.x1 + 90 && y > t.y0 - 90 && y < t.y1 + 90)) continue;
       if (this.hammers.some((h) => Math.hypot(h.def.x - x, h.def.y - y) < FORGE.hammer.radius + 80)) continue;
       return { x, y };
     }

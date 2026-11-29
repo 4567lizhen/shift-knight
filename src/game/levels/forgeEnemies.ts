@@ -49,7 +49,7 @@ export class ForgeEnemies {
 
   constructor(private readonly g: GameScene) {}
 
-  /** 会飞的：不吃传送带，不掉进沉下去的地板 */
+  /** 会飞的：不掉进沉下去的地板 */
   flying(e: Enemy): boolean {
     return e.kind === 'hook_drone';
   }

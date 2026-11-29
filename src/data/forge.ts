@@ -3,7 +3,7 @@
 // 规则在 src/rules/forge.ts、src/rules/arenaShape.ts、src/rules/flowField.ts。数全是假设，没试玩。
 // 坐标：世界像素，相对场地中心（游戏里加上 WORLD.cx / cy），y 向下。示意图在 review/美术样张/锻造室/锻造室_场地布局_三选一.png。
 import type { Rect } from '../rules/arenaShape';
-import type { BeltDef, FloodCfg, HammerCfg, HammerDef, SteamCfg, SteamDef, TroughSeg } from '../rules/forge';
+import type { FloodCfg, HammerCfg, HammerDef, SteamCfg, SteamDef, TroughSeg } from '../rules/forge';
 import type { FloorCfg, Lever } from '../rules/forgeFloor';
 
 type ZoneRect = Rect & { id: string };
@@ -16,7 +16,6 @@ export interface ForgeLayout {
   holes: readonly Rect[];
   /** 骑士开局站哪儿 */
   start: readonly [number, number];
-  belts: readonly BeltDef[];
   hammers: readonly HammerDef[];
   steam: readonly SteamDef[];
   /** 拉杆：骑士撞一下，让它管的那块区域沉下去 */
@@ -32,8 +31,8 @@ export interface ForgeLayout {
  * 布局（2026-11-28 提给 Jacky 三选一；面积都和第一关的圆差不多，约 2400 万平方像素）。
  * **用 B 十字形**（2026-11-28 Jacky 拿十字形举例：「把这个整个房间分成五个区域，然后每个区域在一定时间的时候会动」，主线按 B 定）：
  * 中厅 c + 北 n、东 e、南 s、西 w 四个工段。三样机关按区域分（第二关会话的提议，Jacky 没细看）：
- * 中厅安全区（不沉，2 个蒸汽炉，四个角各一根拉杆）；北「熔炉工段」3 个蒸汽炉；东「冲压工段」3 台锤；西「传送工段」两条反向传送带；
- * 南「流水线」传送带把怪送到锤底下 + 旁边一台锤。
+ * 中厅安全区（不沉，2 个蒸汽炉，四个角各一根拉杆）；北「熔炉工段」3 个蒸汽炉；东「冲压工段」3 台锤；西、南工段原来各有传送带
+ * （2026-11-29 Jacky：「把第二关传送带去掉，把这个元素去掉，我认为不太好」，拿掉了）。
  * A 风车形、C 回字形留着备用（Jacky 想换再用，网址 ?forge=A / C），没有拉杆、不沉。
  */
 export const FORGE_LAYOUTS: Record<'A' | 'B' | 'C', ForgeLayout> = {
@@ -45,12 +44,6 @@ export const FORGE_LAYOUTS: Record<'A' | 'B' | 'C', ForgeLayout> = {
     sinkOrder: [],
     troughs: [],
     troughSources: [],
-    belts: [
-      { x0: -1700, y0: -2100, x1: 0, y1: -1910, dir: 'E' },
-      { x0: 2600, y0: -1100, x1: 2790, y1: 500, dir: 'S' },
-      { x0: 0, y0: 1910, x1: 1700, y1: 2100, dir: 'W' },
-      { x0: -2790, y0: -500, x1: -2600, y1: 1100, dir: 'N' },
-    ],
     hammers: [], // 2026-11-28 固定锤子去掉了，改成随机落的铁柱（FORGE.pillar）
     steam: [
       { x: -1600, y: -1000 }, { x: 1600, y: 1000 }, { x: 1500, y: -1050 }, { x: -1500, y: 1050 },
@@ -61,13 +54,6 @@ export const FORGE_LAYOUTS: Record<'A' | 'B' | 'C', ForgeLayout> = {
     rects: [R('c', -1300, -1300, 1300, 1300), R('n', -1100, -3300, 1100, -1300), R('e', 1300, -1000, 3500, 1000), R('s', -1100, 1300, 1100, 3300), R('w', -3500, -1000, -1300, 1000)],
     holes: [],
     start: [0, 300],
-    belts: [
-      // 西「传送工段」：上面一条往中厅送、下面一条往外送。宽度 = 传送带图的整数倍（横带一条 74 像素，两条并排 148）
-      { x0: -3300, y0: -520, x1: -1500, y1: -372, dir: 'E' },
-      { x0: -3300, y0: 372, x1: -1500, y1: 520, dir: 'W' },
-      // 南「流水线」：从工段尽头往北，把怪送到工段口那台锤底下（竖带一条 100 像素，两条并排 200）
-      { x0: -100, y0: 1720, x1: 100, y1: 3100, dir: 'N' },
-    ],
     hammers: [], // 2026-11-28 固定锤子去掉了，改成随机落的铁柱（FORGE.pillar）
     steam: [
       // 北「熔炉工段」三个
@@ -81,7 +67,7 @@ export const FORGE_LAYOUTS: Record<'A' | 'B' | 'C', ForgeLayout> = {
       { x: 1200, y: 1180, zone: 's' }, { x: -1200, y: 1180, zone: 'w' },
     ],
     sinkOrder: ['n', 'e', 's', 'w'],
-    // 熔炼槽：中厅一圈方环，四条支沟从各工段尽头（熔炉那头）通进来；南边那条让开传送带
+    // 熔炼槽：中厅一圈方环，四条支沟从各工段尽头（熔炉那头）通进来
     troughs: [
       { x0: -768, y0: -768, x1: 768, y1: -768 }, { x0: -768, y0: 768, x1: 768, y1: 768 },
       { x0: -768, y0: -768, x1: -768, y1: 768 }, { x0: 768, y0: -768, x1: 768, y1: 768 },
@@ -98,12 +84,6 @@ export const FORGE_LAYOUTS: Record<'A' | 'B' | 'C', ForgeLayout> = {
     sinkOrder: [],
     troughs: [],
     troughSources: [],
-    belts: [
-      { x0: -95, y0: -2000, x1: 95, y1: -800, dir: 'S' },
-      { x0: -95, y0: 800, x1: 95, y1: 2000, dir: 'N' },
-      { x0: -2800, y0: -95, x1: -1200, y1: 95, dir: 'E' },
-      { x0: 1200, y0: -95, x1: 2800, y1: 95, dir: 'W' },
-    ],
     hammers: [], // 2026-11-28 固定锤子去掉了，改成随机落的铁柱（FORGE.pillar）
     steam: [{ x: -2500, y: -1700 }, { x: 2500, y: -1700 }, { x: -2500, y: 1700 }, { x: 2500, y: 1700 }, { x: -600, y: -1500 }, { x: 600, y: 1500 }],
   },
@@ -141,11 +121,6 @@ export const FORGE = {
   },
   /** 用哪个布局（2026-11-28 定 B 十字形；网址 ?forge=A / C 临时换） */
   layout: 'B' as 'A' | 'B' | 'C',
-  /**
-   * 传送带：站上去的骑士和怪都被往箭头方向带，只加速度、不改朝向。
-   * speed 定在 1 档（150）和 2 档（210）之间：1 档逆着走只剩 30、几乎走不动；4 档（360）逆着走只慢三分之一。boss：BOSS 带不带
-   */
-  belt: { speed: 120, boss: false },
   /**
    * 锻造锤：固定落点（地上一块铁砧），平时吊在半空。每台各自等 idle 秒 → 预警 warnSec（洋红虚线圈 + 链条声）→ 砸下 dropSec → 停 holdSec → 升回 riseSec。
    * 砸到底那一刻：半径 radius 内骑士吃 knightDamage（照常有受伤后的无敌时间）、怪吃 enemyDamage，都按爆炸的方式掀飞（launchMul 乘在爆炸力度上）。
@@ -223,10 +198,10 @@ export const FORGE = {
    */
   deck: { bayW: 256, bayH: 192, stagger: 128, grateChance: 0.06, seed: 11, grateLight: { radius: 150, color: 0x9a2a14, k: 0.5 } },
   /**
-   * 地上固定机关的铁框（forge_px_frame，和井口同一种暗铁框 + 铜铆钉）：传送带四周一圈，框外沿比传送带往外多 beltEnd（两头，要把滚筒框进去）/
-   * beltSide（两侧）屏幕像素（含框自己 16 厚），框里垫暗色的槽床 bed；拉杆底下一块 leverW × leverH 的带框钢板，中心比拉杆脚往上 leverDy。数都是假设
+   * 地上固定机关的铁框（forge_px_frame，和井口同一种暗铁框 + 铜铆钉）：拉杆底下一块 leverW × leverH 的带框钢板，中心比拉杆脚往上 leverDy。
+   * （传送带原来坐在带框的暗色槽床里，2026-11-29 传送带拿掉了。）数都是假设
    */
-  frames: { beltEnd: 44, beltSide: 24, bed: 0x14151b, leverW: 88, leverH: 64, leverDy: -6 },
+  frames: { leverW: 88, leverH: 64, leverDy: -6 },
   /**
    * 机关井口（2026-11-29 Jacky：以后会有很多从地面升起来的机关，「和地面的材质不冲突，并且美观」；规则 src/rules/forgeSocket.ts，画面 src/game/forgeSockets.ts）：
    * 平时盖着（就是地板的一格）；预警 warnSec → 盖板滑开 openSec → 机关站在托板上升起 riseSec → 立着；收回去 lowerSec、closeSec。

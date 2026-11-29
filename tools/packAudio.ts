@@ -1,0 +1,59 @@
+// 网页包：把要加载的声音按格式各合成一个大文件，删掉单个的声音文件（itch 网页游戏解压后最多 1000 个文件）。
+// npm run pack 里自动跑：先 vite build 出 dist/，再
+//   npx esbuild tools/packAudio.ts --bundle --platform=node --outfile=builds/.packAudio.cjs && node builds/.packAudio.cjs dist
+// 规则见 src/rules/audioFiles.ts。
+import { existsSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { PACK_FORMATS, PACK_INDEX, audioLoads, pickFile, type AudioDef, type AudioPack } from '../src/rules/audioFiles';
+
+const dist = process.argv[2] ?? 'dist';
+const assets = join(dist, 'assets');
+const manifest = JSON.parse(readFileSync(join(assets, 'manifest.audio.json'), 'utf-8')) as { assets: AudioDef[] };
+const loads = manifest.assets.flatMap((a) => audioLoads(a));
+
+const index: AudioPack = { version: 1, packs: {} };
+const keep = new Set<string>([PACK_INDEX]);
+let missing = 0;
+for (const fmt of PACK_FORMATS) {
+  const files = [...new Set(loads.map((l) => pickFile(l.files, fmt)))].sort();
+  const parts: Buffer[] = [];
+  const entries: Record<string, [number, number]> = {};
+  let at = 0;
+  for (const f of files) {
+    const p = join(assets, f);
+    if (!existsSync(p)) {
+      console.warn(`[packAudio] 缺文件：${f}`);
+      missing++;
+      continue;
+    }
+    const b = readFileSync(p);
+    entries[f] = [at, b.length];
+    parts.push(b);
+    at += b.length;
+  }
+  const packFile = `audio/pack.${fmt}.bin`;
+  writeFileSync(join(assets, packFile), Buffer.concat(parts));
+  index.packs[fmt] = { file: packFile, entries };
+  keep.add(packFile);
+  console.log(`[packAudio] ${fmt}：${Object.keys(entries).length} 个文件，${(at / 1e6).toFixed(1)} MB → ${packFile}`);
+}
+writeFileSync(join(assets, PACK_INDEX), JSON.stringify(index));
+
+// 删掉 audio/ 下除了包和目录以外的所有文件（单个声音、没人加载的整曲），空文件夹也删
+let removed = 0;
+const sweep = (dir: string, rel: string): void => {
+  for (const name of readdirSync(dir)) {
+    const p = join(dir, name);
+    const r = rel ? `${rel}/${name}` : name;
+    if (statSync(p).isDirectory()) {
+      sweep(p, r);
+      if (readdirSync(p).length === 0) rmSync(p, { recursive: true });
+    } else if (!keep.has(r)) {
+      rmSync(p);
+      removed++;
+    }
+  }
+};
+sweep(join(assets, 'audio'), 'audio');
+console.log(`[packAudio] 删掉单个声音文件 ${removed} 个`);
+if (missing > 0) process.exit(1);

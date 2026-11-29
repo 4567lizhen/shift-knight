@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { finalizeAssets, preloadManifests, queueAssets } from '../assets';
+import { audioPackPlan, finalizeAssets, preloadManifests, queueArt, queueAudio, queueAudioPack, releaseAudioPack, unpackAudio } from '../assets';
 import { PxText, loadTtfFonts } from '../pixelFont';
 import { RUN, newRun } from '../runState';
 import { initCursors, setCursorMode } from '../cursor';
@@ -20,15 +20,35 @@ export class BootScene extends Phaser.Scene {
   }
 
   create(): void {
-    const n = queueAssets(this);
     const fonts = loadTtfFonts();
     const go = () => fonts.then(() => this.goNext());
-    if (n === 0) {
+    this.load.on('loaderror', (file: Phaser.Loader.File) => console.warn(`[assets] 加载失败：${file.key} ${file.url}`));
+    // 打包版：声音合成了一个大文件（src/rules/audioFiles.ts），和图一起下载；下完切开再加载（解码）声音。开发服务器照旧一起排
+    const plan = audioPackPlan(this);
+    let n = queueArt(this);
+    if (plan) queueAudioPack(this, plan);
+    else n += queueAudio(this);
+    const audioThen = (): void => {
+      if (!plan) {
+        go();
+        return;
+      }
+      const urls = unpackAudio(this, plan);
+      if (queueAudio(this, { format: plan.format, urls }) === 0) {
+        go();
+        return;
+      }
+      this.load.once('complete', () => {
+        releaseAudioPack(this);
+        go();
+      });
+      this.load.start();
+    };
+    if (n === 0 && !plan) {
       go();
       return;
     }
-    this.load.once('complete', go);
-    this.load.on('loaderror', (file: Phaser.Loader.File) => console.warn(`[assets] 加载失败：${file.key} ${file.url}`));
+    this.load.once('complete', audioThen);
     this.load.start();
   }
 

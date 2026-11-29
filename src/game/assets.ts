@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { PLACEHOLDERS, COLORS, type PlaceholderSpec } from '../data/placeholders';
+import { PACK_FORMATS, PACK_INDEX, audioLoads, pickFile, type AudioPack } from '../rules/audioFiles';
 
 export interface ArtEntry {
   id: string;
@@ -104,16 +105,70 @@ interface Manifest<T> {
 export const ART = new Map<string, ArtEntry>();
 export const AUDIO = new Map<string, AudioEntry & { keys: string[] }>();
 
-const withExt = (p: string) => (/\.(ogg|m4a|mp3|wav)$/i.test(p) ? [p] : [`${p}.ogg`, `${p}.m4a`]);
 
-/** 第一阶段：读两份 manifest */
+/** 第一阶段：读两份 manifest；打包版（npm run pack）声音合成了大文件，再读声音包的目录（src/rules/audioFiles.ts） */
 export function preloadManifests(scene: Phaser.Scene): void {
   scene.load.json('manifest.art', 'assets/manifest.art.json');
   scene.load.json('manifest.audio', 'assets/manifest.audio.json');
+  if (import.meta.env.PROD) scene.load.json(PACK_JSON_KEY, `assets/${PACK_INDEX}`);
 }
 
-/** 第二阶段：按 manifest 排队加载素材。返回排了多少个。 */
+const PACK_JSON_KEY = 'audio.pack';
+const PACK_BIN_KEY = 'audio.pack.bin';
+/** 声音包切出来的 blob: 地址（声音都解码完就可以收掉） */
+let packUrls: string[] = [];
+
+export interface AudioPackPlan {
+  format: string;
+  url: string;
+}
+
+/** 打包版：这个浏览器下载哪一种格式的声音包；开发服务器（没有包）或者哪种都放不了返回 null（照旧一个个加载） */
+export function audioPackPlan(scene: Phaser.Scene): AudioPackPlan | null {
+  const idx = scene.cache.json.get(PACK_JSON_KEY) as AudioPack | undefined;
+  if (!idx?.packs) return null;
+  const can = scene.sys.game.device.audio as unknown as Record<string, boolean>;
+  const format = PACK_FORMATS.find((f) => idx.packs[f] && can[f]) ?? Object.keys(idx.packs).find((f) => can[f]);
+  return format ? { format, url: `assets/${idx.packs[format].file}` } : null;
+}
+
+/** 排队下载声音包（和图一起下） */
+export function queueAudioPack(scene: Phaser.Scene, plan: AudioPackPlan): void {
+  scene.load.binary(PACK_BIN_KEY, plan.url);
+}
+
+/** 下载好的声音包切成一个个 blob: 地址（文件路径 → 地址），切完把原包从缓存里扔掉 */
+export function unpackAudio(scene: Phaser.Scene, plan: AudioPackPlan): Map<string, string> {
+  const out = new Map<string, string>();
+  const idx = scene.cache.json.get(PACK_JSON_KEY) as AudioPack | undefined;
+  const buf = scene.cache.binary.get(PACK_BIN_KEY) as ArrayBuffer | undefined;
+  const pack = idx?.packs[plan.format];
+  if (!pack || !buf) return out;
+  const type = plan.format === 'm4a' ? 'audio/mp4' : `audio/${plan.format}`;
+  const blob = new Blob([buf]);
+  for (const [path, [at, len]] of Object.entries(pack.entries)) {
+    const url = URL.createObjectURL(blob.slice(at, at + len, type));
+    out.set(path, url);
+    packUrls.push(url);
+  }
+  scene.cache.binary.remove(PACK_BIN_KEY);
+  return out;
+}
+
+/** 声音都解码完了：收掉 blob: 地址（只在 Web Audio 下收——HTML5 Audio 播放时还要用这个地址） */
+export function releaseAudioPack(scene: Phaser.Scene): void {
+  if (!(scene.sound instanceof Phaser.Sound.WebAudioSoundManager)) return;
+  for (const u of packUrls) URL.revokeObjectURL(u);
+  packUrls = [];
+}
+
+/** 第二阶段：按 manifest 排队加载素材（图 + 声音）。返回排了多少个。 */
 export function queueAssets(scene: Phaser.Scene): number {
+  return queueArt(scene) + queueAudio(scene);
+}
+
+/** 按 manifest 排队加载图。返回排了多少个 */
+export function queueArt(scene: Phaser.Scene): number {
   let n = 0;
   const art = scene.cache.json.get('manifest.art') as Manifest<ArtEntry> | undefined;
   for (const a of art?.assets ?? []) {
@@ -133,22 +188,24 @@ export function queueAssets(scene: Phaser.Scene): number {
     ART.set(a.id, a);
     n++;
   }
+  return n;
+}
+
+/**
+ * 按 manifest 排队加载声音。返回排了多少个。
+ * 有分轨的曲子不下载整曲：整曲 = 各分轨之和，重复下载约 2.6 MB / 首（代价：不支持 Web Audio 的浏览器（极少）听不到这类曲子）。
+ * packed：打包版切好的 blob: 地址（文件路径 → 地址），有就用它，没有的照旧按文件加载
+ */
+export function queueAudio(scene: Phaser.Scene, packed?: { format: string; urls: Map<string, string> }): number {
+  let n = 0;
   const audio = scene.cache.json.get('manifest.audio') as Manifest<AudioEntry> | undefined;
   for (const a of audio?.assets ?? []) {
     const keys: string[] = [];
-    // 有分轨的曲子不再下载整曲：整曲 = 各分轨之和，重复下载约 2.6 MB / 首。
-    // 代价：不支持 Web Audio 的浏览器（极少）听不到这类曲子。
-    const hasStems = Object.keys(a.stems ?? {}).length > 0;
-    const sources = hasStems ? [] : a.variants ?? (a.files ? [a.files[0].replace(/\.(ogg|m4a|mp3|wav)$/i, '')] : []);
-    sources.forEach((p, i) => {
-      const key = sources.length > 1 ? `${a.id}#${i}` : a.id;
-      const urls = a.files && sources.length === 1 ? a.files.map((f) => `assets/${f}`) : withExt(p).map((f) => `assets/${f}`);
-      scene.load.audio(key, urls);
-      keys.push(key);
-      n++;
-    });
-    for (const [name, p] of Object.entries(a.stems ?? {})) {
-      scene.load.audio(`${a.id}:${name}`, withExt(p).map((f) => `assets/${f}`));
+    for (const l of audioLoads(a)) {
+      const blob = packed?.urls.get(pickFile(l.files, packed.format));
+      if (packed && !blob) console.warn(`[assets] 声音包里没有：${l.key}`);
+      scene.load.audio(l.key, blob ?? l.files.map((f) => `assets/${f}`));
+      if (!l.stem) keys.push(l.key);
       n++;
     }
     AUDIO.set(a.id, { ...a, keys });

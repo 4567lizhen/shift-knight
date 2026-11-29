@@ -194,6 +194,11 @@ export const FORGE = {
    */
   deck: { bayW: 256, bayH: 192, stagger: 128, grateChance: 0.06, seed: 11, grateLight: { radius: 150, color: 0x9a2a14, k: 0.5 } },
   /**
+   * 地上固定机关的铁框（forge_px_frame，和井口同一种暗铁框 + 铜铆钉）：传送带四周一圈，框外沿比传送带往外多 beltEnd（两头，要把滚筒框进去）/
+   * beltSide（两侧）屏幕像素（含框自己 16 厚），框里垫暗色的槽床 bed；拉杆底下一块 leverW × leverH 的带框钢板，中心比拉杆脚往上 leverDy。数都是假设
+   */
+  frames: { beltEnd: 44, beltSide: 24, bed: 0x14151b, leverW: 88, leverH: 64, leverDy: -6 },
+  /**
    * 机关井口（2026-11-29 Jacky：以后会有很多从地面升起来的机关，「和地面的材质不冲突，并且美观」；规则 src/rules/forgeSocket.ts，画面 src/game/forgeSockets.ts）：
    * 平时盖着（就是地板的一格）；预警 warnSec → 盖板滑开 openSec → 机关站在托板上升起 riseSec → 立着；收回去 lowerSec、closeSec。
    * open：井口那个洞在井口图里的位置 [x0, y0, x1, y1]（美术像素；图的 manifest 里写了 open 就用图的）；

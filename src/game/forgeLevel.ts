@@ -293,9 +293,9 @@ export class ForgeLevel {
   /** 往烤好的像素贴图上按美术像素盖一张图（左上角对到世界坐标 wx, wy；angle 只用 0 / ±90 / 180，像素转直角不变形） */
   private stamper(rt: Phaser.GameObjects.RenderTexture) {
     const img = this.scene.make.image({ x: 0, y: 0, key: '__WHITE' }, false).setOrigin(0);
-    return (key: string, frame: number, wx: number, wy: number, angle = 0, cropW?: number) => {
+    return (key: string, frame: number, wx: number, wy: number, angle = 0, cropW?: number, cropH?: number) => {
       img.setTexture(key, frame).setAngle(angle);
-      if (cropW !== undefined) img.setCrop(0, 0, cropW, img.frame.height);
+      if (cropW !== undefined || cropH !== undefined) img.setCrop(0, 0, cropW ?? img.frame.width, cropH ?? img.frame.height);
       else img.setCrop();
       rt.draw(img, Math.round((wx - rt.x) / 2), Math.round((wy - rt.y) / 2));
     };
@@ -324,6 +324,7 @@ export class ForgeLevel {
       }
     }
     if (!deck) this.stampDecals(stamp, rng);
+    if (deck) this.stampFixtureFrames(rt, stamp);
     if (artTrough) {
       const conn = ((ART.get('forge_px_trough') as { connections?: number[] } | undefined)?.connections) ?? [];
       const set = new Set(this.trough.map((t) => `${t.ix},${t.iy}`));
@@ -381,6 +382,70 @@ export class ForgeLevel {
         if (grate) this.grateSpots.push({ x: x + D.bayW / 2, y: y + D.bayH / 2, phase: rng.next() * TAU });
         last = f;
       }
+    }
+  }
+
+  /**
+   * 一圈铁框（forge_px_frame：和机关井口同一种暗铁框 + 铜铆钉，九宫格的件，角、四条边各一帧，最后一帧是框里垫的钢板）。
+   * x0..y1 = 框外沿的世界坐标；fill = 'plate' 时框里铺垫板，数字 = 框里填这个颜色（凹下去的槽床），不写就只画框
+   */
+  private stampFrame(
+    rt: Phaser.GameObjects.RenderTexture,
+    stamp: (key: string, frame: number, wx: number, wy: number, angle?: number, cropW?: number, cropH?: number) => void,
+    x0: number, y0: number, x1: number, y1: number, fill?: 'plate' | number,
+  ): void {
+    const K = 'forge_px_frame';
+    const e = ART.get(K) as { thick?: number[]; period?: number } | undefined;
+    // 左、上、右、下四条框各多厚（屏幕像素）
+    const [tl, tt, tr, tb] = (e?.thick ?? [8, 8, 8, 8]).map((v) => v * 2);
+    const per = (e?.period ?? 12) * 2;
+    const ix0 = x0 + tl;
+    const iy0 = y0 + tt;
+    const ix1 = x1 - tr;
+    const iy1 = y1 - tb;
+    if (typeof fill === 'number') rt.fill(fill, 1, Math.round((ix0 - rt.x) / 2), Math.round((iy0 - rt.y) / 2), Math.round((ix1 - ix0) / 2), Math.round((iy1 - iy0) / 2));
+    if (fill === 'plate') {
+      for (let y = iy0; y < iy1; y += per) {
+        for (let x = ix0; x < ix1; x += per) stamp(K, 8, x, y, 0, Math.min(per, ix1 - x) / 2, Math.min(per, iy1 - y) / 2);
+      }
+    }
+    for (let x = ix0; x < ix1; x += per) {
+      const w = Math.min(per, ix1 - x) / 2;
+      stamp(K, 1, x, y0, 0, w, tt / 2);
+      stamp(K, 6, x, iy1, 0, w, tb / 2);
+    }
+    for (let y = iy0; y < iy1; y += per) {
+      const h = Math.min(per, iy1 - y) / 2;
+      stamp(K, 3, x0, y, 0, tl / 2, h);
+      stamp(K, 4, ix1, y, 0, tr / 2, h);
+    }
+    stamp(K, 0, x0, y0, 0, tl / 2, tt / 2);
+    stamp(K, 2, ix1, y0, 0, tr / 2, tt / 2);
+    stamp(K, 5, x0, iy1, 0, tl / 2, tb / 2);
+    stamp(K, 7, ix1, iy1, 0, tr / 2, tb / 2);
+  }
+
+  /**
+   * 地上的固定机关收进框里（2026-11-29 Jacky 看了地板样板：「可以，接着做」）：
+   * 传送带坐在一个凹下去的槽床里（暗色）、四周一圈铁框，连两头的滚筒一起框住；拉杆底下垫一块带框的钢板。
+   * 熔炼槽自己的图就带同一种框（forge_px_trough）。没有框的图就什么都不做
+   */
+  private stampFixtureFrames(
+    rt: Phaser.GameObjects.RenderTexture,
+    stamp: (key: string, frame: number, wx: number, wy: number, angle?: number, cropW?: number, cropH?: number) => void,
+  ): void {
+    if (!this.has('forge_px_frame')) return;
+    const F = FORGE.frames;
+    for (const bt of this.belts) {
+      const horiz = bt.dir === 'E' || bt.dir === 'W';
+      const mx = horiz ? F.beltEnd : F.beltSide;
+      const my = horiz ? F.beltSide : F.beltEnd;
+      this.stampFrame(rt, stamp, bt.x0 - mx, bt.y0 - my, bt.x1 + mx, bt.y1 + my, F.bed);
+    }
+    for (const l of this.levers) {
+      const x0 = Math.round((l.x - F.leverW / 2) / 2) * 2;
+      const y0 = Math.round((l.y + F.leverDy - F.leverH / 2) / 2) * 2;
+      this.stampFrame(rt, stamp, x0, y0, x0 + F.leverW, y0 + F.leverH, 'plate');
     }
   }
 

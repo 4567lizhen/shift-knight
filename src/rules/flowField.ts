@@ -33,8 +33,11 @@ export class FlowField {
   /** 上次按哪一版场地算的能走格子（地板升降后 shape.version 会变） */
   private ver = -1;
 
-  /** cell：格子边长（世界像素）；clearance：格子中心离墙至少多远才算能走 */
-  constructor(readonly shape: ArenaShape, readonly cell = 64, readonly clearance = 24) {
+  /**
+   * cell：格子边长（世界像素）；clearance：格子中心离墙至少多远才算能走；
+   * block：场地里面怪也不走的地方（锻造室的圆池铁水，2026-11-29 Jacky：「不要让敌人踩这个铁水上……自动的绕过这个铁水」），格子中心在里面就不能走
+   */
+  constructor(readonly shape: ArenaShape, readonly cell = 64, readonly clearance = 24, readonly block: ((x: number, y: number) => boolean) | null = null) {
     const b = shape.bounds();
     this.x0 = b.x0;
     this.y0 = b.y0;
@@ -56,7 +59,7 @@ export class FlowField {
       for (let c = 0; c < this.cols; c++) {
         const x = this.x0 + (c + 0.5) * this.cell;
         const y = this.y0 + (r + 0.5) * this.cell;
-        this.walk[r * this.cols + c] = this.shape.clearance(x, y) >= this.clearance ? 1 : 0;
+        this.walk[r * this.cols + c] = this.shape.clearance(x, y) >= this.clearance && !this.block?.(x, y) ? 1 : 0;
       }
     }
     this.ver = this.shape.version;
@@ -153,14 +156,19 @@ export class FlowField {
    * 不能 = 沿最短路往下走，第一个能直线看到骑士的格子中心（最多看 maxSteps 格，再远就取那一格）
    */
   steer(x: number, y: number, maxSteps = 24): { x: number; y: number; direct: boolean } {
-    const i = this.cellOf(x, y);
+    let i = this.cellOf(x, y);
+    // 站在走不通的格子上（贴着墙、被推到圆池边上）：按旁边最近能走的那一格算
+    if (i >= 0 && !this.walk[i]) i = this.nearestWalkable(i);
     if (i < 0 || !Number.isFinite(this.dist[i]) || this.seesTarget(i)) return { x: this.tx, y: this.ty, direct: true };
     let a = this.aim[i];
     if (a === -2) {
+      // 沿最短路往下走：只奔「从这一格直线过去不穿过走不通的格子」的最远那一格（不然直奔远处的拐角会切过圆池、墙角）；
+      // 走到能看到骑士的那一格为止
       a = i;
       for (let s = 0; s < maxSteps; s++) {
         const n = this.downhill(a);
         if (n < 0) break;
+        if (a !== i && !this.clearLine(this.centerX(i), this.centerY(i), this.centerX(n), this.centerY(n))) break;
         a = n;
         if (this.seesTarget(a)) break;
       }
@@ -188,6 +196,17 @@ export class FlowField {
       bd = dist[ni];
     }
     return best;
+  }
+
+  /** 两点之间的直线上全是能走的格子（按半格步长走一遍） */
+  private clearLine(ax: number, ay: number, bx: number, by: number): boolean {
+    const d = Math.hypot(bx - ax, by - ay);
+    const n = Math.max(1, Math.ceil(d / (this.cell * 0.5)));
+    for (let s = 1; s < n; s++) {
+      const j = this.cellOf(ax + ((bx - ax) * s) / n, ay + ((by - ay) * s) / n);
+      if (j < 0 || !this.walk[j]) return false;
+    }
+    return true;
   }
 
   /** 这一格中心到骑士的直线上全是能走的格子（按半格步长走一遍，算一次存着） */

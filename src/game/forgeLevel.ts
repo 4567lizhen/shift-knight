@@ -150,7 +150,9 @@ export class ForgeLevel {
     // 平移到世界坐标；区域编号（id）要带上，地板升降按编号找区域
     const off = <T extends Rect>(r: T): T => ({ ...r, x0: r.x0 + cx, y0: r.y0 + cy, x1: r.x1 + cx, y1: r.y1 + cy });
     this.shape = new RectShape(L.rects.map(off), L.holes.map(off));
-    this.flow = needsFlowField(this.shape) ? new FlowField(this.shape, FORGE.flow.cell, FORGE.flow.clearance) : null;
+    // 怪绕开圆池走：流场把圆池（铁水面半径 + poolPad）那几格当成走不通；被打进去的另外推出来（levels/forge.ts 的 enemyClamp）
+    const inPool = (x: number, y: number) => !!this.pool && Math.hypot(x - this.pool.x, y - this.pool.y) < this.pool.r + FORGE.flow.poolPad;
+    this.flow = needsFlowField(this.shape) ? new FlowField(this.shape, FORGE.flow.cell, FORGE.flow.clearance, inPool) : null;
     this.startX = L.start[0] + cx;
     this.startY = L.start[1] + cy;
     const rng = new Rng(seed);
@@ -160,6 +162,8 @@ export class ForgeLevel {
     this.levers = L.levers.map((l) => ({ ...l, x: l.x + cx, y: l.y + cy }));
     this.floors = new SinkingFloors(this.shape.zones.map((z) => z.id), { ...FORGE.floor, order: L.sinkOrder }, this.levers);
     this.pool = L.pool ? { x: L.pool.x + cx, y: L.pool.y + cy, r: L.pool.r } : null;
+    // 流场建的时候圆池还没定：定了再按它重算一遍哪些格子能走
+    if (this.pool) this.flow?.rebuild();
     this.pour = this.pool ? new MoltenPour(FORGE.pour) : null;
     // 跳时间、BOSS 试打：不看开局，圆池和水渠一开始就满
     const qs = new URLSearchParams(location.search);

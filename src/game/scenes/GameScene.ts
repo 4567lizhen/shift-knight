@@ -2658,6 +2658,7 @@ export class GameScene extends Phaser.Scene {
       e.x = c.x;
       e.y = c.y;
       if (c.hit) this.level.onEnemyWall?.(e);
+      this.level.enemyClamp?.(e);
     }
 
     // 接触伤害 + 冲刺伤害 + 精灵同步

@@ -174,6 +174,29 @@ describe('flowField：怪绕路', () => {
     expect(Math.hypot(x - 900, y - 300)).toBeLessThan(40);
   });
 
+  it('场地里怪不走的地方（圆池）：隔着它就绕过去，一路不进去', () => {
+    const shape = new RectShape([{ x0: 0, y0: 0, x1: 1000, y1: 1000 }]);
+    const inPool = (x: number, y: number) => Math.hypot(x - 500, y - 500) < 224;
+    const f = new FlowField(shape, 50, 20, inPool);
+    f.update(500, 900); // 骑士在圆池正下方
+    const s = f.steer(500, 100); // 怪在正上方，直线过去要穿过圆池
+    expect(s.direct).toBe(false);
+    expect(Math.hypot(s.x - 500, s.y - 500)).toBeGreaterThan(200);
+    let x = 500;
+    let y = 100;
+    let closest = Infinity;
+    for (let i = 0; i < 400; i++) {
+      const t = f.steer(x, y);
+      const d = Math.hypot(t.x - x, t.y - y);
+      if (d < 1) break;
+      x += ((t.x - x) / d) * 10;
+      y += ((t.y - y) / d) * 10;
+      closest = Math.min(closest, Math.hypot(x - 500, y - 500));
+    }
+    expect(Math.hypot(x - 500, y - 900)).toBeLessThan(40);
+    expect(closest).toBeGreaterThan(190);
+  });
+
   it('三个布局都连通：每个能走的格子都走得到骑士', () => {
     for (const lay of Object.values(FORGE_LAYOUTS)) {
       const f = new FlowField(new RectShape(lay.rects, lay.holes), FORGE.flow.cell, FORGE.flow.clearance);

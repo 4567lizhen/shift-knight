@@ -282,7 +282,8 @@ export const FORGE = {
     clear: { edge: 40, pool: 180, trough: 110, lever: 170, fab: 230, trap: 320 },
   },
   /** 圆池：骑士中心进到圆里（再往里 inset）每 tick 秒掉 dps × tick 血（只烫骑士，不烫怪——照第一关毒液）；圆池上不落铁柱、不摆物件。数是假设 */
-  pool: { dps: 16, tick: 0.5, inset: 12, glow: { radius: 420, k: 0.55 } },
+  // enemyOverlap：怪的身子最多压到圆池铁水边上几成（怪不踩铁水，被打进去的推回池边）
+  pool: { dps: 16, tick: 0.5, inset: 12, glow: { radius: 420, k: 0.55 }, enemyOverlap: 0.5 },
   /**
    * 铁水往下淌（正式图 forge_px_spill 竖着接 + 底下 forge_px_ladle_splash 一朵水花；没图时 edge / joint 是占位那截的长度）。屏幕像素：
    * edgeSouth = 南边从平台边一直淌到铁水海（侧面 80 再往下一点）；edgeSide = 东西边在边外面往下淌多长、sideOut 离开边多远、sideUp 从渠中线往上提多少；
@@ -332,7 +333,8 @@ export const FORGE = {
    */
   props: ['forge_prop_px_cart', 'forge_prop_px_crucible', 'forge_prop_px_flask', 'forge_prop_px_tank'] as readonly string[],
   /** 怪绕路的流场：格子边长、格子中心离墙至少多远算能走、多久按骑士位置重算一次（秒） */
-  flow: { cell: 64, clearance: 24, updateSec: 0.25 },
+  // poolPad：流场里圆池往外多少也算走不通（格子中心离池心 < 铁水面半径 + poolPad；怪绕开圆池走）
+  flow: { cell: 64, clearance: 24, updateSec: 0.25, poolPad: 24 },
 };
 
 /** 三个布局里离中心最远的那条边（世界像素）：WORLD 要装得下（src/data/balance.ts） */

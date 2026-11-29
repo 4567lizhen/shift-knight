@@ -31,8 +31,11 @@ uniform vec4 uFlow;
 uniform vec4 uSurf;
 uniform vec4 uMapK;
 uniform vec4 uK;
-uniform vec4 uB[8];
-uniform float uBL[8];
+uniform vec4 uPool;
+uniform vec4 uBoil;
+uniform vec4 uBoil2;
+uniform vec4 uB[NBUB];
+uniform float uBL[NBUB];
 uniform float uE[7];
 uniform vec3 uTone[8];
 
@@ -43,7 +46,8 @@ float m2(vec2 a) { return mod(2.0 * a.x + 3.0 * a.y, 4.0); }
 float bayer(vec2 p) { vec2 a = mod(p, 4.0); return (4.0 * m2(mod(a, 2.0)) + m2(floor(a / 2.0)) + 0.5) / 16.0; }
 
 // 渣块：x = 有没有、y = 离块边多远（美术像素）、z = 这一块的编号（0–1）
-vec3 raft(vec2 f, vec2 q, vec2 p, float sc, float cover, float seed, float T) {
+// maxR：块最大多大（离块心最远几个美术像素；水渠里按渠宽限，不然一块就横过整条渠）
+vec3 raft(vec2 f, vec2 q, vec2 p, float sc, float cover, float seed, float T, float maxR) {
   vec2 g = (f + (q - 0.5) * sc * 0.8) / sc;
   vec2 c = floor(g);
   float f1 = 9.0;
@@ -61,6 +65,7 @@ vec3 raft(vec2 f, vec2 q, vec2 p, float sc, float cover, float seed, float T) {
   if (id > cover) return vec3(0.0);
   // 块比格子小一圈，缩多少按钉在原地的噪声变：块漂过去形状一路在变
   float edge = (f2 - f1) * sc - (1.5 + 5.0 * fbm(p * 0.12 + vec2(seed, 0.0), seed + 5.0) * (0.4 + T));
+  edge = min(edge, maxR - f1 * sc);
   return edge > 0.0 ? vec3(1.0, edge, id) : vec3(0.0);
 }
 
@@ -71,19 +76,46 @@ void main() {
   float spd = uFlow.z;
   float T = uFlow.w;
   float rsc = 1.0;
+  float maxR = 999.0;
+  bool inPool = false;
+  float pr = 999.0;
   // 圆池、水渠：这一格在哪条渠上、往哪流（流向图）；不在渠上就是圆池（uFlow 就是圆池的）
   if (uSurf.x > 0.5) {
     vec2 ci = floor((p - uMapK.xy) / uMapK.z);
     vec4 m = texture2D(uMap, (ci + 0.5) / uMapK.w);
-    if (m.a > 0.5) { dir = normalize(m.rg * 2.0 - 1.0); spd = uSurf.z; T = uSurf.w; rsc = uK.z; }
+    if (m.a > 0.5) { dir = normalize(m.rg * 2.0 - 1.0); spd = uSurf.z; T = uSurf.w; rsc = uK.z; maxR = uK.w; }
+    else if (uPool.w > 0.5) { pr = distance(p, uPool.xy); inPool = pr < uPool.z + 6.0; }
+  }
+  // 取噪声的位置：圆池里绕池心来回晃（越往外越晚一拍，翻滚着晃；来回晃，不会越拧越紧）、扭得更快
+  vec2 pc = p;
+  float wk = 1.0;
+  if (inPool) {
+    float a = uBoil.w * sin(uBoil2.x * t - pr * uBoil2.y);
+    vec2 dv = p - uPool.xy;
+    float cs = cos(a);
+    float sn = sin(a);
+    pc = uPool.xy + vec2(dv.x * cs - dv.y * sn, dv.x * sn + dv.y * cs);
+    wk = uBoil2.z;
+  }
+  // 正在鼓起的泡把旁边的液面往外顶（渣块、流纹被推开）
+  for (int i = 0; i < NBUB; i++) {
+    float life = uBL[i];
+    if (life <= 0.0) continue;
+    vec4 b = uB[i];
+    float k = (t - b.w) / life;
+    if (k < 0.0 || k >= uK.y) continue;
+    vec2 dv = p - b.xy;
+    float rr = length(dv);
+    float R = b.z * 1.8;
+    if (rr < R && rr > 0.001) pc -= dv / rr * (1.0 - rr / R) * b.z * 0.4 * (k / uK.y);
   }
   // 顺流的坐标：fx 沿着流向（往前漂），fy 横着
   vec2 side = vec2(-dir.y, dir.x);
-  float fx = dot(p, dir) - spd * t;
-  float fy = dot(p, side);
+  float fx = dot(pc, dir) - spd * t;
+  float fy = dot(pc, side);
   // ① 液面
-  float qx = fbm(vec2(fx * 0.025 + t * 0.04, fy * 0.06), 3.0);
-  float qy = fbm(vec2(fx * 0.025, fy * 0.06 - t * 0.04), 9.0);
+  float qx = fbm(vec2(fx * 0.025 + t * 0.04 * wk, fy * 0.06), 3.0);
+  float qy = fbm(vec2(fx * 0.025, fy * 0.06 - t * 0.04 * wk), 9.0);
   float liq = fbm(vec2(fx * 0.022 + qx * 1.6, fy * 0.08 + qy * 1.6), 17.0);
   float streak = 1.0 - min(1.0, abs(fbm(vec2(fx * 0.035 + qx * 2.2, fy * 0.16 + qy * 2.2), 29.0) - 0.5) * 9.0);
   float heat = 0.56 + T * 0.26 + (liq - 0.5) * 0.55 + streak * 0.22;
@@ -91,16 +123,40 @@ void main() {
   float cover = 0.75 - T * 0.65;
   vec2 f = vec2(fx, fy);
   vec2 q = vec2(qx, qy);
-  vec3 r = raft(f, q, p, 30.0 * rsc, cover, 101.0, T);
-  if (r.x < 0.5) r = raft(f, q, p, 13.0 * rsc, cover * 0.8, 201.0, T);
+  vec3 r = raft(f, q, pc, 30.0 * rsc, cover, 101.0, T, maxR);
+  if (r.x < 0.5) r = raft(f, q, pc, 13.0 * rsc, cover * 0.8, 201.0, T, maxR);
   if (r.x > 0.5) {
     float crust = 0.06 + 0.1 * fbm(f * 0.07, 61.0) + 0.05 * r.z;
     float rim = max(0.0, 1.0 - r.y / 3.2);
     heat = crust + (min(heat, 0.85) - crust) * rim * rim;
     if (r.y < 1.1) heat = max(heat, 0.8 + 0.1 * T);
   }
+  // ⑤ 沸腾：圆池里一格格的小泡（每格隔一阵在格子里随机一点冒一个：鼓起，外圈一圈暗 → 破开荡一圈亮）
+  if (inPool && pr < uPool.z - 3.0 && r.x < 0.5) {
+    float S = uBoil.x;
+    vec2 cell = floor(p / S);
+    float per = uBoil.y * (0.6 + 0.8 * h21(cell, 401.0));
+    float ph = h21(cell, 402.0) * per;
+    float cyc = floor((t + ph) / per);
+    float k = fract((t + ph) / per) / uBoil.z;
+    // 只有一部分格子在冒（不然满池子一格一个，排得太匀）
+    if (k < 1.0 && h21(cell + cyc * 1.37, 406.0) < BOILDENSE) {
+      vec2 o = vec2(h21(cell + cyc * 7.13, 403.0), h21(cell + cyc * 3.71, 404.0));
+      vec2 c = (cell + 0.2 + 0.6 * o) * S;
+      float rad = mix(uBoil2.w, BOILRMAX, h21(cell + cyc, 405.0));
+      float rr = length(vec2(p.x - c.x, (p.y - c.y) * 1.2));
+      if (k < 0.65) {
+        float R = rad * (0.5 + 0.5 * k / 0.65);
+        if (rr < R) heat = max(heat, 0.97);
+        else if (rr < R + 1.0) heat = min(heat, 0.5);
+      } else {
+        float R = rad * (1.0 + (k - 0.65) / 0.35 * 0.8);
+        if (abs(rr - R) < 0.75) heat = max(heat, 0.97);
+      }
+    }
+  }
   // ④ 冒泡
-  for (int i = 0; i < 8; i++) {
+  for (int i = 0; i < NBUB; i++) {
     float life = uBL[i];
     if (life <= 0.0) continue;
     vec4 b = uB[i];
@@ -109,13 +165,18 @@ void main() {
     float rr = length(vec2(p.x - b.x, (p.y - b.y) * 1.2));
     float k = age / life;
     if (k < uK.y) {
+      // 鼓起：一个球——橙色的球身（中间亮、往边上暗）、左上一点白高光、外圈一圈暗边（亮的圆池上也看得出鼓）
       float R = b.z * (0.35 + (k / uK.y) * 0.65);
-      if (rr < R) heat = max(heat, 0.72 + 0.28 * (1.0 - rr / R));
-      else if (rr < R + 1.3) heat = min(heat, 0.2);
+      if (rr < R) {
+        vec2 rel = vec2(p.x - b.x, (p.y - b.y) * 1.2) / R;
+        heat = length(rel - vec2(-0.35, -0.4)) < 0.3 ? 0.97 : mix(0.86, 0.64, rr / R);
+      } else if (rr < R + 1.3) heat = min(heat, 0.2);
     } else {
+      // 破开：亮环往外荡，环里面紧贴一圈暗的（溅开的凹坑边），中间亮一下再暗回去
       float kk = (k - uK.y) / (1.0 - uK.y);
       float R = b.z * (1.0 + kk * 1.5);
-      if (abs(rr - R) < 1.1) heat = max(heat, 0.9 - kk * 0.45);
+      if (abs(rr - R) < 1.1) heat = max(heat, 0.95 - kk * 0.4);
+      else if (abs(rr - (R - 1.8)) < 0.8) heat = min(heat, 0.5 + kk * 0.3);
       else if (rr < R * 0.7) heat = max(heat, (0.95 - kk * 0.55) * (1.0 - (rr / (R * 0.7)) * 0.6));
     }
   }
@@ -170,8 +231,12 @@ export interface SeaOpts {
   map?: FlowMap;
   /** 世界坐标这一点露出来的是哪种铁水（冒泡只冒在这里）；不给 = 不冒泡 */
   where?: (x: number, y: number) => MeltKind | null;
-  /** 泡破开那一下（世界坐标）：崩火星、打暖光 */
-  onPop?: (x: number, y: number, kind: MeltKind) => void;
+  /** 泡破开那一下（世界坐标、泡多大：美术像素）：崩火星、溅铁水、打暖光 */
+  onPop?: (x: number, y: number, kind: MeltKind, r: number) => void;
+  /** 水渠多宽（屏幕像素）：渠里的渣块最长不超过它（FORGE.melt.channelSlag） */
+  channelWidth?: number;
+  /** 圆池现在灌到多大（世界坐标的池心、铁水面半径；没灌 = null）：沸腾、翻滚、隔一阵冒一个大泡 */
+  pool?: () => { x: number; y: number; r: number } | null;
 }
 
 const hex = (s: string): { x: number; y: number; z: number } => {
@@ -191,9 +256,11 @@ export class ForgeSea {
   private readonly extras: boolean;
   private readonly opts: SeaOpts;
   private readonly bubbles: Bubble[] = [];
-  private readonly bufB = new Float32Array(32);
-  private readonly bufL = new Float32Array(8);
+  private readonly bufB = new Float32Array(FORGE.melt.bubbles.max * 4);
+  private readonly bufL = new Float32Array(FORGE.melt.bubbles.max);
   private spawnAcc = 0;
+  /** 圆池里离下一个大泡还有多久 */
+  private burpWait = 1;
   /** 正在漂的尸体：图、每秒往哪边漂多快（视差空间里的像素） */
   private readonly floats: { im: Phaser.GameObjects.Image; vx: number; fps: number; frames: number }[] = [];
   /** 离下一具还有多久；上一帧的世界时间 */
@@ -258,7 +325,10 @@ export class ForgeSea {
       tones[i * 3 + 2] = v.z;
     });
     const key = `forge_sea_${serial++}`;
-    const frag = FRAG.replace(/DITHER/g, M.dither.toFixed(4));
+    const frag = FRAG.replace(/DITHER/g, M.dither.toFixed(4)).replace(/NBUB/g, String(M.bubbles.max)).replace(/BOILRMAX/g, M.boil.r[1].toFixed(2)).replace(/BOILDENSE/g, M.boil.dense.toFixed(3));
+    // 水渠里渣块离块心最远几个美术像素：渠宽（美术像素）× channelSlag 的一半
+    const slagR = opts.channelWidth ? (opts.channelWidth / s) * M.channelSlag * 0.5 : 999;
+    const Bo = M.boil;
     const base = new Phaser.Display.BaseShader(key, frag, undefined, {
       uNoise: { type: 'sampler2D', value: null },
       uMap: { type: 'sampler2D', value: null },
@@ -268,8 +338,14 @@ export class ForgeSea {
       uFlow: fm ? { type: '4f', value: { x: px / pl, y: py / pl, z: pl, w: M.temp.pool } } : { type: '4f', value: { x: lx / ll, y: ly / ll, z: ll, w: M.temp.lake } },
       uSurf: { type: '4f', value: { x: fm ? 1 : 0, y: pl, z: M.flow.channel, w: M.temp.channel } },
       uMapK: { type: '4f', value: fm ? { x: fm.ox / s, y: fm.oy / s, z: fm.cell / s, w: fm.size } : { x: 0, y: 0, z: 1, w: 1 } },
-      // x = 噪声图上一个起伏占多少（1 / bumps），y = 泡第几成破开，z = 水渠里的渣块缩成几成大（渠窄）
-      uK: { type: '4f', value: { x: 1 / M.noise.bumps, y: M.bubbles.pop, z: M.raftScale.channel, w: 0 } },
+      // x = 噪声图上一个起伏占多少（1 / bumps），y = 泡第几成破开，z = 水渠里的渣块缩成几成大（渠窄），w = 水渠里渣块最大半径（美术像素）
+      uK: { type: '4f', value: { x: 1 / M.noise.bumps, y: M.bubbles.pop, z: M.raftScale.channel, w: slagR } },
+      // 圆池（这一层的美术像素）：池心、现在铁水面多大、有没有
+      uPool: { type: '4f', value: { x: 0, y: 0, z: 0, w: 0 } },
+      // 沸腾：x 小泡格子多大、y 每格平均几秒冒一个、z 一个周期里泡占几成；w 翻滚来回晃多少（弧度）
+      uBoil: { type: '4f', value: { x: Bo.cell, y: Bo.every, z: Bo.life, w: Bo.swirl } },
+      // x 晃得多快（弧度 / 秒）、y 越往外晚多少拍（每美术像素）、z 圆池里液面扭得快几倍、w 小泡最小半径
+      uBoil2: { type: '4f', value: { x: Bo.swirlSpeed, y: Bo.ripple, z: Bo.warp, w: Bo.r[0] } },
       uB: { type: '4fv', value: this.bufB },
       uBL: { type: '1fv', value: this.bufL },
       uE: { type: '1fv', value: new Float32Array(M.edges) },
@@ -343,7 +419,35 @@ export class ForgeSea {
     if (this.extras) this.drift(dt, t);
     this.lastT = t;
     this.shader.uniforms.uTime.value = t;
+    // 圆池现在多大（只有圆池、水渠那一份有）
+    const P = this.opts.pool?.() ?? null;
+    const UP = this.shader.uniforms.uPool.value;
+    const s = PIXEL.scale;
+    UP.w = P ? 1 : 0;
+    if (P) {
+      UP.x = P.x / s;
+      UP.y = P.y / s;
+      UP.z = P.r / s;
+    }
     this.bubble(dt, t);
+    if (P) this.burp(dt, t, P);
+  }
+
+  /** 圆池隔一阵冒一个大泡（翻滚）：池里随机一点，整个泡在铁水面里面 */
+  private burp(dt: number, t: number, P: { x: number; y: number; r: number }): void {
+    if (dt <= 0 || dt > 1 || !this.image.visible) return;
+    const G = FORGE.melt.boil.big;
+    this.burpWait -= dt;
+    if (this.burpWait > 0) return;
+    this.burpWait = G.every[0] + Math.random() * (G.every[1] - G.every[0]);
+    if (this.bubbles.length >= FORGE.melt.bubbles.max) return;
+    const s = PIXEL.scale;
+    const r = G.r[0] + Math.random() * (G.r[1] - G.r[0]);
+    const room = P.r / s - r * 1.6 - 4;
+    if (room <= 0) return;
+    const a = Math.random() * Math.PI * 2;
+    const d = Math.sqrt(Math.random()) * room;
+    this.bubbles.push({ x: P.x / s + Math.cos(a) * d, y: P.y / s + Math.sin(a) * d, r, t0: t, life: G.life[0] + Math.random() * (G.life[1] - G.life[0]), kind: 'pool', popped: false });
   }
 
   /**
@@ -363,7 +467,7 @@ export class ForgeSea {
         if (!b.popped && t - b.t0 >= b.life * B.pop) {
           b.popped = true;
           const w = this.toWorld(b.x, b.y);
-          this.opts.onPop?.(w.x, w.y, b.kind);
+          this.opts.onPop?.(w.x, w.y, b.kind, b.r);
         }
       }
       for (let i = this.bubbles.length - 1; i >= 0; i--) if (t - this.bubbles[i].t0 > this.bubbles[i].life) this.bubbles.splice(i, 1);

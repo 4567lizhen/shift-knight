@@ -127,15 +127,31 @@ export const FORGE = {
     temp: { lake: 0.3, channel: 0.5, pool: 0.9 },
     flow: { lake: [7, 1.8] as [number, number], channel: 10, pool: [2, 0.6] as [number, number] },
     noise: { size: 256, bumps: 32, seed: 77 },
-    // 渣块多大（样张的两种格子 30、13 美术像素乘这个）：水渠只有 20 来个美术像素宽，渣块缩一半，不然一块就把渠截断
+    // 渣块多大（样张的两种格子 30、13 美术像素乘这个）：水渠很窄，渣块缩一半；
+    // channelSlag：水渠里的渣块最长不超过渠宽的几成（2026-11-29 Jacky：「最长的不应该超过这个铁水水渠的这个宽度」）
     raftScale: { channel: 0.5 },
+    channelSlag: 0.8,
+    /**
+     * 圆池沸腾、翻滚（2026-11-29 Jacky：「大锅里面的这个特效做的再多一点，可以加点什么那种冒泡、沸腾、翻滚的那种特效和感觉」）：
+     * - 小泡：池里每 cell × cell 美术像素一格，每格平均 every 秒一个周期、dense 成的周期在格子里随机一点冒一个半径 r 的小泡，泡占周期的 life 成（鼓起 → 破开荡一圈）；不冒在渣块上；
+     * - 翻滚：液面绕池心来回晃 swirl 弧度（每秒 swirlSpeed 弧度地晃，越往外每美术像素晚 ripple 拍），池里的液面扭得快 warp 倍；
+     * - 大泡：每 every 秒（随机）在池里冒一个半径 r 的大泡，活 life 秒（鼓起时把旁边的渣块、流纹往外顶，破开崩更多火星、溅一把铁水滴）。
+     * 都是假设，看过再调
+     */
+    boil: {
+      cell: 9, every: 1.6, life: 0.4, dense: 0.35, r: [1, 2.6] as [number, number],
+      swirl: 0.12, swirlSpeed: 1.6, ripple: 0.06, warp: 4,
+      big: { every: [0.9, 2.0] as [number, number], r: [11, 16] as [number, number], life: [1.4, 1.9] as [number, number] },
+    },
     bubbles: {
-      max: 8,
-      rate: { lake: 4, pool: 14, channel: 10 },
-      r: { lake: [5, 8] as [number, number], pool: [5, 8] as [number, number], channel: [3, 4] as [number, number] },
+      max: 12,
+      rate: { lake: 4, pool: 24, channel: 10 },
+      r: { lake: [5, 8] as [number, number], pool: [4, 9] as [number, number], channel: [2, 3] as [number, number] },
       life: [1.0, 1.3] as [number, number],
       pop: 0.45,
       sparks: 5,
+      // 大泡破开溅几颗铁水滴（按泡多大乘）
+      drops: 12,
       light: { radius: 120, k: 0.55, sec: 0.35, color: 0xffb060 },
     },
   },

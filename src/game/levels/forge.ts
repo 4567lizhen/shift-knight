@@ -115,8 +115,26 @@ export class ForgeMap implements Level {
         blendMode: Phaser.BlendModes.ADD,
       })
       .setDepth(26);
-    this.f.onBubblePop = (x, y) => {
-      if (this.g.nearCamera(x, y)) sparks.explode(FORGE.melt.bubbles.sparks, x, y);
+    // 大泡破开还溅铁水滴：几颗亮橙的小块往上甩、落回去（不加亮，是实在的铁水）
+    const drops = this.g.add
+      .particles(0, 0, 'px', {
+        emitting: false,
+        speed: { min: 70, max: 230 },
+        angle: { min: 215, max: 325 },
+        gravityY: 640,
+        lifespan: { min: 380, max: 760 },
+        // 两个美术像素的方块（一个像素的在亮黄的池面上看不出来）
+        scale: 1,
+        color: [0xf08a2a, 0xc8481a, 0x8a240f, 0x4e170d],
+      })
+      .setDepth(26);
+    const BB = FORGE.melt.bubbles;
+    this.f.onBubblePop = (x, y, _kind, r) => {
+      if (!this.g.nearCamera(x, y)) return;
+      // 泡越大崩得越多（小泡 5 颗火星，大泡十几颗 + 一把铁水滴）
+      const k = r / BB.r.pool[1];
+      sparks.explode(Math.round(BB.sparks * Math.max(1, k * 1.6)), x, y);
+      if (r >= FORGE.melt.boil.big.r[0]) drops.explode(Math.round(BB.drops * k), x, y);
     };
     if (new URLSearchParams(window.location.search).has('socket')) {
       // 演示：一个会动的（开局位置右上）、一个一直盖着的（左下），都对齐到 64 的玩法格

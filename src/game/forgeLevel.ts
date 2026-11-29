@@ -138,9 +138,9 @@ export class ForgeLevel {
   /** 刚砸完的锤：打一下光（秒） */
   readonly flashes: { x: number; y: number; t: number }[] = [];
   /** 铁水泡破开打的暖光（世界坐标、几时破的） */
-  private readonly pops: { x: number; y: number; t0: number }[] = [];
+  private readonly pops: { x: number; y: number; t0: number; k: number }[] = [];
   /** 铁水泡破开那一下（世界坐标）：关卡在这里崩火星（levels/forge.ts 设） */
-  onBubblePop: ((x: number, y: number, kind: MeltKind) => void) | null = null;
+  onBubblePop: ((x: number, y: number, kind: MeltKind, r: number) => void) | null = null;
 
   constructor(private readonly scene: Phaser.Scene, readonly cx: number, readonly cy: number, seed: number) {
     const q = new URLSearchParams(location.search).get('forge');
@@ -256,16 +256,30 @@ export class ForgeLevel {
     this.clipToArena(floorRt);
     this.placeEdges();
     this.sea?.destroy();
-    const onPop = (x: number, y: number, kind: MeltKind) => {
-      this.pops.push({ x, y, t0: this.t });
-      this.onBubblePop?.(x, y, kind);
+    const onPop = (x: number, y: number, kind: MeltKind, r: number) => {
+      // 大泡的暖光大一些、亮一些
+      this.pops.push({ x, y, t0: this.t, k: Math.min(2, r / 7) });
+      this.onBubblePop?.(x, y, kind, r);
     };
     this.sea = ForgeSea.make(this.scene, { where: (x, y) => (this.lakeShows(x, y) ? 'lake' : null), onPop });
     this.surface?.destroy();
     this.surfaceMask?.destroy();
     this.surface =
       this.pool || this.trough.length > 0
-        ? ForgeSea.make(this.scene, { parallax: 1, depth: FORGE.molten.surfaceDepth, extras: false, map: this.flowMap(), where: (x, y) => this.moltenKind(x, y), onPop })
+        ? ForgeSea.make(this.scene, {
+            parallax: 1,
+            depth: FORGE.molten.surfaceDepth,
+            extras: false,
+            map: this.flowMap(),
+            where: (x, y) => this.moltenKind(x, y),
+            onPop,
+            channelWidth: this.bedHalf * 2,
+            pool: () => {
+              const P = this.pool;
+              const fill = this.pour?.poolFill ?? 0;
+              return P && fill > 0 ? { x: P.x, y: P.y, r: P.r * Math.sqrt(fill) } : null;
+            },
+          })
         : null;
     this.surfaceMask = null;
     if (this.surface) {
@@ -1431,7 +1445,7 @@ export class ForgeLevel {
     for (let i = this.pops.length - 1; i >= 0; i--) {
       const k = 1 - (this.t - this.pops[i].t0) / BL.sec;
       if (k <= 0) this.pops.splice(i, 1);
-      else add(this.pops[i].x, this.pops[i].y, BL.radius, BL.color, BL.k * k);
+      else add(this.pops[i].x, this.pops[i].y, BL.radius * Math.max(1, this.pops[i].k), BL.color, BL.k * k * Math.max(1, this.pops[i].k * 0.7));
     }
     // 铁格栅底下透上来的暗红（只算镜头附近的）
     const GL = FORGE.deck.grateLight;

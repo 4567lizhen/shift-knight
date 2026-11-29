@@ -19,6 +19,10 @@ Jacky 问：先上线第一关（第二关还在做）；① 比赛截止以后�
 原来的包 1298 个文件（声音每个存 ogg、m4a 两份，近 500 个），传不上去。现在打包时把要加载的声音按格式各合成一个大文件，游戏开机只下载浏览器能放的那一种、在浏览器里切开用：813 个文件、解压后 62.7 MB；没被加载的整曲（有分轨的曲子）也不再打进去。规则 `src/rules/audioFiles.ts`，打包 `tools/packAudio.ts`，检查 `tools/zipcheck.py`。
 - 验证：无头 Edge 按真实时间跑打包版（调试协议驱动），238 个声音全部解码完、进到主菜单，控制台 0 个警告 / 错误。开发服务器照旧一个个加载。
 - 坑：无头浏览器加 `--virtual-time-budget` 截打包版会一直停在「LOADING 100%」——声音解码不算待办任务，虚拟时间直接跳到头；按真实时间跑就正常。
+- 坑（第一次传 itch 撞上）：Windows 自带的 PowerShell `Compress-Archive` 把 zip 里的路径存成 `assets\index-xxx.js`（反斜杠）。itch 的服务器是 Linux，解出来整包只有 index.html 能打开，其余全是 404。原来的检查也没看出来：Python 在 Windows 上读 zip 会自动把反斜杠换成正斜杠。现在打包改用 `tools/zipdist.py`（Python 自己打，一律正斜杠），检查读原始文件名（`orig_filename`）。
+
+## 上传到 itch（Chrome 扩展一次最多传 10 MB）
+把 zip 切成 8 MB 的块，一块块送进页面里自己加的文件框，在页面里拼回来、对校验码；再临时拦下 itch 点「Upload files」时生成的文件框（不弹系统选择窗口），把拼好的文件塞进去触发上传。itch 账号要先验证邮箱才能上传（「Please verify your email address before uploading a file」）。
 
 ## 还没做
 - 只放第一关：关卡选择现在第二关开着（`LEVEL_UI.openUpTo: 2`），打通第一关也会照常解锁第二关，要先藏起来。

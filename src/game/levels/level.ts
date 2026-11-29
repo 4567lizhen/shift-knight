@@ -97,6 +97,8 @@ export interface Level {
   onEnemyWall?(e: Enemy): void;
   /** 怪不能待的地方（骑士可以进；锻造室的圆池铁水）：把怪推出来（直接改 e.x / e.y）。每帧夹回场内以后调 */
   enemyClamp?(e: Enemy): void;
+  /** 骑士脚下的地板正在往下沉（锻造室）：骑士画面往下挪 drop 像素、身子从脚开始被吞掉 under 成（0–1）；没在沉 = null。只改画面 */
+  knightSink?(): { drop: number; under: number } | null;
   /** 一颗迫击炮弹落地（from = 打它的那只怪的编号）：炉渣炮的弹落地留铁水 */
   onShellLanded?(x: number, y: number, from: string | undefined): void;
   /** 这一点是液体吗（毒液、积水……）：血溅上去不留迹（2026-11-28 Jacky：「让溅在毒液上的血液的那一部分消失」）。不写 = 没有液体 */

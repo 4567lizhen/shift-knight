@@ -26,7 +26,7 @@ import { ForgeWarnings, type WarnArea } from '../forgeWarn';
 import { ForgeFabs } from '../forgeFabs';
 import { ForgeTraps } from '../forgeTraps';
 import { ForgeHeat } from '../forgeHeat';
-import { PixelLayer } from '../pixelLayer';
+import { ForgeErupt } from '../forgeErupt';
 import type { FloorSocket } from '../../rules/forgeSocket';
 import type { FixedLight } from '../../rules/groundMarks';
 import type { Clamped } from '../../rules/arenaShape';
@@ -63,7 +63,7 @@ export class ForgeMap implements Level {
   /** 蒸汽陷阱：从地下井口升起来、喷浓雾、能打坏（换掉天花板蒸汽炉和满地低雾） */
   readonly traps: ForgeTraps;
   /** 圆池喷发时往上喷的铁水柱（粒子、按每秒多少颗攒着发） */
-  private fountain: { em: Phaser.GameObjects.Particles.ParticleEmitter; acc: number; g: Phaser.GameObjects.Graphics; layer: PixelLayer } | null = null;
+  private erupt: ForgeErupt | null = null;
   /** 热浪：圆池、水渠、平台外一圈铁水湖上的空气扭曲（镜头后期，src/game/forgeHeat.ts；建场景时才挂） */
   private heat: ForgeHeat | null = null;
   private heatT = 0;
@@ -131,33 +131,10 @@ export class ForgeMap implements Level {
         color: [0xf08a2a, 0xc8481a, 0x8a240f, 0x4e170d],
       })
       .setDepth(26);
-    // 喷发时铁水柱顶上往四周甩的铁水滴（两三个美术像素，橙到暗红，亮黄的池面上也看得见），落回池子附近就没了
-    const fount = this.g.add
-      .particles(0, 0, 'px', {
-        emitting: false,
-        speed: { min: 150, max: 420 },
-        angle: { min: 200, max: 340 },
-        gravityY: 760,
-        lifespan: { min: 700, max: 1100 },
-        scale: { min: 1, max: 1.5 },
-        color: [0xffd27a, 0xf08a2a, 0xc8481a, 0x8a240f],
-      })
-      .setDepth(26);
-    // 铁水柱本身：代码画的（暗描边、橙色柱身、黄芯、白高光；柱底溅开一圈，柱顶一团），一个美术像素一格，画在光照上面（自己发光）
-    const gg = this.g.add.graphics();
-    this.fountain = { em: fount, acc: 0, g: gg, layer: new PixelLayer(this.g, gg, 25) };
+    // 喷发（src/game/forgeErupt.ts）：铁水滴、地上冷掉的斑、美术的逐帧图
+    this.erupt = new ForgeErupt(this.g, this.f, sparks);
     const BB = FORGE.melt.bubbles;
-    const ER = FORGE.melt.erupt;
     this.f.onBubblePop = (x, y, _kind, r) => {
-      // 喷发那个大包破开：四周溅一圈、一大把火星、镜头震、炸响
-      if (r >= ER.dome * 0.9) {
-        if (!this.g.nearCamera(x, y)) return;
-        drops.explode(ER.crown, x, y);
-        sparks.explode(ER.sparks, x, y);
-        this.g.feel.trauma(ER.trauma);
-        this.g.sfxOr('sfx_forge_erupt', 'sfx_forge_bomb_boom', { volume: 0.9 });
-        return;
-      }
       if (!this.g.nearCamera(x, y)) return;
       // 泡越大崩得越多（小泡 5 颗火星，大泡十几颗 + 一把铁水滴）
       const k = r / BB.r.pool[1];
@@ -209,6 +186,16 @@ export class ForgeMap implements Level {
     e.y = P.y + Math.sin(a) * min;
   }
 
+  /** 骑士脚下的工段正在往下沉：骑士跟着往下沉、从脚开始被铁水吞掉（沉到后面才开始吞） */
+  knightSink(): { drop: number; under: number } | null {
+    const F = this.f;
+    const z = F.shape.zoneAt(this.g.kx, this.g.ky);
+    if (!z || F.floors.phase(z.id) !== 'sinking') return null;
+    const m = F.zoneMotion(z.id);
+    const k = F.floors.progress(z.id);
+    return { drop: (m?.drop ?? 0) + (m?.jy ?? 0), under: Math.min(FORGE.sinkLook.under, Math.max(0, (k - 0.35) / 0.65) * FORGE.sinkLook.under) };
+  }
+
   /** 到点：这一关的 BOSS 是 MK II（不走 GameScene 的巨蛇 / 机械狂人） */
   startBoss(): boolean {
     this.mk2 = new Mk2Boss(this.g, this.f);
@@ -245,124 +232,13 @@ export class ForgeMap implements Level {
     this.renderErupt(dt);
   }
 
-  /**
-   * 圆池喷发：憋的时候地面轻震；喷的那几秒池心冲起一根铁水柱（很快冲到顶、再慢慢塌回去，边上一直在抖），
-   * 柱顶一团往四周甩铁水滴，柱底一圈溅开往外扩
-   */
+  /** 圆池喷发：憋的时候地面轻震；爆了以后铁水滴、逐帧图（ForgeErupt） */
   private renderErupt(dt: number): void {
     const P = this.f.pool;
-    const fo = this.fountain;
-    if (!P || !fo) return;
-    fo.g.clear();
-    const E = FORGE.melt.erupt;
-    const near = this.g.nearCamera(P.x, P.y);
+    if (!P || !this.erupt) return;
     const ch = this.f.eruptChurn;
-    const k = this.f.eruptBurst;
-    if (dt > 0 && near && ch > 0 && k < 0 && ch < 1) this.g.feel.trauma(dt * E.warnTrauma * ch);
-    if (k < 0) {
-      fo.acc = 0;
-      fo.layer.render();
-      return;
-    }
-    const G = E.geyser;
-    const t = this.g.elapsed;
-    const x = snap(P.x);
-    const y = snap(P.y);
-    // 柱底溅开的一圈（画在柱子后面）
-    this.drawSplash(fo.g, x, y, k);
-    // 三根柱：两边两根小的晚一点冲、矮一些，中间那根最粗最高（画在最前面）
-    const tops: { x: number; y: number; r: number; up: number }[] = [];
-    for (const j of G.jets) {
-      const kk = (k - j.delay) / (1 - j.delay);
-      if (kk <= 0) continue;
-      const up = kk < G.rise ? kk / G.rise : 1 - ((kk - G.rise) / (1 - G.rise)) ** 2;
-      const top = this.drawJet(fo.g, x + j.dx, y + j.dy, snap(G.height * j.h * up), G.width * j.w, G.crown * j.w, up, t + j.dx);
-      tops.push({ ...top, up: up * j.h });
-    }
-    fo.layer.render();
-    if (!near || dt <= 0) return;
-    // 每根柱顶往四周甩铁水滴（按柱子高低分）
-    for (const top of tops) {
-      fo.acc += E.fountain * (0.3 + 0.7 * top.up) * dt / G.jets.length;
-      const n = Math.floor(fo.acc);
-      fo.acc -= n;
-      for (let i = 0; i < n; i++) fo.em.emitParticleAt(top.x + (Math.random() - 0.5) * top.r * 1.6, top.y + (Math.random() - 0.5) * top.r, 1);
-    }
-  }
-
-  /** 实心的阶梯椭圆（世界坐标、按 2 像素一行） */
-  private disc(g: Phaser.GameObjects.Graphics, cx: number, cy: number, rx: number, ry: number, color: number): void {
-    g.fillStyle(color, 1);
-    for (let dy = -ry; dy < ry; dy += 2) {
-      const w = snap(rx * Math.sqrt(Math.max(0, 1 - ((dy + 1) / ry) ** 2)));
-      if (w > 0) g.fillRect(cx - w, cy + dy, w * 2, 2);
-    }
-  }
-
-  /** 阶梯椭圆环：外圈 (rx, ry)、往里 th 宽（每一行左右两段） */
-  private ring(g: Phaser.GameObjects.Graphics, cx: number, cy: number, rx: number, ry: number, th: number, color: number): void {
-    g.fillStyle(color, 1);
-    const ix = Math.max(0, rx - th);
-    const iy = Math.max(0, ry - th);
-    for (let dy = -ry; dy < ry; dy += 2) {
-      const f = (dy + 1) / ry;
-      const w = snap(rx * Math.sqrt(Math.max(0, 1 - f * f)));
-      if (w <= 0) continue;
-      const fi = iy > 0 ? (dy + 1) / iy : 2;
-      const wi = Math.abs(fi) < 1 ? snap(ix * Math.sqrt(1 - fi * fi)) : 0;
-      if (wi <= 0) g.fillRect(cx - w, cy + dy, w * 2, 2);
-      else {
-        g.fillRect(cx - w, cy + dy, w - wi, 2);
-        g.fillRect(cx + wi, cy + dy, w - wi, 2);
-      }
-    }
-  }
-
-  /** 柱底溅开的一圈：铁水往外推的一道环（暗描边 + 亮的一带），越扩越薄 */
-  private drawSplash(g: Phaser.GameObjects.Graphics, x: number, y: number, k: number): void {
-    const G = FORGE.melt.erupt.geyser;
-    const [OUT, BODY, CORE] = G.colors;
-    const rx = snap(G.splash * (0.35 + 0.85 * k));
-    const ry = snap(rx * 0.42);
-    const th = snap(Math.max(4, 14 * (1 - k)));
-    if (rx < 12) return;
-    this.ring(g, x, y, rx + 2, ry + 2, th + 4, OUT);
-    this.ring(g, x, y, rx, ry, th, k < 0.5 ? CORE : BODY);
-    // 柱脚一圈被冲起来的铁水（刚喷的时候最大）
-    if (k < 0.7) {
-      const r0 = snap(G.width * 1.8 * (1 - k));
-      this.disc(g, x, y, r0 + 2, snap(r0 * 0.5) + 2, OUT);
-      this.disc(g, x, y, r0, snap(r0 * 0.5), BODY);
-    }
-  }
-
-  /** 画一根铁水柱（世界坐标、一个美术像素 = 2）：返回柱顶那一团的中心和半径（铁水滴从那里甩出去） */
-  private drawJet(g: Phaser.GameObjects.Graphics, x: number, y: number, H: number, width: number, crown: number, up: number, t: number): { x: number; y: number; r: number } {
-    const [OUT, BODY, CORE, HOT] = FORGE.melt.erupt.geyser.colors;
-    // 柱身：一行行往上画，宽度往上收、边上抖，整根左右轻轻摆
-    const rows: { y: number; x: number; w: number }[] = [];
-    for (let h = 0; h <= H; h += 2) {
-      const f = h / Math.max(2, H);
-      const wob = Math.sin(h * 0.09 + t * 23) * 3 + Math.sin(h * 0.23 - t * 31) * 2;
-      const w = Math.max(4, snap(width * (1 - 0.45 * f) * (0.55 + 0.45 * up) + wob));
-      rows.push({ y: y - h, x: x + snap(Math.sin(h * 0.05 + t * 9) * 3), w });
-    }
-    for (const r of rows) g.fillStyle(OUT, 1).fillRect(r.x - r.w - 2, r.y, (r.w + 2) * 2, 2);
-    for (const r of rows) g.fillStyle(BODY, 1).fillRect(r.x - r.w, r.y, r.w * 2, 2);
-    for (const r of rows) {
-      const cw = Math.max(2, snap(r.w * 0.55));
-      g.fillStyle(CORE, 1).fillRect(r.x - cw, r.y, cw * 2, 2);
-      g.fillStyle(HOT, 1).fillRect(r.x - cw + 2, r.y, Math.max(2, snap(r.w * 0.2)), 2);
-    }
-    // 柱顶一团（翻着的铁水）
-    const tx = rows.length ? rows[rows.length - 1].x : x;
-    const ty = y - H;
-    const rc = Math.max(4, snap(crown * (0.55 + 0.45 * up) + Math.sin(t * 17) * 2));
-    this.disc(g, tx, ty, rc + 2, rc + 2, OUT);
-    this.disc(g, tx, ty, rc, rc, BODY);
-    this.disc(g, tx - 2, ty - 2, Math.max(2, snap(rc * 0.6)), Math.max(2, snap(rc * 0.6)), CORE);
-    this.disc(g, tx - 4, ty - 4, Math.max(2, snap(rc * 0.25)), Math.max(2, snap(rc * 0.25)), HOT);
-    return { x: tx, y: ty, r: rc };
+    if (dt > 0 && ch > 0 && ch < 1 && this.f.eruptBurst < 0 && this.g.nearCamera(P.x, P.y)) this.g.feel.trauma(dt * FORGE.melt.erupt.warnTrauma * ch);
+    this.erupt.update(dt);
   }
 
   /** 热浪：这一帧哪里热（圆池按满了几成、灌了铁水的渠、平台外面），镜头定下来以后画进热度图 */
@@ -406,7 +282,8 @@ export class ForgeMap implements Level {
     const F = this.f;
     const E = FORGE.warn.zoneEvery;
     for (const z of F.shape.zones) {
-      if (F.floors.phase(z.id) !== 'warn') continue;
+      const zph = F.floors.phase(z.id);
+      if (zph !== 'warn' && zph !== 'sinking') continue;
       const icons: [number, number, number?][] = [];
       const nx = Math.max(1, Math.round((z.x1 - z.x0) / E));
       const ny = Math.max(1, Math.round((z.y1 - z.y0) / E));
@@ -426,7 +303,11 @@ export class ForgeMap implements Level {
         const cy = cam.scrollY + cam.height / 2;
         icons.push([Math.min(vx1, Math.max(vx0, cx)), Math.min(vy1, Math.max(vy0, cy)), 0]);
       }
-      out.push({ id: z, k: F.floors.progress(z.id), area: z, icons });
+      // 慢慢沉的时候还是危险的：提示照旧（按最急的那档闪），整块跟着地板往下沉
+      const mo = F.zoneMotion(z.id);
+      const dz = mo ? mo.drop + mo.jy : 0;
+      const area = dz ? { x0: z.x0 + (mo?.jx ?? 0), y0: z.y0 + dz, x1: z.x1 + (mo?.jx ?? 0), y1: z.y1 + dz } : z;
+      out.push({ id: z, k: zph === 'warn' ? F.floors.progress(z.id) : 1, area, icons: icons.map(([x, y, l]) => (l === undefined ? [x, y + dz] : [x, y + dz, l]) as [number, number, number?]) });
     }
     return out;
   }
@@ -441,6 +322,7 @@ export class ForgeMap implements Level {
     this.fabs.lights(add);
     this.mechs.lights(add);
     this.mk2?.lights(add);
+    this.erupt?.lights(add);
   }
 
   drawGround(gg: Phaser.GameObjects.Graphics): void {
@@ -555,14 +437,27 @@ export class ForgeMap implements Level {
     if (ev.poolBurn > 0) this.g.damageKnight(ev.poolBurn);
     // 圆池开始憋着要喷：一阵闷响（专门的声音没有就借地板要沉的那声）
     if (ev.erupt === 'warn' && F.pool && this.g.nearCamera(F.pool.x, F.pool.y)) this.g.sfxOr('sfx_forge_erupt_warn', 'sfx_forge_floor_warn', { volume: 0.7 });
+    if (ev.erupt === 'burst') this.erupt?.burst();
     for (const id of ev.floor.warn) {
       const z = F.shape.zone(id);
       if (z && this.g.nearCamera((z.x0 + z.x1) / 2, (z.y0 + z.y1) / 2)) this.g.sfxOr('sfx_forge_floor_warn', 'sfx_gear_clank', { volume: 0.9 });
     }
+    // 开始慢慢往下沉：一声闷响、镜头一震
+    for (const id of ev.floor.sinking) {
+      const z = F.shape.zone(id);
+      if (!z) continue;
+      const on = this.g.kx >= z.x0 && this.g.kx <= z.x1 && this.g.ky >= z.y0 && this.g.ky <= z.y1;
+      if (this.g.nearCamera((z.x0 + z.x1) / 2, (z.y0 + z.y1) / 2) || on) {
+        this.g.feel.bigTrauma(FEEL.trauma.eliteKill * (on ? 0.8 : 0.5));
+        this.g.sfxOr('sfx_forge_floor_sink', 'sfx_mortar_land', { volume: 1 });
+      }
+    }
     for (const id of ev.floor.sink) this.forgeSink(id);
-    // 站在要沉的地板上：镜头一直轻轻抖，越到最后抖得越厉害（地板在抖）
+    // 站在要沉的地板上：镜头一直抖（预警时越到最后越厉害，往下沉的时候一直抖着）
     const kz = F.shape.zoneAt(this.g.kx, this.g.ky);
-    if (kz && F.floors.phase(kz.id) === 'warn') this.g.feel.trauma(dt * (0.25 + 0.6 * F.floors.progress(kz.id)));
+    const kph = kz ? F.floors.phase(kz.id) : 'up';
+    if (kz && kph === 'warn') this.g.feel.trauma(dt * (0.25 + 0.6 * F.floors.progress(kz.id)));
+    if (kz && kph === 'sinking') this.g.feel.trauma(dt * 0.5);
     for (const h of ev.warns) if (this.g.nearCamera(h.x, h.y)) this.g.sfxOr('sfx_forge_hammer_warn', 'sfx_gear_clank', { volume: 0.6 });
     for (const h of ev.slams) this.forgeSlam(h.x, h.y);
     // 随机落的铁柱：BOSS 战、开场、倒地时不落新的（已经在落的照常走完）
@@ -592,17 +487,13 @@ export class ForgeMap implements Level {
       o.active = false;
       o.sprite.setVisible(false);
     }
+    // 骑士没走开、跟着沉进铁水（2026-11-29 Jacky）：扣一半最大血量（不到一半直接死），传回开局的地方（圆池正南），无敌 3 秒
+    const P = FORGE.plunge;
     if (inZone(this.g.kx, this.g.ky) && !this.g.dying) {
-      this.g.damageKnight(FORGE.floor.knightDamage);
-      // 弹回最近的地板：朝「夹回场内」的那一点弹出去
-      const c = F.shape.clamp(this.g.kx, this.g.ky, PLAYER.radius);
-      const d = Math.hypot(c.x - this.g.kx, c.y - this.g.ky) || 1;
-      F.knock(((c.x - this.g.kx) / d) * FORGE.floor.bounce, ((c.y - this.g.ky) / d) * FORGE.floor.bounce);
+      F.knock(0, 0);
+      this.g.knightPlunge(P.loss, F.startX, F.startY, P.invulnSec);
     }
-    if (this.g.nearCamera((z.x0 + z.x1) / 2, (z.y0 + z.y1) / 2) || inZone(this.g.kx, this.g.ky)) {
-      this.g.feel.bigTrauma(FEEL.trauma.eliteKill * 0.8);
-      this.g.sfxOr('sfx_forge_floor_sink', 'sfx_mortar_land', { volume: 1 });
-    }
+    if (this.g.nearCamera((z.x0 + z.x1) / 2, (z.y0 + z.y1) / 2)) this.g.sfxOr('sfx_forge_flood', 'sfx_forge_floor_sink', { volume: 0.7 });
   }
   /** 铁柱能不能落在这：脚印四个角（再往外让 wallPad）都在场内，压着的地板都没在沉 */
   private pillarCanLand(x: number, y: number): boolean {

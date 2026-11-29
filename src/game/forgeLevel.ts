@@ -9,7 +9,7 @@ import Phaser from 'phaser';
 import { FORGE, FORGE_LAYOUTS, type ForgeLayout } from '../data/forge';
 import { FEEL } from '../data/feel';
 import { COLORS } from '../data/placeholders';
-import { DEPTH } from '../data/pixel';
+import { DEPTH, LIGHTING } from '../data/pixel';
 import { RectShape, type Rect } from '../rules/arenaShape';
 import { FlowField, needsFlowField } from '../rules/flowField';
 import { Hammer, troughField, type HammerDef } from '../rules/forge';
@@ -20,7 +20,7 @@ import { MoltenPour, type PourPhase } from '../rules/forgePour';
 import { Rng } from '../rules/rng';
 import { TAU } from '../rules/geometry';
 import { PixelLayer, bakePixel } from './pixelLayer';
-import { ART } from './assets';
+import { ART, displayScale, originOf } from './assets';
 import { snap, ysort } from './lighting';
 import { ForgeSea, type FlowMap, type MeltKind } from './forgeSea';
 
@@ -101,6 +101,13 @@ export class ForgeLevel {
   private poolArt: Phaser.GameObjects.Image | null = null;
   /** 铁水桶的正式图（美术会话 2026-11-29）：桶身（四段动画换帧）、上面接到画面外的链子、落点的水花；没有图是 null，画占位 */
   private ladle: { body: Phaser.GameObjects.Image; chain: Phaser.GameObjects.TileSprite; splash: Phaser.GameObjects.Image } | null = null;
+  /** 这一帧要画的瀑布（世界坐标的长方形，铁水着色器按渠画） */
+  private readonly fallRects: { x0: number; y0: number; x1: number; y1: number }[] = [];
+  /** 平台边铁水的逐帧图（按渠口位置记着）；这一帧用到了哪些 */
+  private readonly pours = new Map<string, { im: Phaser.GameObjects.Sprite; splash: Phaser.GameObjects.Sprite | null; seed: number }>();
+  private readonly poursUsed = new Set<string>();
+  /** 这一帧平台边的铁水落进湖的地方（世界坐标），画完交给铁水湖 */
+  private readonly impactPts: { x: number; y: number; seed: number }[] = [];
   /** 往下淌的铁水（forge_px_spill 竖着接 + 底下一朵水花），按位置记着，这一帧没用到的藏起来 */
   private readonly spills = new Map<string, { s: Phaser.GameObjects.TileSprite; splash: Phaser.GameObjects.Image }>();
   private readonly spillUsed = new Set<string>();
@@ -120,6 +127,11 @@ export class ForgeLevel {
   private leverArt: Phaser.GameObjects.Sprite[] = [];
   /** 平台的边：南边侧面、墩子、护栏、转角柱（静的，建一次） */
   private edgeArt: Phaser.GameObjects.GameObject[] = [];
+  /**
+   * 会沉的工段各自的东西（2026-11-29：原来地板烤在一整张图里、沉的时候只在上面画个坑，护栏还留在原地）：
+   * 这块的地板（从整张地板图里拆出来的一块）、它的护栏 / 侧面 / 墩子 / 柱子（记着原来的位置），一起抖、一起沉
+   */
+  private readonly zoneArt = new Map<string, { img: Phaser.GameObjects.RenderTexture | null; x: number; y: number; parts: { o: Phaser.GameObjects.Image | Phaser.GameObjects.TileSprite; x: number; y: number }[]; jx: number; jy: number; jt: number }>();
   /** 沿朝外的边每隔一段一盏暖光（FORGE.sea.edgeLight） */
   private readonly edgeLights: { x: number; y: number; phase: number }[] = [];
   /** 地图外的铁水湖（没有铁水图时是 null，场地外就是黑的） */
@@ -262,6 +274,7 @@ export class ForgeLevel {
 
     // 地板烤图只留场地里面（钢板一块块整块铺，压到边上的那一截伸到场地外面，以前被墙盖着）
     this.clipToArena(floorRt);
+    this.splitZones(floorRt);
     this.placeEdges();
     this.sea?.destroy();
     const onPop = (x: number, y: number, kind: MeltKind, r: number) => {
@@ -624,10 +637,19 @@ export class ForgeLevel {
     const lit = FORGE.sea.lit;
     this.litRects = this.shape.zones.map((z) => ({ x0: z.x0 - lit.side, y0: z.y0 - lit.north, x1: z.x1 + lit.side, y1: z.y1 + lit.south }));
     const rng = new Rng(19);
-    const tile = (x: number, y: number, w: number, h: number, key: string, depth: number) => {
-      if (!this.has(key) || w <= 0 || h <= 0) return;
-      this.edgeArt.push(sc.add.tileSprite(snap(x), snap(y), Math.round(w / 2) * 2, Math.round(h / 2) * 2, key).setOrigin(0).setTileScale(2).setDepth(depth));
+    // 每样东西归到它旁边那块区域（ix, iy = 区域里面的一点）：那块会沉的话跟着一起抖、沉
+    const own = (o: Phaser.GameObjects.Image | Phaser.GameObjects.TileSprite, ix: number, iy: number) => {
+      this.edgeArt.push(o);
+      const z = this.shape.zoneAt(ix, iy);
+      const za = z ? this.zoneArt.get(z.id) : undefined;
+      if (za) za.parts.push({ o, x: o.x, y: o.y });
+      return o;
     };
+    const tile = (x: number, y: number, w: number, h: number, key: string, depth: number, ix: number, iy: number) => {
+      if (!this.has(key) || w <= 0 || h <= 0) return;
+      own(sc.add.tileSprite(snap(x), snap(y), Math.round(w / 2) * 2, Math.round(h / 2) * 2, key).setOrigin(0).setTileScale(2).setDepth(depth), ix, iy);
+    };
+    for (const za of this.zoneArt.values()) za.parts.length = 0;
     const posts: { x: number; y: number }[] = [];
     // 先画侧面和墩子，再画东西两边的护栏条（压在凹角那一截侧面上），横的护栏按 y 排在角色里
     const horiz = this.shape.outer.filter((e) => e.ny !== 0);
@@ -648,18 +670,18 @@ export class ForgeLevel {
         for (let k = 0; k < n; k++) {
           const px = x0 + ((k + 0.5) * (x1 - x0)) / n;
           if (spillX.some((sx) => Math.abs(sx - px) < E.pierClear)) continue;
-          this.edgeArt.push(sc.add.image(snap(px), snap(y + E.pierDrop), 'forge_px_pier').setOrigin(0.5, 1).setScale(2).setDepth(-8.93));
+          own(sc.add.image(snap(px), snap(y + E.pierDrop), 'forge_px_pier').setOrigin(0.5, 1).setScale(2).setDepth(-8.93), px, y - 4);
         }
       }
-      tile(x0, y, x1 - x0, E.faceH, 'forge_px_edge_s', -8.9);
+      tile(x0, y, x1 - x0, E.faceH, 'forge_px_edge_s', -8.9, (x0 + x1) / 2, y - 4);
     }
     for (const e of vert) {
       const x = e.ax;
       const y0 = Math.min(e.ay, e.by);
       const y1 = Math.max(e.ay, e.by);
       // nx = 1：场在右边（西边）；-1：东边
-      if (e.nx === -1) tile(x, y0, E.railW, y1 - y0, 'forge_px_rail_e', -8.89);
-      else tile(x - E.railW, y0, E.railW, y1 - y0, 'forge_px_rail_w', -8.89);
+      if (e.nx === -1) tile(x, y0, E.railW, y1 - y0, 'forge_px_rail_e', -8.89, x - 4, (y0 + y1) / 2);
+      else tile(x - E.railW, y0, E.railW, y1 - y0, 'forge_px_rail_w', -8.89, x + 4, (y0 + y1) / 2);
       const px = e.nx === -1 ? x + E.railW / 2 : x - E.railW / 2;
       if (this.cornerAt(x, y0, 1, e.nx)) posts.push({ x: px, y: y0 + E.postDrop });
       if (this.cornerAt(x, y1, -1, e.nx)) posts.push({ x: px, y: y1 + E.postDrop });
@@ -672,19 +694,24 @@ export class ForgeLevel {
       const y = e.ay;
       const drop = e.ny === 1 ? E.railDropN : E.railDrop;
       if (this.has('forge_px_rail_s')) {
-        this.edgeArt.push(sc.add.tileSprite(snap(x0), snap(y + drop - E.railH), Math.round((x1 - x0) / 2) * 2, E.railH, 'forge_px_rail_s')
-          .setOrigin(0).setTileScale(2).setDepth(ysort(y + drop - 2)));
+        own(sc.add.tileSprite(snap(x0), snap(y + drop - E.railH), Math.round((x1 - x0) / 2) * 2, E.railH, 'forge_px_rail_s')
+          .setOrigin(0).setTileScale(2).setDepth(ysort(y + drop - 2)), (x0 + x1) / 2, y + (e.ny === 1 ? 4 : -4));
       }
       const ly = e.ny === 1 ? y - LT.outN : y + LT.out;
       for (let x = x0 + LT.every / 2; x < x1; x += LT.every) this.edgeLights.push({ x, y: ly, phase: rng.next() * TAU });
     }
     if (this.has('forge_px_post')) {
-      for (const p of posts) this.edgeArt.push(sc.add.image(snap(p.x), snap(p.y), 'forge_px_post').setOrigin(0.5, 1).setScale(2).setDepth(ysort(p.y) + 0.0001));
+      for (const p of posts) {
+        // 柱子在外转角上：归到离它最近的那块区域
+        const z = this.shape.zones.reduce((a, q) => (Math.hypot(Math.max(q.x0 - p.x, 0, p.x - q.x1), Math.max(q.y0 - p.y, 0, p.y - q.y1)) < Math.hypot(Math.max(a.x0 - p.x, 0, p.x - a.x1), Math.max(a.y0 - p.y, 0, p.y - a.y1)) ? q : a));
+        own(sc.add.image(snap(p.x), snap(p.y), 'forge_px_post').setOrigin(0.5, 1).setScale(2).setDepth(ysort(p.y) + 0.0001), (z.x0 + z.x1) / 2, (z.y0 + z.y1) / 2);
+      }
     }
   }
 
   /**
    * 光照图上场地以外（各面往外 FORGE.sea.lit 以外）按铁水湖涂：主图约七成亮、偏暖，地面图白（不再多乘一次）——不然地图外被压到三四成、偏冷。
+   * 主图上瀑布那几条（fallRects）不涂：瀑布伸出了平台的光照范围，按湖涂会一截黄一截红，算进平台才和水渠同色（瀑布不透明，底下的湖看不见）。
    * g 按光照图的像素画（屏幕坐标 ÷ 2）
    */
   paintOutside(which: 'main' | 'ground', g: Phaser.GameObjects.Graphics): boolean {
@@ -693,7 +720,8 @@ export class ForgeLevel {
     const s = 2;
     const x0 = cam.scrollX;
     const y0 = cam.scrollY;
-    const rects = ForgeLevel.complement(this.litRects, x0, y0, x0 + cam.width, y0 + cam.height);
+    const lit = which === 'main' && this.fallRects.length > 0 ? this.litRects.concat(this.fallRects) : this.litRects;
+    const rects = ForgeLevel.complement(lit, x0, y0, x0 + cam.width, y0 + cam.height);
     if (rects.length === 0) return false;
     g.fillStyle(which === 'main' ? FORGE.sea.outsideLight.main : FORGE.sea.outsideLight.ground, 1);
     for (const r of rects) {
@@ -761,7 +789,7 @@ export class ForgeLevel {
     const size = 128;
     const half = size / 2;
     const at = new Map(this.trough.map((c) => [`${c.ix},${c.iy}`, c]));
-    const dirs: ([number, number] | null)[] = new Array(size * size).fill(null);
+    const dirs: FlowMap['dirs'] = new Array(size * size).fill(null);
     const steps = [[0, -1, 1], [1, 0, 2], [0, 1, 4], [-1, 0, 8]] as const;
     for (const c of this.trough) {
       const gx = c.ix + half;
@@ -773,6 +801,25 @@ export class ForgeLevel {
       if (!d) for (const [dx, dy] of steps) if (at.get(`${c.ix - dx},${c.iy - dy}`)?.d === c.d - 1) d = [dx, dy];
       dirs[gy * size + gx] = d ?? [1, 0];
     }
+    // 瀑布（渠口流出平台的南、东、西）：渠口外面那几格往下流、流得快（FORGE.pourArt.fall）
+    const mark = (ix: number, iy: number) => {
+      const gx = ix + half;
+      const gy = iy + half;
+      if (gx >= 0 && gy >= 0 && gx < size && gy < size && !dirs[gy * size + gx]) dirs[gy * size + gx] = [0, 1, 1];
+    };
+    for (const c of this.trough) {
+      if (!c.open || this.nearPool(this.cx + c.ix * M, this.cy + c.iy * M, M)) continue;
+      if (c.open & 4) {
+        mark(c.ix, c.iy + 1);
+        mark(c.ix, c.iy + 2);
+      }
+      for (const [dx, bit] of [[1, 2], [-1, 8]] as const) {
+        if (!(c.open & bit)) continue;
+        mark(c.ix + dx, c.iy);
+        mark(c.ix + dx, c.iy + 1);
+        mark(c.ix + dx, c.iy + 2);
+      }
+    }
     return { ox: this.cx - M / 2 - half * M, oy: this.cy - M / 2 - half * M, cell: M, size, dirs };
   }
 
@@ -783,6 +830,7 @@ export class ForgeLevel {
 
   /** 这一点（世界坐标）是圆池里灌了的铁水、还是灌满的水渠中间（冒泡用；渠很窄，只算中线附近） */
   private moltenKind(x: number, y: number): MeltKind | null {
+    if (this.flooded(x, y)) return 'lake';
     const P = this.pool;
     const fill = this.pour?.poolFill ?? 0;
     if (P && fill > 0 && Math.hypot(x - P.x, y - P.y) < P.r * Math.sqrt(fill) - 16) return 'pool';
@@ -819,8 +867,6 @@ export class ForgeLevel {
       if (this.eruptWait <= 0) {
         this.eruptT = 0;
         ev = 'warn';
-        // 池心那个大包：鼓 warnSec 秒正好破（泡在寿命的 pop 成时破开）
-        this.surface?.addBubble(P.x, P.y, E.dome, E.warnSec / FORGE.melt.bubbles.pop, 'pool');
       }
     } else {
       const was = this.eruptT;
@@ -832,7 +878,21 @@ export class ForgeLevel {
       }
     }
     this.surface?.setChurn(this.eruptChurn);
+    // 池心拱起：憋的时候 0 → 1，爆了以后 0.3 秒塌回去
+    const t = this.eruptT;
+    const hk = t < 0 ? 0 : t < E.warnSec ? t / E.warnSec : Math.max(0, 1 - (t - E.warnSec) / 0.3);
+    this.surface?.setHeave(P.x, P.y, hk);
     return ev;
+  }
+
+  /** 喷发：池面从池心荡开几圈涟漪，从 r0 美术像素那么大开始 */
+  poolRipple(r0: number): void {
+    if (this.pool) this.surface?.startRipple(this.pool.x, this.pool.y, r0);
+  }
+
+  /** 喷发溅出来的铁水滴落回池子：池面冒一个小泡（落点、很小、很快破） */
+  dropSplash(x: number, y: number): void {
+    this.surface?.addBubble(x, y, 1.5 + Math.random() * 1.5, 0.45, 'pool');
   }
 
   /** 喷发到哪了：0 平时，憋的时候 0 → 1，喷的时候 1，之后慢慢回到 0 */
@@ -850,6 +910,97 @@ export class ForgeLevel {
     const E = FORGE.melt.erupt;
     const t = this.eruptT - E.warnSec;
     return t >= 0 && t < E.burstSec ? t / E.burstSec : -1;
+  }
+
+  /**
+   * 工段的地板从整张地板烤图里拆出来（会沉的那几块）：各自一张图（一个美术像素一格），整张图上那块擦掉。
+   * 之后这块地板能自己抖、往下沉、被铁水漫过
+   */
+  private splitZones(rt: Phaser.GameObjects.RenderTexture): void {
+    const s = 2;
+    for (const za of this.zoneArt.values()) za.img?.destroy();
+    this.zoneArt.clear();
+    const cut = this.scene.make.graphics({ x: 0, y: 0 }, false).fillStyle(0xffffff, 1);
+    for (const z of this.shape.zones) {
+      if (!this.layout.sinkOrder.includes(z.id)) continue;
+      const w = Math.round((z.x1 - z.x0) / s);
+      const h = Math.round((z.y1 - z.y0) / s);
+      const img = this.scene.add.renderTexture(z.x0, z.y0, w, h).setOrigin(0).setScale(s).setDepth(rt.depth);
+      // 整张地板图没有贴图编号，按物件画进去：临时缩回 1 倍（画完位置会自己回去）
+      rt.setScale(1);
+      img.draw(rt, (rt.x - z.x0) / s, (rt.y - z.y0) / s);
+      rt.setScale(s);
+      cut.fillRect(z.x0, z.y0, z.x1 - z.x0, z.y1 - z.y0);
+      this.zoneArt.set(z.id, { img, x: z.x0, y: z.y0, parts: [], jx: 0, jy: 0, jt: 0 });
+    }
+    cut.setScale(1 / s);
+    rt.erase(cut, -rt.x / s, -rt.y / s);
+    cut.destroy();
+  }
+
+  /** 这块工段（会沉的）现在往下沉了多少像素、抖到哪、多暗 / 多烫、护栏这些还剩几成；没在动 = null */
+  zoneMotion(id: string): { drop: number; jx: number; jy: number; tint: number; parts: number; hidden: boolean } | null {
+    const ph = this.floors.phase(id);
+    const za = this.zoneArt.get(id);
+    if (!za || ph === 'up') return null;
+    const L = FORGE.sinkLook;
+    const k = this.floors.progress(id);
+    const mix = (a: number, b: number, f: number) => {
+      const ca = Phaser.Display.Color.ValueToColor(a);
+      const cb = Phaser.Display.Color.ValueToColor(b);
+      const c = Phaser.Display.Color.Interpolate.ColorWithColor(ca, cb, 100, Math.round(Math.max(0, Math.min(1, f)) * 100));
+      return Phaser.Display.Color.GetColor(c.r, c.g, c.b);
+    };
+    if (ph === 'warn') return { drop: 0, jx: za.jx, jy: za.jy, tint: 0xffffff, parts: 1, hidden: false };
+    if (ph === 'sinking') return { drop: snap(L.drop * k), jx: za.jx, jy: za.jy, tint: mix(0xffffff, L.dark, k), parts: 1 - Math.max(0, (k - 0.4) / 0.6), hidden: false };
+    if (ph === 'sunk') return { drop: L.drop, jx: 0, jy: 0, tint: L.dark, parts: 0, hidden: true };
+    return { drop: snap(L.drop * (1 - k)), jx: 0, jy: 0, tint: mix(L.hot, 0xffffff, k), parts: k, hidden: false };
+  }
+
+  /** 铁水从这块工段四边往里漫了多深（世界像素；0 = 没漫）：慢慢沉时 0 → 漫满，沉着时满的，升的时候从中间往外退 */
+  private floodFront(id: string): number {
+    const ph = this.floors.phase(id);
+    const z = this.shape.zone(id);
+    if (!z || ph === 'up' || ph === 'warn') return 0;
+    const full = Math.min(z.x1 - z.x0, z.y1 - z.y0) / 2 + FORGE.sinkLook.jag * 4;
+    const k = this.floors.progress(id);
+    return ph === 'sinking' ? full * k : ph === 'sunk' ? full : full * (1 - k);
+  }
+
+  /** 每帧：会沉的工段——预警时乱抖，慢慢沉时往下沉、变暗，护栏这些跟着沉、淡掉；沉着时看不见；升的时候反过来 */
+  private animateZones(): void {
+    const L = FORGE.sinkLook;
+    for (const [id, za] of this.zoneArt) {
+      const ph = this.floors.phase(id);
+      // 抖：预警时越来越凶，慢慢沉的时候越来越小
+      za.jt -= this.scene.game.loop.delta / 1000;
+      if (za.jt <= 0) {
+        za.jt = 1 / L.shakeHz;
+        const k = this.floors.progress(id);
+        const amp = ph === 'warn' ? L.shake[0] + (L.shake[1] - L.shake[0]) * k : ph === 'sinking' ? L.shake[0] * (1 - k) * 2 : 0;
+        za.jx = snap((Math.random() * 2 - 1) * amp);
+        za.jy = snap((Math.random() * 2 - 1) * amp * 0.6);
+      }
+      const m = this.zoneMotion(id) ?? { drop: 0, jx: 0, jy: 0, tint: 0xffffff, parts: 1, hidden: false };
+      if (za.img) {
+        za.img.setPosition(za.x + m.jx, za.y + m.drop + m.jy).setVisible(!m.hidden);
+        if (m.tint === 0xffffff) za.img.clearTint();
+        else za.img.setTint(m.tint);
+      }
+      for (const p of za.parts) {
+        p.o.setPosition(p.x + m.jx, p.y + m.drop + m.jy).setAlpha(m.parts).setVisible(m.parts > 0.01);
+        if (m.tint === 0xffffff) p.o.clearTint();
+        else p.o.setTint(m.tint);
+      }
+    }
+  }
+
+  /** 这一点（世界坐标）是不是被漫进沉下去的工段的铁水盖着 */
+  flooded(x: number, y: number): boolean {
+    const z = this.shape.zones.find((q) => x >= q.x0 && x <= q.x1 && y >= q.y0 && y <= q.y1);
+    if (!z || !this.layout.sinkOrder.includes(z.id)) return false;
+    const f = this.floodFront(z.id);
+    return f > 0 && Math.min(x - z.x0, z.x1 - x, y - z.y0, z.y1 - y) < f;
   }
 
   /** 水渠灌了几成（0–1；画地面变暖的光用） */
@@ -953,6 +1104,7 @@ export class ForgeLevel {
 
   /** 每帧在镜头定下来之后：预警圈、锤子、铁水、桶 */
   render(): void {
+    this.animateZones();
     const g = this.groundG.clear();
     const air = this.airG.clear();
     const cam = this.scene.cameras.main;
@@ -1003,9 +1155,19 @@ export class ForgeLevel {
     }
 
     this.spillUsed.clear();
+    this.poursUsed.clear();
+    this.impactPts.length = 0;
+    // 瀑布要先算出来（着色器的遮罩里要有它）
+    this.fallRects.length = 0;
+    this.drawEdgePours(g, near);
     this.drawMolten(g, near);
     this.drawFloors(g);
     this.drawJoints(g, near);
+    for (const [k, v] of this.pours) {
+      if (this.poursUsed.has(k)) continue;
+      v.im.setVisible(false);
+      v.splash?.setVisible(false);
+    }
     for (const [k, v] of this.spills) {
       const on = this.spillUsed.has(k);
       v.s.setVisible(on);
@@ -1014,6 +1176,14 @@ export class ForgeLevel {
     if (this.ladle) this.updateLadle();
     else this.drawBucket(air);
     this.drawLevers(g);
+    // 离镜头近的几个落点交给铁水湖
+    if (this.sea) {
+      const cam = this.scene.cameras.main;
+      const cx = cam.scrollX + cam.width / 2;
+      const cy = cam.scrollY + cam.height / 2;
+      this.impactPts.sort((a, b) => Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy));
+      this.sea.setImpacts(this.impactPts.slice(0, FORGE.pourImpact.max));
+    }
     this.sea?.update(this.t);
     this.surface?.update(this.t);
     for (const l of this.layers) l.render();
@@ -1036,20 +1206,11 @@ export class ForgeLevel {
         const hz = 3 + 9 * k;
         const on = Math.sin(this.t * hz * TAU) > 0;
         // 整块一暗一亮（人在工段深处也看得到；GameScene 另外让镜头跟着抖）。洋红的框和感叹号在 forgeWarn.ts（画在光照图上面）
-        g.fillStyle(0x000000, on ? 0.28 + 0.22 * k : 0.06).fillRect(z.x0, z.y0, w, h);
-        continue;
+        // 拆出来的地板在抖，这层一暗一亮跟着它（同一个偏移）
+        const za = this.zoneArt.get(z.id);
+        g.fillStyle(0x000000, on ? 0.28 + 0.22 * k : 0.06).fillRect(z.x0 + (za?.jx ?? 0), z.y0 + (za?.jy ?? 0), w, h);
       }
-      // 沉着 / 升着：整块地板一起往下沉——四周露出一圈发光的缝，板子越沉越暗、缝越宽；升回来反过来
-      const d = ph === 'sunk' ? Math.min(1, k * 4) : 1 - k;
-      const gap = 30 + 90 * d;
-      g.fillStyle(C.pitDark, 1).fillRect(z.x0, z.y0, w, h);
-      g.fillStyle(C.pitGlow, 1).fillRect(z.x0 + 8, z.y0 + 8, w - 16, h - 16);
-      g.fillStyle(C.pitHot, 1).fillRect(z.x0 + 8, z.y0 + 8, w - 16, Math.max(4, gap * 0.35));
-      const plate = Phaser.Display.Color.Interpolate.ColorWithColor(
-        Phaser.Display.Color.ValueToColor(C.floor), Phaser.Display.Color.ValueToColor(C.pitPlate), 100, Math.round(d * 100));
-      g.fillStyle(Phaser.Display.Color.GetColor(plate.r, plate.g, plate.b), 1).fillRect(z.x0 + gap, z.y0 + gap, w - gap * 2, h - gap * 2);
-      // 板子上沿被铁水照亮的一条
-      g.fillStyle(C.pitHot, 0.6 + 0.4 * d).fillRect(z.x0 + gap, z.y0 + gap, w - gap * 2, 4);
+      // 慢慢沉 / 沉着 / 升着：拆出来的地板自己往下沉（animateZones），铁水在着色器里漫上来（drawMoltenSurface）
     }
   }
 
@@ -1096,11 +1257,8 @@ export class ForgeLevel {
       }
     }
     if (front >= 0) {
-      const live = (x: number, y: number) => {
-        const z = this.shape.zones.find((q) => x >= q.x0 && x <= q.x1 && y >= q.y0 && y <= q.y1);
-        const ph = z ? this.floors.phase(z.id) : 'up';
-        return ph === 'up' || ph === 'warn';
-      };
+      // 沉下去的工段里的渠照画（铁水漫过来的地方着色器按湖画）
+      const live = (_x: number, _y: number) => true;
       const full = new Set<string>();
       for (const c of this.trough) if (front - c.d >= 1) full.add(`${c.ix},${c.iy}`);
       for (const c of this.trough) {
@@ -1121,6 +1279,22 @@ export class ForgeLevel {
         const D = full.has(`${c.ix},${c.iy + 1}`) || c.open & 4 ? half : inner;
         mask.fillRect(x - L, y - inner, L + R, inner * 2);
         mask.fillRect(x - inner, y - U, inner * 2, U + D);
+      }
+    }
+    // 瀑布（drawEdgePours 先算好的）
+    for (const r of this.fallRects) {
+      mask.fillRect(r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0);
+      any = true;
+    }
+    // 沉下去的工段：整块都在遮罩里，着色器按铁水从四边漫进来多深决定哪里是铁水、哪里透明（露出底下的地板）
+    let fi = 0;
+    for (const z of this.shape.zones) {
+      if (!this.layout.sinkOrder.includes(z.id) || fi >= 4) continue;
+      const front = this.floodFront(z.id);
+      surf.setFlood(fi++, front > 0 ? z : null, front);
+      if (front > 0) {
+        mask.fillRect(z.x0, z.y0, z.x1 - z.x0, z.y1 - z.y0);
+        any = true;
       }
     }
     surf.setShown(any);
@@ -1198,12 +1372,30 @@ export class ForgeLevel {
         const py = y - inner + 4 + Math.floor((hash(c.iy * 5 + i, c.ix * 3 + step, 91) * (inner * 2 - 8)) / 2) * 2;
         g.fillStyle(i === 0 ? C.molten3 : C.molten2, 1).fillRect(px, py, 2, 2);
       }
-      // 流出平台边：从渠口往外一截铁水往下淌（占位；正式的逐帧等美术出）
-      if (c.open && !this.nearPool(x, y, M.cell)) {
-        for (const [dx, dy, bit] of [[0, -1, 1], [1, 0, 2], [0, 1, 4], [-1, 0, 8]] as const) {
-          if (!(c.open & bit)) continue;
-          this.pourOut(g, x + dx * half, y + dy * half, dx, dy, 'edge', c.ix * 31 + c.iy);
-        }
+    }
+  }
+
+  /**
+   * 流出平台边：灌满的渠流到平台边的那几格，从渠口往外一截铁水往下淌、落进湖里（正式的逐帧图等美术出）。
+   * 2026-11-29 修：原来写在旧的铁水画法里，圆池、水渠换成着色器以后那段一开头就返回了，平台边的铁水流一直没画出来
+   */
+  private drawEdgePours(g: Phaser.GameObjects.Graphics, near: (x: number, y: number) => boolean): void {
+    const front = this.front;
+    if (front < 0) return;
+    const M = FORGE.molten.cell;
+    const half = M / 2;
+    for (const c of this.trough) {
+      if (!c.open || front - c.d < 1) continue;
+      const x = this.cx + c.ix * M;
+      const y = this.cy + c.iy * M;
+      if (!near(x, y) || this.nearPool(x, y, M)) continue;
+      // 这格所在的工段沉下去了：渠口在铁水里，不往外淌
+      const z = this.shape.zones.find((q) => x >= q.x0 && x <= q.x1 && y >= q.y0 && y <= q.y1);
+      const ph = z ? this.floors.phase(z.id) : 'up';
+      if (ph !== 'up' && ph !== 'warn') continue;
+      for (const [dx, dy, bit] of [[0, -1, 1], [1, 0, 2], [0, 1, 4], [-1, 0, 8]] as const) {
+        if (!(c.open & bit)) continue;
+        this.pourOut(g, x + dx * half, y + dy * half, dx, dy, 'edge', c.ix * 31 + c.iy);
       }
     }
   }
@@ -1213,6 +1405,23 @@ export class ForgeLevel {
    * 朝南（往镜头这边）的从边上一直淌下去，朝东西的在边外面往下淌，朝北的流到平台 / 中厅后面看不见，只在边外冒一朵水花。没图画占位（drawFall）
    */
   private pourOut(g: Phaser.GameObjects.Graphics, x: number, y: number, dx: number, dy: number, kind: 'edge' | 'joint', seed: number): void {
+    // 流出平台的那几股：有逐帧图就用逐帧图；记下落进湖的地方（湖面在那里翻亮、荡涟漪；FORGE.pourImpact）
+    if (kind === 'edge') {
+      // 南、东、西：瀑布用水渠同一个着色器画（有着色器时）；北：美术那一卷
+      const shaderFall = dy !== -1 && !!this.surface;
+      if (shaderFall || (dy === -1 && this.has('forge_px_pour_n'))) {
+        const I = FORGE.pourArt.impact;
+        const off = dy === 1 ? I.s : dy === -1 ? I.n : I.side;
+        this.impactPts.push({ x: x + off[0] * (dx === 0 ? 1 : dx), y: y + off[1], seed });
+        if (shaderFall) this.fallAt(`${Math.round(x)},${Math.round(y)}`, snap(x), snap(y), dx, dy, seed);
+        else this.pourArtAt(`${Math.round(x)},${Math.round(y)}`, snap(x), snap(y), dx, dy, seed);
+        return;
+      }
+      const F = FORGE.pourFall;
+      const ix = dx === 0 ? x : x + dx * F.sideOut;
+      const iy = dy === -1 ? y - F.behind : dx === 0 ? y + F.edgeSouth : y - F.sideUp + F.edgeSide;
+      this.impactPts.push({ x: ix, y: iy, seed });
+    }
     if (!this.has('forge_px_spill')) {
       this.drawFall(g, x, y, dx, dy, kind === 'edge' ? FORGE.pourFall.edge : FORGE.pourFall.joint, seed);
       return;
@@ -1228,6 +1437,80 @@ export class ForgeLevel {
     const sx = dx === 0 ? x : x + dx * F.sideOut;
     const sy = dx === 0 ? y : y - F.sideUp;
     this.spillAt(key, sx, sy, len, depth);
+  }
+
+  /**
+   * 瀑布（锚点 (x, y) = 渠中线和平台边的交点）：渠宽的铁水往下流（着色器按渠画：宽度、渣块、颜色都和水渠一样，流得快），
+   * 南边顺着侧面往下、东西在边外往下落（瀑布那几条在主光照图上算平台的光照，见 paintOutside）；底下接美术的水花（画在光照上面）
+   */
+  private fallAt(key: string, x: number, y: number, dx: number, dy: number, seed: number): void {
+    const A = FORGE.pourArt;
+    const Fl = A.fall;
+    const w = this.bedHalf;
+    let sx = x;
+    let sy = y;
+    if (dy === 1) {
+      this.fallRects.push({ x0: x - w, y0: y - 2, x1: x + w, y1: y + Fl.southLen });
+      sy = y + A.splashDrop;
+    } else {
+      const fx = x + dx * Fl.sideOut;
+      // 渠口到下落那一截（翻过边沿），再往下落
+      this.fallRects.push(dx > 0 ? { x0: x - 2, y0: y - w, x1: fx + w, y1: y + w } : { x0: fx - w, y0: y - w, x1: x + 2, y1: y + w });
+      this.fallRects.push({ x0: fx - w, y0: y - w, x1: fx + w, y1: y + Fl.sideLen + 2 });
+      sx = fx;
+      sy = y + Fl.sideLen;
+    }
+    if (!this.has('forge_px_pour_splash')) return;
+    let v = this.pours.get(key);
+    if (!v) {
+      const sc = this.scene;
+      // 画在光照上面（铁水自己发光；不然跨在平台和铁水湖两种光照的分界线上会一半黄一半红），盖住瀑布的底端
+      const im = sc.add.sprite(sx, sy, 'forge_px_pour_splash', 0).setOrigin(...originOf('forge_px_pour_splash')).setScale(displayScale(sc, 'forge_px_pour_splash'))
+        .setDepth(LIGHTING.depth + A.splashAboveLight);
+      // 东西：水花伸进平台（护栏条以里）的那半截裁掉（湖在平台下面，那部分被平台挡住）
+      if (dx !== 0) {
+        const fw = im.frame.width;
+        const ax = originOf('forge_px_pour_splash')[0] * fw;
+        const cut = Math.round(ax + (x + dx * Fl.railOut - sx) / 2);
+        if (dx > 0) im.setCrop(cut, 0, fw - cut, im.frame.height);
+        else im.setCrop(0, 0, cut, im.frame.height);
+      }
+      v = { im, splash: null, seed };
+      this.pours.set(key, v);
+    }
+    this.poursUsed.add(key);
+    v.im.setFrame(Math.floor(this.t * A.fps + seed) % 8).setVisible(true);
+  }
+
+  /**
+   * 平台边铁水的逐帧图（锚点 (x, y) = 渠中线和平台边的交点）：南边 = 顺着侧面淌下来 + 底下的水花；东西 = 整段带水花（西边左右翻）；
+   * 北边 = 翻过边沿那一卷，画在北边护栏后面。按位置记着，这一帧没用到的藏起来
+   */
+  private pourArtAt(key: string, x: number, y: number, dx: number, dy: number, seed: number): void {
+    const A = FORGE.pourArt;
+    let v = this.pours.get(key);
+    if (!v) {
+      const sc = this.scene;
+      const art = dy === 1 ? 'forge_px_pour_s' : dy === -1 ? 'forge_px_pour_n' : 'forge_px_pour_side';
+      const [ox, oy] = originOf(art);
+      const im = sc.add.sprite(x, y, art, 0).setScale(displayScale(sc, art));
+      if (dx === -1) im.setFlipX(true).setOrigin(1 - ox, oy);
+      else im.setOrigin(ox, oy);
+      // 南、东、西：侧面（−8.9）上面、护栏下面；北：北边护栏后面一点
+      const E = FORGE.sea.edge;
+      im.setDepth(dy === -1 ? ysort(y + E.railDropN - 2) - 0.0002 : -8.85);
+      let splash: Phaser.GameObjects.Sprite | null = null;
+      if (dy === 1 && this.has('forge_px_pour_splash')) {
+        splash = sc.add.sprite(x, y + A.splashDrop, 'forge_px_pour_splash', 0).setOrigin(...originOf('forge_px_pour_splash')).setScale(displayScale(sc, 'forge_px_pour_splash')).setDepth(-8.849);
+      }
+      v = { im, splash, seed };
+      this.pours.set(key, v);
+    }
+    this.poursUsed.add(key);
+    // 一帧一帧地流（同一个时钟、按位置错开一点，各股不一起跳）
+    const f = Math.floor(this.t * A.fps + seed) % 8;
+    v.im.setFrame(f).setVisible(true);
+    v.splash?.setFrame(f).setVisible(true);
   }
 
   /** 一股往下淌的铁水：顶端 (x, y)、往下 len 长（0 = 只要底下的水花），贴图按整格往下走；底下一朵水花 */
@@ -1501,7 +1784,8 @@ export class ForgeLevel {
     const EP = this.pool;
     if (EP && EC > 0) {
       const EL = FORGE.melt.erupt.light;
-      add(EP.x, EP.y, EL.radius * (0.6 + 0.4 * EC), FORGE.melt.bubbles.light.color, EL.k * EC * (this.eruptBurst >= 0 ? 1 : 0.5));
+      // 爆的那一下的大闪光在 forgeErupt.ts（对准图里冠冲到最高那一帧）
+      add(EP.x, EP.y, EL.radius * (0.6 + 0.4 * EC), FORGE.melt.bubbles.light.color, EL.k * EC * 0.5);
     }
     // 铁水泡破开：一下暖光，很快灭
     const BL = FORGE.melt.bubbles.light;
@@ -1536,8 +1820,8 @@ export class ForgeLevel {
     // 沉下去的区域：坑里的铁水往上照（暗红，几盏铺开）
     for (const z of this.shape.zones) {
       const ph = this.floors.phase(z.id);
-      if (ph !== 'sunk' && ph !== 'rise') continue;
-      const k = ph === 'sunk' ? Math.min(1, this.floors.progress(z.id) * 4) : 1 - this.floors.progress(z.id);
+      if (ph !== 'sinking' && ph !== 'sunk' && ph !== 'rise') continue;
+      const k = ph === 'sinking' ? this.floors.progress(z.id) : ph === 'sunk' ? 1 : 1 - this.floors.progress(z.id);
       for (let x = z.x0 + 400; x < z.x1; x += 700) for (let y = z.y0 + 400; y < z.y1; y += 700) add(x, y, 520, C.pitGlow, 0.7 * k);
     }
   }

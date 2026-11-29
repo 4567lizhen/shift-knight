@@ -35,6 +35,12 @@ uniform vec4 uPool;
 uniform vec4 uBoil;
 uniform vec4 uBoil2;
 uniform float uChurn;
+uniform vec4 uHeave;
+uniform vec4 uRip;
+uniform vec4 uImp[8];
+uniform vec4 uFloodR[4];
+uniform float uFloodF[4];
+uniform vec4 uLake;
 uniform vec4 uB[NBUB];
 uniform float uBL[NBUB];
 uniform float uE[7];
@@ -80,17 +86,39 @@ void main() {
   float maxR = 999.0;
   bool inPool = false;
   bool noSlag = false;
+  bool isChan = false;
+  bool floodEdge = false;
   float pr = 999.0;
   // 圆池、水渠：这一格在哪条渠上、往哪流（流向图）；不在渠上就是圆池（uFlow 就是圆池的）
   if (uSurf.x > 0.5) {
     vec2 ci = floor((p - uMapK.xy) / uMapK.z);
     vec4 m = texture2D(uMap, (ci + 0.5) / uMapK.w);
-    if (m.a > 0.5) { dir = normalize(m.rg * 2.0 - 1.0); spd = uSurf.z; T = uSurf.w; rsc = uK.z; maxR = uK.w; }
+    if (m.a > 0.5) { isChan = true; dir = normalize(m.rg * 2.0 - 1.0); spd = uSurf.z * (m.b > 0.5 ? FALLMUL : 1.0); T = uSurf.w; rsc = uK.z; maxR = uK.w; }
     else {
       // 圆池（和池边接水渠的出水口）里没有渣（2026-11-29 Jacky：「把大池子中的炉渣完全去掉」）
       noSlag = true;
       if (uPool.w > 0.5) { pr = distance(p, uPool.xy); inPool = pr < uPool.z + 6.0; }
     }
+  }
+  // 沉下去的工段：铁水从四边往中间漫（前沿不齐），漫到的地方就是铁水湖（凉、渣多）；还没漫到的地方透明（露出底下正在沉的地板），渠照旧
+  if (uSurf.x > 0.5) {
+    bool inZone = false;
+    bool flooded = false;
+    for (int i = 0; i < 4; i++) {
+      float F = uFloodF[i];
+      if (F <= 0.0) continue;
+      vec4 R = uFloodR[i];
+      if (p.x < R.x || p.x >= R.z || p.y < R.y || p.y >= R.w) continue;
+      inZone = true;
+      float d = min(min(p.x - R.x, R.z - 1.0 - p.x), min(p.y - R.y, R.w - 1.0 - p.y));
+      float front = F + (vn(p * 0.09 + vec2(float(i) * 13.0, t * 0.3), 601.0) - 0.5) * 2.0 * FJAG;
+      if (d < front) {
+        flooded = true;
+        if (d > front - 1.5) floodEdge = true;
+      }
+    }
+    if (flooded) { dir = uLake.xy; spd = uLake.z; T = uLake.w; rsc = 1.0; maxR = 999.0; noSlag = false; isChan = false; }
+    else if (inZone && !isChan) { gl_FragColor = vec4(0.0); return; }
   }
   // 取噪声的位置：圆池里绕池心来回晃（越往外越晚一拍，翻滚着晃；来回晃，不会越拧越紧）、扭得更快
   vec2 pc = p;
@@ -103,6 +131,15 @@ void main() {
     float sn = sin(a);
     pc = uPool.xy + vec2(dv.x * cs - dv.y * sn, dv.x * sn + dv.y * cs);
     wk = uBoil2.z * (1.0 + 2.0 * uChurn);
+  }
+  // 要喷发：池心一片往上拱，把旁边的液面往外顶
+  float hk = uHeave.w;
+  float hd = 999.0;
+  if (inPool && hk > 0.0) {
+    vec2 dv = p - uHeave.xy;
+    hd = length(dv);
+    float R = uHeave.z * 2.5;
+    if (hd < R && hd > 0.001) pc -= dv / hd * (1.0 - hd / R) * HPUSH * hk;
   }
   // 正在鼓起的泡把旁边的液面往外顶（渣块、流纹被推开）
   for (int i = 0; i < NBUB; i++) {
@@ -190,7 +227,58 @@ void main() {
       else if (rr < R * 0.7) heat = max(heat, (0.95 - kk * 0.55) * (1.0 - (rr / (R * 0.7)) * 0.6));
     }
   }
-  if (inPool) heat += 0.08 * uChurn;
+  // 漫过来的铁水最前面那一圈最亮
+  if (floodEdge) heat = max(heat, 0.93);
+  // 平台边的铁水落进湖里的地方：落点那一小片被冲得翻亮，一圈圈涟漪往外荡
+  for (int i = 0; i < 8; i++) {
+    vec4 c = uImp[i];
+    if (c.w < 0.5) continue;
+    vec2 dv = p - c.xy;
+    float d = length(vec2(dv.x, dv.y * IFLAT));
+    if (d > IREACH + 2.0) continue;
+    if (d < ICHURN * (0.8 + 0.4 * vn(p * 0.3 + vec2(t * 3.0, c.z), 701.0))) heat = max(heat, 0.88 + 0.1 * vn(p * 0.5 + vec2(0.0, t * 6.0), 703.0));
+    for (int k = 0; k < IRINGS; k++) {
+      float R = fract(t * ISPEED / IREACH + c.z + float(k) / float(IRINGS)) * IREACH;
+      float fade = 1.0 - R / IREACH;
+      if (R > ICHURN && abs(d - R) < 1.0) heat = max(heat, 0.6 + 0.35 * fade);
+      else if (R > ICHURN && abs(d - (R - 2.0)) < 0.8) heat = min(heat, mix(heat, 0.25, fade));
+    }
+  }
+  if (inPool) {
+    heat += 0.08 * uChurn;
+    // 拱起的那一片：被底下的气顶起来的表层——撑开的表皮颜色深一点，上面裂出白热的缝，边上不规则、一圈暗边（不是光滑的球）
+    if (hk > 0.0) {
+      vec2 dv = p - uHeave.xy;
+      float ang = atan(dv.y, dv.x);
+      float R = uHeave.z * (0.45 + 0.55 * hk) * (0.75 + 0.5 * vn(vec2(ang * 3.0, t * 0.8), 501.0));
+      if (hd < R) {
+        heat = mix(heat, 0.74, hk * 0.85);
+        float cr = abs(vn(dv * 0.22 + vec2(t * 0.6, 0.0), 503.0) - 0.5);
+        if (cr < 0.035 + 0.04 * hk) heat = 0.98;
+      } else if (hd < R + 1.6) heat = min(heat, 0.5);
+      // 液面往外推的波：断断续续、歪歪扭扭（跟着噪声错开），离中心越远越弱
+      if (pr > R && pr < uPool.z * WREACH) {
+        float w = sin((pr + 5.0 * vn(p * 0.07 + vec2(t * 0.4, 0.0), 505.0) - t * WSPEED) * 6.2832 / WLEN);
+        float fade = 1.0 - pr / (uPool.z * WREACH);
+        if (vn(p * 0.09, 507.0) > 0.35) {
+          if (w < -0.93) heat = min(heat, mix(heat, 0.6, hk * fade));
+          else if (w > 0.96) heat = max(heat, 0.97);
+        }
+      }
+    }
+    // 爆了以后池面荡开几圈涟漪（uRip.w − 1 = 从多大开始荡：接着喷发图里最后那圈）
+    if (uRip.w > 0.5) {
+      float age = t - uRip.z;
+      for (int i = 0; i < RRINGS; i++) {
+        float a = age - float(i) * RGAP;
+        if (a <= 0.0 || a > RLIFE) continue;
+        float R = uRip.w - 1.0 + a * RSPEED;
+        float rr = distance(p, uRip.xy);
+        if (abs(rr - R) < 1.2) heat = max(heat, 0.97);
+        else if (abs(rr - (R - 2.4)) < 1.0) heat = min(heat, 0.55 + 0.4 * a / RLIFE);
+      }
+    }
+  }
   heat = clamp(heat, 0.0, 1.0);
   // ③ 落到哪一档，档边网点
   float d = bayer(p);
@@ -229,8 +317,8 @@ export interface FlowMap {
   oy: number;
   cell: number;
   size: number;
-  /** size × size，每格 [dx, dy]（单位向量；不在渠上是 null） */
-  dirs: ([number, number] | null)[];
+  /** size × size，每格 [dx, dy]（单位向量；不在渠上是 null）；第三个数 1 = 瀑布（往下流得快） */
+  dirs: ([number, number] | [number, number, number] | null)[];
 }
 
 export interface SeaOpts {
@@ -269,13 +357,19 @@ export class ForgeSea {
   private readonly bubbles: Bubble[] = [];
   private readonly bufB = new Float32Array(FORGE.melt.bubbles.max * 4);
   private readonly bufL = new Float32Array(FORGE.melt.bubbles.max);
+  private readonly floodR = new Float32Array(16);
+  private readonly imp = new Float32Array(32);
+  /** 这一帧铁水落进湖的地方（世界坐标），冒泡用 */
+  private impacts: { x: number; y: number }[] = [];
+  private impAcc = 0;
+  private readonly floodF = new Float32Array(4);
   private spawnAcc = 0;
   /** 圆池里离下一个大泡还有多久 */
   private burpWait = 1;
   /** 正在漂的尸体：图、每秒往哪边漂多快（视差空间里的像素） */
-  private readonly floats: { im: Phaser.GameObjects.Image; vx: number; fps: number; frames: number }[] = [];
-  /** 离下一具还有多久；上一帧的世界时间 */
-  private floatWait = 8;
+  private readonly floats: { im: Phaser.GameObjects.Image; ring: Phaser.GameObjects.Image | null; dy: number; fps: number; frames: number; age: number; life: number }[] = [];
+  /** 离下一具漂尸还有多久；上一帧的世界时间 */
+  private floatWait = 1;
   private lastT = 0;
 
   /**
@@ -320,6 +414,7 @@ export class ForgeSea {
         if (!d) return;
         mb[i * 4] = Math.round((d[0] * 0.5 + 0.5) * 255);
         mb[i * 4 + 1] = Math.round((d[1] * 0.5 + 0.5) * 255);
+        mb[i * 4 + 2] = d[2] ? 255 : 0;
         mb[i * 4 + 3] = 255;
       });
       this.mapTex = r.createTexture2D(0, gl.NEAREST, gl.NEAREST, gl.CLAMP_TO_EDGE, gl.CLAMP_TO_EDGE, gl.RGBA, mb, fm.size, fm.size, false);
@@ -336,7 +431,22 @@ export class ForgeSea {
       tones[i * 3 + 2] = v.z;
     });
     const key = `forge_sea_${serial++}`;
-    const frag = FRAG.replace(/DITHER/g, M.dither.toFixed(4)).replace(/NBUB/g, String(M.bubbles.max)).replace(/BOILRMAX/g, M.boil.r[1].toFixed(2)).replace(/BOILDENSE/g, M.boil.dense.toFixed(3));
+    const frag = FRAG.replace(/DITHER/g, M.dither.toFixed(4)).replace(/NBUB/g, String(M.bubbles.max)).replace(/BOILRMAX/g, M.boil.r[1].toFixed(2)).replace(/BOILDENSE/g, M.boil.dense.toFixed(3))
+      .replace(/HPUSH/g, M.erupt.heave.push.toFixed(2))
+      .replace(/WLEN/g, M.erupt.heave.waves.len.toFixed(2))
+      .replace(/WSPEED/g, M.erupt.heave.waves.speed.toFixed(2))
+      .replace(/WREACH/g, M.erupt.heave.waves.reach.toFixed(3))
+      .replace(/RRINGS/g, String(M.erupt.ripple.rings))
+      .replace(/RGAP/g, M.erupt.ripple.gap.toFixed(3))
+      .replace(/RLIFE/g, M.erupt.ripple.life.toFixed(3))
+      .replace(/RSPEED/g, M.erupt.ripple.speed.toFixed(2))
+      .replace(/FJAG/g, FORGE.sinkLook.jag.toFixed(2))
+      .replace(/FALLMUL/g, FORGE.pourArt.fall.speed.toFixed(2))
+      .replace(/IFLAT/g, FORGE.pourImpact.flat.toFixed(2))
+      .replace(/IREACH/g, FORGE.pourImpact.reach.toFixed(2))
+      .replace(/ICHURN/g, FORGE.pourImpact.churn.toFixed(2))
+      .replace(/IRINGS/g, String(FORGE.pourImpact.rings))
+      .replace(/ISPEED/g, FORGE.pourImpact.speed.toFixed(2));
     // 水渠里渣块离块心最远几个美术像素：渠宽（美术像素）× channelSlag 的一半
     const slagR = opts.channelWidth ? (opts.channelWidth / s) * M.channelSlag * 0.5 : 999;
     const Bo = M.boil;
@@ -359,6 +469,15 @@ export class ForgeSea {
       uBoil2: { type: '4f', value: { x: Bo.swirlSpeed, y: Bo.ripple, z: Bo.warp, w: Bo.r[0] } },
       // 圆池要喷发了（0 平时 → 1 喷的那一下）：翻滚、沸腾都更凶
       uChurn: { type: '1f', value: 0 },
+      // 要喷发时池心拱起那一片（这一层的美术像素：中心、半径、拱到几成）；爆了以后的涟漪（中心、几时开始、有没有）
+      uHeave: { type: '4f', value: { x: 0, y: 0, z: 0, w: 0 } },
+      // 沉下去的工段（这一层的美术像素：左上右下）、铁水从四边漫进来多深（0 = 没有）；漫到的地方按铁水湖画（流向、快慢、多烫）
+      // 平台边铁水落进湖的地方（这一层的美术像素：x、y、错开的相位、有没有）
+      uImp: { type: '4fv', value: this.imp },
+      uFloodR: { type: '4fv', value: this.floodR },
+      uFloodF: { type: '1fv', value: this.floodF },
+      uLake: { type: '4f', value: { x: lx / ll, y: ly / ll, z: ll, w: M.temp.lake } },
+      uRip: { type: '4f', value: { x: 0, y: 0, z: 0, w: 0 } },
       uB: { type: '4fv', value: this.bufB },
       uBL: { type: '1fv', value: this.bufL },
       uE: { type: '1fv', value: new Float32Array(M.edges) },
@@ -401,12 +520,64 @@ export class ForgeSea {
     U.uView.value.y = iy;
   }
 
+  /**
+   * 这一帧平台边的铁水落进湖的地方（世界坐标，最多 FORGE.pourImpact.max 个）：湖面在那里翻亮、荡涟漪、多冒泡。
+   * 湖有视差：世界上一点 W 在湖这一层的位置 = W − 镜头 × (1 − 视差)，每帧跟着镜头重算，看着就一直在那股铁水底下
+   */
+  setImpacts(pts: { x: number; y: number; seed: number }[]): void {
+    const cam = this.scene.cameras.main;
+    const s = PIXEL.scale;
+    this.imp.fill(0);
+    this.impacts = pts;
+    pts.forEach((q, i) => {
+      if (i >= 8) return;
+      this.imp[i * 4] = (q.x - cam.scrollX * (1 - this.par)) / s;
+      this.imp[i * 4 + 1] = (q.y - cam.scrollY * (1 - this.par)) / s;
+      this.imp[i * 4 + 2] = (q.seed * 0.618) % 1;
+      this.imp[i * 4 + 3] = 1;
+    });
+  }
+
+  /** 第 i 块沉下去的工段（世界坐标的长方形；null = 没有）：铁水从四边往里漫了 front 像素（世界像素） */
+  setFlood(i: number, r: { x0: number; y0: number; x1: number; y1: number } | null, front: number): void {
+    const s = PIXEL.scale;
+    if (!r || front <= 0) {
+      this.floodF[i] = 0;
+      return;
+    }
+    this.floodR[i * 4] = r.x0 / s;
+    this.floodR[i * 4 + 1] = r.y0 / s;
+    this.floodR[i * 4 + 2] = r.x1 / s;
+    this.floodR[i * 4 + 3] = r.y1 / s;
+    this.floodF[i] = front / s;
+  }
+
   /** 圆池翻滚得多凶（0 平时 → 1 喷发那一下） */
   setChurn(k: number): void {
     this.shader.uniforms.uChurn.value = k;
   }
 
-  /** 指定地方冒一个泡（世界坐标、美术像素的半径、活多久）：喷发前中间那个大包。名额满了挤掉最早的 */
+  /** 要喷发：池心（世界坐标）拱到几成（0 = 没拱） */
+  setHeave(x: number, y: number, k: number): void {
+    const v = this.shader.uniforms.uHeave.value;
+    const s = PIXEL.scale;
+    v.x = (x - this.scene.cameras.main.scrollX * (1 - this.par)) / s;
+    v.y = (y - this.scene.cameras.main.scrollY * (1 - this.par)) / s;
+    v.z = FORGE.melt.erupt.heave.r;
+    v.w = k;
+  }
+
+  /** 喷发爆开：从这一点（世界坐标）荡开几圈涟漪，从 r0 美术像素那么大开始 */
+  startRipple(x: number, y: number, r0 = 0): void {
+    const v = this.shader.uniforms.uRip.value;
+    const s = PIXEL.scale;
+    v.x = (x - this.scene.cameras.main.scrollX * (1 - this.par)) / s;
+    v.y = (y - this.scene.cameras.main.scrollY * (1 - this.par)) / s;
+    v.z = this.lastT;
+    v.w = 1 + r0;
+  }
+
+  /** 指定地方冒一个泡（世界坐标、美术像素的半径、活多久）：铁水滴落回池子冒一下。名额满了挤掉最早的 */
   addBubble(x: number, y: number, r: number, life: number, kind: MeltKind): void {
     const cam = this.scene.cameras.main;
     const s = PIXEL.scale;
@@ -497,6 +668,20 @@ export class ForgeSea {
         }
       }
       for (let i = this.bubbles.length - 1; i >= 0; i--) if (t - this.bubbles[i].t0 > this.bubbles[i].life) this.bubbles.splice(i, 1);
+      // 铁水落进湖的地方多冒泡
+      if (this.impacts.length > 0) {
+        this.impAcc += FORGE.pourImpact.bubbles * this.impacts.length * dt;
+        while (this.impAcc >= 1) {
+          this.impAcc -= 1;
+          if (this.bubbles.length >= B.max) continue;
+          const q = this.impacts[Math.floor(Math.random() * this.impacts.length)];
+          const a = Math.random() * Math.PI * 2;
+          const d = 10 + Math.random() * 40;
+          const wx = q.x + Math.cos(a) * d;
+          const wy = q.y + Math.sin(a) * d * 0.6;
+          this.bubbles.push({ x: (wx - cam.scrollX * (1 - this.par)) / s, y: (wy - cam.scrollY * (1 - this.par)) / s, r: 3 + Math.random() * 3, t0: t, life: 0.6 + Math.random() * 0.4, kind: 'lake', popped: false });
+        }
+      }
       if (where && this.image.visible) {
         // 每秒试 tries 个点；某种铁水冒的概率 = rate / tries
         const tries = 60;
@@ -533,41 +718,98 @@ export class ForgeSea {
   }
 
   /**
-   * 漂尸：隔一阵从画面左边或右边外面出来一具，慢慢漂过去，漂出画面就收掉。和铁水同一个视差（放在视差空间里），
-   * 所以会从平台下面穿过去（被地板挡住），只在铁水露出来的地方看得到
+   * 漂尸：画面里露出铁水湖、看得到的漂尸又不到 visible 具时，隔 every 秒在露出来的湖面上浮上来一具（fade 秒慢慢显形），
+   * 跟着湖面的铁水一起漂（和着色器里铁水流的方向、快慢一样），漂够 life 秒或者离镜头很远了就沉下去收掉；同时最多 max 具。
+   * 放在视差空间里（视差 p 的东西画在 位置 − 镜头 × p），所以会从平台下面漂过去（被地板挡住）
    */
   private drift(dt: number, t: number): void {
     if (dt <= 0 || dt > 1) return;
     const C = FORGE.sea.corpses;
     const cam = this.scene.cameras.main;
     const p = FORGE.sea.parallax;
-    const vx0 = cam.scrollX * p;
-    const vy0 = cam.scrollY * p;
+    const fl = this.flowAt(0, 0);
+    const s = PIXEL.scale;
+    // 视差空间的点现在看着在世界的哪
+    const seen = (x: number, y: number) => ({ x: x + cam.scrollX * (1 - p), y: y + cam.scrollY * (1 - p) });
+    let visible = 0;
     for (let i = this.floats.length - 1; i >= 0; i--) {
       const c = this.floats[i];
-      c.im.x += c.vx * dt;
-      c.im.setFrame(Math.floor(t * c.fps + c.im.y * 0.01) % c.frames);
-      if (c.im.x < vx0 - 300 || c.im.x > vx0 + cam.width + 300) {
+      c.age += dt;
+      c.im.x += fl.x * fl.v * s * dt;
+      c.im.y += fl.y * fl.v * s * dt;
+      c.im.setFrame(Math.floor(t * c.fps + c.life) % c.frames);
+      const w = seen(c.im.x, c.im.y);
+      const far = Math.abs(w.x - cam.midPoint.x) > cam.width * 1.5 || Math.abs(w.y - cam.midPoint.y) > cam.height * 1.5;
+      if (far && c.age < c.life - C.fade) c.life = c.age + C.fade;
+      const a = Math.min(1, c.age / C.fade, (c.life - c.age) / C.fade);
+      c.im.setAlpha(Math.max(0, a));
+      c.ring?.setPosition(c.im.x, c.im.y + c.dy).setAlpha(Math.max(0, a));
+      if (c.age >= c.life) {
         c.im.destroy();
+        c.ring?.destroy();
         this.floats.splice(i, 1);
+        continue;
       }
+      if (w.x > cam.scrollX && w.x < cam.scrollX + cam.width && w.y > cam.scrollY && w.y < cam.scrollY + cam.height && this.opts.where?.(w.x, w.y)) visible++;
     }
     this.floatWait -= dt;
-    if (this.floatWait > 0 || this.floats.length >= C.max) return;
-    this.floatWait = C.every[0] + Math.random() * (C.every[1] - C.every[0]);
+    if (this.floatWait > 0 || visible >= C.visible || this.floats.length >= C.max || !this.opts.where) return;
     const keys = C.keys.filter((k) => this.scene.textures.exists(k));
     if (keys.length === 0) return;
+    // 画面里露出来的湖面上挑一点（离画面边留一点，免得一冒出来就只露半截）
+    let spot: { x: number; y: number } | null = null;
+    for (let k = 0; k < 24 && !spot; k++) {
+      const x = cam.scrollX + 60 + Math.random() * (cam.width - 120);
+      const y = cam.scrollY + 60 + Math.random() * (cam.height - 120);
+      if (this.opts.where(x, y) && this.opts.where(x - 40, y) && this.opts.where(x + 40, y)) spot = { x, y };
+    }
+    if (!spot) return;
+    this.floatWait = C.every[0] + Math.random() * (C.every[1] - C.every[0]);
     const key = keys[Math.floor(Math.random() * keys.length)];
     const a = ART.get(key) as { frames?: number; fps?: number } | undefined;
-    const fromLeft = Math.random() < 0.5;
-    const x = fromLeft ? vx0 - 120 : vx0 + cam.width + 120;
-    const y = vy0 + 80 + Math.random() * (cam.height - 160);
-    const im = this.scene.add.image(Math.round(x / 2) * 2, Math.round(y / 2) * 2, key, 0).setScale(2).setScrollFactor(p).setDepth(FORGE.sea.depth + 0.15).setFlipX(Math.random() < 0.5);
-    this.floats.push({ im, vx: fromLeft ? C.speed : -C.speed, fps: a?.fps ?? 2, frames: a?.frames ?? 1 });
+    const x = spot.x - cam.scrollX * (1 - p);
+    const y = spot.y - cam.scrollY * (1 - p);
+    const im = this.scene.add.image(Math.round(x / 2) * 2, Math.round(y / 2) * 2, key, 0).setScale(2).setScrollFactor(p).setDepth(FORGE.sea.depth + 0.15).setFlipX(Math.random() < 0.5).setAlpha(0);
+    // 底下一圈被烫亮、被挤开的铁水（漂尸是暗的铁块，不然混在湖面的黑渣里看不出来）
+    // 圈比漂尸宽一截、落在它下半身（吃水线）那里
+    const ring = this.scene.add.image(im.x, im.y, this.floatRing(Math.round(im.width) + 18)).setOrigin(0.5, 0.5).setScrollFactor(p).setDepth(FORGE.sea.depth + 0.14).setScale(2).setAlpha(0);
+    this.floats.push({ im, ring, dy: Math.round(im.height * 0.25) * 2, fps: a?.fps ?? 2, frames: a?.frames ?? 1, age: 0, life: C.life[0] + Math.random() * (C.life[1] - C.life[0]) });
+  }
+
+  /** 漂尸底下那圈亮铁水的图（W 美术像素宽，代码画一次存着：一个美术像素一格的椭圆环，外橙内黄两档） */
+  private floatRing(W: number): string {
+    const key = `forge_float_ring_${W}`;
+    if (this.scene.textures.exists(key)) return key;
+    const H = Math.max(8, Math.round(W * 0.4));
+    const g = this.scene.make.graphics({ x: 0, y: 0 }, false);
+    const band = (rx: number, ry: number, th: number, color: number) => {
+      g.fillStyle(color, 1);
+      for (let y = 0; y < H; y++) {
+        const fy = (y + 0.5 - H / 2) / ry;
+        if (Math.abs(fy) >= 1) continue;
+        const w = Math.round(rx * Math.sqrt(1 - fy * fy));
+        const fi = (y + 0.5 - H / 2) / (ry - th);
+        const wi = Math.abs(fi) < 1 ? Math.round((rx - th) * Math.sqrt(1 - fi * fi)) : 0;
+        if (wi <= 0) g.fillRect(W / 2 - w, y, w * 2, 1);
+        else {
+          g.fillRect(W / 2 - w, y, w - wi, 1);
+          g.fillRect(W / 2 + wi, y, w - wi, 1);
+        }
+      }
+    };
+    band(W / 2, H / 2, 3, 0xf08a2a);
+    band(W / 2 - 1, H / 2 - 0.6, 1.4, 0xffd27a);
+    g.generateTexture(key, W, H);
+    g.destroy();
+    this.scene.textures.get(key).setFilter(Phaser.Textures.FilterMode.NEAREST);
+    return key;
   }
 
   destroy(): void {
-    for (const c of this.floats) c.im.destroy();
+    for (const c of this.floats) {
+      c.im.destroy();
+      c.ring?.destroy();
+    }
     this.scene.events.off(Phaser.Scenes.Events.PRE_RENDER, this.place, this);
     this.shader.destroy();
     this.image.destroy();

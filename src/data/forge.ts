@@ -139,26 +139,40 @@ export const FORGE = {
      * 都是假设，看过再调
      */
     /**
-     * 圆池定期喷发（2026-11-29 Jacky：「再加一条要定期猛烈喷发」）：池满了以后 first 秒第一次，之后每 every 秒（随机）一次。
-     * 憋 warnSec 秒（翻滚、沸腾越来越凶，池心鼓起一个半径 dome 美术像素的大包，地面轻震 warnTrauma）→ 大包破开，喷 burstSec 秒
-     * （池心冲起一根铁水柱 geyser，柱顶每秒甩 fountain 颗铁水滴；破开那一下四周溅 crown 颗、崩 sparks 颗火星、镜头震 trauma、闪光 light）→ calmSec 秒平息。
-     * 只是画面，不伤人（2026-11-29 Jacky 定：「只是画面」）。数都是假设
+     * 圆池定期喷发（2026-11-29 Jacky：「再加一条要定期猛烈喷发」；第一版代码画的大球、铁水柱他嫌难看、不合物理，按真实熔岩湖冒大泡重做，
+     * 方案「可以，按这个做」；画面在 src/game/forgeErupt.ts）。池满了以后 first 秒第一次，之后每 every 秒（随机）一次：
+     * - 憋 warnSec 秒：翻滚、沸腾越来越凶；池心一片（heave.r 美术像素，边上不规则）往上拱、发白，把旁边的液面往外顶 heave.push；
+     *   液面一圈圈往外推（waves：间隔 len、每秒 speed 美术像素、推到池子半径的 reach 成）；地面轻震 warnTrauma、一声闷响。
+     * - 爆：美术的逐帧图 sprite（spriteFps）；崩 sparks 颗火星、镜头震 trauma、闪光 light、炸响；池面荡开 ripple.rings 圈涟漪
+     *   （每秒 speed 美术像素、一圈比一圈晚 gap 秒、life 秒）。
+     * - 铁水滴（drops，世界像素）：冠 = 池心四周 r 远一圈往外 speed、往上 up 甩（有图时只甩 withArt 颗飞出画框的）；喷流 = 头 sec 秒每秒 perSec 颗
+     *   从池心往上冲，一开始冲 up[1] 高、越往后越低（图没到时才有）；flat = 地面方向的速度在纵向压扁多少（俯角）；gravity 重力；size 几个美术像素；
+     *   飞 coolSec 秒从白热凉到暗红（colors：描边 + 由热到凉）；落回池子 poolSplash 成冒一个小泡；落在地板上留一块斑，spotSec 秒冷掉、fadeSec 秒淡掉。
+     * - calmSec 秒平息。只是画面，不伤人（2026-11-29 Jacky 定：「只是画面」）。数都是假设
      */
     erupt: {
-      first: 10, every: [16, 24] as [number, number], warnSec: 1.8, burstSec: 1.6, calmSec: 2.0, dome: 36,
-      fountain: 240, crown: 80, sparks: 50, trauma: 0.45, warnTrauma: 0.3,
+      first: 10, every: [16, 24] as [number, number], warnSec: 1.8, burstSec: 1.6, calmSec: 2.0,
+      sparks: 50, trauma: 0.45, warnTrauma: 0.3,
       light: { radius: 760, k: 1.1 },
-      // 铁水柱（世界像素）：最高 height、柱底半宽 width、柱顶那团半径 crown、柱底溅开的圈最大半径 splash；喷的头 rise 成时间冲到顶，之后塌回去；
-      // 颜色：描边、柱身、芯、高光
-      // jets：几根柱（dx / dy 离池心多远、h 高几成、w 粗几成、delay 晚几成才冲）——中间一根最粗最高，两边两根小的晚一点
-      geyser: {
-        height: 300, width: 34, crown: 38, splash: 150, rise: 0.2,
-        colors: [0x2a110c, 0xf08a2a, 0xffd27a, 0xfff3c8] as [number, number, number, number],
-        jets: [
-          { dx: -58, dy: 14, h: 0.55, w: 0.55, delay: 0.12 },
-          { dx: 62, dy: 10, h: 0.45, w: 0.5, delay: 0.2 },
-          { dx: 0, dy: 0, h: 1, w: 1, delay: 0 },
-        ],
+      heave: { r: 30, push: 10, waves: { len: 13, speed: 24, reach: 0.92 } },
+      ripple: { rings: 3, speed: 60, gap: 0.22, life: 1.7 },
+      // 美术的逐帧图（2026-11-29，交接笔记「美术-2026-11-29-圆池喷发逐帧图-交接.md」）：12 帧 12 fps，第 popFrame 帧（冠撕开冲到最高那下）
+      // 闪光、震屏、炸响、甩出画框的铁水滴；第 rippleFrame 帧起池面的大涟漪从 rippleFrom 美术像素（图里最后那圈涟漪的边）接着往外荡；
+      // 放完 fade 秒淡掉（最后一帧还悬着几颗铁水滴）。图已经调亮过一档，代码不再提亮
+      sprite: 'forge_px_erupt',
+      spriteFps: 12,
+      popFrame: 2.5,
+      rippleFrame: 9,
+      // 第二版（正圆涟漪、画布加高到 160×208）第 9–12 帧最外圈半径 55 / 55 / 62 / 56 格：大涟漪从 56 格接
+      rippleFrom: 56,
+      fade: 0.18,
+      flash: { radius: 820, k: 1.3, sec: 0.45 },
+      drops: {
+        max: 260, gravity: 900, flat: 0.55, size: [1, 3] as [number, number], coolSec: 0.9,
+        crown: { n: 90, withArt: 30, r: [14, 40] as [number, number], speed: [80, 320] as [number, number], up: [260, 560] as [number, number] },
+        jet: { sec: 0.6, perSec: 90, speed: [0, 45] as [number, number], up: [360, 820] as [number, number] },
+        poolSplash: 0.35, spotSec: 3, fadeSec: 2, maxSpots: 60,
+        colors: [0x2a110c, 0xfff3c8, 0xffd27a, 0xf08a2a, 0xc8481a, 0x8a240f] as number[],
       },
     },
     boil: {
@@ -182,11 +196,13 @@ export const FORGE = {
     parallax: 0.6,
     depth: -11,
     /**
-     * 铁水海里偶尔漂过的尸体（2026-11-29 Jacky：「下方的铁水海应该偶尔会飘过去一些我们现在这些怪物的尸体」；图是美术会话的 forge_px_float_*，各 2 帧）：
-     * 平均 every 秒（随机）一具，从画面一边慢慢漂到另一边（speed 像素 / 秒，横穿约 40 秒），同时最多 max 具；和铁水同一个视差、在暗壳上面
+     * 铁水海里漂的尸体（2026-11-29 Jacky：「下方的铁水海应该偶尔会飘过去一些我们现在这些怪物的尸体」；图是美术会话的 forge_px_float_*，各 2 帧）。
+     * 第一版每 15～35 秒才从画面边外刷一具、一秒漂 34 像素，镜头一跑就被甩出画面收掉，实际上几乎看不到（Jacky：「我没有看到……为什么没有？」）。
+     * 现在：画面里露出铁水湖、看得到的漂尸又不到 visible 具时，隔 every 秒在露出来的湖面上浮上来一具（fade 秒慢慢显形），跟着湖面的铁水一起漂，
+     * 漂够 life 秒或者离镜头很远了就沉下去；同时最多 max 具。底下一圈亮铁水（不然暗的铁块混在黑渣里看不出来）。和铁水同一个视差、被平台挡住
      */
     corpses: {
-      every: [15, 35] as [number, number], speed: 34, max: 2,
+      visible: 2, max: 8, every: [2, 5] as [number, number], life: [25, 45] as [number, number], fade: 1.5,
       keys: ['forge_px_float_iron_half', 'forge_px_float_iron_fist', 'forge_px_float_welder', 'forge_px_float_roller', 'forge_px_float_ramcart', 'forge_px_float_mk2_leg', 'forge_px_float_mk2_plate'],
     },
     outsideLight: { main: 0xb4845e, ground: 0xffffff },
@@ -253,10 +269,24 @@ export const FORGE = {
    * 拉杆冷却 leverCooldownSec。沉下去那一刻：那块上的怪烧死（BOSS 另算）；骑士掉 knightDamage、被弹回最近的地板（bounce = 弹出去的初速）。
    * 一个工段 2000 像素长，1 档 3 秒只跑 450，深处多半跑不掉——所以没跑掉不致命，只是扣一口血换位置。leverRadius：撞到拉杆的距离
    */
+  // sinkingSec：预警完慢慢沉多久（2026-11-29 Jacky：平台「开始疯狂的震动，然后缓缓的沉到铁水湖里面」，这段时间骑士还能站在上面、能走开）
   floor: {
-    warnSec: 3, sunkSec: 8, riseSec: 2, firstAt: 45, everySec: 30, leverCooldownSec: 20,
+    warnSec: 3, sinkingSec: 3, sunkSec: 8, riseSec: 2, firstAt: 45, everySec: 30, leverCooldownSec: 20,
     knightDamage: 25, bounce: 900, leverRadius: 46,
   } satisfies Omit<FloorCfg, 'order'> & Record<string, unknown>,
+  /**
+   * 工段沉 / 升的画面（2026-11-29 Jacky：平台「开始疯狂的震动，然后缓缓的沉到铁水湖里面，并且有铁水慢慢漫过这个平台」；
+   * 原来一预警完整块瞬间变成坑、护栏还留在原地）。这块地板、它的护栏 / 侧面 / 墩子 / 柱子是一起的：
+   * - 预警：整块乱抖，幅度从 shake[0] 涨到 shake[1] 像素，每秒换 shakeHz 次；
+   * - 慢慢沉：往下沉到 drop 像素、越来越暗（tint 到 dark），抖得越来越小；铁水从四边往中间漫上来（前沿不齐，jag 美术像素），
+   *   护栏、侧面这些在后六成里淡掉；沉到底整块看不见、全是铁水；
+   * - 升：从 drop 升回来，刚出铁水时烧得发红（hot），慢慢凉回去；铁水从中间往四边退。
+   * plunge：骑士没走开、跟着沉下去（Jacky：「随着平台一一点点落入铁水当中。然后扣除玩家一半的血量，再将玩家传送到地图中间，给予玩家三秒的无敌帧。
+   * 如果玩家低于半血，则直接判定玩家死亡」）——扣 loss 成最大血量（不够扣就死），传回开局的地方（圆池正南；地图正中是圆池），无敌 invulnSec 秒；
+   * 沉的时候骑士跟着往下沉、身子从脚开始被铁水吞掉（最多吞到 under 成）。数都是假设
+   */
+  sinkLook: { shake: [2, 8] as [number, number], shakeHz: 24, drop: 24, dark: 0x5a2416, hot: 0xffa070, jag: 8, under: 0.85 },
+  plunge: { loss: 0.5, invulnSec: 3 },
   /**
    * 铁水渠（2026-11-29 改：开局浇满圆池以后从圆池往外流，之后一直满着；原来是 BOSS 进场才从各工段尽头往中厅灌，拿掉了）：
    * 前沿每秒走 flowSpeed 像素，走到的格子灌满。cell：渠宽 = 格子边长。
@@ -329,6 +359,35 @@ export const FORGE = {
    * joint = 工段沉下去时渠口往坑里淌多长；behind = 朝北的流到后面看不见，只在边外这么远冒一朵水花。scroll：贴图每秒往下走几个美术像素（美术建议往下滚，快慢等 Jacky 看，假设）
    */
   pourFall: { edge: 70, joint: 90, edgeSouth: 112, edgeSide: 72, sideOut: 26, sideUp: 10, behind: 26, scroll: 30 },
+  /**
+   * 铁水从平台边流进湖的地方，湖面的反应（2026-11-29 Jacky：「这些铁水流到铁水湖当中的时候，也应该溅一点水花。所以说铁水湖应该也有反应」）：
+   * 落点那一小片被冲得翻亮（churn 美术像素）、一圈圈往外荡的涟漪（rings 圈，每秒荡 speed 美术像素，荡到 reach 美术像素淡掉；俯角压扁 flat），
+   * 落点附近每秒多冒 bubbles 个泡。同时最多 max 个落点（离镜头近的）。数是假设
+   */
+  pourImpact: { max: 8, churn: 7, rings: 2, speed: 22, reach: 30, flat: 1.7, bubbles: 2.5 },
+  /**
+   * 平台边铁水的逐帧图（美术会话 2026-11-29，交接笔记「美术-2026-11-29-平台边铁水流进湖-交接.md」；都是 8 帧 12 fps 循环，锚点在 manifest）：
+   * 南 forge_px_pour_s（锚点 = 渠中线 × 南沿，到侧面底为止）+ 底下 forge_px_pour_splash（锚点放在南沿往下 splashDrop 像素）；
+   * 东 forge_px_pour_side（锚点 = 东沿 × 渠中线，整段带水花，西边左右翻）；北 forge_px_pour_n（锚点 = 渠中线 × 北沿，画在护栏后面）。
+   * impact：铁水落进湖的地方（湖面翻亮、涟漪、冒泡）离锚点多远（世界像素；东边的 x 往外，西边翻过来）
+   */
+  pourArt: {
+    fps: 12, splashDrop: 78,
+    /**
+     * 南、东、西的瀑布改用水渠同一个着色器画（2026-11-29 Jacky：美术那张「铁水瀑布比水渠宽」「没有废铁渣」，回「可以，这么改」）：
+     * 宽度、渣块、颜色都和水渠一样，往下流得快 speed 倍。南：从渠口顺着侧面往下 southLen；东西：在边外 sideOut 处往下落 sideLen。
+     * 底下接美术的水花 forge_px_pour_splash。北边那一卷照旧用美术的 forge_px_pour_n（在护栏后面）
+     */
+    // railOut：东西两边护栏条伸出平台边多宽——东西的水花伸到这条线里面的那半截裁掉（湖在平台下面，那部分被平台挡住）
+    fall: { southLen: 78, sideOut: 30, sideLen: 96, speed: 4, railOut: 20 },
+    /**
+     * 水花画在光照层上面多少（LIGHTING.depth + 这个；暗角在 +0.5，要在它下面）。2026-11-29 Jacky：「涟漪一半黄色，一半红色」——
+     * 南边那朵正好跨在平台光照（平台往外 FORGE.sea.lit）和铁水湖光照（压到七成、偏红）的分界线上；铁水自己发光，画在光照上面三处一个颜色。
+     * 瀑布那几条（ForgeLevel.fallRects）在主光照图上算进平台的范围，整条和水渠同一套光照
+     */
+    splashAboveLight: 0.2,
+    impact: { s: [0, 82] as [number, number], side: [30, 100] as [number, number], n: [0, -80] as [number, number] },
+  },
   /**
    * 环境光（2026-11-28 概念图 1「冷钢地、热四周」比地牢亮一档、偏冷）：main = 全部、ground = 地面再多乘的那张。
    * 地牢是 0x8c8ea0 / 0x70737a（src/data/pixel.ts 的 LIGHTING）。假设，要 Jacky 看

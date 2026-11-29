@@ -206,6 +206,37 @@ describe('flowField：怪绕路', () => {
   });
 });
 
+describe('forgeFloor：慢慢沉（sinkingSec）', () => {
+  it('预警 → 慢慢沉（还没关）→ 沉到底才算沉下去 → 升 → 回来', () => {
+    const fl = new SinkingFloors(['n'], { warnSec: 3, sinkingSec: 3, sunkSec: 8, riseSec: 2, firstAt: 1e9, everySec: 30, order: [], leverCooldownSec: 20 });
+    expect(fl.trigger('n')).toBe(true);
+    let ev = fl.update(0.01, 0);
+    expect(ev.warn).toEqual(['n']);
+    ev = fl.update(3, 0);
+    expect(ev.sinking).toEqual(['n']);
+    expect(ev.sink).toEqual([]);
+    expect(fl.phase('n')).toBe('sinking');
+    ev = fl.update(1.5, 0);
+    expect(fl.progress('n')).toBeCloseTo(0.5, 1);
+    ev = fl.update(1.6, 0);
+    expect(ev.sink).toEqual(['n']);
+    expect(fl.phase('n')).toBe('sunk');
+    ev = fl.update(8, 0);
+    expect(ev.rise).toEqual(['n']);
+    ev = fl.update(2, 0);
+    expect(ev.up).toEqual(['n']);
+  });
+
+  it('不写 sinkingSec：和原来一样预警完直接沉', () => {
+    const fl = new SinkingFloors(['n'], { warnSec: 3, sunkSec: 8, riseSec: 2, firstAt: 1e9, everySec: 30, order: [], leverCooldownSec: 20 });
+    fl.trigger('n');
+    fl.update(0.01, 0);
+    const ev = fl.update(3, 0);
+    expect(ev.sink).toEqual(['n']);
+    expect(ev.sinking).toEqual([]);
+  });
+});
+
 describe('forge：三样机关', () => {
   it('阶段循环：按顺序走完回到 idle，一帧跨几个阶段也不漏', () => {
     const c = new PhaseCycle([{ name: 'a', sec: 1 }, { name: 'b', sec: 1 }], { idle: [2, 2], first: [0.5, 0.5] }, new Rng(1));
@@ -329,8 +360,10 @@ describe('锻造室：五块区域和升降地板', () => {
       if (ev.sink.length && sinkAt < 0) sinkAt = t;
       if (ev.up.length && upAt < 0) upAt = t;
     }
-    expect(sinkAt).toBeCloseTo(cfg.warnSec, 1);
-    expect(upAt).toBeCloseTo(cfg.warnSec + cfg.sunkSec + cfg.riseSec, 1);
+    // 预警完先慢慢沉 sinkingSec 秒，沉到底才算沉下去
+    const sinking = cfg.sinkingSec ?? 0;
+    expect(sinkAt).toBeCloseTo(cfg.warnSec + sinking, 1);
+    expect(upAt).toBeCloseTo(cfg.warnSec + sinking + cfg.sunkSec + cfg.riseSec, 1);
   });
 
   it('拉杆：撞到就让它管的那块开始沉；冷却中、或那块已经在沉就不理', () => {

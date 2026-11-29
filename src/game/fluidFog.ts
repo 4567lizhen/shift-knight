@@ -234,6 +234,15 @@ export class FluidFog {
     this.stamp.destroy();
   }
 
+  /**
+   * 别的着色器要读这一帧雾有多浓（月光柱：雾浓的地方光柱更明显，2026-11-29）。
+   * tex 的 R 通道 = 浓度 / dMax（G 是刚被推过的那部分，见 pack）；网格左上角在世界上的位置（美术像素），一格几个美术像素，网格几格
+   */
+  densityMap(): { tex: Phaser.Renderer.WebGL.Wrappers.WebGLTextureWrapper; originArtX: number; originArtY: number; cellArt: number; gw: number; gh: number; dMax: number } {
+    const F = FOG_FLUID;
+    return { tex: this.tex, originArtX: this.ox * F.cellArt, originArtY: this.oy * F.cellArt, cellArt: F.cellArt, gw: this.gw, gh: this.gh, dMax: F.look.dMax };
+  }
+
   private cx(wx: number): number {
     return wx / this.cellPx - this.ox;
   }

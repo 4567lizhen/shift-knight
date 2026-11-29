@@ -10,6 +10,8 @@ import { snap, ysort } from '../lighting';
 import { Reflections } from '../reflections';
 import { LiquidIdle } from '../liquidIdle';
 import { DungeonFixtures } from './dungeonFixtures';
+import { LightShafts } from '../lightShafts';
+import { DUNGEON_DRESS } from '../../data/dungeonDress';
 import type { FogWader } from '../fluidFog';
 import { FOG_FLUID } from '../../data/fog';
 import { bakePixel, even } from '../pixelLayer';
@@ -57,6 +59,9 @@ export class DungeonLevel implements Level {
   private liquidIdle: LiquidIdle | null = null;
   /** 场景套件里要代码摆的：火盆、蜡烛、火把、炉栅、蒸汽口、滴水、月光斑（2026-11-29） */
   private fixtures!: DungeonFixtures;
+  /** 月光斑上方的光柱（丁达尔效应）：要读雾，雾在关卡搭好以后才建，所以第一次画的时候再建 */
+  private shafts: LightShafts | null = null;
+  private shaftsTried = false;
   /** 场地边缘的暗光（东西南几面矮墙，LIGHTING.rim） */
   private rimLights: { x: number; y: number }[] = [];
   /** 墙上齿轮的咬合点：下次崩火花的倒计时、灯闪的剩余时间 */
@@ -105,6 +110,8 @@ export class DungeonLevel implements Level {
     this.setupLiquids();
     this.fixtures = new DungeonFixtures(g);
     this.fixtures.build();
+    this.shafts = null;
+    this.shaftsTried = false;
     this.bubbleT = this.acid.map(() => Math.random());
     this.reflections = new Reflections(g, REFLECT.depth);
     this.scatterDecals();
@@ -135,6 +142,15 @@ export class DungeonLevel implements Level {
   render(dt: number): void {
     this.updateCeiling(dt);
     this.liquidIdle?.update(this.g.elapsed);
+    if (!this.shaftsTried) {
+      this.shaftsTried = true;
+      const spots = this.fixtures.moonSpots();
+      // 光柱是光：只在有暗处那套光照的时候画（观察器、没打光时不画）
+      if (spots.length > 0 && LIGHTING.enabled && this.g.levelDef.lit && !DEBUG.view && this.g.textures.exists(DUNGEON_DRESS.moon.id)) {
+        this.shafts = new LightShafts(this.g, DUNGEON_DRESS.moon.id, spots, DUNGEON_DRESS.shafts, LIGHTING.depth, this.g.atmosphere?.fluid ?? null);
+      }
+    }
+    this.shafts?.update(this.g.elapsed);
     this.reflections.render(this.reflectCandidates(), this.liquidLayers, this.g.elapsed);
   }
 

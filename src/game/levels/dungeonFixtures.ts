@@ -118,6 +118,11 @@ export class DungeonFixtures {
     for (const f of this.list) if (f.standing) out.push({ sprite: f.sprite, x: f.x, y: f.y });
   }
 
+  /** 月光斑在哪（世界坐标）：月光柱从这里往天花板拉 */
+  moonSpots(): { x: number; y: number }[] {
+    return this.list.filter((f) => f.id === D.moon.id).map((f) => ({ x: f.x, y: f.y }));
+  }
+
   /** 这一点离哪个小件太近（不能放能打碎的物件） */
   near(x: number, y: number, pad: number): boolean {
     const r2 = (D.propClear + pad) ** 2;

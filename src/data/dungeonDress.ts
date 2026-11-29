@@ -17,6 +17,29 @@ export const DUNGEON_DRESS = {
   flicker: { amount: 0.12, hz: [1.7, 4.3] as [number, number] },
   /** 月光斑（天花板圆铁栅漏下来的一格格亮块）：按加亮叠在地面上，颜色、不透明度是美术的提议 */
   moon: { id: 'dungeon_px_moonpatch', tint: 0x9ab8e0, alpha: 0.3 },
+  /**
+   * 月光柱（丁达尔效应，2026-11-29 Jacky：「月光能不能来点丁达尔效应？……不然的话，你光贴个贴图，然后在这打个光，感觉很奇怪」；
+   * src/game/lightShafts.ts）：从每块月光斑往天花板拉一道斜光柱。距离是美术像素。数是假设，等 Jacky 看
+   */
+  shafts: {
+    /** 光柱多高、往上每高 1 像素往左挪多少（月光从左上来）、从多高开始淡 */
+    height: 150,
+    slant: -0.3,
+    fadeFrom: 0.5,
+    /**
+     * 亮度分档门槛和各档不透明度（加亮叠上去）。第一版最亮一档只有 0.17，暗处几乎看不出来；
+     * 铁栅横竖都有铁条，沿斜线叠起来会被抹匀，所以亮带靠 shimmer 拉开（amount 大、条带窄）——2026-11-29 实机对比三版定的
+     */
+    levels: [0.04, 0.1, 0.17, 0.26] as [number, number, number, number],
+    alphas: [0.08, 0.15, 0.23, 0.33] as [number, number, number, number],
+    color: 0xa8c4ee,
+    shimmer: { amount: 0.85, speed: 0.35, scale: 0.35 },
+    /** 第一关的雾是一块块的，很多月光斑上面几乎没雾（实测 8 块里 5 块平均浓度不到 0.06），所以没雾时也留 60% */
+    fog: { ref: 1.0, min: 0.6 },
+    dust: { cell: 9, chance: 0.45, min: 0.08, alpha: 0.6, fall: 2.2, swirl: 0.8, color: 0xe4eeff },
+    depthAboveLighting: 0.1,
+    max: 4,
+  },
   /** 能打碎的物件（箱子、油桶）离这些东西至少多远（屏幕像素） */
   propClear: 40,
   /** 69 处：火把 13、火盆 17、蜡烛 12、圆炉栅 7、方炉栅 4、蒸汽口 2、滴水 6、月光斑 8 */

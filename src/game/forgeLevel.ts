@@ -837,11 +837,8 @@ export class ForgeLevel {
       if (ph === 'warn') {
         const hz = 3 + 9 * k;
         const on = Math.sin(this.t * hz * TAU) > 0;
-        // 整块一暗一亮（人在工段深处也看得到；GameScene 另外让镜头跟着抖）+ 边缘两圈洋红虚线
+        // 整块一暗一亮（人在工段深处也看得到；GameScene 另外让镜头跟着抖）。洋红的框和感叹号在 forgeWarn.ts（画在光照图上面）
         g.fillStyle(0x000000, on ? 0.28 + 0.22 * k : 0.06).fillRect(z.x0, z.y0, w, h);
-        const a = (on ? 0.9 : 0.45) * FEEL.telegraph.alphaMul + 0.3 * k;
-        this.dashedRect(g, z.x0 + 10, z.y0 + 10, w - 20, h - 20, COLORS.danger, a);
-        this.dashedRect(g, z.x0 + 70, z.y0 + 70, w - 140, h - 140, COLORS.danger, a * 0.6);
         continue;
       }
       // 沉着 / 升着：整块地板一起往下沉——四周露出一圈发光的缝，板子越沉越暗、缝越宽；升回来反过来
@@ -1016,21 +1013,6 @@ export class ForgeLevel {
         g.fillStyle(C.lever, 1).fillRect(l.x - 3, l.y - 42, 6, 38).fillCircle(l.x, l.y - 44, 7);
       }
     });
-  }
-
-  private dashedRect(g: Phaser.GameObjects.Graphics, x: number, y: number, w: number, h: number, color: number, alpha: number): void {
-    const T = FEEL.telegraph;
-    const step = T.dash + T.gap;
-    const t = T.width;
-    g.fillStyle(color, Math.min(1, alpha));
-    for (let d = 0; d < w; d += step) {
-      const len = Math.min(T.dash, w - d);
-      g.fillRect(x + d, y, len, t).fillRect(x + d, y + h - t, len, t);
-    }
-    for (let d = 0; d < h; d += step) {
-      const len = Math.min(T.dash, h - d);
-      g.fillRect(x, y + d, t, len).fillRect(x + w - t, y + d, t, len);
-    }
   }
 
   private dashedCircle(g: Phaser.GameObjects.Graphics, x: number, y: number, r: number, color: number, alpha: number): void {

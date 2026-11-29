@@ -22,6 +22,7 @@ import type { Enemy } from '../scenes/GameScene';
 import { PillarDropper, type Pillar } from '../../rules/forgePillars';
 import { PillarView } from '../forgePillars';
 import { ForgeSockets } from '../forgeSockets';
+import { ForgeWarnings, type WarnArea } from '../forgeWarn';
 import type { FloorSocket } from '../../rules/forgeSocket';
 import type { FixedLight } from '../../rules/groundMarks';
 import type { Clamped } from '../../rules/arenaShape';
@@ -47,6 +48,8 @@ export class ForgeMap implements Level {
   private readonly pillarView: PillarView;
   /** 机关井口（2026-11-29）：机关从地板下面升起来的那套（规则 src/rules/forgeSocket.ts，画面 src/game/forgeSockets.ts） */
   readonly sockets: ForgeSockets;
+  /** 落铁柱、地板要沉时的感叹号和整块区域的框（2026-11-29 Jacky） */
+  private readonly warn: ForgeWarnings;
   /** 网址带 ?socket：开局位置旁边摆一个井口，自己一遍遍升起、收回（给 Jacky 看样子用，正常游戏里没有） */
   private socketDemo: { s: FloorSocket; t: number } | null = null;
 
@@ -72,6 +75,7 @@ export class ForgeMap implements Level {
     };
     this.pillarView = new PillarView(g);
     this.sockets = new ForgeSockets(g);
+    this.warn = new ForgeWarnings(g);
     this.startX = this.f.startX;
     this.startY = this.f.startY;
     this.mechs = new ForgeEnemies(g);
@@ -122,11 +126,49 @@ export class ForgeMap implements Level {
     return this.mk2?.hud(hud, dt) ?? false;
   }
 
-  render(): void {
+  render(dt: number): void {
     this.f.render(this.g.kx, this.g.ky);
     this.pillarView.render(this.pillars.pillars, this.g.kx, this.g.ky);
     this.sockets.render();
+    this.warn.update(dt, this.warnAreas());
     this.mk2?.render();
+  }
+
+  /** 这一帧在预警的：落铁柱的脚印（感叹号插在中间）、要沉的工段（感叹号每隔 FORGE.warn.zoneEvery 插一个） */
+  private warnAreas(): WarnArea[] {
+    const out: WarnArea[] = [];
+    const half = FORGE.pillar.half;
+    for (const p of this.pillars.pillars) {
+      if (p.phase !== 'warn') continue;
+      out.push({ id: p, k: p.k, area: { x0: p.x - half, y0: p.y - half, x1: p.x + half, y1: p.y + half }, icons: [[p.x, p.y]] });
+    }
+    const F = this.f;
+    const E = FORGE.warn.zoneEvery;
+    for (const z of F.shape.zones) {
+      if (F.floors.phase(z.id) !== 'warn') continue;
+      const icons: [number, number, number?][] = [];
+      const nx = Math.max(1, Math.round((z.x1 - z.x0) / E));
+      const ny = Math.max(1, Math.round((z.y1 - z.y0) / E));
+      for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) icons.push([z.x0 + ((i + 0.5) * (z.x1 - z.x0)) / nx, z.y0 + ((j + 0.5) * (z.y1 - z.y0)) / ny]);
+      // 只露出一条边在画面里（比如人在中厅、往要沉的工段看）、画面里一个感叹号都没有：在露出来的那部分上再插一个，离画面中间最近。
+      // 露出来的可能只有窄窄一条，这一个不往上浮（第三个数 = 浮多高），尖贴着地、整个图标落在露出来的那部分里
+      const cam = this.g.cameras.main;
+      const m = FORGE.warn.viewInset;
+      const H = FORGE.warn.iconH;
+      const lift = FORGE.warn.icon.lift;
+      const seen = icons.some(([x, y]) => x > cam.scrollX && x < cam.scrollX + cam.width && y - lift > cam.scrollY && y < cam.scrollY + cam.height);
+      const vx0 = Math.max(z.x0, cam.scrollX) + m;
+      const vx1 = Math.min(z.x1, cam.scrollX + cam.width) - m;
+      const vy0 = Math.max(z.y0, cam.scrollY) + H + 4;
+      const vy1 = Math.min(z.y1, cam.scrollY + cam.height) - 4;
+      if (!seen && vx0 <= vx1 && vy0 <= vy1) {
+        const cx = cam.scrollX + cam.width / 2;
+        const cy = cam.scrollY + cam.height / 2;
+        icons.push([Math.min(vx1, Math.max(vx0, cx)), Math.min(vy1, Math.max(vy0, cy)), 0]);
+      }
+      out.push({ id: z, k: F.floors.progress(z.id), area: z, icons });
+    }
+    return out;
   }
 
   fixedLights(): FixedLight[] {
@@ -148,6 +190,7 @@ export class ForgeMap implements Level {
   }
 
   drawFx(g: Phaser.GameObjects.Graphics): void {
+    this.warn.drawAreas(g);
     this.mechs.drawFx(g);
     this.mk2?.drawFx(g);
   }

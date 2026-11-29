@@ -163,7 +163,8 @@ export const FORGE = {
       spriteFps: 12,
       popFrame: 2.5,
       rippleFrame: 9,
-      rippleFrom: 50,
+      // 美术改成正圆涟漪以后，图里的圈最多画到半径 24 格左右（画布在中心下面只有 26 格），大涟漪从这接
+      rippleFrom: 24,
       fade: 0.18,
       flash: { radius: 820, k: 1.3, sec: 0.45 },
       drops: {

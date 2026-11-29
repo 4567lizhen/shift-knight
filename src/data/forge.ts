@@ -373,7 +373,14 @@ export const FORGE = {
    */
   pourArt: {
     fps: 12, splashDrop: 78,
-    impact: { s: [0, 82] as [number, number], side: [24, 100] as [number, number], n: [0, -80] as [number, number] },
+    /**
+     * 南、东、西的瀑布改用水渠同一个着色器画（2026-11-29 Jacky：美术那张「铁水瀑布比水渠宽」「没有废铁渣」，回「可以，这么改」）：
+     * 宽度、渣块、颜色都和水渠一样，往下流得快 speed 倍。南：从渠口顺着侧面往下 southLen；东西：在边外 sideOut 处往下落 sideLen。
+     * 底下接美术的水花 forge_px_pour_splash。北边那一卷照旧用美术的 forge_px_pour_n（在护栏后面）
+     */
+    // railOut：东西两边护栏条伸出平台边多宽——东西的水花伸到这条线里面的那半截裁掉（湖在平台下面，那部分被平台挡住）
+    fall: { southLen: 78, sideOut: 30, sideLen: 96, speed: 4, railOut: 20 },
+    impact: { s: [0, 82] as [number, number], side: [30, 100] as [number, number], n: [0, -80] as [number, number] },
   },
   /**
    * 环境光（2026-11-28 概念图 1「冷钢地、热四周」比地牢亮一档、偏冷）：main = 全部、ground = 地面再多乘的那张。

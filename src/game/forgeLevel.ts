@@ -101,6 +101,8 @@ export class ForgeLevel {
   private poolArt: Phaser.GameObjects.Image | null = null;
   /** 铁水桶的正式图（美术会话 2026-11-29）：桶身（四段动画换帧）、上面接到画面外的链子、落点的水花；没有图是 null，画占位 */
   private ladle: { body: Phaser.GameObjects.Image; chain: Phaser.GameObjects.TileSprite; splash: Phaser.GameObjects.Image } | null = null;
+  /** 这一帧要画的瀑布（世界坐标的长方形，铁水着色器按渠画） */
+  private readonly fallRects: { x0: number; y0: number; x1: number; y1: number }[] = [];
   /** 平台边铁水的逐帧图（按渠口位置记着）；这一帧用到了哪些 */
   private readonly pours = new Map<string, { im: Phaser.GameObjects.Sprite; splash: Phaser.GameObjects.Sprite | null; seed: number }>();
   private readonly poursUsed = new Set<string>();
@@ -785,7 +787,7 @@ export class ForgeLevel {
     const size = 128;
     const half = size / 2;
     const at = new Map(this.trough.map((c) => [`${c.ix},${c.iy}`, c]));
-    const dirs: ([number, number] | null)[] = new Array(size * size).fill(null);
+    const dirs: FlowMap['dirs'] = new Array(size * size).fill(null);
     const steps = [[0, -1, 1], [1, 0, 2], [0, 1, 4], [-1, 0, 8]] as const;
     for (const c of this.trough) {
       const gx = c.ix + half;
@@ -796,6 +798,25 @@ export class ForgeLevel {
       if (!d) for (const [dx, dy, bit] of steps) if (c.open & bit && !(this.pool && Math.hypot(this.cx + (c.ix + dx) * M - this.pool.x, this.cy + (c.iy + dy) * M - this.pool.y) < this.pool.r)) d = [dx, dy];
       if (!d) for (const [dx, dy] of steps) if (at.get(`${c.ix - dx},${c.iy - dy}`)?.d === c.d - 1) d = [dx, dy];
       dirs[gy * size + gx] = d ?? [1, 0];
+    }
+    // 瀑布（渠口流出平台的南、东、西）：渠口外面那几格往下流、流得快（FORGE.pourArt.fall）
+    const mark = (ix: number, iy: number) => {
+      const gx = ix + half;
+      const gy = iy + half;
+      if (gx >= 0 && gy >= 0 && gx < size && gy < size && !dirs[gy * size + gx]) dirs[gy * size + gx] = [0, 1, 1];
+    };
+    for (const c of this.trough) {
+      if (!c.open || this.nearPool(this.cx + c.ix * M, this.cy + c.iy * M, M)) continue;
+      if (c.open & 4) {
+        mark(c.ix, c.iy + 1);
+        mark(c.ix, c.iy + 2);
+      }
+      for (const [dx, bit] of [[1, 2], [-1, 8]] as const) {
+        if (!(c.open & bit)) continue;
+        mark(c.ix + dx, c.iy);
+        mark(c.ix + dx, c.iy + 1);
+        mark(c.ix + dx, c.iy + 2);
+      }
     }
     return { ox: this.cx - M / 2 - half * M, oy: this.cy - M / 2 - half * M, cell: M, size, dirs };
   }
@@ -1134,8 +1155,10 @@ export class ForgeLevel {
     this.spillUsed.clear();
     this.poursUsed.clear();
     this.impactPts.length = 0;
-    this.drawMolten(g, near);
+    // 瀑布要先算出来（着色器的遮罩里要有它）
+    this.fallRects.length = 0;
     this.drawEdgePours(g, near);
+    this.drawMolten(g, near);
     this.drawFloors(g);
     this.drawJoints(g, near);
     for (const [k, v] of this.pours) {
@@ -1255,6 +1278,11 @@ export class ForgeLevel {
         mask.fillRect(x - L, y - inner, L + R, inner * 2);
         mask.fillRect(x - inner, y - U, inner * 2, U + D);
       }
+    }
+    // 瀑布（drawEdgePours 先算好的）
+    for (const r of this.fallRects) {
+      mask.fillRect(r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0);
+      any = true;
     }
     // 沉下去的工段：整块都在遮罩里，着色器按铁水从四边漫进来多深决定哪里是铁水、哪里透明（露出底下的地板）
     let fi = 0;
@@ -1377,12 +1405,14 @@ export class ForgeLevel {
   private pourOut(g: Phaser.GameObjects.Graphics, x: number, y: number, dx: number, dy: number, kind: 'edge' | 'joint', seed: number): void {
     // 流出平台的那几股：有逐帧图就用逐帧图；记下落进湖的地方（湖面在那里翻亮、荡涟漪；FORGE.pourImpact）
     if (kind === 'edge') {
-      const art = dy === 1 ? 'forge_px_pour_s' : dy === -1 ? 'forge_px_pour_n' : 'forge_px_pour_side';
-      if (this.has(art)) {
+      // 南、东、西：瀑布用水渠同一个着色器画（有着色器时）；北：美术那一卷
+      const shaderFall = dy !== -1 && !!this.surface;
+      if (shaderFall || (dy === -1 && this.has('forge_px_pour_n'))) {
         const I = FORGE.pourArt.impact;
         const off = dy === 1 ? I.s : dy === -1 ? I.n : I.side;
         this.impactPts.push({ x: x + off[0] * (dx === 0 ? 1 : dx), y: y + off[1], seed });
-        this.pourArtAt(`${Math.round(x)},${Math.round(y)}`, snap(x), snap(y), dx, dy, seed);
+        if (shaderFall) this.fallAt(`${Math.round(x)},${Math.round(y)}`, snap(x), snap(y), dx, dy, seed);
+        else this.pourArtAt(`${Math.round(x)},${Math.round(y)}`, snap(x), snap(y), dx, dy, seed);
         return;
       }
       const F = FORGE.pourFall;
@@ -1405,6 +1435,49 @@ export class ForgeLevel {
     const sx = dx === 0 ? x : x + dx * F.sideOut;
     const sy = dx === 0 ? y : y - F.sideUp;
     this.spillAt(key, sx, sy, len, depth);
+  }
+
+  /**
+   * 瀑布（锚点 (x, y) = 渠中线和平台边的交点）：渠宽的铁水往下流（着色器按渠画：宽度、渣块、颜色都和水渠一样，流得快），
+   * 南边顺着侧面往下、东西在边外往下落；底下接美术的水花（和水渠铁水同一层光照）
+   */
+  private fallAt(key: string, x: number, y: number, dx: number, dy: number, seed: number): void {
+    const A = FORGE.pourArt;
+    const Fl = A.fall;
+    const w = this.bedHalf;
+    let sx = x;
+    let sy = y;
+    if (dy === 1) {
+      this.fallRects.push({ x0: x - w, y0: y - 2, x1: x + w, y1: y + Fl.southLen });
+      sy = y + A.splashDrop;
+    } else {
+      const fx = x + dx * Fl.sideOut;
+      // 渠口到下落那一截（翻过边沿），再往下落
+      this.fallRects.push(dx > 0 ? { x0: x - 2, y0: y - w, x1: fx + w, y1: y + w } : { x0: fx - w, y0: y - w, x1: x + 2, y1: y + w });
+      this.fallRects.push({ x0: fx - w, y0: y - w, x1: fx + w, y1: y + Fl.sideLen + 2 });
+      sx = fx;
+      sy = y + Fl.sideLen;
+    }
+    if (!this.has('forge_px_pour_splash')) return;
+    let v = this.pours.get(key);
+    if (!v) {
+      const sc = this.scene;
+      // 和瀑布同一层光照、盖住瀑布的底端
+      const im = sc.add.sprite(sx, sy, 'forge_px_pour_splash', 0).setOrigin(...originOf('forge_px_pour_splash')).setScale(displayScale(sc, 'forge_px_pour_splash'))
+        .setDepth(FORGE.molten.surfaceDepth + 0.0002);
+      // 东西：水花伸进平台（护栏条以里）的那半截裁掉（湖在平台下面，那部分被平台挡住）
+      if (dx !== 0) {
+        const fw = im.frame.width;
+        const ax = originOf('forge_px_pour_splash')[0] * fw;
+        const cut = Math.round(ax + (x + dx * Fl.railOut - sx) / 2);
+        if (dx > 0) im.setCrop(cut, 0, fw - cut, im.frame.height);
+        else im.setCrop(0, 0, cut, im.frame.height);
+      }
+      v = { im, splash: null, seed };
+      this.pours.set(key, v);
+    }
+    this.poursUsed.add(key);
+    v.im.setFrame(Math.floor(this.t * A.fps + seed) % 8).setVisible(true);
   }
 
   /**

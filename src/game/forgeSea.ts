@@ -93,7 +93,7 @@ void main() {
   if (uSurf.x > 0.5) {
     vec2 ci = floor((p - uMapK.xy) / uMapK.z);
     vec4 m = texture2D(uMap, (ci + 0.5) / uMapK.w);
-    if (m.a > 0.5) { isChan = true; dir = normalize(m.rg * 2.0 - 1.0); spd = uSurf.z; T = uSurf.w; rsc = uK.z; maxR = uK.w; }
+    if (m.a > 0.5) { isChan = true; dir = normalize(m.rg * 2.0 - 1.0); spd = uSurf.z * (m.b > 0.5 ? FALLMUL : 1.0); T = uSurf.w; rsc = uK.z; maxR = uK.w; }
     else {
       // 圆池（和池边接水渠的出水口）里没有渣（2026-11-29 Jacky：「把大池子中的炉渣完全去掉」）
       noSlag = true;
@@ -317,8 +317,8 @@ export interface FlowMap {
   oy: number;
   cell: number;
   size: number;
-  /** size × size，每格 [dx, dy]（单位向量；不在渠上是 null） */
-  dirs: ([number, number] | null)[];
+  /** size × size，每格 [dx, dy]（单位向量；不在渠上是 null）；第三个数 1 = 瀑布（往下流得快） */
+  dirs: ([number, number] | [number, number, number] | null)[];
 }
 
 export interface SeaOpts {
@@ -414,6 +414,7 @@ export class ForgeSea {
         if (!d) return;
         mb[i * 4] = Math.round((d[0] * 0.5 + 0.5) * 255);
         mb[i * 4 + 1] = Math.round((d[1] * 0.5 + 0.5) * 255);
+        mb[i * 4 + 2] = d[2] ? 255 : 0;
         mb[i * 4 + 3] = 255;
       });
       this.mapTex = r.createTexture2D(0, gl.NEAREST, gl.NEAREST, gl.CLAMP_TO_EDGE, gl.CLAMP_TO_EDGE, gl.RGBA, mb, fm.size, fm.size, false);
@@ -440,6 +441,7 @@ export class ForgeSea {
       .replace(/RLIFE/g, M.erupt.ripple.life.toFixed(3))
       .replace(/RSPEED/g, M.erupt.ripple.speed.toFixed(2))
       .replace(/FJAG/g, FORGE.sinkLook.jag.toFixed(2))
+      .replace(/FALLMUL/g, FORGE.pourArt.fall.speed.toFixed(2))
       .replace(/IFLAT/g, FORGE.pourImpact.flat.toFixed(2))
       .replace(/IREACH/g, FORGE.pourImpact.reach.toFixed(2))
       .replace(/ICHURN/g, FORGE.pourImpact.churn.toFixed(2))

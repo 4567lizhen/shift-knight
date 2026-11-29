@@ -122,6 +122,13 @@ export class ForgeLevel {
   private readonly edgeLights: { x: number; y: number; phase: number }[] = [];
   /** 地图外的铁水湖（没有铁水图时是 null，场地外就是黑的） */
   private sea: ForgeSea | null = null;
+  /**
+   * 圆池、水渠里的铁水：和铁水湖同一套画法（同一张铁水图、同样原地换色地流动；2026-11-29 美术会话提：三处铁水看着像三种东西，
+   * Jacky 的规矩「相似材质要有相同的物理效果」），只是贴着地面、画在地面光照图上面一点（不被地面那张再压暗，和湖一样亮），
+   * 按灌满的形状用遮罩裁出来。没有铁水图时是 null，照旧画暗红的平涂
+   */
+  private surface: ForgeSea | null = null;
+  private surfaceMask: Phaser.GameObjects.Graphics | null = null;
   /** 各面往外多少还算场地（护栏、南边侧面照常打光），其余的光照图按铁水湖涂（FORGE.sea.lit） */
   private litRects: Rect[] = [];
   /** 熔炼槽有图时槽底半宽（世界像素）：图的槽底是 32 格里第 11–20 格 */
@@ -242,6 +249,14 @@ export class ForgeLevel {
     this.placeEdges();
     this.sea?.destroy();
     this.sea = ForgeSea.make(this.scene, this.shape.bounds());
+    this.surface?.destroy();
+    this.surfaceMask?.destroy();
+    this.surface = this.pool || this.trough.length > 0 ? ForgeSea.make(this.scene, this.shape.bounds(), { parallax: 1, depth: FORGE.molten.surfaceDepth, extras: false }) : null;
+    this.surfaceMask = null;
+    if (this.surface) {
+      this.surfaceMask = this.scene.make.graphics({ x: 0, y: 0 }, false);
+      this.surface.image.setMask(this.surfaceMask.createGeometryMask());
+    }
     this.makeSprites();
   }
 
@@ -665,7 +680,7 @@ export class ForgeLevel {
       const body = sc.add.image(0, 0, 'forge_px_ladle_tilt', 0).setOrigin(o[0], o[1]).setScale(2).setDepth(air).setVisible(false);
       const chain = sc.add.tileSprite(0, 0, 24, 14, this.has('forge_px_ladle_chain') ? 'forge_px_ladle_chain' : '__WHITE')
         .setOrigin(0.5, 1).setTileScale(2).setDepth(air - 0.001).setVisible(false);
-      const splash = sc.add.image(0, 0, this.has('forge_px_ladle_splash') ? 'forge_px_ladle_splash' : '__WHITE', 0).setOrigin(0.5, 0.75).setScale(2).setDepth(-4.4).setVisible(false);
+      const splash = sc.add.image(0, 0, this.has('forge_px_ladle_splash') ? 'forge_px_ladle_splash' : '__WHITE', 0).setOrigin(0.5, 0.75).setScale(2).setDepth(FORGE.molten.surfaceDepth + 0.0001).setVisible(false);
       this.ladle = { body, chain, splash };
     }
     this.hammerArt = [];
@@ -836,6 +851,7 @@ export class ForgeLevel {
     else this.drawBucket(air);
     this.drawLevers(g);
     this.sea?.update(this.t);
+    this.surface?.update(this.t);
     for (const l of this.layers) l.render();
   }
 
@@ -877,7 +893,78 @@ export class ForgeLevel {
    * 铁水：前沿沿着槽一格格往前流（走到的格子灌满，最前面那格按流进去多少画一截），
    * 灌满的格子里按像素一闪一闪（每 0.1 秒换一次亮点的位置），不是整块平移或淡入
    */
+  /**
+   * 圆池、水渠里的铁水（有铁水图时）：每帧把灌满的形状画进遮罩——圆池按满了几成的半径（按美术像素一格格的台阶圆）、
+   * 满了以后出水口那一截、灌满的渠格子（往相邻灌满的格子、圆池、流出平台的开口连过去）、前沿那一格往外长的一小团。
+   * 沉下去 / 正在升的工段里的渠不画（那里是坑）。返回 false = 没有铁水图，照旧画平涂
+   */
+  private drawMoltenSurface(): boolean {
+    const surf = this.surface;
+    const mask = this.surfaceMask;
+    if (!surf || !mask) return false;
+    mask.clear().fillStyle(0xffffff, 1);
+    let any = false;
+    const P = this.pool;
+    const fill = this.pour?.poolFill ?? 0;
+    const front = this.front;
+    const M = FORGE.molten.cell;
+    const half = M / 2;
+    const inner = this.bedHalf;
+    if (P && fill > 0) {
+      any = true;
+      const r = Math.max(6, Math.round((P.r * Math.sqrt(fill)) / 2) * 2);
+      // 台阶圆：每 2 像素一行，宽度取整到 2 像素
+      for (let dy = -r; dy < r; dy += 2) {
+        const w = Math.round(Math.sqrt(Math.max(0, r * r - (dy + 1) * (dy + 1))) / 2) * 2;
+        if (w > 0) mask.fillRect(snap(P.x) - w, snap(P.y) + dy, w * 2, 2);
+      }
+      if (fill >= 1 && front >= 0) {
+        for (const c of this.trough) {
+          const x = this.cx + c.ix * M;
+          const y = this.cy + c.iy * M;
+          if (!c.open || Math.hypot(x - P.x, y - P.y) > P.r + M) continue;
+          const x0 = Math.min(x, P.x) - (x === P.x ? inner : 0);
+          const x1 = Math.max(x, P.x) + (x === P.x ? inner : 0);
+          const y0 = Math.min(y, P.y) - (y === P.y ? inner : 0);
+          const y1 = Math.max(y, P.y) + (y === P.y ? inner : 0);
+          mask.fillRect(x0, y0, x1 - x0, y1 - y0);
+        }
+      }
+    }
+    if (front >= 0) {
+      const live = (x: number, y: number) => {
+        const z = this.shape.zones.find((q) => x >= q.x0 && x <= q.x1 && y >= q.y0 && y <= q.y1);
+        const ph = z ? this.floors.phase(z.id) : 'up';
+        return ph === 'up' || ph === 'warn';
+      };
+      const full = new Set<string>();
+      for (const c of this.trough) if (front - c.d >= 1) full.add(`${c.ix},${c.iy}`);
+      for (const c of this.trough) {
+        const f = Math.min(1, front - c.d);
+        if (f <= 0) continue;
+        const x = this.cx + c.ix * M;
+        const y = this.cy + c.iy * M;
+        if (!live(x, y)) continue;
+        any = true;
+        if (f < 1) {
+          const r = Math.max(2, Math.round((inner * f) / 2) * 2);
+          mask.fillRect(x - r, y - r, r * 2, r * 2);
+          continue;
+        }
+        const L = full.has(`${c.ix - 1},${c.iy}`) || c.open & 8 ? half : inner;
+        const R = full.has(`${c.ix + 1},${c.iy}`) || c.open & 2 ? half : inner;
+        const U = full.has(`${c.ix},${c.iy - 1}`) || c.open & 1 ? half : inner;
+        const D = full.has(`${c.ix},${c.iy + 1}`) || c.open & 4 ? half : inner;
+        mask.fillRect(x - L, y - inner, L + R, inner * 2);
+        mask.fillRect(x - inner, y - U, inner * 2, U + D);
+      }
+    }
+    surf.image.setVisible(any);
+    return true;
+  }
+
   private drawMolten(g: Phaser.GameObjects.Graphics, near: (x: number, y: number) => boolean): void {
+    if (this.drawMoltenSurface()) return;
     const step = Math.floor(this.t * 10);
     // 圆池：浇的时候从落点往外一圈圈满（半径按面积长），满了以后整池是铁水，零星亮点逐帧换位置
     const P = this.pool;

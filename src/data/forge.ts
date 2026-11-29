@@ -200,7 +200,8 @@ export const FORGE = {
    * 灌满的渠每 lightEvery 格一盏暖光；整个中厅再铺几盏大而淡的暖光（warm），地面整体变暖但压在骑士的热量光下面。
    * 水渠不伤人（Jacky：「只有圆池伤人」）
    */
-  molten: { cell: 64, flowSpeed: 110, lightEvery: 3, lightRadius: 220, lightK: 0.45, warm: { radius: 900, k: 0.22, every: 1100 } },
+  // surfaceDepth：圆池、水渠里的铁水画在哪一层——地面光照图（actors − 0.01）上面一点、地上的零件（actors − 0.009）下面：只被主光照图乘一次，和铁水湖一样亮
+  molten: { cell: 64, flowSpeed: 110, lightEvery: 3, lightRadius: 220, lightK: 0.45, warm: { radius: 900, k: 0.22, every: 1100 }, surfaceDepth: 4.9905 },
   /**
    * 开局浇铁水（2026-11-29 Jacky 定；规则 src/rules/forgePour.ts）：骑士站起来以后先静 waitSec → 桶降 lowerSec → 倾斜 tiltSec → 浇 pourSec（圆池一点点满）
    * → 回正 untiltSec（这时骑士能动了）→ 吊上去 raiseSec。浇的时候镜头往上抬 cameraLift，圆池和桶都在画面里。

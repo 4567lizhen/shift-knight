@@ -1,7 +1,10 @@
 """按机位草图出图（generate-image-v2）：草图管机位、剪影、比例、姿势；角色自己的正面图管造型和材质；骑士那一帧管像素画法和细节。
 
-    python tools/art/px_rig_gen.py welder [种子]     → raw/art/pixellab/production/_rig/gen_welder_<种子>_<i>.png（一次 16 张）
-    python tools/art/px_rig_gen.py anim <图> <v3|mm> <动作> [种子] [帧数]   一张图直接出动作（约 1 次）→ _rig/anim_…/NN.png
+    python tools/art/px_rig_gen.py welder [种子] [边长]     → raw/art/pixellab/production/_rig/gen_welder_<种子>_<i>.png（51–64 边长一次 16 张）
+    python tools/art/px_rig_gen.py goblin_wild|goblin_wild_armed|goblin_mod [种子] [边长]
+    python tools/art/px_rig_gen.py anim <图> <v3|mm> <动作> [种子] [帧数] [drift]   一张图直接出动作（约 1 次）→ _rig/anim_…/NN.png
+    python tools/art/px_rig_gen.py fixrig <动作文件夹> <动作> [循环 1|0] [每帧最多几次] [种子] [只补这几帧 5,8]   逐帧补（不改像素，重出坏帧）
+    python tools/art/px_rig_gen.py base <候选名> <怪> [画布]    选中的候选原样放大画布 → _rig/<怪>_base.png（出动作用）
 
 为什么这么做见 px_camera_rig.py 文件头。钥匙只从环境变量读（pixellab.py）；每次花次数记进 usage.jsonl。
 """
@@ -15,6 +18,7 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # tools/sprite_qc.py
 import pixellab as P  # noqa: E402
 import px_camera_rig as RIG  # noqa: E402
 
@@ -53,9 +57,31 @@ JOBS = {
               'orange-brown riveted plates, single color black outline'),
     ),
 }
+# 哥布林三种（2026-11-29，Jacky：「可以，接着改哥布林」）：同一套做法，造型照原来的正面图（production/<怪>/rotations/south.png）
+# 第一批（7701，56px）俯角对了，但读起来像背对镜头往右后方走（脸只剩一个鼻尖），而且和骑士一样高：
+# 改成 48px（个子小一圈），描述里把「侧脸朝右、看得到眼睛鼻子嘴」写明，背只说「驼背」
+_GOB = ('facing right in profile and seen from high above at the same camera angle as the shape reference: we see the top of its big bald '
+        'head and the tops of its hunched shoulders from above, and its face in profile on the right side of its head with a heavy brow, '
+        'one small eye, a big nose and a wide mouth, its head pokes forward in front of the shoulders, two long pointy ears stick out '
+        'sideways and back, a big nose, long thin arms swinging, short legs that look short because we look down on them, '
+        'olive green skin, bare chest, a plain ragged torn brown cloth skirt, barefoot')
+_PROD = Path('D:/GameDev/Shift Knight/raw/art/pixellab/production')   # 哥布林老角色只在主仓库的 raw 里（raw 不进 git）
+JOBS.update({
+    'goblin_wild': dict(sketch=lambda: RIG.goblin_east('wild'), design=_PROD / 'goblin_wild/rotations/south.png',
+                        desc='a hunched wild goblin enemy walking to the right, ' + _GOB + ', no weapon, single color black outline'),
+    'goblin_wild_armed': dict(sketch=lambda: RIG.goblin_east('armed'), design=_PROD / 'goblin_wild_armed/rotations/south.png',
+                              desc='a hunched wild goblin enemy walking to the right, ' + _GOB + ', a crude rusty cleaver strapped '
+                                   'diagonally across its back with the handle sticking up behind its shoulder, single color black outline'),
+    'goblin_mod': dict(sketch=lambda: RIG.goblin_east('mod'), design=_PROD / 'goblin_mod/rotations/south.png',
+                       desc=('a hunched mechanically modified goblin enemy walking to the right, ' + _GOB.replace('big bald head', 'big head')
+                             + ', the far half of its head is covered by a riveted iron plate with clearly visible rivets and one glowing '
+                               'toxic green eye, its near arm is a riveted iron arm, crude stitched seams where metal is grafted on, '
+                               'single color black outline')),
+})
 
 
-def gen(name, seed='7701', size=64):
+def gen(name, seed='7701', size='64'):
+    size = int(size)
     j = JOBS[name]
     sketch = on_canvas(j['sketch'](), size)
     sketch.save(OUT / f'{name}_sketch_sent.png')
@@ -66,9 +92,17 @@ def gen(name, seed='7701', size=64):
         {'image': b64(on_canvas(Image.open(j['design']).convert('RGBA'), size)), 'size': {'width': size, 'height': size},
          'usage_description': 'design only: the materials, colors, parts and details of this robot (shown from the front). Ignore its camera angle'},
     ]
-    st = on_canvas(knight_frame(), size)
+    if j.get('side'):
+        # 试过（7704）：再给一张老的侧面图管侧脸 → 出来是正侧面，但俯角也被拉回平视（看不到头顶、两脚一条线）。别用
+        refs[1]['usage_description'] = refs[1]['usage_description'].replace('this robot', 'this character')
+        refs.append({'image': b64(on_canvas(Image.open(j['side']).convert('RGBA'), size)), 'size': {'width': size, 'height': size},
+                     'usage_description': 'design only: what this character looks like from the side when facing right (face profile, '
+                                          'ears, body shape). It was drawn from a much lower camera: ignore its camera angle'})
+    # 骑士那帧 44 高：画布比 48 小时整张放不下，风格图单独用 48 的画布（不跟出图尺寸走）
+    ss = max(size, 48)
+    st = on_canvas(knight_frame(), ss)
     body = {'description': j['desc'], 'image_size': {'width': size, 'height': size}, 'seed': int(seed), 'no_background': True,
-            'reference_images': refs, 'style_image': {'image': b64(st), 'size': {'width': size, 'height': size}},
+            'reference_images': refs, 'style_image': {'image': b64(st), 'size': {'width': ss, 'height': ss}},
             'style_options': {'color_palette': False, 'outline': True, 'detail': True, 'shading': True}}
     before = P.generations_left()
     r = P.call('POST', '/generate-image-v2', body, timeout=300)
@@ -85,7 +119,12 @@ def gen(name, seed='7701', size=64):
     print(name, len(imgs), '张，花了', round(before - P.generations_left(), 2), '余额', P.generations_left(), flush=True)
 
 
-SUBJECT = {'welder': 'a hunched two-legged boiler-shaped worker robot holding a welding torch'}
+SUBJECT = {'welder': 'a hunched two-legged boiler-shaped worker robot holding a welding torch',
+           'goblin_wild': 'a hunched skinny green goblin in a ragged cloth skirt',
+           'goblin_wild_armed': 'a hunched skinny green goblin in a ragged cloth skirt with a cleaver strapped on its back',
+           'goblin_mod': 'a hunched stocky green goblin with a riveted iron plate over half of its head and an iron arm'}
+# 哥布林出来是 3/4 朝右前（不是正侧面）：动作里照实说朝向，免得模型把身子扭成侧面（扭成侧面俯角也跟着掉）
+FACING = {'goblin_wild': 'south-east', 'goblin_wild_armed': 'south-east', 'goblin_mod': 'south-east'}
 SUBJECT_OFF = {'welder': 'a hunched two-legged boiler-shaped worker robot holding a plain switched-off iron tool'}
 MOTION = {
     'walk': ('walking forward to the right with short heavy steps, the body bobbing slightly, the boiler and helmet keep their shape, '
@@ -103,6 +142,21 @@ MOTION = {
     'death8': ('is destroyed: it shudders hard, rears back, then slumps over sideways and lies on its side, dented and still, its green '
                'visor goes dark; every part stays attached, no flying pieces, no sparks, no smoke'),
 }
+# 哥布林：走路 + 5 种倒下，照老的 5 种死法（manifest 里 enemy_goblin_wild_death..death5 的说明）。
+# 只写正面的说法（「躺着不动」），不写「不要 xx」：否定句会把那样东西招出来（焊工 7911–7914）。
+# 别写「is killed」：自然哥布林 8133 / 8144、改造 8122 因此喷了血点（游戏有自己的血迹，图里带血还是散点）→ 改「is defeated」
+_KEEP = {'goblin_wild_armed': ', the cleaver stays strapped on its back', 'goblin_mod': ', the iron plate stays on its head'}
+MOTION.update({
+    'gwalk': ('walking forward to the right with a clumsy hunched shuffle, long arms swinging, the head bobbing slightly, '
+              'a smooth seamless walk loop'),
+    'gdeath1': 'is defeated: it staggers, topples over backwards onto its back and lies still on the ground{keep}',
+    'gdeath2': 'is defeated: it pitches forward and falls flat on its face, arms spread, and lies still on the ground{keep}',
+    'gdeath3': 'is defeated: it drops to its knees, then curls up and slumps over onto its side and lies still on the ground{keep}',
+    'gdeath4': ('is defeated: it falls down hard onto its bottom in a sitting position, then flops over backwards and lies on its back '
+                'with its knees bent, still{keep}'),
+    'gdeath5': ('is defeated: its knees give way, it sinks to its knees and falls forward face first onto the ground with its bottom up, '
+                'and stays still{keep}'),
+})
 
 
 def anim(src, mode='v3', motion='walk', seed='7711', frames='8', drift=None):
@@ -110,9 +164,10 @@ def anim(src, mode='v3', motion='walk', seed='7711', frames='8', drift=None):
     mode v3 = /animate-with-text-v3（64×64×8 帧 1 次），mm = /animate-pixminimax（64px 8 帧 1 次，第 0 帧是原图）。
     → _rig/anim_<图名>_<mode>_<motion>_<种子>/NN.png"""
     src = Path(src) if Path(src).exists() else OUT / f'{src}.png'
-    name = src.stem.split('_')[1] if src.stem.startswith('gen_') else src.stem
+    stem = src.stem[4:] if src.stem.startswith('gen_') else src.stem
+    name = max((k for k in JOBS if stem.startswith(k)), key=len, default=stem)
     im = Image.open(src).convert('RGBA')
-    desc = MOTION.get(motion, motion)
+    desc = MOTION.get(motion, motion).replace('{keep}', _KEEP.get(name, ''))
     # 熄火的底图：除了喷火那段，主体只说「拿着一件关着的铁工具」——说「焊枪」模型就往枪嘴加蓝电弧、火星（2026-11-28 走路 7811–7813）。
     # 描述里也别写「不要火星、不要火」：写了反而全段冒火（走路 7911–7914）
     subject = SUBJECT.get(name, name)
@@ -126,25 +181,210 @@ def anim(src, mode='v3', motion='walk', seed='7711', frames='8', drift=None):
         path = '/animate-pixminimax'
         body = {'first_frame': b64(im), 'description': desc, 'frame_count': int(frames), 'seed': int(seed), 'no_background': True,
                 'subject_description': subject, 'initial_pose': 'walking to the right, mid-stride',
-                'view': 'high top-down', 'direction': 'east'}
+                'view': 'high top-down', 'direction': FACING.get(name, 'east')}
     if drift is not None:
         body['drift_threshold'] = float(drift)
     before = P.generations_left()
-    r = P.call('POST', path, body, timeout=300)
+    imgs = _run(path, body, f'机位草图出动作 {src.stem} {motion}')
+    d = OUT / (f'anim_{src.stem}_{mode}_{motion}_{seed}' + (f'_d{drift}' if drift is not None else ''))
+    d.mkdir(parents=True, exist_ok=True)
+    for i, im in enumerate(imgs):
+        im.save(d / f'{i:02d}.png')
+    print(src.stem, mode, motion, len(imgs), '帧 →', d.name, '花了', round(before - P.generations_left(), 2), '余额', P.generations_left(), flush=True)
+
+
+def _run(path, body, note):
+    """交一个出动作的任务、等完、记账，返回帧列表。网站同时最多 10 个任务，满了回 429（不接单、不扣次数）：等一会儿再交。"""
+    import time
+    for _ in range(60):
+        try:
+            r = P.call('POST', path, body, timeout=300)
+            break
+        except P.ApiError as e:
+            if '429' not in str(e):
+                raise
+            time.sleep(20)
+    else:
+        raise SystemExit('429 等了 20 分钟还是满的')
     jid = r.get('background_job_id')
     res = P.wait_job(jid, quiet=True) if jid else {'status': 'completed', 'last_response': r}
     if res.get('status') != 'completed':
         raise SystemExit('失败 ' + json.dumps(res.get('last_response'), ensure_ascii=False)[:300])
     out = res.get('last_response') or {}
-    P.log_usage(path, {k: v for k, v in body.items() if k != 'first_frame'}, {k: v for k, v in out.items() if k != 'images'},
-                f'机位草图出动作 {src.stem} {motion}')
-    d = OUT / (f'anim_{src.stem}_{mode}_{motion}_{seed}' + (f'_d{drift}' if drift is not None else ''))
-    d.mkdir(parents=True, exist_ok=True)
-    imgs = out.get('images') or []
-    for i, img in enumerate(imgs):
+    P.log_usage(path, {k: v for k, v in body.items() if k not in ('first_frame', 'last_frame')},
+                {k: v for k, v in out.items() if k != 'images'}, note)
+    ims = []
+    for img in out.get('images') or []:
         data = img.get('base64') if isinstance(img, dict) else img
-        Image.open(io.BytesIO(base64.b64decode(data))).save(d / f'{i:02d}.png')
-    print(src.stem, mode, motion, len(imgs), '帧 →', d.name, '花了', round(before - P.generations_left(), 2), '余额', P.generations_left(), flush=True)
+        ims.append(Image.open(io.BytesIO(base64.b64decode(data))).convert('RGBA'))
+    return ims
+
+
+HOLD = ('stays exactly in this pose without moving: identical pose, identical size and identical position, crisp clean pixel art with a '
+        'closed dark outline')
+SOLID = ' Solid closed silhouette: arms, legs and everything it carries join the body fully, with no tiny see-through gaps inside the outline.'
+
+
+class _RefCheck:
+    """补帧挑图用的剪影对照，和 px_enemy_redo.py 里的同名函数一模一样（那个文件一 import 就去读主仓库 raw 里的老角色，分支里跑不了）。"""
+
+    @staticmethod
+    def _sim(a, b):
+        import numpy as np
+        A, B = np.asarray(a.convert('RGBA')), np.asarray(b.convert('RGBA'))
+        ma, mb = A[..., 3] > 127, B[..., 3] > 127
+        iou = (ma & mb).sum() / max(1, (ma | mb).sum())
+        both = ma & mb
+        cd = np.abs(A[..., :3].astype(int) - B[..., :3].astype(int))[both].mean() / 255 if both.any() else 1
+        return iou - 0.3 * cd
+
+    @staticmethod
+    def ref_metrics(cand, old):
+        import numpy as np
+        import sprite_qc as Q
+        a = np.asarray(cand.convert('RGBA'))[..., 3] >= Q.ALPHA
+        b = np.asarray(old.convert('RGBA'))[..., 3] >= Q.ALPHA
+        iou = (a & b).sum() / max(1, (a | b).sum())
+
+        def hw(m):
+            ys, xs = np.where(m)
+            return (ys.max() - ys.min() + 1, xs.max() - xs.min() + 1) if len(ys) else (0, 0)
+        (hn, wn), (ho, wo) = hw(a), hw(b)
+        return float(iou), abs(hn - ho) / max(1, ho), abs(wn - wo) / max(1, wo)
+
+    @staticmethod
+    def ref_ok(cand, old):
+        import sprite_qc as Q
+        iou, dh, dw = _RefCheck.ref_metrics(cand, old)
+        if not (iou >= Q.REF_IOU and dh <= Q.REF_SIZE and dw <= Q.REF_SIZE):
+            return False
+        return Q.color_drift(old.convert('RGBA'), cand.convert('RGBA')) <= Q.REF_COLOR
+
+    @staticmethod
+    def _shifted(img, dx, dy):
+        out = Image.new('RGBA', img.size, (0, 0, 0, 0))
+        out.paste(img, (dx, dy))
+        if out.getchannel('A').histogram()[0] != img.getchannel('A').histogram()[0]:
+            return None
+        return out
+
+    @staticmethod
+    def align_to(cand, old, r=2):
+        """整帧挪 ≤ r 格对上原帧的位置（只对齐，不改像素形状）"""
+        best = (_RefCheck.ref_metrics(cand, old)[0], 0, 0, cand)
+        for dy in range(-r, r + 1):
+            for dx in range(-r, r + 1):
+                if dx == 0 and dy == 0:
+                    continue
+                sh = _RefCheck._shifted(cand, dx, dy)
+                if sh is None:
+                    continue
+                iou = _RefCheck.ref_metrics(sh, old)[0]
+                if iou > best[0] + 1e-9:
+                    best = (iou, dx, dy, sh)
+        return best[3], (best[1], best[2])
+
+    @staticmethod
+    def fit_canvas(c, size):
+        import numpy as np
+        W, H = size
+        if c.size == size:
+            return c
+        out = Image.new('RGBA', size, (0, 0, 0, 0))
+        out.paste(c, ((W - c.width) // 2, (H - c.height) // 2))
+        if (np.asarray(out)[..., 3] > 0).sum() != (np.asarray(c)[..., 3] > 0).sum():
+            return None
+        return out
+
+
+def fixrig(anim_dir, motion, loop='1', tries='6', seed0='9600', only=''):
+    """逐帧补（规矩同 px_enemy_redo.fix，只是不建角色、改用 pixminimax 的起止帧）：一段里过不了质检的帧，用
+    interp（前一帧→后一帧）/ hold（原帧→原帧，原姿势重画）/ fwd（原帧→后一帧）/ back（前一帧→原帧）重出 4 帧，
+    挑「锁色板后过质检 + 整帧挪 ≤ 2 格对齐后和原帧剪影 IoU ≥ 0.85、高宽变化 ≤ 8%、颜色对得上」里最像原帧的一张换上。
+    不在原图上改像素。循环动作（loop=1）只看第 1–8 帧（第 0 帧是输入原图，导出时扔掉），前后帧按循环接。
+    → <段>_fixed/NN.png（第 0 帧原样）+ fix_log.json；候选存 <段>_fixcand/，下次先挑旧候选、不花次数。"""
+    RD = _RefCheck
+    import px_palette as PAL
+    import sprite_qc as Q
+    d = OUT / anim_dir
+    fs = sorted(d.glob('*.png'))
+    orig = [Image.open(p).convert('RGBA') for p in fs]
+    frames = list(orig)
+    seq = list(range(1, len(fs))) if loop == '1' else list(range(len(fs)))
+    stem = d.name[len('anim_'):]
+    name = max((k for k in JOBS if stem.startswith(k)), key=len, default=stem)
+    desc = MOTION.get(motion, motion).replace('{keep}', _KEEP.get(name, ''))
+
+    def ok(im):
+        r, _ = Q.check(PAL.snap(im, 'enemy'))
+        return r['small_holes'] == 0 and r['strays'] == 0 and r['parts'] == 0
+    candd = OUT / (d.name + '_fixcand')
+    candd.mkdir(exist_ok=True)
+    log = []
+    n = len(seq)
+    only = [int(v) for v in only.split(',')] if only else None     # 只补这几帧（倒下这种不循环的，别的坏帧导出时整帧抽掉）
+    for j, i in enumerate(seq):
+        if ok(frames[i]) or (only is not None and i not in only):
+            continue
+        prev = frames[seq[(j - 1) % n]] if (loop == '1' or j > 0) else None
+        nxt = frames[seq[(j + 1) % n]] if (loop == '1' or j < n - 1) else None
+
+        def judge(paths):
+            picks = []
+            for pth in paths:
+                cd = RD.fit_canvas(Image.open(pth).convert('RGBA'), orig[i].size)
+                if cd is None or not ok(cd):
+                    continue
+                cd2, sh = RD.align_to(cd, orig[i])
+                if ok(cd2) and RD.ref_ok(cd2, orig[i]):
+                    picks.append((cd2, sh, pth.name))
+            return max(picks, key=lambda q: RD._sim(q[0], orig[i])) if picks else None
+        best = judge(sorted(candd.glob(f'{i:02d}_*.png')))
+        hows = [h for h in ('interp', 'hold', 'fwd', 'back', 'interp', 'hold') if not (h in ('interp', 'fwd') and nxt is None)
+                and not (h in ('interp', 'back') and prev is None)]
+        spent = 0
+        for t, how in enumerate(hows):
+            if best is not None or spent >= int(tries):
+                break
+            sd = int(seed0) + i * 20 + t
+            tag = f'{i:02d}_{how}_{sd}'
+            if not sorted(candd.glob(f'{tag}_*.png')):
+                st, en = {'hold': (orig[i], orig[i]), 'interp': (prev, nxt), 'fwd': (orig[i], nxt), 'back': (prev, orig[i])}[how]
+                body = {'first_frame': b64(st), 'last_frame': b64(en), 'frame_count': 4, 'seed': sd, 'no_background': True,
+                        'description': (HOLD if how == 'hold' else desc) + SOLID, 'subject_description': SUBJECT.get(name, name),
+                        'initial_pose': 'mid-stride' if 'walk' in motion else 'in the middle of the motion',
+                        'view': 'high top-down', 'direction': FACING.get(name, 'east'), 'drift_threshold': 0.0}
+                ims = _run('/animate-pixminimax', body, f'机位草图补帧 {d.name} 第 {i} 帧 {how}')
+                spent += 1
+                for k, im in enumerate(ims[1:], 1):          # 第 0 帧是交上去的起始帧
+                    im.save(candd / f'{tag}_{k}.png')
+            best = judge(sorted(candd.glob(f'{tag}_*.png')))
+        if best is not None:
+            frames[i] = best[0]
+            iou = RD.ref_metrics(best[0], orig[i])[0]
+            log.append({'frame': i, 'ok': True, 'cand': best[2], 'shift': best[1], 'iou': round(iou, 3), 'spent': spent})
+            print(f'  第 {i} 帧：补上了（{best[2]}，IoU {iou:.2f}，挪 {best[1]}）', flush=True)
+        else:
+            log.append({'frame': i, 'ok': False, 'spent': spent})
+            print(f'  第 {i} 帧：没补上（花了 {spent} 次）', flush=True)
+    outd = OUT / (d.name + '_fixed')
+    outd.mkdir(exist_ok=True)
+    for k, f in enumerate(frames):
+        f.save(outd / f'{k:02d}.png')
+    (outd / 'fix_log.json').write_text(json.dumps({'src': d.name, 'loop': loop, 'log': log}, ensure_ascii=False, indent=1), encoding='utf-8')
+    bad = [i for i in seq if not ok(frames[i]) and (only is None or i in only)]
+    print(d.name, '结果：', n - len(bad), '/', n, '帧过关', '坏帧', bad, '余额', P.generations_left(), flush=True)
+
+
+def base(src, key, size='64'):
+    """选中的候选图原样放到更大的画布上（不改像素，只加透明边：倒下时横着躺要地方）→ _rig/<怪>_base.png"""
+    im = Image.open(OUT / f'gen_{src}.png' if not Path(src).exists() else src).convert('RGBA')
+    im = im.crop(im.getbbox())
+    n = int(size)
+    c = Image.new('RGBA', (n, n), (0, 0, 0, 0))
+    c.alpha_composite(im, ((n - im.width) // 2, n - im.height - 6))
+    c.save(OUT / f'{key}_base.png')
+    print(key, '←', src, im.size, '画布', n)
 
 
 EDITS = {
@@ -208,6 +448,10 @@ if __name__ == '__main__':
         anim(*a[1:])
     elif a and a[0] == 'adopt':
         adopt(*a[1:])
+    elif a and a[0] == 'fixrig':
+        fixrig(*a[1:])
+    elif a and a[0] == 'base':
+        base(*a[1:])
     elif a and a[0] == 'edit':
         edit(*a[1:])
     elif a and a[0] in JOBS:

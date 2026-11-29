@@ -9,7 +9,7 @@ import Phaser from 'phaser';
 import { FORGE, FORGE_LAYOUTS, type ForgeLayout } from '../data/forge';
 import { FEEL } from '../data/feel';
 import { COLORS } from '../data/placeholders';
-import { DEPTH } from '../data/pixel';
+import { DEPTH, LIGHTING } from '../data/pixel';
 import { RectShape, type Rect } from '../rules/arenaShape';
 import { FlowField, needsFlowField } from '../rules/flowField';
 import { Hammer, troughField, type HammerDef } from '../rules/forge';
@@ -711,6 +711,7 @@ export class ForgeLevel {
 
   /**
    * 光照图上场地以外（各面往外 FORGE.sea.lit 以外）按铁水湖涂：主图约七成亮、偏暖，地面图白（不再多乘一次）——不然地图外被压到三四成、偏冷。
+   * 主图上瀑布那几条（fallRects）不涂：瀑布伸出了平台的光照范围，按湖涂会一截黄一截红，算进平台才和水渠同色（瀑布不透明，底下的湖看不见）。
    * g 按光照图的像素画（屏幕坐标 ÷ 2）
    */
   paintOutside(which: 'main' | 'ground', g: Phaser.GameObjects.Graphics): boolean {
@@ -719,7 +720,8 @@ export class ForgeLevel {
     const s = 2;
     const x0 = cam.scrollX;
     const y0 = cam.scrollY;
-    const rects = ForgeLevel.complement(this.litRects, x0, y0, x0 + cam.width, y0 + cam.height);
+    const lit = which === 'main' && this.fallRects.length > 0 ? this.litRects.concat(this.fallRects) : this.litRects;
+    const rects = ForgeLevel.complement(lit, x0, y0, x0 + cam.width, y0 + cam.height);
     if (rects.length === 0) return false;
     g.fillStyle(which === 'main' ? FORGE.sea.outsideLight.main : FORGE.sea.outsideLight.ground, 1);
     for (const r of rects) {
@@ -1439,7 +1441,7 @@ export class ForgeLevel {
 
   /**
    * 瀑布（锚点 (x, y) = 渠中线和平台边的交点）：渠宽的铁水往下流（着色器按渠画：宽度、渣块、颜色都和水渠一样，流得快），
-   * 南边顺着侧面往下、东西在边外往下落；底下接美术的水花（和水渠铁水同一层光照）
+   * 南边顺着侧面往下、东西在边外往下落（瀑布那几条在主光照图上算平台的光照，见 paintOutside）；底下接美术的水花（画在光照上面）
    */
   private fallAt(key: string, x: number, y: number, dx: number, dy: number, seed: number): void {
     const A = FORGE.pourArt;
@@ -1462,9 +1464,9 @@ export class ForgeLevel {
     let v = this.pours.get(key);
     if (!v) {
       const sc = this.scene;
-      // 和瀑布同一层光照、盖住瀑布的底端
+      // 画在光照上面（铁水自己发光；不然跨在平台和铁水湖两种光照的分界线上会一半黄一半红），盖住瀑布的底端
       const im = sc.add.sprite(sx, sy, 'forge_px_pour_splash', 0).setOrigin(...originOf('forge_px_pour_splash')).setScale(displayScale(sc, 'forge_px_pour_splash'))
-        .setDepth(FORGE.molten.surfaceDepth + 0.0002);
+        .setDepth(LIGHTING.depth + A.splashAboveLight);
       // 东西：水花伸进平台（护栏条以里）的那半截裁掉（湖在平台下面，那部分被平台挡住）
       if (dx !== 0) {
         const fw = im.frame.width;

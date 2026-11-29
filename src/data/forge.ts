@@ -380,6 +380,12 @@ export const FORGE = {
      */
     // railOut：东西两边护栏条伸出平台边多宽——东西的水花伸到这条线里面的那半截裁掉（湖在平台下面，那部分被平台挡住）
     fall: { southLen: 78, sideOut: 30, sideLen: 96, speed: 4, railOut: 20 },
+    /**
+     * 水花画在光照层上面多少（LIGHTING.depth + 这个；暗角在 +0.5，要在它下面）。2026-11-29 Jacky：「涟漪一半黄色，一半红色」——
+     * 南边那朵正好跨在平台光照（平台往外 FORGE.sea.lit）和铁水湖光照（压到七成、偏红）的分界线上；铁水自己发光，画在光照上面三处一个颜色。
+     * 瀑布那几条（ForgeLevel.fallRects）在主光照图上算进平台的范围，整条和水渠同一套光照
+     */
+    splashAboveLight: 0.2,
     impact: { s: [0, 82] as [number, number], side: [30, 100] as [number, number], n: [0, -80] as [number, number] },
   },
   /**

@@ -37,6 +37,9 @@ uniform vec4 uBoil2;
 uniform float uChurn;
 uniform vec4 uHeave;
 uniform vec4 uRip;
+uniform vec4 uFloodR[4];
+uniform float uFloodF[4];
+uniform vec4 uLake;
 uniform vec4 uB[NBUB];
 uniform float uBL[NBUB];
 uniform float uE[7];
@@ -82,17 +85,39 @@ void main() {
   float maxR = 999.0;
   bool inPool = false;
   bool noSlag = false;
+  bool isChan = false;
+  bool floodEdge = false;
   float pr = 999.0;
   // 圆池、水渠：这一格在哪条渠上、往哪流（流向图）；不在渠上就是圆池（uFlow 就是圆池的）
   if (uSurf.x > 0.5) {
     vec2 ci = floor((p - uMapK.xy) / uMapK.z);
     vec4 m = texture2D(uMap, (ci + 0.5) / uMapK.w);
-    if (m.a > 0.5) { dir = normalize(m.rg * 2.0 - 1.0); spd = uSurf.z; T = uSurf.w; rsc = uK.z; maxR = uK.w; }
+    if (m.a > 0.5) { isChan = true; dir = normalize(m.rg * 2.0 - 1.0); spd = uSurf.z; T = uSurf.w; rsc = uK.z; maxR = uK.w; }
     else {
       // 圆池（和池边接水渠的出水口）里没有渣（2026-11-29 Jacky：「把大池子中的炉渣完全去掉」）
       noSlag = true;
       if (uPool.w > 0.5) { pr = distance(p, uPool.xy); inPool = pr < uPool.z + 6.0; }
     }
+  }
+  // 沉下去的工段：铁水从四边往中间漫（前沿不齐），漫到的地方就是铁水湖（凉、渣多）；还没漫到的地方透明（露出底下正在沉的地板），渠照旧
+  if (uSurf.x > 0.5) {
+    bool inZone = false;
+    bool flooded = false;
+    for (int i = 0; i < 4; i++) {
+      float F = uFloodF[i];
+      if (F <= 0.0) continue;
+      vec4 R = uFloodR[i];
+      if (p.x < R.x || p.x >= R.z || p.y < R.y || p.y >= R.w) continue;
+      inZone = true;
+      float d = min(min(p.x - R.x, R.z - 1.0 - p.x), min(p.y - R.y, R.w - 1.0 - p.y));
+      float front = F + (vn(p * 0.09 + vec2(float(i) * 13.0, t * 0.3), 601.0) - 0.5) * 2.0 * FJAG;
+      if (d < front) {
+        flooded = true;
+        if (d > front - 1.5) floodEdge = true;
+      }
+    }
+    if (flooded) { dir = uLake.xy; spd = uLake.z; T = uLake.w; rsc = 1.0; maxR = 999.0; noSlag = false; isChan = false; }
+    else if (inZone && !isChan) { gl_FragColor = vec4(0.0); return; }
   }
   // 取噪声的位置：圆池里绕池心来回晃（越往外越晚一拍，翻滚着晃；来回晃，不会越拧越紧）、扭得更快
   vec2 pc = p;
@@ -201,6 +226,8 @@ void main() {
       else if (rr < R * 0.7) heat = max(heat, (0.95 - kk * 0.55) * (1.0 - (rr / (R * 0.7)) * 0.6));
     }
   }
+  // 漫过来的铁水最前面那一圈最亮
+  if (floodEdge) heat = max(heat, 0.93);
   if (inPool) {
     heat += 0.08 * uChurn;
     // 拱起的那一片：被底下的气顶起来的表层——撑开的表皮颜色深一点，上面裂出白热的缝，边上不规则、一圈暗边（不是光滑的球）
@@ -314,6 +341,8 @@ export class ForgeSea {
   private readonly bubbles: Bubble[] = [];
   private readonly bufB = new Float32Array(FORGE.melt.bubbles.max * 4);
   private readonly bufL = new Float32Array(FORGE.melt.bubbles.max);
+  private readonly floodR = new Float32Array(16);
+  private readonly floodF = new Float32Array(4);
   private spawnAcc = 0;
   /** 圆池里离下一个大泡还有多久 */
   private burpWait = 1;
@@ -389,7 +418,8 @@ export class ForgeSea {
       .replace(/RRINGS/g, String(M.erupt.ripple.rings))
       .replace(/RGAP/g, M.erupt.ripple.gap.toFixed(3))
       .replace(/RLIFE/g, M.erupt.ripple.life.toFixed(3))
-      .replace(/RSPEED/g, M.erupt.ripple.speed.toFixed(2));
+      .replace(/RSPEED/g, M.erupt.ripple.speed.toFixed(2))
+      .replace(/FJAG/g, FORGE.sinkLook.jag.toFixed(2));
     // 水渠里渣块离块心最远几个美术像素：渠宽（美术像素）× channelSlag 的一半
     const slagR = opts.channelWidth ? (opts.channelWidth / s) * M.channelSlag * 0.5 : 999;
     const Bo = M.boil;
@@ -414,6 +444,10 @@ export class ForgeSea {
       uChurn: { type: '1f', value: 0 },
       // 要喷发时池心拱起那一片（这一层的美术像素：中心、半径、拱到几成）；爆了以后的涟漪（中心、几时开始、有没有）
       uHeave: { type: '4f', value: { x: 0, y: 0, z: 0, w: 0 } },
+      // 沉下去的工段（这一层的美术像素：左上右下）、铁水从四边漫进来多深（0 = 没有）；漫到的地方按铁水湖画（流向、快慢、多烫）
+      uFloodR: { type: '4fv', value: this.floodR },
+      uFloodF: { type: '1fv', value: this.floodF },
+      uLake: { type: '4f', value: { x: lx / ll, y: ly / ll, z: ll, w: M.temp.lake } },
       uRip: { type: '4f', value: { x: 0, y: 0, z: 0, w: 0 } },
       uB: { type: '4fv', value: this.bufB },
       uBL: { type: '1fv', value: this.bufL },
@@ -455,6 +489,20 @@ export class ForgeSea {
     const U = this.shader.uniforms;
     U.uView.value.x = ix;
     U.uView.value.y = iy;
+  }
+
+  /** 第 i 块沉下去的工段（世界坐标的长方形；null = 没有）：铁水从四边往里漫了 front 像素（世界像素） */
+  setFlood(i: number, r: { x0: number; y0: number; x1: number; y1: number } | null, front: number): void {
+    const s = PIXEL.scale;
+    if (!r || front <= 0) {
+      this.floodF[i] = 0;
+      return;
+    }
+    this.floodR[i * 4] = r.x0 / s;
+    this.floodR[i * 4 + 1] = r.y0 / s;
+    this.floodR[i * 4 + 2] = r.x1 / s;
+    this.floodR[i * 4 + 3] = r.y1 / s;
+    this.floodF[i] = front / s;
   }
 
   /** 圆池翻滚得多凶（0 平时 → 1 喷发那一下） */

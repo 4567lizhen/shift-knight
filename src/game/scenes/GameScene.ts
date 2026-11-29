@@ -1024,6 +1024,13 @@ export class GameScene extends Phaser.Scene {
     } else {
       this.chargeRumbleT = 0;
     }
+    // 脚下的地板在往下沉（锻造室）：跟着往下挪，身子从脚开始被铁水吞掉（只改画面）
+    const sink = this.dying ? null : (this.level.knightSink?.() ?? null);
+    if (sink) {
+      oy += sink.drop;
+      const fr = this.knight.frame;
+      this.knight.setCrop(0, 0, fr.width, Math.max(1, Math.round(fr.height * (1 - sink.under))));
+    } else if (this.knight.isCropped) this.knight.setCrop();
     this.knight.setPosition(snap(this.kx) + ox, snap(this.ky) + bob + oy).setDepth(ysort(this.ky));
     this.flamesBehind.setDepth(this.knight.depth - 2e-4);
     this.underLayer.setDepth(this.knight.depth - 3e-4);
@@ -2366,6 +2373,34 @@ export class GameScene extends Phaser.Scene {
       this.knight.setTint(P.tint);
     }
     if (D.t >= P.endAt) this.endRun(false);
+  }
+
+  /**
+   * 骑士掉进去了（锻造室：没走开、跟着地板沉进铁水）：扣 frac 成最大血量，不够扣就直接死；
+   * 没死就传送到 (x, y)、无敌 invulnSec 秒（照常一闪一闪）。无敌模式（?god）不扣血、照样传送
+   */
+  knightPlunge(frac: number, x: number, y: number, invulnSec: number): void {
+    if (this.ended || this.dying || this.winning) return;
+    const loss = this.stats.maxHp * frac;
+    if (!DEBUG.god) {
+      if (this.hp <= loss) {
+        this.hp = 0;
+        this.events.emit('hudpulse', 'hurt', 0);
+        this.die();
+        return;
+      }
+      this.hp -= loss;
+      this.events.emit('hudpulse', 'hurt', 0);
+      this.combo.reset();
+      this.feel.bigTrauma(FEEL.trauma.playerHurt);
+      this.rumble.play('hurt');
+      this.flash(60, 255, 90, 40);
+      this.audio.sfx('sfx_player_hurt');
+    }
+    this.kx = x;
+    this.ky = y;
+    if (this.knight.isCropped) this.knight.setCrop();
+    this.iframes = invulnSec;
   }
 
   damageKnight(amount: number): void {

@@ -7,10 +7,16 @@
  * 纯规则，不 import Phaser：场地开关（RectShape.setZone）、伤害、画面在游戏那边，按 update 返回的事件做。
  */
 
-export type FloorPhase = 'up' | 'warn' | 'sunk' | 'rise';
+/**
+ * sinking（2026-11-29 Jacky：平台「开始疯狂的震动，然后缓缓的沉到铁水湖里面……玩家在这个平台消失的时候，是可以待在平台上的」）：
+ * 预警完先慢慢沉 sinkingSec 秒，这段时间还能站人、能走开；沉到底（sunk）才关掉。sinkingSec 不写 / 0 = 和原来一样预警完直接沉下去
+ */
+export type FloorPhase = 'up' | 'warn' | 'sinking' | 'sunk' | 'rise';
 
 export interface FloorCfg {
   warnSec: number;
+  /** 预警完慢慢沉多久（还能站人）；0 / 不写 = 直接沉 */
+  sinkingSec?: number;
   sunkSec: number;
   riseSec: number;
   /** 按时间轮流：第一次在第几秒，之后每隔几秒沉一块（BOSS 战可以改快：setEvery） */
@@ -32,6 +38,8 @@ export interface Lever {
 export interface FloorEvents {
   /** 开始预警的区域 */
   warn: string[];
+  /** 开始慢慢往下沉的（还能走） */
+  sinking: string[];
   /** 这一帧沉下去的（场地关掉、结算掉下去的人和怪） */
   sink: string[];
   /** 开始往上升的 */
@@ -69,8 +77,13 @@ export class SinkingFloors {
   progress(zone: string): number {
     const s = this.state.get(zone);
     if (!s) return 0;
-    const sec = s.phase === 'warn' ? this.cfg.warnSec : s.phase === 'sunk' ? this.cfg.sunkSec : s.phase === 'rise' ? this.cfg.riseSec : 0;
-    return sec > 0 ? Math.min(1, s.t / sec) : 0;
+    const sec = this.secOf(s.phase);
+    return sec > 0 && Number.isFinite(sec) ? Math.min(1, s.t / sec) : 0;
+  }
+
+  /** 这个阶段多长 */
+  private secOf(p: FloorPhase): number {
+    return p === 'warn' ? this.cfg.warnSec : p === 'sinking' ? (this.cfg.sinkingSec ?? 0) : p === 'sunk' ? this.cfg.sunkSec : p === 'rise' ? this.cfg.riseSec : Infinity;
   }
 
   /** 改轮流沉的间隔（BOSS 第二阶段沉得更勤）；从现在起算 */
@@ -125,7 +138,7 @@ export class SinkingFloors {
 
   /** 往前走 dt 秒；now = 这一层开打多少秒（按时间轮流沉用）。返回这一帧发生的事 */
   update(dt: number, now: number): FloorEvents {
-    const ev: FloorEvents = { warn: [], sink: [], rise: [], up: [] };
+    const ev: FloorEvents = { warn: [], sinking: [], sink: [], rise: [], up: [] };
     for (let i = 0; i < this.leverCd.length; i++) this.leverCd[i] = Math.max(0, this.leverCd[i] - dt);
     // 按时间轮流：到点了就轮到下一块；那块正在沉（被拉杆拉了）就跳过，顺延给下一块
     if (this.auto && this.cfg.order.length > 0 && now >= this.nextAt) {
@@ -142,10 +155,13 @@ export class SinkingFloors {
       s.t += dt;
       if (s.phase === 'sunk' && this.gone.has(zone)) continue;
       for (let guard = 0; guard < 4; guard++) {
-        const sec = s.phase === 'warn' ? this.cfg.warnSec : s.phase === 'sunk' ? this.cfg.sunkSec : s.phase === 'rise' ? this.cfg.riseSec : Infinity;
+        const sec = this.secOf(s.phase);
         if (s.t < sec) break;
         s.t -= sec;
-        if (s.phase === 'warn') {
+        if (s.phase === 'warn' && (this.cfg.sinkingSec ?? 0) > 0) {
+          s.phase = 'sinking';
+          ev.sinking.push(zone);
+        } else if (s.phase === 'warn' || s.phase === 'sinking') {
           s.phase = 'sunk';
           ev.sink.push(zone);
           if (this.gone.has(zone)) {

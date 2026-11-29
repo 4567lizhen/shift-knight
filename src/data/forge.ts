@@ -260,10 +260,24 @@ export const FORGE = {
    * 拉杆冷却 leverCooldownSec。沉下去那一刻：那块上的怪烧死（BOSS 另算）；骑士掉 knightDamage、被弹回最近的地板（bounce = 弹出去的初速）。
    * 一个工段 2000 像素长，1 档 3 秒只跑 450，深处多半跑不掉——所以没跑掉不致命，只是扣一口血换位置。leverRadius：撞到拉杆的距离
    */
+  // sinkingSec：预警完慢慢沉多久（2026-11-29 Jacky：平台「开始疯狂的震动，然后缓缓的沉到铁水湖里面」，这段时间骑士还能站在上面、能走开）
   floor: {
-    warnSec: 3, sunkSec: 8, riseSec: 2, firstAt: 45, everySec: 30, leverCooldownSec: 20,
+    warnSec: 3, sinkingSec: 3, sunkSec: 8, riseSec: 2, firstAt: 45, everySec: 30, leverCooldownSec: 20,
     knightDamage: 25, bounce: 900, leverRadius: 46,
   } satisfies Omit<FloorCfg, 'order'> & Record<string, unknown>,
+  /**
+   * 工段沉 / 升的画面（2026-11-29 Jacky：平台「开始疯狂的震动，然后缓缓的沉到铁水湖里面，并且有铁水慢慢漫过这个平台」；
+   * 原来一预警完整块瞬间变成坑、护栏还留在原地）。这块地板、它的护栏 / 侧面 / 墩子 / 柱子是一起的：
+   * - 预警：整块乱抖，幅度从 shake[0] 涨到 shake[1] 像素，每秒换 shakeHz 次；
+   * - 慢慢沉：往下沉到 drop 像素、越来越暗（tint 到 dark），抖得越来越小；铁水从四边往中间漫上来（前沿不齐，jag 美术像素），
+   *   护栏、侧面这些在后六成里淡掉；沉到底整块看不见、全是铁水；
+   * - 升：从 drop 升回来，刚出铁水时烧得发红（hot），慢慢凉回去；铁水从中间往四边退。
+   * plunge：骑士没走开、跟着沉下去（Jacky：「随着平台一一点点落入铁水当中。然后扣除玩家一半的血量，再将玩家传送到地图中间，给予玩家三秒的无敌帧。
+   * 如果玩家低于半血，则直接判定玩家死亡」）——扣 loss 成最大血量（不够扣就死），传回开局的地方（圆池正南；地图正中是圆池），无敌 invulnSec 秒；
+   * 沉的时候骑士跟着往下沉、身子从脚开始被铁水吞掉（最多吞到 under 成）。数都是假设
+   */
+  sinkLook: { shake: [2, 8] as [number, number], shakeHz: 24, drop: 24, dark: 0x5a2416, hot: 0xffa070, jag: 8, under: 0.85 },
+  plunge: { loss: 0.5, invulnSec: 3 },
   /**
    * 铁水渠（2026-11-29 改：开局浇满圆池以后从圆池往外流，之后一直满着；原来是 BOSS 进场才从各工段尽头往中厅灌，拿掉了）：
    * 前沿每秒走 flowSpeed 像素，走到的格子灌满。cell：渠宽 = 格子边长。

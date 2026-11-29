@@ -186,6 +186,16 @@ export class ForgeMap implements Level {
     e.y = P.y + Math.sin(a) * min;
   }
 
+  /** 骑士脚下的工段正在往下沉：骑士跟着往下沉、从脚开始被铁水吞掉（沉到后面才开始吞） */
+  knightSink(): { drop: number; under: number } | null {
+    const F = this.f;
+    const z = F.shape.zoneAt(this.g.kx, this.g.ky);
+    if (!z || F.floors.phase(z.id) !== 'sinking') return null;
+    const m = F.zoneMotion(z.id);
+    const k = F.floors.progress(z.id);
+    return { drop: (m?.drop ?? 0) + (m?.jy ?? 0), under: Math.min(FORGE.sinkLook.under, Math.max(0, (k - 0.35) / 0.65) * FORGE.sinkLook.under) };
+  }
+
   /** 到点：这一关的 BOSS 是 MK II（不走 GameScene 的巨蛇 / 机械狂人） */
   startBoss(): boolean {
     this.mk2 = new Mk2Boss(this.g, this.f);
@@ -267,7 +277,8 @@ export class ForgeMap implements Level {
     const F = this.f;
     const E = FORGE.warn.zoneEvery;
     for (const z of F.shape.zones) {
-      if (F.floors.phase(z.id) !== 'warn') continue;
+      const zph = F.floors.phase(z.id);
+      if (zph !== 'warn' && zph !== 'sinking') continue;
       const icons: [number, number, number?][] = [];
       const nx = Math.max(1, Math.round((z.x1 - z.x0) / E));
       const ny = Math.max(1, Math.round((z.y1 - z.y0) / E));
@@ -287,7 +298,11 @@ export class ForgeMap implements Level {
         const cy = cam.scrollY + cam.height / 2;
         icons.push([Math.min(vx1, Math.max(vx0, cx)), Math.min(vy1, Math.max(vy0, cy)), 0]);
       }
-      out.push({ id: z, k: F.floors.progress(z.id), area: z, icons });
+      // 慢慢沉的时候还是危险的：提示照旧（按最急的那档闪），整块跟着地板往下沉
+      const mo = F.zoneMotion(z.id);
+      const dz = mo ? mo.drop + mo.jy : 0;
+      const area = dz ? { x0: z.x0 + (mo?.jx ?? 0), y0: z.y0 + dz, x1: z.x1 + (mo?.jx ?? 0), y1: z.y1 + dz } : z;
+      out.push({ id: z, k: zph === 'warn' ? F.floors.progress(z.id) : 1, area, icons: icons.map(([x, y, l]) => (l === undefined ? [x, y + dz] : [x, y + dz, l]) as [number, number, number?]) });
     }
     return out;
   }
@@ -421,10 +436,22 @@ export class ForgeMap implements Level {
       const z = F.shape.zone(id);
       if (z && this.g.nearCamera((z.x0 + z.x1) / 2, (z.y0 + z.y1) / 2)) this.g.sfxOr('sfx_forge_floor_warn', 'sfx_gear_clank', { volume: 0.9 });
     }
+    // 开始慢慢往下沉：一声闷响、镜头一震
+    for (const id of ev.floor.sinking) {
+      const z = F.shape.zone(id);
+      if (!z) continue;
+      const on = this.g.kx >= z.x0 && this.g.kx <= z.x1 && this.g.ky >= z.y0 && this.g.ky <= z.y1;
+      if (this.g.nearCamera((z.x0 + z.x1) / 2, (z.y0 + z.y1) / 2) || on) {
+        this.g.feel.bigTrauma(FEEL.trauma.eliteKill * (on ? 0.8 : 0.5));
+        this.g.sfxOr('sfx_forge_floor_sink', 'sfx_mortar_land', { volume: 1 });
+      }
+    }
     for (const id of ev.floor.sink) this.forgeSink(id);
-    // 站在要沉的地板上：镜头一直轻轻抖，越到最后抖得越厉害（地板在抖）
+    // 站在要沉的地板上：镜头一直抖（预警时越到最后越厉害，往下沉的时候一直抖着）
     const kz = F.shape.zoneAt(this.g.kx, this.g.ky);
-    if (kz && F.floors.phase(kz.id) === 'warn') this.g.feel.trauma(dt * (0.25 + 0.6 * F.floors.progress(kz.id)));
+    const kph = kz ? F.floors.phase(kz.id) : 'up';
+    if (kz && kph === 'warn') this.g.feel.trauma(dt * (0.25 + 0.6 * F.floors.progress(kz.id)));
+    if (kz && kph === 'sinking') this.g.feel.trauma(dt * 0.5);
     for (const h of ev.warns) if (this.g.nearCamera(h.x, h.y)) this.g.sfxOr('sfx_forge_hammer_warn', 'sfx_gear_clank', { volume: 0.6 });
     for (const h of ev.slams) this.forgeSlam(h.x, h.y);
     // 随机落的铁柱：BOSS 战、开场、倒地时不落新的（已经在落的照常走完）
@@ -454,17 +481,13 @@ export class ForgeMap implements Level {
       o.active = false;
       o.sprite.setVisible(false);
     }
+    // 骑士没走开、跟着沉进铁水（2026-11-29 Jacky）：扣一半最大血量（不到一半直接死），传回开局的地方（圆池正南），无敌 3 秒
+    const P = FORGE.plunge;
     if (inZone(this.g.kx, this.g.ky) && !this.g.dying) {
-      this.g.damageKnight(FORGE.floor.knightDamage);
-      // 弹回最近的地板：朝「夹回场内」的那一点弹出去
-      const c = F.shape.clamp(this.g.kx, this.g.ky, PLAYER.radius);
-      const d = Math.hypot(c.x - this.g.kx, c.y - this.g.ky) || 1;
-      F.knock(((c.x - this.g.kx) / d) * FORGE.floor.bounce, ((c.y - this.g.ky) / d) * FORGE.floor.bounce);
+      F.knock(0, 0);
+      this.g.knightPlunge(P.loss, F.startX, F.startY, P.invulnSec);
     }
-    if (this.g.nearCamera((z.x0 + z.x1) / 2, (z.y0 + z.y1) / 2) || inZone(this.g.kx, this.g.ky)) {
-      this.g.feel.bigTrauma(FEEL.trauma.eliteKill * 0.8);
-      this.g.sfxOr('sfx_forge_floor_sink', 'sfx_mortar_land', { volume: 1 });
-    }
+    if (this.g.nearCamera((z.x0 + z.x1) / 2, (z.y0 + z.y1) / 2)) this.g.sfxOr('sfx_forge_flood', 'sfx_forge_floor_sink', { volume: 0.7 });
   }
   /** 铁柱能不能落在这：脚印四个角（再往外让 wallPad）都在场内，压着的地板都没在沉 */
   private pillarCanLand(x: number, y: number): boolean {

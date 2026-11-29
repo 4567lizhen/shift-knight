@@ -163,8 +163,8 @@ export const FORGE = {
       spriteFps: 12,
       popFrame: 2.5,
       rippleFrame: 9,
-      // 美术改成正圆涟漪以后，图里的圈最多画到半径 24 格左右（画布在中心下面只有 26 格），大涟漪从这接
-      rippleFrom: 24,
+      // 第二版（正圆涟漪、画布加高到 160×208）第 9–12 帧最外圈半径 55 / 55 / 62 / 56 格：大涟漪从 56 格接
+      rippleFrom: 56,
       fade: 0.18,
       flash: { radius: 820, k: 1.3, sec: 0.45 },
       drops: {
@@ -365,6 +365,16 @@ export const FORGE = {
    * 落点附近每秒多冒 bubbles 个泡。同时最多 max 个落点（离镜头近的）。数是假设
    */
   pourImpact: { max: 8, churn: 7, rings: 2, speed: 22, reach: 30, flat: 1.7, bubbles: 2.5 },
+  /**
+   * 平台边铁水的逐帧图（美术会话 2026-11-29，交接笔记「美术-2026-11-29-平台边铁水流进湖-交接.md」；都是 8 帧 12 fps 循环，锚点在 manifest）：
+   * 南 forge_px_pour_s（锚点 = 渠中线 × 南沿，到侧面底为止）+ 底下 forge_px_pour_splash（锚点放在南沿往下 splashDrop 像素）；
+   * 东 forge_px_pour_side（锚点 = 东沿 × 渠中线，整段带水花，西边左右翻）；北 forge_px_pour_n（锚点 = 渠中线 × 北沿，画在护栏后面）。
+   * impact：铁水落进湖的地方（湖面翻亮、涟漪、冒泡）离锚点多远（世界像素；东边的 x 往外，西边翻过来）
+   */
+  pourArt: {
+    fps: 12, splashDrop: 78,
+    impact: { s: [0, 82] as [number, number], side: [24, 100] as [number, number], n: [0, -80] as [number, number] },
+  },
   /**
    * 环境光（2026-11-28 概念图 1「冷钢地、热四周」比地牢亮一档、偏冷）：main = 全部、ground = 地面再多乘的那张。
    * 地牢是 0x8c8ea0 / 0x70737a（src/data/pixel.ts 的 LIGHTING）。假设，要 Jacky 看

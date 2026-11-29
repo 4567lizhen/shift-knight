@@ -20,7 +20,7 @@ import { MoltenPour, type PourPhase } from '../rules/forgePour';
 import { Rng } from '../rules/rng';
 import { TAU } from '../rules/geometry';
 import { PixelLayer, bakePixel } from './pixelLayer';
-import { ART } from './assets';
+import { ART, displayScale, originOf } from './assets';
 import { snap, ysort } from './lighting';
 import { ForgeSea, type FlowMap, type MeltKind } from './forgeSea';
 
@@ -101,6 +101,9 @@ export class ForgeLevel {
   private poolArt: Phaser.GameObjects.Image | null = null;
   /** 铁水桶的正式图（美术会话 2026-11-29）：桶身（四段动画换帧）、上面接到画面外的链子、落点的水花；没有图是 null，画占位 */
   private ladle: { body: Phaser.GameObjects.Image; chain: Phaser.GameObjects.TileSprite; splash: Phaser.GameObjects.Image } | null = null;
+  /** 平台边铁水的逐帧图（按渠口位置记着）；这一帧用到了哪些 */
+  private readonly pours = new Map<string, { im: Phaser.GameObjects.Sprite; splash: Phaser.GameObjects.Sprite | null; seed: number }>();
+  private readonly poursUsed = new Set<string>();
   /** 这一帧平台边的铁水落进湖的地方（世界坐标），画完交给铁水湖 */
   private readonly impactPts: { x: number; y: number; seed: number }[] = [];
   /** 往下淌的铁水（forge_px_spill 竖着接 + 底下一朵水花），按位置记着，这一帧没用到的藏起来 */
@@ -1129,11 +1132,17 @@ export class ForgeLevel {
     }
 
     this.spillUsed.clear();
+    this.poursUsed.clear();
     this.impactPts.length = 0;
     this.drawMolten(g, near);
     this.drawEdgePours(g, near);
     this.drawFloors(g);
     this.drawJoints(g, near);
+    for (const [k, v] of this.pours) {
+      if (this.poursUsed.has(k)) continue;
+      v.im.setVisible(false);
+      v.splash?.setVisible(false);
+    }
     for (const [k, v] of this.spills) {
       const on = this.spillUsed.has(k);
       v.s.setVisible(on);
@@ -1366,8 +1375,16 @@ export class ForgeLevel {
    * 朝南（往镜头这边）的从边上一直淌下去，朝东西的在边外面往下淌，朝北的流到平台 / 中厅后面看不见，只在边外冒一朵水花。没图画占位（drawFall）
    */
   private pourOut(g: Phaser.GameObjects.Graphics, x: number, y: number, dx: number, dy: number, kind: 'edge' | 'joint', seed: number): void {
-    // 流出平台的那几股：记下落进湖的地方（湖面在那里翻亮、荡涟漪；FORGE.pourImpact）
+    // 流出平台的那几股：有逐帧图就用逐帧图；记下落进湖的地方（湖面在那里翻亮、荡涟漪；FORGE.pourImpact）
     if (kind === 'edge') {
+      const art = dy === 1 ? 'forge_px_pour_s' : dy === -1 ? 'forge_px_pour_n' : 'forge_px_pour_side';
+      if (this.has(art)) {
+        const I = FORGE.pourArt.impact;
+        const off = dy === 1 ? I.s : dy === -1 ? I.n : I.side;
+        this.impactPts.push({ x: x + off[0] * (dx === 0 ? 1 : dx), y: y + off[1], seed });
+        this.pourArtAt(`${Math.round(x)},${Math.round(y)}`, snap(x), snap(y), dx, dy, seed);
+        return;
+      }
       const F = FORGE.pourFall;
       const ix = dx === 0 ? x : x + dx * F.sideOut;
       const iy = dy === -1 ? y - F.behind : dx === 0 ? y + F.edgeSouth : y - F.sideUp + F.edgeSide;
@@ -1388,6 +1405,37 @@ export class ForgeLevel {
     const sx = dx === 0 ? x : x + dx * F.sideOut;
     const sy = dx === 0 ? y : y - F.sideUp;
     this.spillAt(key, sx, sy, len, depth);
+  }
+
+  /**
+   * 平台边铁水的逐帧图（锚点 (x, y) = 渠中线和平台边的交点）：南边 = 顺着侧面淌下来 + 底下的水花；东西 = 整段带水花（西边左右翻）；
+   * 北边 = 翻过边沿那一卷，画在北边护栏后面。按位置记着，这一帧没用到的藏起来
+   */
+  private pourArtAt(key: string, x: number, y: number, dx: number, dy: number, seed: number): void {
+    const A = FORGE.pourArt;
+    let v = this.pours.get(key);
+    if (!v) {
+      const sc = this.scene;
+      const art = dy === 1 ? 'forge_px_pour_s' : dy === -1 ? 'forge_px_pour_n' : 'forge_px_pour_side';
+      const [ox, oy] = originOf(art);
+      const im = sc.add.sprite(x, y, art, 0).setScale(displayScale(sc, art));
+      if (dx === -1) im.setFlipX(true).setOrigin(1 - ox, oy);
+      else im.setOrigin(ox, oy);
+      // 南、东、西：侧面（−8.9）上面、护栏下面；北：北边护栏后面一点
+      const E = FORGE.sea.edge;
+      im.setDepth(dy === -1 ? ysort(y + E.railDropN - 2) - 0.0002 : -8.85);
+      let splash: Phaser.GameObjects.Sprite | null = null;
+      if (dy === 1 && this.has('forge_px_pour_splash')) {
+        splash = sc.add.sprite(x, y + A.splashDrop, 'forge_px_pour_splash', 0).setOrigin(...originOf('forge_px_pour_splash')).setScale(displayScale(sc, 'forge_px_pour_splash')).setDepth(-8.849);
+      }
+      v = { im, splash, seed };
+      this.pours.set(key, v);
+    }
+    this.poursUsed.add(key);
+    // 一帧一帧地流（同一个时钟、按位置错开一点，各股不一起跳）
+    const f = Math.floor(this.t * A.fps + seed) % 8;
+    v.im.setFrame(f).setVisible(true);
+    v.splash?.setFrame(f).setVisible(true);
   }
 
   /** 一股往下淌的铁水：顶端 (x, y)、往下 len 长（0 = 只要底下的水花），贴图按整格往下走；底下一朵水花 */

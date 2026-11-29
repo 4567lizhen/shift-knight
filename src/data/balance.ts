@@ -452,6 +452,13 @@ export const SERPENT = {
 };
 
 export const CHARGER = { triggerRange: 380, aimSec: 0.6, chargeSpeed: 420, chargeSec: 0.9, recoverSec: 0.6 };
+
+/**
+ * 绕着飞的怪（蝙蝠）离墙保持距离（2026-11-29 Jacky：「让蝙蝠就是永远不会靠在墙上，就会它会隔着墙一段距离飞行。
+ * 当然，如果主角在墙的话，它还是会往墙上飞的」）。规则见 src/rules/wallKeep.ts：
+ * 离骑士 near + fade 以外离墙至少 keep；离骑士 near 以内不管墙（他贴墙时照样扑过去），中间慢慢放开；push = 往里推的速度倍数。数是假设
+ */
+export const ORBIT_WALL = { keep: 160, near: 160, fade: 240, push: 1.5 };
 export const RANGED = { keepDistance: 320, fireEverySec: 3, telegraphSec: 1.0, blastRadius: 60, blastDamage: 12 };
 
 /**

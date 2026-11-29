@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
-import { BREAK, MISSILE, MODS, gearSpec, ARENA, BOSS, CHARGER, ELITE, ENEMIES, HEAT, OVERHEAT, PLAYER, RANGED, SERPENT, SHELL_FLIGHT, MORTAR_SHELL, SHIFT, SHOVE, SPAWN, WORLD, POTION, type AttackSpec, type EnemyId, type EnemySpec } from '../../data/balance';
+import { BREAK, MISSILE, MODS, gearSpec, ARENA, BOSS, CHARGER, ORBIT_WALL, ELITE, ENEMIES, HEAT, OVERHEAT, PLAYER, RANGED, SERPENT, SHELL_FLIGHT, MORTAR_SHELL, SHIFT, SHOVE, SPAWN, WORLD, POTION, type AttackSpec, type EnemyId, type EnemySpec } from '../../data/balance';
 import { COLORS, ENEMY_TEXTURE } from '../../data/placeholders';
-import { type ArenaShape } from '../../rules/arenaShape';
+import { inwardNormal, type ArenaShape } from '../../rules/arenaShape';
 import { Drivetrain } from '../../rules/drivetrain';
 import { MAP } from '../../data/map';
 import { RUN, advance } from '../runState';
@@ -40,6 +40,7 @@ import { TurnTracker, type TurnSnapshot } from '../../rules/turning';
 import { BreakProps, type Prop } from '../breakProps';
 import { MortarShells } from '../mortarShells';
 import { shellAt } from '../../rules/mortarShell';
+import { keepOffWall, shouldFlipOrbit, wallAllowance } from '../../rules/wallKeep';
 import { RasterFx } from '../rasterFx';
 import { DeathFx } from '../deathFx';
 import { launchFor, ringArrival, shoveAt, shoveFor, staggerDelay, type Shove } from '../../rules/deaths';
@@ -110,6 +111,8 @@ export interface Enemy {
   freezeT?: number;
   /** 黑剪影冲击帧还剩几秒（真实时间，FEEL.juice.impact），到 0 换成白闪 */
   impactT?: number;
+  /** 蝙蝠：碰到墙边换了绕圈的方向（和 phase 定下的方向反着绕，ORBIT_WALL） */
+  orbitFlip?: boolean;
   /**
    * 还在 this.active 列表里（死了的要等下一帧 rebuildGrid 才从列表里拿掉）。
    * 同一帧里死了又被刷怪重新拿来用，不能再推一次——不然列表里有两份，这只怪每帧动两次、跑两倍快（2026-11-28 实测第一关 65% 的帧有重复）
@@ -2445,6 +2448,7 @@ export class GameScene extends Phaser.Scene {
     e.dustT = 0;
     e.freezeT = 0;
     e.impactT = 0;
+    e.orbitFlip = false;
     if (e.sprite.anims.isPaused) e.sprite.anims.resume();
     e.baseTex = tex;
     e.sprite.anims.timeScale = 1;
@@ -2524,13 +2528,23 @@ export class GameScene extends Phaser.Scene {
         }
         case 'orbit': {
           // 锻造室绕路时（看不到骑士）不侧着绕圈，免得被侧偏推进墙里
-          const off = st && !st.direct ? 0 : Phaser.Math.Clamp((d - 60) / 300, 0, 1) * 1.2 * (e.phase > Math.PI ? 1 : -1);
+          let off = st && !st.direct ? 0 : Phaser.Math.Clamp((d - 60) / 300, 0, 1) * 1.2 * (e.phase > Math.PI ? 1 : -1) * (e.orbitFlip ? -1 : 1);
+          // 离墙保持距离（ORBIT_WALL）：原来绕圈的那一偏把蝙蝠推进墙里，一只只贴在墙上蹭。
+          // 进了离墙那一圈：这一偏正往墙里带就换个方向绕（之后一直反着绕），再把朝墙的速度去掉、往里推一把
+          const allow = wallAllowance(ORBIT_WALL, d);
+          const clear = allow > 0 ? this.arena.clearance(e.x, e.y) : Infinity;
+          const wn = clear < allow ? inwardNormal(this.arena, e.x, e.y) : null;
+          if (wn && shouldFlipOrbit(toK, off, wn.nx, wn.ny)) {
+            e.orbitFlip = !e.orbitFlip;
+            off = -off;
+          }
           const a = toK + off;
           const s = e.speed * (0.7 + 0.5 * Math.sin(t * 4 + e.phase));
           // 忽快忽慢：扇翅膀的快慢跟着飞行速度
           e.sprite.anims.timeScale = s / e.speed;
           vx = Math.cos(a) * s;
           vy = Math.sin(a) * s;
+          if (wn) ({ vx, vy } = keepOffWall(vx, vy, clear, wn.nx, wn.ny, allow, e.speed, ORBIT_WALL.push));
           break;
         }
         case 'charger':

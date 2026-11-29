@@ -49,6 +49,16 @@ export interface ArenaShape {
   bounds(): Rect;
 }
 
+/**
+ * 离墙往里的方向（单位向量）：clearance 的梯度，圆和长方形拼接都能用。正好在两面墙中间（梯度抵消）时返回 (0, 0)
+ */
+export function inwardNormal(shape: ArenaShape, x: number, y: number, h = 4): { nx: number; ny: number } {
+  const gx = shape.clearance(x + h, y) - shape.clearance(x - h, y);
+  const gy = shape.clearance(x, y + h) - shape.clearance(x, y - h);
+  const L = Math.hypot(gx, gy);
+  return L > 1e-6 ? { nx: gx / L, ny: gy / L } : { nx: 0, ny: 0 };
+}
+
 /** 从 (ax, ay) 直线走到 (bx, by)，在出场之前最后一个还在场内的点（每 step 像素查一次）。大跳（连锁斩、尸体滑、被掀飞）用 */
 export function lastInside(shape: ArenaShape, ax: number, ay: number, bx: number, by: number, r: number, step = 24): { x: number; y: number; cut: boolean } {
   const d = Math.hypot(bx - ax, by - ay);

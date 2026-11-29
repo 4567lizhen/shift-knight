@@ -88,11 +88,12 @@ export class ForgeMap implements Level {
     }
   }
 
-  /** 锻造室比地牢亮一档、偏冷；光照不裁圆（场地是长方形拼的） */
+  /** 锻造室比地牢亮一档、偏冷；光照不裁圆（场地是长方形拼的）；场地外的铁水湖不压黑 */
   tuneLighting(L: Lighting): void {
     L.noClip = true;
     L.ambient = FORGE.ambient.main;
     L.groundAmbient = FORGE.ambient.ground;
+    L.overlay = (which, g) => this.f.paintOutside(which, g);
   }
 
   update(dt: number, realDt: number): void {
@@ -173,10 +174,9 @@ export class ForgeMap implements Level {
     return false;
   }
 
-  /** 离头顶上最近那面北墙越近镜头抬得越高，看得到墙后面的机器 */
+  /** 不抬（2026-11-29 第二关不要墙了，原来靠近北墙时抬镜头是为了看墙后的机器） */
   cameraLift(): number {
-    const F = FORGE.cameraLift;
-    return F.max * Phaser.Math.Clamp(1 - this.f.northWallDist(this.g.kx, this.g.ky) / F.range, 0, 1);
+    return 0;
   }
 
   /** 场内随机一块空地（离墙、传送带、铁砧远一点），避开开局位置 */
@@ -188,6 +188,11 @@ export class ForgeMap implements Level {
 
   blocked(): boolean {
     return false;
+  }
+
+  /** 平台外面是铁水湖（2026-11-29 第二关不要墙了，场地是铁水湖上的钢平台）：油溅到平台外面不留迹 */
+  liquidAt(x: number, y: number): boolean {
+    return !this.f.shape.zones.some((z) => x >= z.x0 && x <= z.x1 && y >= z.y0 && y <= z.y1);
   }
 
   /** 锻造室的怪（滚轮、焊工、钩子无人机、冲撞车、锅炉炸弹、熔渣迫击炮）和 MK II 都是机器：喷黑油（2026-11-28 Jacky） */

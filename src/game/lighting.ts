@@ -67,6 +67,12 @@ export class Lighting {
   /** 这一关的环境光（null = 用 LIGHTING 里的；第二关锻造室比地牢亮一点，2026-11-28） */
   ambient: number | null = null;
   groundAmbient: number | null = null;
+  /**
+   * 这一关在灯画完以后往光照图上再盖一层（锻造室：场地外的铁水湖不压黑，2026-11-29）：每帧主图、地面图各调一次，
+   * g 已清空，按光照图的像素画（屏幕坐标 ÷ PIXEL.scale）；返回 false = 这一张不盖
+   */
+  overlay: ((which: 'main' | 'ground', g: Phaser.GameObjects.Graphics) => boolean) | null = null;
+  private readonly overlayG: Phaser.GameObjects.Graphics;
   private static readonly TEX = 'light_radial';
   private static readonly FILL = 'light_fill';
   private static readonly TEX_SIZE = 128;
@@ -92,6 +98,7 @@ export class Lighting {
     this.fill = scene.make.image({ key: Lighting.FILL }, false).setOrigin(0).setScale(w / 4, h / 4);
     this.lamp = scene.make.image({ key: Lighting.TEX }, false).setOrigin(0.5).setBlendMode(Phaser.BlendModes.ADD);
     this.clip = scene.make.graphics({}, false);
+    this.overlayG = scene.make.graphics({}, false);
   }
 
   /** 上一次 render 画的那些灯（会动的影子按它们投，见 castShadows.ts） */
@@ -120,14 +127,14 @@ export class Lighting {
       return;
     }
     const k = LIGHTING.pale;
-    this.paint(this.main, this.ambient ?? LIGHTING.ambient, lights, (c) => pale(c, k));
+    this.paint(this.main, this.ambient ?? LIGHTING.ambient, lights, (c) => pale(c, k), false, 1, 'main');
     // 地面那张少吃一点灯（灯下的地面也别比东西亮，A3：灯旁地面约 66/255）
-    if (this.ground) this.paint(this.ground, this.groundAmbient ?? LIGHTING.ground.ambient, lights, (c) => pale(c, LIGHTING.ground.pale), false, LIGHTING.ground.lightMul);
+    if (this.ground) this.paint(this.ground, this.groundAmbient ?? LIGHTING.ground.ambient, lights, (c) => pale(c, LIGHTING.ground.pale), false, LIGHTING.ground.lightMul, 'ground');
     if (this.glow) this.paint(this.glow, 0x000000, lights, (c) => c, true);
   }
 
   /** 环境色铺底 + 所有灯加上去，一次成批画完 */
-  private paint(rt: Phaser.GameObjects.RenderTexture, base: number, lights: Light[], colorOf: (c: number) => number, clip = false, gain = 1): void {
+  private paint(rt: Phaser.GameObjects.RenderTexture, base: number, lights: Light[], colorOf: (c: number) => number, clip = false, gain = 1, which?: 'main' | 'ground'): void {
     const cam = this.scene.cameras.main;
     const s = PIXEL.scale;
     rt.clear();
@@ -167,6 +174,10 @@ export class Lighting {
         rt.batchDraw(this.lamp, (l.x - cam.scrollX) / s, (l.y - cam.scrollY) / s);
       }
       this.lamp.setOrigin(0.5).setRotation(0).setScale(1);
+    }
+    if (which && this.overlay) {
+      this.overlayG.clear();
+      if (this.overlay(which, this.overlayG)) rt.batchDraw(this.overlayG, 0, 0);
     }
     if (clip && !this.noClip && this.drawClip()) rt.batchDraw(this.clip, 0, 0);
     rt.endDraw(false);

@@ -111,11 +111,34 @@ export const FORGE_LAYOUTS: Record<'A' | 'B' | 'C', ForgeLayout> = {
 
 export const FORGE = {
   /**
-   * 墙后熔炉口、会发光的机器照出来的暗红光：照多远（屏幕像素）、多亮（再叠一点一明一暗）。
-   * 它们是这一关固定的灯：箱子、油桶的落影背着它们倒（rules/groundMarks.ts 的 castFrom）
+   * 地图外的铁水湖和平台的边（2026-11-29 Jacky 看了三张概念图选「A 为主」：场地是铁水湖上的钢平台；又定「对，不要墙」——
+   * 「我们这是一个沿江海上的平台，请问这样的平台需要墙吗？」。北墙、墙顶、炉口、墙后的机器都拿掉了。
+   * 美术会话的摆法写在共享笔记「美术-2026-11-29-地图外铁水-交接.md」；画面在 src/game/forgeSea.ts（铁水面、暗壳）和 forgeLevel.ts（平台的边）。
+   * - parallax：铁水面跟着镜头动多少（1 = 和场地一起动；小于 1 看着在平台下面很远）。depth：铁水面垫在地板烤图（−10）下面。
+   * - flow：铁水面原地一格格换色（只用 forge_px_molten 原有的三档颜色；Jacky 否过整层平移）。两层噪声（noise 格平铺）各自顺着 wind 慢慢飘
+   *   （scale = 噪声一格放大成几个美术像素，speed = 每秒飘几个美术像素）：wobble 高过 up 的地方取上面一格的颜色、低过 down 的取下面一格的（亮波纹一格格拱起塌下）；
+   *   breaks 低过 below 的地方亮线断开、高过 darkAbove 的地方暗纹变淡。
+   * - crust：漂着的暗壳（forge_px_crust）每 every × every 屏幕像素一片，格子里随机偏 jitter 格。
+   * - outsideLight：场地外光照图的颜色（主图约七成亮、偏暖，不压黑；地面图白 = 不再多乘一次）；lit：各面往外多少还按场地打光（护栏、南边的侧面）。
+   * - edgeLight：沿每条朝外的边每隔 every 一盏暖光，放在边外 out（北边 outN）；当固定灯，物件的落影背着它倒。
+   * - edge：南边平台侧面多高（faceH）、护栏底边比边沿往下多少（railDrop，北边 railDropN）、高 railH；东西两边护栏条宽 railW；
+   *   南边侧面底下每隔 pierEvery 一根墩子，墩子底边在边沿往下 pierDrop；外转角的柱子底边在边沿往下 postDrop。都是屏幕像素
+   * 亮度七成、视差 0.6、暖光间距都是美术看着定的，假设，要 Jacky 看
    */
-  furnaceLight: { radius: 380, k: 0.55 },
-  machineLight: { k: 0.55 },
+  sea: {
+    parallax: 0.6,
+    depth: -11,
+    flow: {
+      noise: 64, seed: 41, wind: [1, 0.3] as [number, number],
+      wobble: { scale: 2.5, speed: 2.5, turnDeg: 0, up: 0.6, down: 0.4 },
+      breaks: { scale: 1.6, speed: 3.5, turnDeg: 30, below: 0.36, darkAbove: 0.62 },
+    },
+    crust: { every: 260, jitter: 0.8, seed: 23 },
+    outsideLight: { main: 0xb4845e, ground: 0xffffff },
+    lit: { side: 20, north: 52, south: 80 },
+    edgeLight: { every: 300, out: 70, outN: 90, radius: 330, color: 0x9a2a14, k: 0.55, flicker: 0.1 },
+    edge: { faceH: 80, railDrop: 4, railDropN: 6, railH: 50, railW: 20, pierEvery: 260, pierDrop: 160, postDrop: 8 },
+  },
   /** 用哪个布局（2026-11-28 定 B 十字形；网址 ?forge=A / C 临时换） */
   layout: 'B' as 'A' | 'B' | 'C',
   /**
@@ -187,8 +210,6 @@ export const FORGE = {
    * 地牢是 0x8c8ea0 / 0x70737a（src/data/pixel.ts 的 LIGHTING）。假设，要 Jacky 看
    */
   ambient: { main: 0x9ea2b4, ground: 0x80848e },
-  /** 靠近北墙时镜头往上抬多少（屏幕像素）、离墙多远开始抬：看得到墙后面露出来的机器（地牢是 120 / 650） */
-  cameraLift: { max: 200, range: 700 },
   /** 地面零碎（油污、焦痕、地格栅、补丁板）撒多少张 */
   /** 2026-11-29 美术会话把地面零碎从 4 帧加到 58 帧，建议撒 300 以上（原来 90，一屏不到一件） */
   /** deckSkip：铺了整张钢板地面（forge_px_deck）时不用的帧——第 2、3 帧是按旧小方砖的平色画的整块地格栅和补丁板，放在新地面上是一块色差 */

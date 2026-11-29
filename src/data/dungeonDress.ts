@@ -19,7 +19,7 @@ export const DUNGEON_DRESS = {
   moon: { id: 'dungeon_px_moonpatch', tint: 0x9ab8e0, alpha: 0.3 },
   /**
    * 月光柱（丁达尔效应，2026-11-29 Jacky：「月光能不能来点丁达尔效应？……不然的话，你光贴个贴图，然后在这打个光，感觉很奇怪」；
-   * src/game/lightShafts.ts）：从每块月光斑往天花板拉一道斜光柱。距离是美术像素。数是假设，等 Jacky 看
+   * src/game/lightShafts.ts）：从每块月光斑往天花板拉一道斜光柱。距离是美术像素。2026-11-29 Jacky 试玩过：「挺好的」
    */
   shafts: {
     /** 光柱多高、从多高开始淡 */
@@ -43,7 +43,7 @@ export const DUNGEON_DRESS = {
     dust: { cell: 9, chance: 0.45, min: 0.08, alpha: 0.6, fall: 2.2, swirl: 0.8, color: 0xe4eeff },
     /**
      * 月光影子（2026-11-29 Jacky：「人和怪物从这个光照的地方走过去，应该在地上留下影子」）：只落在亮格子上，
-     * 压暗 alpha；离光斑中心 range 以内的骑士、怪才算；「挡到多高」记到 zMax 为止。数是假设
+     * 压暗 alpha；离光斑中心 range 以内的骑士、怪才算；「挡到多高」记到 zMax 为止。2026-11-29 Jacky 试玩后定了：「影子就这样定了吧」
      */
     shadow: { alpha: 0.7, range: 90, zMax: 96 },
     depthAboveLighting: 0.1,

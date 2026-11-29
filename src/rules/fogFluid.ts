@@ -476,6 +476,14 @@ export class FogFluid {
     });
   }
 
+  /** 添雾：圆形范围里每格多 amount 的浓淡（中间最多、往外越来越少）。锻造室的蒸汽陷阱喷雾用（雾量不再守恒，多出来的靠回流、长回原样慢慢散掉） */
+  add(cx: number, cy: number, r: number, amount: number): void {
+    const d = this.d;
+    this.splat(cx, cy, r, (i, f) => {
+      d[i] += amount * f;
+    });
+  }
+
   /** 爆炸：这一片往外冒（rate 越大推得越猛，负数 = 往回吸），会自己很快停 */
   burst(cx: number, cy: number, r: number, rate: number): void {
     const s = this.src;

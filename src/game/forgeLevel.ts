@@ -12,7 +12,7 @@ import { COLORS } from '../data/placeholders';
 import { DEPTH } from '../data/pixel';
 import { RectShape, type Rect } from '../rules/arenaShape';
 import { FlowField, needsFlowField } from '../rules/flowField';
-import { Hammer, SteamFlood, SteamVent, troughField, type HammerDef, type SteamDef } from '../rules/forge';
+import { Hammer, troughField, type HammerDef } from '../rules/forge';
 import type { FixedLight } from '../rules/groundMarks';
 import { hash } from '../rules/pixelNoise';
 import { SinkingFloors, type FloorEvents, type Lever } from '../rules/forgeFloor';
@@ -53,24 +53,9 @@ const C = {
   molten1: 0xc8481a,
   molten2: 0xf08a2a,
   molten3: 0xffd27a,
-  mist: 0xd6d8d2,
-  steam: 0xdcdcd4,
-  steamShade: 0x9c9c96,
 } as const;
 
-interface Puff {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  r: number;
-  /** 0–1：跟着蒸汽炉的浓度走，再乘自己的 */
-  a: number;
-}
-
 export interface ForgeEvents {
-  /** 满地低雾：这一帧刚进入的阶段（'hiss' 放嘶嘶声） */
-  flood: string[];
   /** 地板升降：开始预警 / 沉下去 / 开始升 / 升到顶的区域 */
   floor: FloorEvents;
   /** 这一帧骑士撞了哪根拉杆（-1 = 没撞） */
@@ -79,9 +64,6 @@ export interface ForgeEvents {
   slams: HammerDef[];
   /** 这一帧开始预警的锤 */
   warns: HammerDef[];
-  /** 这一帧开始嘶嘶响 / 喷出来的蒸汽炉 */
-  hiss: SteamDef[];
-  bursts: SteamDef[];
   /** 开局浇铁水：这一帧进入的阶段 */
   pour: PourPhase[];
   /** 骑士这一帧被圆池烫了多少血（0 = 没烫） */
@@ -96,10 +78,9 @@ export class ForgeLevel {
   readonly startX: number;
   readonly startY: number;
   readonly hammers: Hammer[];
-  readonly vents: SteamVent[];
   readonly floors: SinkingFloors;
   /**
-   * BOSS 战（MK II）：满地低雾和天花板喷汽不再新起（正在喷的照常散完）——激光、预警线要看得清；
+   * BOSS 战（MK II）：蒸汽陷阱不再新升（正在喷的照常喷完，src/game/forgeTraps.ts）——激光、预警线要看得清；
    * 地形只由 BOSS 拿来压人（撞塌工段、整舱导弹）
    */
   calm = false;
@@ -119,17 +100,11 @@ export class ForgeLevel {
   /** 往下淌的铁水（forge_px_spill 竖着接 + 底下一朵水花），按位置记着，这一帧没用到的藏起来 */
   private readonly spills = new Map<string, { s: Phaser.GameObjects.TileSprite; splash: Phaser.GameObjects.Image }>();
   private readonly spillUsed = new Set<string>();
-  readonly flood: SteamFlood;
-  private readonly mistSprite: Phaser.GameObjects.TileSprite | null = null;
-  private mistDrift = 0;
   readonly levers: Lever[];
-  /** 每台锤 / 每个蒸汽炉在哪块区域（那块沉下去时它们停） */
+  /** 每台锤在哪块区域（那块沉下去时它停） */
   private readonly hammerZone: string[];
-  private readonly ventZone: string[];
-  private readonly puffs: Puff[][] = [];
   private readonly groundG: Phaser.GameObjects.Graphics;
   private readonly airG: Phaser.GameObjects.Graphics;
-  private readonly steamG: Phaser.GameObjects.Graphics;
   private readonly layers: PixelLayer[];
   private flowT = 0;
   private t = 0;
@@ -138,7 +113,6 @@ export class ForgeLevel {
   /** 正式素材（forge_px_*，2026-11-28 第一批）：有图就用图，没图画占位 */
   private readonly has = (id: string) => this.scene.textures.exists(id);
   private hammerArt: { head: Phaser.GameObjects.Image; rod: Phaser.GameObjects.TileSprite }[] = [];
-  private ventArt: Phaser.GameObjects.Image[] = [];
   private leverArt: Phaser.GameObjects.Sprite[] = [];
   /** 平台的边：南边侧面、墩子、护栏、转角柱（静的，建一次） */
   private edgeArt: Phaser.GameObjects.GameObject[] = [];
@@ -168,11 +142,8 @@ export class ForgeLevel {
     this.startY = L.start[1] + cy;
     const rng = new Rng(seed);
     this.hammers = L.hammers.map((h) => new Hammer({ x: h.x + cx, y: h.y + cy }, FORGE.hammer, rng));
-    this.vents = L.steam.map((v) => new SteamVent({ x: v.x + cx, y: v.y + cy }, FORGE.steam, rng));
-    for (const _ of this.vents) this.puffs.push([]);
     const zoneOf = (x: number, y: number) => this.shape.zoneAt(x, y)?.id ?? '';
     this.hammerZone = this.hammers.map((h) => zoneOf(h.def.x, h.def.y));
-    this.ventZone = this.vents.map((v) => zoneOf(v.def.x, v.def.y));
     this.levers = L.levers.map((l) => ({ ...l, x: l.x + cx, y: l.y + cy }));
     this.floors = new SinkingFloors(this.shape.zones.map((z) => z.id), { ...FORGE.floor, order: L.sinkOrder }, this.levers);
     this.pool = L.pool ? { x: L.pool.x + cx, y: L.pool.y + cy, r: L.pool.r } : null;
@@ -197,16 +168,12 @@ export class ForgeLevel {
       });
       return { ix, iy, d, open };
     });
-    this.flood = new SteamFlood(FORGE.flood, rng);
-    this.mistSprite = this.makeMist();
     this.groundG = scene.add.graphics();
     this.airG = scene.add.graphics();
-    this.steamG = scene.add.graphics();
     this.layers = [
       new PixelLayer(scene, this.groundG, -4.5),
       // 吊着的锤子在头顶：比所有站着的东西都高，比光照图低（一样被压暗）
       new PixelLayer(scene, this.airG, DEPTH.actors + 1.2),
-      new PixelLayer(scene, this.steamG, DEPTH.actors + 1.4),
     ];
   }
 
@@ -429,6 +396,12 @@ export class ForgeLevel {
       const y0 = Math.round((l.y + F.leverDy - F.leverH / 2) / 2) * 2;
       this.stampFrame(rt, stamp, x0, y0, x0 + F.leverW, y0 + F.leverH, 'plate');
     }
+  }
+
+  /** (x, y) 离哪一格水渠的中心不到 pad（蒸汽陷阱让开水渠） */
+  nearTrough(x: number, y: number, pad: number): boolean {
+    const M = FORGE.molten.cell;
+    return this.trough.some((t) => Math.hypot(this.cx + t.ix * M - x, this.cy + t.iy * M - y) < pad);
   }
 
   /** (x, y) 离圆池边不到 pad（物件、零碎、格栅、铁柱都躲开）；没有圆池 = false */
@@ -695,9 +668,6 @@ export class ForgeLevel {
         this.hammerArt.push({ head, rod });
       }
     }
-    this.ventArt = this.has('forge_px_vent')
-      ? this.vents.map((v) => sc.add.image(snap(v.def.x), snap(v.def.y - 300), 'forge_px_vent').setScale(2).setDepth(DEPTH.actors + 1.25))
-      : [];
     this.leverArt = this.has('forge_px_lever')
       ? this.levers.map((l) => sc.add.sprite(snap(l.x), snap(l.y + 6), 'forge_px_lever', 0).setOrigin(0.5, 1).setScale(2).setDepth(ysort(l.y)))
       : [];
@@ -744,7 +714,7 @@ export class ForgeLevel {
   }
 
   /** 每帧：流场、锤子、蒸汽往前走；kx/ky 骑士位置、speed 骑士这一档的速度（吹开蒸汽用） */
-  update(dt: number, kx: number, ky: number, speed: number, now: number, knightR = 22): ForgeEvents {
+  update(dt: number, kx: number, ky: number, now: number, knightR = 22): ForgeEvents {
     this.t += dt;
     const floor = this.floors.update(dt, now);
     const lever = this.floors.touchLever(kx, ky, FORGE.floor.leverRadius + knightR);
@@ -752,18 +722,13 @@ export class ForgeLevel {
     if (lever >= 0 && !floor.warn.includes(this.levers[lever].zone)) floor.warn.push(this.levers[lever].zone);
     for (const id of floor.sink) {
       this.shape.setZone(id, false);
-      // 那块上的机关停下、回到等待；蒸汽散掉
+      // 那块上的机关停下、回到等待
       this.hammers.forEach((h, i) => {
         if (this.hammerZone[i] === id) h.cycle.reset();
       });
-      this.vents.forEach((v, i) => {
-        if (this.ventZone[i] !== id) return;
-        v.cycle.reset();
-        this.puffs[i].length = 0;
-      });
     }
     for (const id of floor.up) this.shape.setZone(id, true);
-    const ev: ForgeEvents = { flood: [], floor, lever, slams: [], warns: [], hiss: [], bursts: [], pour: [], poolBurn: 0 };
+    const ev: ForgeEvents = { floor, lever, slams: [], warns: [], pour: [], poolBurn: 0 };
     if (this.pour) ev.pour = this.pour.update(dt);
     // 圆池满了以后烫骑士（照炉渣滩：每 tick 秒掉一口，第一口进去马上掉）
     const P = this.pool;
@@ -774,8 +739,6 @@ export class ForgeLevel {
         ev.poolBurn = FORGE.pool.dps * FORGE.pool.tick;
       }
     } else this.poolTick = 0;
-    if (!this.calm || this.flood.cycle.phase !== 'idle') ev.flood = this.flood.update(dt);
-    this.mistDrift += dt;
     if (this.flow) {
       this.flowT -= dt;
       if (this.flowT <= 0) {
@@ -797,66 +760,13 @@ export class ForgeLevel {
       this.flashes[i].t -= dt;
       if (this.flashes[i].t <= 0) this.flashes.splice(i, 1);
     }
-    const blowR = 40 + speed * 0.25;
-    this.vents.forEach((v, i) => {
-      if (!this.zoneOn(this.ventZone[i])) return;
-      const entered = this.calm && v.cycle.phase === 'idle' ? [] : v.update(dt);
-      if (entered.includes('hiss')) ev.hiss.push(v.def);
-      if (entered.includes('burst')) {
-        ev.bursts.push(v.def);
-        this.spray(i);
-      }
-      const P = this.puffs[i];
-      const cloud = v.cloud;
-      for (let j = P.length - 1; j >= 0; j--) {
-        const p = P[j];
-        // 往外散开、慢慢停；骑士冲过去吹开（越快吹得越开），被吹开的那团变淡
-        const dx = p.x - kx;
-        const dy = p.y - ky;
-        const d = Math.hypot(dx, dy);
-        if (d < blowR + p.r && d > 1) {
-          const push = (speed * 1.6 * (1 - d / (blowR + p.r))) / d;
-          p.vx += dx * push * dt * 6;
-          p.vy += dy * push * dt * 6;
-          p.a = Math.max(0, p.a - dt * 1.2);
-        }
-        const drag = Math.exp(-dt * 2.2);
-        p.vx *= drag;
-        p.vy *= drag;
-        p.x += p.vx * dt;
-        p.y += p.vy * dt;
-        p.r = Math.min(p.r + dt * 10, 90);
-        // 喷的第一帧浓度还是 0，不能按浓度删；只在散完（或回到 idle）、或这一团被吹没了时删
-        if (v.cycle.phase === 'idle' || (v.cycle.phase === 'fade' && cloud.a <= 0.01) || p.a <= 0.02) P.splice(j, 1);
-      }
-      // 嘶嘶响时从喷口冒小股汽
-      if (v.cycle.phase === 'hiss' && Math.random() < dt * 8) {
-        P.push({ x: v.def.x + (Math.random() - 0.5) * 30, y: v.def.y + (Math.random() - 0.5) * 20, vx: (Math.random() - 0.5) * 40, vy: 30, r: 14 + Math.random() * 10, a: 0.7 });
-      }
-    });
     return ev;
   }
 
-  /** 喷：一圈汽团从喷口往外冲，散开到满半径 */
-  private spray(i: number): void {
-    const v = this.vents[i];
-    const R = FORGE.steam.radius;
-    const P = this.puffs[i];
-    const n = 26;
-    for (let k = 0; k < n; k++) {
-      const a = Math.random() * TAU;
-      const dist = R * Math.sqrt(Math.random()) * 0.85;
-      // 在 burstSec 里差不多冲到 dist：初速 = dist × 阻尼 / (1 − e^(−阻尼 × t))
-      const sp = (dist * 2.2) / (1 - Math.exp(-2.2 * FORGE.steam.burstSec * 2));
-      P.push({ x: v.def.x, y: v.def.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, r: 34 + Math.random() * 30, a: 1 });
-    }
-  }
-
-  /** 每帧在镜头定下来之后：预警圈、锤子、蒸汽 */
-  render(kx: number, ky: number): void {
+  /** 每帧在镜头定下来之后：预警圈、锤子、铁水、桶 */
+  render(): void {
     const g = this.groundG.clear();
     const air = this.airG.clear();
-    const st = this.steamG.clear();
     const cam = this.scene.cameras.main;
     const vx0 = cam.scrollX - 300;
     const vy0 = cam.scrollY - 600;
@@ -904,29 +814,6 @@ export class ForgeLevel {
       air.fillStyle(C.rod, 1).fillRect(x - 30, hy - 56, 60, 16);
     }
 
-    // 蒸汽：一团团浅灰圆，按像素层画（落在美术像素格上）
-    this.vents.forEach((v, i) => {
-      const on = this.zoneOn(this.ventZone[i]);
-      this.ventArt[i]?.setVisible(on);
-      if (!near(v.def.x, v.def.y) || !on) return;
-      // 天花板上的喷口（没有图时的占位：一个暗色圆罩，挂在头顶）
-      if (!this.ventArt[i]) {
-        air.fillStyle(0x000000, 1).fillCircle(v.def.x, v.def.y - 300, 30);
-        air.fillStyle(C.rod, 1).fillCircle(v.def.x, v.def.y - 300, 26);
-        air.fillStyle(C.capEdge, 1).fillCircle(v.def.x, v.def.y - 296, 14);
-      }
-      // 不透明（挡视线就挡实），叠在一起不会一块深一块浅；散的时候一团团缩小，不是变透明。
-      // 先画一圈偏暗、往下错一点的底（看得出一团团的体积），再画亮的面
-      const ca = v.cycle.phase === 'hiss' ? 0.6 : v.cloud.a;
-      const rs: number[] = [];
-      for (const p of this.puffs[i]) rs.push(p.r * Math.sqrt(Math.max(0, Math.min(1, p.a * ca))));
-      this.puffs[i].forEach((p, k) => {
-        if (rs[k] > 3) st.fillStyle(C.steamShade, 1).fillCircle(p.x, p.y + 5, rs[k] + 2);
-      });
-      this.puffs[i].forEach((p, k) => {
-        if (rs[k] > 3) st.fillStyle(C.steam, 1).fillCircle(p.x, p.y, rs[k]);
-      });
-    });
     this.spillUsed.clear();
     this.drawMolten(g, near);
     this.drawFloors(g);
@@ -939,7 +826,6 @@ export class ForgeLevel {
     if (this.ladle) this.updateLadle();
     else this.drawBucket(air);
     this.drawLevers(g);
-    this.drawMist(kx, ky);
     this.sea?.update(this.t);
     for (const l of this.layers) l.render();
   }
@@ -1251,89 +1137,6 @@ export class ForgeLevel {
         }
       }
     }
-  }
-
-  /** 满地低雾的几档浓度图（按美术像素生成的噪声，阈值越低雾越满），切档 = 一格格多出雾 */
-  private makeMist(): Phaser.GameObjects.TileSprite | null {
-    // 320 美术像素一张（屏幕上 640），一屏最多重复两次，看不出拼贴
-    const size = 320;
-    const steps = FORGE.flood.steps;
-    for (let k = 1; k <= steps; k++) {
-      const key = `forge_mist_${k}`;
-      if (this.scene.textures.exists(key)) continue;
-      const tex = this.scene.textures.createCanvas(key, size, size);
-      if (!tex) return null;
-      const ctx = tex.getContext();
-      const img = ctx.createImageData(size, size);
-      // 门槛：第 1 档只有最浓的几团，最后一档铺一半左右（一团一团的，中间留空，不糊成一片）
-      const thr = 0.64 - (0.2 * k) / steps;
-      for (let y = 0; y < size; y++) {
-        for (let x = 0; x < size; x++) {
-          let v = 0;
-          for (const [n, w] of [[5, 0.5], [10, 0.3], [20, 0.2]] as const) {
-            const fx = (x / size) * n;
-            const fy = (y / size) * n;
-            const x0 = Math.floor(fx);
-            const y0 = Math.floor(fy);
-            const sm = (t: number) => t * t * (3 - 2 * t);
-            const at = (i: number, j: number) => hash(((i % n) + n) % n, ((j % n) + n) % n, 300 + n);
-            const a = at(x0, y0) + (at(x0 + 1, y0) - at(x0, y0)) * sm(fx - x0);
-            const b = at(x0, y0 + 1) + (at(x0 + 1, y0 + 1) - at(x0, y0 + 1)) * sm(fx - x0);
-            v += (a + (b - a) * sm(fy - y0)) * w;
-          }
-          const o = (y * size + x) * 4;
-          const on = v > thr;
-          // 两层：浓的地方实、边上一圈按棋盘格抖点（像素画的过渡）
-          const edge = !on && v > thr - 0.05 && (x + y) % 2 === 0;
-          img.data[o] = (C.mist >> 16) & 255;
-          img.data[o + 1] = (C.mist >> 8) & 255;
-          img.data[o + 2] = C.mist & 255;
-          img.data[o + 3] = on || edge ? 255 : 0;
-        }
-      }
-      ctx.putImageData(img, 0, 0);
-      tex.refresh();
-      tex.setFilter(Phaser.Textures.FilterMode.NEAREST);
-    }
-    const { width, height } = this.scene.scale;
-    return this.scene.add.tileSprite(0, 0, width, height, 'forge_mist_1')
-      .setOrigin(0).setScrollFactor(0).setTileScale(2).setDepth(DEPTH.actors + 1.3).setAlpha(0.65).setVisible(false);
-  }
-
-  /** 骑士身边那一圈不盖雾（反向遮罩：画了的地方不显示雾），不然看不到自己在哪 */
-  private mistMaskG: Phaser.GameObjects.Graphics | null = null;
-  private mistClear(kx: number, ky: number): void {
-    const m = this.mistSprite;
-    if (!m) return;
-    if (!this.mistMaskG) {
-      this.mistMaskG = this.scene.make.graphics({ x: 0, y: 0 }, false).setScrollFactor(0);
-      m.setMask(this.mistMaskG.createGeometryMask().setInvertAlpha(true));
-    }
-    const cam = this.scene.cameras.main;
-    const sx = Math.round((kx - cam.scrollX) / 2) * 2;
-    const sy = Math.round((ky - 20 - cam.scrollY) / 2) * 2;
-    // 按 2 像素一格的台阶画一个圆（像素画的圆边）
-    const r = 120;
-    const g = this.mistMaskG.clear().fillStyle(0xffffff, 1);
-    for (let dy = -r; dy < r; dy += 8) {
-      const w = Math.round(Math.sqrt(Math.max(0, r * r - (dy + 4) * (dy + 4))) / 2) * 2;
-      g.fillRect(sx - w, sy + dy, w * 2, 8);
-    }
-  }
-
-  private drawMist(kx: number, ky: number): void {
-    const m = this.mistSprite;
-    if (!m) return;
-    this.mistClear(kx, ky);
-    const lv = this.flood.level;
-    const k = Math.ceil(lv * FORGE.flood.steps);
-    m.setVisible(k > 0);
-    if (k <= 0) return;
-    m.setTexture(`forge_mist_${k}`);
-    const cam = this.scene.cameras.main;
-    // 跟着地面滚（按 2 像素对齐），再慢慢飘
-    m.tilePositionX = Math.round(cam.scrollX / 2 + this.mistDrift * 6);
-    m.tilePositionY = Math.round(cam.scrollY / 2 - this.mistDrift * 2);
   }
 
   /** 拉杆：一根铜柄（拉过、冷却中是倒下的暗色），地上一条管线连到它管的那块区域 */

@@ -3,7 +3,7 @@
 // 规则在 src/rules/forge.ts、src/rules/arenaShape.ts、src/rules/flowField.ts。数全是假设，没试玩。
 // 坐标：世界像素，相对场地中心（游戏里加上 WORLD.cx / cy），y 向下。示意图在 review/美术样张/锻造室/锻造室_场地布局_三选一.png。
 import type { Rect } from '../rules/arenaShape';
-import type { FloodCfg, HammerCfg, HammerDef, SteamCfg, SteamDef, TroughSeg } from '../rules/forge';
+import type { HammerCfg, HammerDef, TroughSeg } from '../rules/forge';
 import type { FloorCfg, Lever } from '../rules/forgeFloor';
 
 type ZoneRect = Rect & { id: string };
@@ -17,7 +17,6 @@ export interface ForgeLayout {
   /** 骑士开局站哪儿 */
   start: readonly [number, number];
   hammers: readonly HammerDef[];
-  steam: readonly SteamDef[];
   /** 拉杆：骑士撞一下，让它管的那块区域沉下去 */
   levers: readonly Lever[];
   /** 按时间轮流沉的顺序（空 = 不沉） */
@@ -52,10 +51,6 @@ export const FORGE_LAYOUTS: Record<'A' | 'B' | 'C', ForgeLayout> = {
     troughs: [],
     troughSources: [],
     hammers: [], // 2026-11-28 固定锤子去掉了，改成随机落的铁柱（FORGE.pillar）
-    steam: [
-      { x: -1600, y: -1000 }, { x: 1600, y: 1000 }, { x: 1500, y: -1050 }, { x: -1500, y: 1050 },
-      { x: 3000, y: -1100 }, { x: -3000, y: 1100 }, { x: 1500, y: 2300 }, { x: -1500, y: -2300 },
-    ],
   },
   B: {
     rects: [R('c', -1300, -1300, 1300, 1300), R('n', -1100, -3300, 1100, -1300), R('e', 1300, -1000, 3500, 1000), R('s', -1100, 1300, 1100, 3300), R('w', -3500, -1000, -1300, 1000)],
@@ -63,12 +58,6 @@ export const FORGE_LAYOUTS: Record<'A' | 'B' | 'C', ForgeLayout> = {
     // 骑士出生在圆池正下方（Jacky：「玩家出生在铁水罐的下方」），站在往南那条渠上（渠不伤人），侧身朝西；浇完往西跑
     start: [0, 352],
     hammers: [], // 2026-11-28 固定锤子去掉了，改成随机落的铁柱（FORGE.pillar）
-    steam: [
-      // 北「熔炉工段」三个
-      { x: -600, y: -2950 }, { x: 550, y: -2450 }, { x: -450, y: -1850 },
-      // 中厅两个
-      { x: -700, y: 650 }, { x: 750, y: -700 },
-    ],
     // 中厅四个角各一根，顺时针管：西北 → 北、东北 → 东、东南 → 南、西南 → 西
     levers: [
       { x: -1200, y: -1180, zone: 'n' }, { x: 1200, y: -1180, zone: 'e' },
@@ -100,7 +89,6 @@ export const FORGE_LAYOUTS: Record<'A' | 'B' | 'C', ForgeLayout> = {
     troughs: [],
     troughSources: [],
     hammers: [], // 2026-11-28 固定锤子去掉了，改成随机落的铁柱（FORGE.pillar）
-    steam: [{ x: -2500, y: -1700 }, { x: 2500, y: -1700 }, { x: -2500, y: 1700 }, { x: 2500, y: 1700 }, { x: -600, y: -1500 }, { x: 600, y: 1500 }],
   },
 };
 
@@ -188,13 +176,6 @@ export const FORGE = {
     radius: 150, knightDamage: 20, enemyDamage: 90, launchMul: 0.9, hang: 220, knightKnock: 1150, knockDecay: 6, ceiling: 640,
   } satisfies HammerCfg & Record<string, unknown>,
   /**
-   * 蒸汽炉：天花板上固定几处。每处等 idle 秒 → 嘶嘶响、冒小股汽 hissSec → 喷 burstSec（一团汽从三成大涨满）→ 满着 lingerSec → 散 fadeSec。
-   * 只挡视线、不掉血；骑士冲过去吹开（复用雾的吹开），怪身上的毒绿灯透得过（提议）
-   */
-  steam: {
-    idle: [7, 13], first: [3, 12], hissSec: 1.0, burstSec: 0.5, lingerSec: 4, fadeSec: 1.5, radius: 280,
-  } satisfies SteamCfg,
-  /**
    * 升降地板（2026-11-28 Jacky：「可以，升降不错，而且可以和最后的 BOSS 战有联动」；数是第二关会话定的假设）：
    * 预警 warnSec（抖 + 边缘洋红，留时间逃）→ 沉 sunkSec → 升回 riseSec。开打 firstAt 秒后每 everySec 秒按 sinkOrder 轮流沉一块；
    * 拉杆冷却 leverCooldownSec。沉下去那一刻：那块上的怪烧死（BOSS 另算）；骑士掉 knightDamage、被弹回最近的地板（bounce = 弹出去的初速）。
@@ -228,6 +209,17 @@ export const FORGE = {
    * 离骑士不到 awayFromKnight 的位子不升（别在脚底下冒出来）；铁人从井口正面往前 exitDy 的地方走出来
    */
   fab: { firstSec: 15, every: 35, max: 3, buildFirst: 5, buildEvery: 14, ownMax: 3, puddleR: 80, puddleSec: 4, awayFromKnight: 300, exitDy: 40 },
+  /**
+   * 蒸汽陷阱（2026-11-29 Jacky 定，数「可以，按这组数做」；画面 src/game/forgeTraps.ts，血在 FORGE_ENEMIES.steam_trap）：
+   * 圆池浇满后 firstSec 秒开始，同时最多 max 台；在离骑士 ring 的一圈里挑空地升起来（离边 / 圆池 / 水渠 / 拉杆 / 制造仓的位子 / 别的陷阱至少 clear）。
+   * 升到头等 waitSec → 憋气 windupSec（锅身抖、冒小股气 puff）→ 喷 sprayDur 秒（每秒往四周喷 spray.amount 的浓雾，半径 spray.radius、往外推 spray.speed 像素 / 秒，
+   * 雾是第一关那种流体雾、只挡视线）→ 停 holdSec → 缩回去；again 秒（随机）以后在别处再升一台。nozzleY = 喷嘴在脚底往上多高。BOSS 战不升新的
+   */
+  trap: {
+    firstSec: 20, max: 2, waitSec: 1.5, windupSec: 1.5, sprayDur: 1.2, holdSec: 2, again: [6, 12] as [number, number], ring: [300, 800] as [number, number],
+    nozzleY: 70, spray: { radius: 110, amount: 10, speed: 260 }, puff: { amount: 0.6, speed: 90 },
+    clear: { edge: 40, pool: 180, trough: 110, lever: 170, fab: 230, trap: 320 },
+  },
   /** 圆池：骑士中心进到圆里（再往里 inset）每 tick 秒掉 dps × tick 血（只烫骑士，不烫怪——照第一关毒液）；圆池上不落铁柱、不摆物件。数是假设 */
   pool: { dps: 16, tick: 0.5, inset: 12, glow: { radius: 420, k: 0.55 } },
   /**
@@ -236,11 +228,6 @@ export const FORGE = {
    * joint = 工段沉下去时渠口往坑里淌多长；behind = 朝北的流到后面看不见，只在边外这么远冒一朵水花。scroll：贴图每秒往下走几个美术像素（美术建议往下滚，快慢等 Jacky 看，假设）
    */
   pourFall: { edge: 70, joint: 90, edgeSouth: 112, edgeSide: 72, sideOut: 26, sideUp: 10, behind: 26, scroll: 30 },
-  /**
-   * 满地低雾（「蒸汽弥漫」，偶尔出现）：每隔 idle 秒一次（开局第一次在 first 秒），嘶嘶 hissSec → 涨 riseSec → 满 holdSec → 散 fadeSec。
-   * steps：雾有几档浓度（按档换图，一格格多出雾，不整体淡入）
-   */
-  flood: { idle: [80, 120], first: [70, 110], hissSec: 1.5, riseSec: 2.5, holdSec: 8, fadeSec: 3, steps: 4 } satisfies FloodCfg & Record<string, unknown>,
   /**
    * 环境光（2026-11-28 概念图 1「冷钢地、热四周」比地牢亮一档、偏冷）：main = 全部、ground = 地面再多乘的那张。
    * 地牢是 0x8c8ea0 / 0x70737a（src/data/pixel.ts 的 LIGHTING）。假设，要 Jacky 看
@@ -274,7 +261,7 @@ export const FORGE = {
     warnSec: 0.9, openSec: 0.6, riseSec: 1.1, lowerSec: 0.9, closeSec: 0.6, demoHoldSec: 2.4, demoIdleSec: 1.6,
     open: [10, 6, 87, 59] as [number, number, number, number],
     light: { radius: 170, color: 0xc8481a, k: 0.45 },
-    loads: { forge_px_pillar: { top: 49 }, enemy_forge_fab: { top: 24 } } as Record<string, { top: number }>,
+    loads: { forge_px_pillar: { top: 49 }, enemy_forge_fab: { top: 24 }, enemy_steam_trap: { top: 20 } } as Record<string, { top: number }>,
   },
   /** 能打碎的物件：会沉的工段里不摆（沉下去会悬在坑上），只摆在中厅，所以数量乘 propsMul（不然挤满中厅） */
   propsMul: 0.35,

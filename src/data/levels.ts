@@ -33,6 +33,8 @@ export interface LevelDef {
    */
   lit: boolean;
   fog: boolean | 'fluid';
+  /** 流体雾平时有多浓（乘在 FOG_FLUID.base.amount 那个位置上；不写 = 照 FOG_FLUID）。0 = 平时没有雾，只有这一关自己喷出来的（锻造室的蒸汽陷阱） */
+  fogAmount?: number;
   vignette: boolean;
   /** 这一关自己的怪（关卡选择列「会出哪些怪」用；游戏里由关卡模块的 Level.enemies 给）；不写 = 第一关那批 ENEMIES */
   enemies?: Readonly<Record<string, EnemySpec>>;
@@ -46,11 +48,12 @@ export interface LevelDef {
 export type LevelMap = 'village' | 'dungeon' | 'forge';
 
 /** 各关自己的场地、曲子、光照（按关卡编号） */
-const LEVEL_LOOK: Record<number, Pick<LevelDef, 'map' | 'music' | 'lit' | 'fog' | 'vignette' | 'enemies' | 'grade'>> = {
+const LEVEL_LOOK: Record<number, Pick<LevelDef, 'map' | 'music' | 'lit' | 'fog' | 'fogAmount' | 'vignette' | 'enemies' | 'grade'>> = {
   0: { map: 'village', music: { id: 'music_village', single: true, ambience: 'amb_village' }, lit: false, fog: false, vignette: false, grade: { lut: 'village_lut', actors: 0.35 } },
   // 2026-11-28 Jacky 点头：第一关先换成贴地的流体雾（第三关暂时借地牢的场地，跟着一起）；锻造室有自己的蒸汽，先不动
   1: { map: 'dungeon', music: { id: 'music_main', single: false, ambience: null }, lit: true, fog: 'fluid', vignette: true, grade: { lut: 'dungeon_lut', actors: 0.35 } },
-  2: { map: 'forge', music: { id: 'music_main', single: false, ambience: null }, lit: true, fog: true, vignette: true, enemies: FORGE_ENEMIES, grade: { lut: 'forge_lut', actors: 0.35 } },
+  // 2026-11-29 Jacky 定的新设计：雾只从地下升起来的蒸汽陷阱里喷出来（第一关那种流体雾，「一开始没有」）——平时没有雾
+  2: { map: 'forge', music: { id: 'music_main', single: false, ambience: null }, lit: true, fog: 'fluid', fogAmount: 0, vignette: true, enemies: FORGE_ENEMIES, grade: { lut: 'forge_lut', actors: 0.35 } },
   // 第三关还没有自己的场地和调色，借地牢的（场地、调色一起借）
   3: { map: 'dungeon', music: { id: 'music_main', single: false, ambience: null }, lit: true, fog: 'fluid', vignette: true, grade: { lut: 'dungeon_lut', actors: 0.35 } },
 };

@@ -7,7 +7,7 @@ import type { Rng } from './rng';
 
 // 地面传送带 2026-11-29 拿掉了（Jacky：「把第二关传送带去掉，把这个元素去掉，我认为不太好」）
 
-// ---------- 按阶段循环的机关（锤子、蒸汽炉共用） ----------
+// ---------- 按阶段循环的机关（锤子用） ----------
 
 /** 一个机关的一轮：先等 idle（每轮随机），再依次走 phases，走完回到 idle */
 export interface CycleCfg {
@@ -123,72 +123,7 @@ export class Hammer {
   }
 }
 
-// ---------- 蒸汽炉 ----------
-
-export interface SteamDef {
-  x: number;
-  y: number;
-}
-
-export interface SteamCfg extends CycleCfg {
-  /** 喷之前嘶嘶响、冒小股汽多久 */
-  hissSec: number;
-  /** 喷：一团汽从小涨到满 */
-  burstSec: number;
-  /** 满着停多久 */
-  lingerSec: number;
-  /** 散掉多久 */
-  fadeSec: number;
-  /** 满的时候半径（px） */
-  radius: number;
-}
-
-export type SteamPhase = 'hiss' | 'burst' | 'linger' | 'fade';
-
-export class SteamVent {
-  readonly cycle: PhaseCycle<SteamPhase>;
-  constructor(readonly def: SteamDef, readonly cfg: SteamCfg, rng: Rng) {
-    this.cycle = new PhaseCycle<SteamPhase>(
-      [
-        { name: 'hiss', sec: cfg.hissSec },
-        { name: 'burst', sec: cfg.burstSec },
-        { name: 'linger', sec: cfg.lingerSec },
-        { name: 'fade', sec: cfg.fadeSec },
-      ],
-      cfg,
-      rng,
-    );
-  }
-
-  /** 这一刻这团汽多大、多浓：r = 半径 px，a = 浓度 0–1（1 = 完全挡住） */
-  get cloud(): { r: number; a: number } {
-    const { phase, k } = this.cycle;
-    const R = this.cfg.radius;
-    if (phase === 'burst') {
-      const e = 1 - (1 - k) * (1 - k);
-      return { r: R * (0.3 + 0.7 * e), a: e };
-    }
-    if (phase === 'linger') return { r: R, a: 1 };
-    if (phase === 'fade') return { r: R * (1 + 0.15 * k), a: 1 - k };
-    return { r: 0, a: 0 };
-  }
-
-  /** 往前走 dt 秒，返回这一帧刚进入的阶段（'hiss' 时放嘶嘶声，'burst' 时放喷汽声） */
-  update(dt: number): (SteamPhase | 'idle')[] {
-    return this.cycle.update(dt);
-  }
-}
-
-/** 一点在不在这团汽里、被挡了几成（0–1）：中间全挡，最外一圈往外淡 */
-export function steamCover(v: SteamVent, x: number, y: number, edge = 0.25): number {
-  const { r, a } = v.cloud;
-  if (r <= 0 || a <= 0) return 0;
-  const d = Math.hypot(x - v.def.x, y - v.def.y) / r;
-  if (d >= 1) return 0;
-  return d <= 1 - edge ? a : (a * (1 - d)) / edge;
-}
-
-// ---------- 熔炼槽（BOSS 进场时灌铁水） ----------
+// ---------- 铁水渠（开局浇满圆池以后往外流） ----------
 
 /** 一段熔炼槽：横的或竖的，宽 = 格子边长；铁水从 sources 里的端点流进来 */
 export interface TroughSeg {
@@ -231,52 +166,4 @@ export function troughField(segs: readonly TroughSeg[], sources: readonly (reado
     }
   }
   return dist;
-}
-
-// ---------- 满地低雾（偶尔出现的「蒸汽弥漫」） ----------
-
-export type FloodPhase = 'hiss' | 'rise' | 'hold' | 'fade';
-
-export interface FloodCfg extends CycleCfg {
-  hissSec: number;
-  riseSec: number;
-  holdSec: number;
-  fadeSec: number;
-}
-
-/**
- * 「蒸汽弥漫」（2026-11-28 Jacky：「蒸汽就是偶尔会喷发……第三种那种只是就是偶尔会出现的情况」）：
- * 隔很久来一次：嘶嘶响 → 低雾涨起来 → 满着 → 散掉。level 0–1 = 现在雾有多浓（画面按几档浓度一格格换，不淡入）
- */
-export class SteamFlood {
-  readonly cycle: PhaseCycle<FloodPhase>;
-  constructor(readonly cfg: FloodCfg, rng: Rng) {
-    this.cycle = new PhaseCycle<FloodPhase>(
-      [
-        { name: 'hiss', sec: cfg.hissSec },
-        { name: 'rise', sec: cfg.riseSec },
-        { name: 'hold', sec: cfg.holdSec },
-        { name: 'fade', sec: cfg.fadeSec },
-      ],
-      cfg,
-      rng,
-    );
-  }
-
-  get level(): number {
-    const { phase, k } = this.cycle;
-    if (phase === 'rise') return k;
-    if (phase === 'hold') return 1;
-    if (phase === 'fade') return 1 - k;
-    return 0;
-  }
-
-  /** 马上开始（开关触发、调试用）：下一帧进入嘶嘶响；已经在进行就不理 */
-  start(): void {
-    this.cycle.startNow();
-  }
-
-  update(dt: number): (FloodPhase | 'idle')[] {
-    return this.cycle.update(dt);
-  }
 }

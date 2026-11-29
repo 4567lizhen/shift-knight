@@ -7,7 +7,7 @@ import { MAP } from './map';
  * 游戏里由 ForgeMap 的 Level.enemies 交给刷怪，关卡选择从 LEVELS 的 enemies 读。行为在 src/game/levels/forgeEnemies.ts。
  * 数全是假设。
  */
-export type ForgeEnemyId = 'cog_roller' | 'welder' | 'hook_drone' | 'ram_cart' | 'boiler_bomb' | 'slag_mortar' | 'iron_man' | 'forge_fab';
+export type ForgeEnemyId = 'cog_roller' | 'welder' | 'hook_drone' | 'ram_cart' | 'boiler_bomb' | 'slag_mortar' | 'iron_man' | 'forge_fab' | 'steam_trap';
 
 /** 第二关的刷怪时间线接着第一关往后（难度、刷怪密度都按整条时间线算），这一关开打时是第几秒 */
 const T0 = MAP.difficulty[1].timeOffset;
@@ -28,6 +28,8 @@ const SPECS: Record<ForgeEnemyId, EnemySpec> = {
   // 铁人：制造仓造出来的精英（「比正常铁人厚三倍」），慢走、抡拳、双拳砸地；制造仓：不动、能打坏
   iron_man: { hp: 120, speed: 55, radius: 30, contactDamage: 8, move: 'level', energy: 6, appearAt: 0, weight: 0 },
   forge_fab: { hp: 300, speed: 0, radius: 64, contactDamage: 0, move: 'level', energy: 10, appearAt: 0, weight: 0 },
+  // 蒸汽陷阱：从地下井口升起来、喷浓雾，不动、能打坏（src/game/forgeTraps.ts）
+  steam_trap: { hp: 150, speed: 0, radius: 44, contactDamage: 0, move: 'level', energy: 4, appearAt: 0, weight: 0 },
 };
 
 /** 刷怪用的怪表：出场时间换成整条时间线上的秒数 */
@@ -68,4 +70,5 @@ export const FORGE_BESTIARY: Record<ForgeEnemyId, { name: string; blurb: string 
   slag_mortar: { name: 'Slag Mortar', blurb: 'Lobs molten slag from afar. The puddles burn for a while.' },
   iron_man: { name: 'Iron Man', blurb: 'Poured fresh from the fabricator, still glowing. Slow, tough, and its double-fist slam splashes molten iron.' },
   forge_fab: { name: 'Fabricator', blurb: 'Rises from the floor and casts Iron Men. Break it before it fills the hall.' },
+  steam_trap: { name: 'Steam Trap', blurb: 'Pops out of the floor, builds pressure and floods the hall with thick steam. Smash it to vent it early.' },
 };

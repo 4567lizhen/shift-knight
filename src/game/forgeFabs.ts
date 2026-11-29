@@ -229,6 +229,11 @@ export class ForgeFabs {
     return true;
   }
 
+  /** 离哪个制造仓的位子（不管有没有升起来）不到 pad（蒸汽陷阱让开这些位子） */
+  nearSpot(x: number, y: number, pad: number): boolean {
+    return this.spots.some((s) => Math.hypot(s.x - x, s.y - y) < pad);
+  }
+
   /** 场上立着的制造仓（铁柱别砸在上面） */
   near(x: number, y: number, pad: number): boolean {
     return this.spots.some((s) => s.state !== 'idle' && Math.hypot(s.x - x, s.y - y) < pad);

@@ -168,7 +168,8 @@ export class ForgeEnemies {
         return { vx: 0, vy: 0 };
       }
       case 'forge_fab':
-        // 制造仓不动（钉在井口上，src/game/forgeFabs.ts）
+      case 'steam_trap':
+        // 制造仓、蒸汽陷阱不动（钉在井口上，src/game/forgeFabs.ts / forgeTraps.ts）
         return { vx: 0, vy: 0 };
       default:
         return { vx: Math.cos(toK) * e.speed, vy: Math.sin(toK) * e.speed };

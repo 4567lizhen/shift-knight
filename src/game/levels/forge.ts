@@ -1,4 +1,4 @@
-import { gearSpec, PLAYER } from '../../data/balance';
+import { PLAYER } from '../../data/balance';
 import { COLORS } from '../../data/placeholders';
 import { ForgeLevel } from '../forgeLevel';
 import { FORGE } from '../../data/forge';
@@ -24,6 +24,7 @@ import { PillarView } from '../forgePillars';
 import { ForgeSockets } from '../forgeSockets';
 import { ForgeWarnings, type WarnArea } from '../forgeWarn';
 import { ForgeFabs } from '../forgeFabs';
+import { ForgeTraps } from '../forgeTraps';
 import type { FloorSocket } from '../../rules/forgeSocket';
 import type { FixedLight } from '../../rules/groundMarks';
 import type { Clamped } from '../../rules/arenaShape';
@@ -55,6 +56,8 @@ export class ForgeMap implements Level {
   private readonly warn: ForgeWarnings;
   /** 制造仓：从地下井口升起来、造铁人、能打坏（2026-11-29 Jacky 定的新设计） */
   readonly fabs: ForgeFabs;
+  /** 蒸汽陷阱：从地下井口升起来、喷浓雾、能打坏（换掉天花板蒸汽炉和满地低雾） */
+  readonly traps: ForgeTraps;
   /** 网址带 ?socket：开局位置旁边摆一个井口，自己一遍遍升起、收回（给 Jacky 看样子用，正常游戏里没有） */
   private socketDemo: { s: FloorSocket; t: number } | null = null;
 
@@ -86,6 +89,7 @@ export class ForgeMap implements Level {
     this.startHeading = this.f.pool ? Math.PI : undefined;
     this.mechs = new ForgeEnemies(g);
     this.fabs = new ForgeFabs(g, this.f, this.sockets, this.mechs);
+    this.traps = new ForgeTraps(g, this.f, this.sockets, this.fabs);
   }
 
   build(): void {
@@ -111,6 +115,7 @@ export class ForgeMap implements Level {
     this.updateForge(dt);
     this.updateSockets(dt);
     this.fabs.update(dt);
+    this.traps.update(dt);
     this.mechs.update(dt, realDt);
     this.mk2?.update(dt, realDt);
   }
@@ -135,7 +140,7 @@ export class ForgeMap implements Level {
   }
 
   render(dt: number): void {
-    this.f.render(this.g.kx, this.g.ky);
+    this.f.render();
     this.pillarView.render(this.pillars.pillars, this.g.kx, this.g.ky);
     this.sockets.render();
     this.warn.update(dt, this.warnAreas());
@@ -227,6 +232,7 @@ export class ForgeMap implements Level {
   /** 无人机掉回抓走的零件、锅炉被打死原地泄压；照常掉零件 */
   onEnemyKilled(e: Enemy): boolean {
     this.fabs.killed(e);
+    this.traps.killed(e);
     this.mechs.killed(e);
     return false;
   }
@@ -296,8 +302,7 @@ export class ForgeMap implements Level {
 
   private updateForge(dt: number): void {
     const F = this.f;
-    const speed = this.g.dying ? 0 : gearSpec(this.g.drive.gear).speed;
-    const ev = F.update(dt, this.g.kx, this.g.ky, speed, this.g.elapsed, PLAYER.radius);
+    const ev = F.update(dt, this.g.kx, this.g.ky, this.g.elapsed, PLAYER.radius);
     if (ev.lever >= 0) this.g.sfxOr('sfx_forge_lever', 'sfx_gear_clank', { volume: 0.8 });
     // 开局浇铁水：桶开始降、开始浇的声音（借现有的顶着，正式的等音频会话）；圆池烫骑士
     for (const p of ev.pour) {
@@ -305,7 +310,6 @@ export class ForgeMap implements Level {
       if (p === 'pour') this.g.sfxOr('sfx_forge_pour', 'sfx_forge_floor_sink', { volume: 0.8 });
     }
     if (ev.poolBurn > 0) this.g.damageKnight(ev.poolBurn);
-    if (ev.flood.includes('hiss')) this.g.sfxOr('sfx_forge_flood', 'sfx_cooldown', { volume: 0.9 });
     for (const id of ev.floor.warn) {
       const z = F.shape.zone(id);
       if (z && this.g.nearCamera((z.x0 + z.x1) / 2, (z.y0 + z.y1) / 2)) this.g.sfxOr('sfx_forge_floor_warn', 'sfx_gear_clank', { volume: 0.9 });
@@ -321,11 +325,6 @@ export class ForgeMap implements Level {
     const pe = this.pillars.update(dt, active, this.g.kx, this.g.ky, this.g.heading, this.g.rng, (x, y) => this.pillarCanLand(x, y));
     for (const p of pe.warns) if (this.g.nearCamera(p.x, p.y)) this.g.sfxOr('sfx_forge_hammer_warn', 'sfx_gear_clank', { volume: 0.6 });
     for (const p of pe.slams) this.pillarSlam(p);
-    for (const v of ev.hiss) if (this.g.nearCamera(v.x, v.y)) this.g.sfxOr('sfx_forge_steam_hiss', 'sfx_cooldown', { volume: 0.5 });
-    for (const v of ev.bursts) {
-      if (!this.g.nearCamera(v.x, v.y)) continue;
-      this.g.sfxOr('sfx_forge_steam_burst', 'sfx_cooldown', { volume: 0.7 });
-    }
   }
   /**
    * 一块地板沉进熔炉（2026-11-28 Jacky 点头的升降地板）：那块上的怪烧死（BOSS 另算）；骑士没跑掉掉血、被弹回最近的地板。
@@ -370,7 +369,7 @@ export class ForgeMap implements Level {
       const py = y + dy * e;
       if (!F.shape.inside(px, py)) return false;
       if (F.nearPool(px, py, 0)) return false;
-      if (this.fabs.near(px, py, 120)) return false;
+      if (this.fabs.near(px, py, 120) || this.traps.near(px, py, 120)) return false;
       const z = F.shape.zoneAt(px, py);
       if (z && F.floors.phase(z.id) !== 'up') return false;
     }

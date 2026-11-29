@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CircleShape, RectShape, lastInside } from '../src/rules/arenaShape';
 import { FlowField, needsFlowField } from '../src/rules/flowField';
-import { Hammer, PhaseCycle, SteamFlood, SteamVent, steamCover, troughField } from '../src/rules/forge';
+import { Hammer, PhaseCycle, troughField } from '../src/rules/forge';
 import { SinkingFloors } from '../src/rules/forgeFloor';
 import { bombStep, canGrab, dropBack, inTorch, inertia, welderStep, type BombState, type WelderState } from '../src/rules/forgeEnemies';
 import { SpawnDirector } from '../src/rules/spawn';
@@ -125,7 +125,6 @@ describe('arenaShape：长方形拼接的场地', () => {
       const s = new RectShape(lay.rects, lay.holes);
       expect(s.inside(lay.start[0], lay.start[1]), key).toBe(true);
       for (const h of lay.hammers) expect(s.clearance(h.x, h.y), `${key} 锤`).toBeGreaterThan(FORGE.hammer.radius * 0.5);
-      for (const v of lay.steam) expect(s.inside(v.x, v.y), `${key} 蒸汽`).toBe(true);
       // 面积：格子数一遍
       let n = 0;
       const b = s.bounds();
@@ -219,18 +218,6 @@ describe('forge：三样机关', () => {
     expect(hit).toBe(true);
   });
 
-  it('蒸汽：嘶嘶 → 喷 → 满 → 散，满的时候中间全挡、圈外不挡', () => {
-    const cfg = { ...FORGE.steam, first: [0, 0] as const };
-    const v = new SteamVent({ x: 0, y: 0 }, cfg, new Rng(5));
-    v.update(cfg.hissSec + cfg.burstSec + 0.5);
-    expect(v.cycle.phase).toBe('linger');
-    expect(steamCover(v, 0, 0)).toBe(1);
-    expect(steamCover(v, cfg.radius + 5, 0)).toBe(0);
-    expect(steamCover(v, cfg.radius * 0.9, 0)).toBeGreaterThan(0);
-    expect(steamCover(v, cfg.radius * 0.9, 0)).toBeLessThan(1);
-    v.update(cfg.lingerSec + cfg.fadeSec);
-    expect(v.cloud.a).toBe(0);
-  });
 });
 
 describe('锻造室：五块区域和升降地板', () => {
@@ -386,20 +373,6 @@ describe('锻造室：熔炼槽和满地低雾', () => {
     }
   });
 
-  it('满地低雾：嘶嘶 → 涨 → 满 → 散，浓度 0 → 1 → 0；start 立刻开始', () => {
-    const fl = new SteamFlood({ ...FORGE.flood, first: [1000, 1000] }, new Rng(1));
-    expect(fl.level).toBe(0);
-    fl.start();
-    expect(fl.update(0.01)).toContain('hiss');
-    fl.update(FORGE.flood.hissSec + FORGE.flood.riseSec / 2);
-    expect(fl.level).toBeGreaterThan(0.3);
-    expect(fl.level).toBeLessThan(0.7);
-    fl.update(FORGE.flood.riseSec / 2 + 1);
-    expect(fl.level).toBe(1);
-    fl.update(FORGE.flood.holdSec + FORGE.flood.fadeSec);
-    expect(fl.level).toBe(0);
-    expect(fl.cycle.phase).toBe('idle');
-  });
 });
 
 describe('锻造室：机械敌人的动法', () => {

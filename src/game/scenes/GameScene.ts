@@ -667,6 +667,7 @@ export class GameScene extends Phaser.Scene {
     const ab = this.arena.kind === 'circle' ? this.arena.bounds() : null;
     this.atmosphere = new Atmosphere(this, this.lighting, {
       fog: this.levelDef.fog,
+      fogAmount: this.levelDef.fogAmount,
       vignette: this.levelDef.vignette,
       clip: ab ? { cx: (ab.x0 + ab.x1) / 2, cy: (ab.y0 + ab.y1) / 2, r: (ab.x1 - ab.x0) / 2 } : null,
     });

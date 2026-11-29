@@ -122,6 +122,8 @@ export interface Enemy {
   hop: number;
   /** 巨蛇破土出场：这一节还沉在洞里多深（屏幕像素；> 0 时不投影子） */
   sunk?: number;
+  /** 影子和别的部件合成一片画（巨蛇）：不单独画脚下的黑椭圆，也不投实时的剪影 */
+  bodyShadow?: boolean;
 }
 
 interface Fx {
@@ -348,6 +350,8 @@ export class GameScene extends Phaser.Scene {
   /** 代码画的图形落到像素格上（见 PixelLayer） */
   private groundLayer!: PixelLayer;
   private fxLayer!: PixelLayer;
+  private serpentShadowG!: Phaser.GameObjects.Graphics;
+  private serpentShadow!: PixelLayer;
   private flamesBehind!: PixelLayer;
   private trailFx!: SkateTrailFx;
   /** 按像素算的升档 / 爆炸 / 焦痕 / 烧地特效，和它们自己的两层（骑士正下面、角色下面） */
@@ -612,6 +616,9 @@ export class GameScene extends Phaser.Scene {
     this.scatterProps();
     this.groundG = this.add.graphics().setDepth(-5);
     this.groundLayer = new PixelLayer(this, this.groundG, -5);
+    // 整条巨蛇的影子：每个部件一个扁圆画进这一层，再整层压暗一次（叠的地方不会越叠越黑）
+    this.serpentShadowG = this.add.graphics();
+    this.serpentShadow = new PixelLayer(this, this.serpentShadowG, SERPENT.bodyShadow.depth).setAlpha(SERPENT.bodyShadow.alpha);
 
     this.knightPrefix = KNIGHT_DIRS.prefixes.find((p) => this.textures.exists(p + 'east')) ?? null;
     this.knightFacing = this.knightPrefix ? facingSector(this.heading, KNIGHT_DIRS.names.length, null, 0) : null;
@@ -745,6 +752,7 @@ export class GameScene extends Phaser.Scene {
       this.feel.drawMarks(realDt);
       this.feel.renderParticles();
       this.groundLayer.render();
+      this.serpentShadow.render();
       this.fxLayer.render();
       this.level.render(realDt);
       this.renderLights(realDt);
@@ -794,6 +802,7 @@ export class GameScene extends Phaser.Scene {
     this.feel.drawMarks(realDt);
     this.feel.renderParticles();
     this.groundLayer.render();
+    this.serpentShadow.render();
     this.fxLayer.render();
     this.level.render(dt);
     this.trailFx.layer.render();
@@ -2410,6 +2419,8 @@ export class GameScene extends Phaser.Scene {
     e.flashT = 0;
     e.dashHit = -1;
     e.entering = false;
+    e.sunk = 0;
+    e.bodyShadow = false;
     e.enterDir = 0;
     e.appearT = 0;
     e.appearSec = 0;
@@ -3682,7 +3693,7 @@ export class GameScene extends Phaser.Scene {
     for (const e of this.active) {
       // 没显示的（还在地底的巨蛇体节）、还沉在洞里的不画。2026-11-29 Jacky：洞「好像浮在天空上一样」——还没出洞的十几节都叠在洞口那一点，
       // 每节一团 40% 的黑影，叠成一整片黑，正好露在洞口前沿下面的地上，洞沿的石板像悬在一片黑上面（这片黑在加洞之前就有，原来被当成了「洞」）
-      if (!e.active || e.hop > 1 || (e.sunk ?? 0) > 0 || !e.sprite.visible) continue;
+      if (!e.active || e.hop > 1 || (e.sunk ?? 0) > 0 || !e.sprite.visible || e.bodyShadow) continue;
       const fly = ES.flying.includes(e.kind);
       const body = fly ? undefined : ES.body[e.kind];
       const w = e.r * (fly ? ES.flyWidthMul : body?.widthMul ?? ES.widthMul);
@@ -3695,6 +3706,7 @@ export class GameScene extends Phaser.Scene {
       const w = Math.max(4, e.r * AS.widthMul * (1 - Math.min(0.6, e.hop / 160)));
       gg.fillStyle(0x000000, AS.alpha).fillEllipse(snap(e.x), snap(e.y), snap(w * 2), snap(w * 0.7));
     }
+    this.drawSerpentShadow();
     this.drawMods(dt, this.realDt, g);
     this.drawSteerRing(g);
     this.drawZeroCooldown(g);
@@ -3897,7 +3909,7 @@ export class GameScene extends Phaser.Scene {
   /** 场景道具：manifest 里 prop_px_ 开头的图，按固定种子散放在环带里，避开开局位置和出入口。只是装饰，不挡路 */
   private scatterProps(): void {
     this.propLights = [];
-    this.breakProps = new BreakProps(this);
+    this.breakProps = new BreakProps(this, this.level.fixedLights?.() ?? []);
     this.blastLights = [];
     this.pickupSmall = PICKUPS.small.filter((id) => this.textures.exists(id));
     // 碎裂动画的图（<物件编号>_break）编号也是 prop_px_ 开头，不是拿来摆的
@@ -4093,11 +4105,15 @@ export class GameScene extends Phaser.Scene {
     const fluid = this.atmosphere.fluid;
     if (!(CS && CS.enabled) && !fluid) return;
     const casters: Caster[] = [{ sprite: this.knight, x: this.kx, y: this.ky }];
+    // 按灯投剪影的：巨蛇不算（它整条合成一片影子，每节各挑各的灯投出来朝向不一样）
+    const lit: Caster[] = [casters[0]];
     for (const e of this.active) {
       if (!e.active || e.hop > 1 || (e.sunk ?? 0) > 0 || ENEMY_SHADOW.flying.includes(e.kind)) continue;
-      casters.push({ sprite: e.sprite, x: e.x, y: e.y });
+      const c = { sprite: e.sprite, x: e.x, y: e.y };
+      casters.push(c);
+      if (!e.bodyShadow) lit.push(c);
     }
-    if (CS && CS.enabled) CS.render(L.frameLights, casters, dt);
+    if (CS && CS.enabled) CS.render(L.frameLights, lit, dt);
     // 这一关自己的影子（地牢：从天上照下来的月光，只落在被照到的格子上）
     this.level.shadowCasters?.(casters);
     // 流体雾没过小腿：骑士、怪，再加上立着的物件和血瓶（不投影子，但要被雾没过脚 / 瓶底）
@@ -4339,6 +4355,7 @@ export class GameScene extends Phaser.Scene {
       e.entering = true;
       e.scoreKind = kind;
       e.invuln = false;
+      e.bodyShadow = true;
       // 蛇头的帧是「朝向 × 2 + 张嘴」，由 updateSerpent 按朝向选，不当循环动画播
       e.sprite.setFrame(0);
       return e;
@@ -4576,6 +4593,33 @@ export class GameScene extends Phaser.Scene {
     }
     // 整条蛇（连尾巴尖）都升到地面了：前洞沿落回地面，洞留在场上
     if (rising && !stillSunk) B.settle();
+  }
+
+  /**
+   * 整条蛇脚下的影子（SERPENT.bodyShadow）：蛇头、每一节、打废的空壳、尾巴各一个扁圆，压在球底下，全画进一层、整层压暗一次。
+   * 还沉在洞里的不画
+   */
+  private drawSerpentShadow(): void {
+    const sg = this.serpentShadowG;
+    sg.clear();
+    const head = this.serpentHead;
+    if (!this.serpent || !head) return;
+    const K = SERPENT.bodyShadow;
+    sg.fillStyle(0x000000, 1);
+    const one = (sp: Phaser.GameObjects.Sprite | Phaser.GameObjects.Image, x: number, y: number, r: number): void => {
+      const w = r * 2 * K.widthMul;
+      const h = w * K.hMul;
+      sg.fillEllipse(snap(x), snap(feetY(sp, y) - h / 2 + K.peek), snap(w), snap(h));
+    };
+    if (head.active && head.sprite.visible && !((head.sunk ?? 0) > 0)) one(head.sprite, head.x, head.y, head.r);
+    this.serpentSegs.forEach((e, i) => {
+      const wreck = this.serpentWrecks[i];
+      if (wreck) {
+        if (wreck.visible) one(wreck, wreck.x, wreck.y, SERPENT.segR);
+      } else if (e.active && e.sprite.visible && !((e.sunk ?? 0) > 0)) one(e.sprite, e.x, e.y, e.r);
+    });
+    const tail = this.serpentTail;
+    if (tail && tail.visible && !(this.burrow.rising && this.serpentSink.tail > 0)) one(tail, tail.x, tail.y, K.tailR);
   }
 
   /** 巨蛇的一个部件死了：一节身体 → 断开补位、掉零件，返回 true（不走普通 BOSS 的死法）；蛇头 → 收拾干净，返回 false（照 BOSS 死法通关） */

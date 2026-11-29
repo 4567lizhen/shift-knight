@@ -73,6 +73,12 @@ export class PixelLayer {
     return this;
   }
 
+  /** 整层的不透明度：里面的东西先叠成一片、再整片压上去（几个影子叠在一起不会越叠越黑） */
+  setAlpha(alpha: number): this {
+    this.rt.setAlpha(alpha);
+    return this;
+  }
+
   /** 这一层要跟着某个会按位置换前后的东西走时用（比如骑士脚后的火） */
   setDepth(depth: number): this {
     this.rt.setDepth(depth);

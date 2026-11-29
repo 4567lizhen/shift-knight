@@ -319,7 +319,15 @@ export const PROPS = {
      * 这个黑色线条导致所有物品看起来像是漂浮在空中一样」（原来 coreRx 0.5、coreH 1：底边下面一行 50% 黑）
      */
     look: { footGrow: 1.15, rx: 0.6, ry: 0.22, dx: 0.06, dy: -0.1, coreRx: 0, coreH: 1, dirtReach: 1.2, dirt: 0.35 },
-    colors: [[0x000000, 0.5], [0x000000, 0.26], [0x2a1e16, 1], [0x7a6a58, 1]] as readonly (readonly [number, number])[],
+    /**
+     * 往背光的一边拖出去的落影（rules/groundMarks.ts 的 castFrom）。2026-11-29 Jacky：「现在游戏内大部分环境物体的实时阴影都有问题」——
+     * 查下来环境物体脚下只有上面那一圈很细的月牙，没有任何带方向的影子：火盆就在旁边，箱子身后却没有影子。
+     * 他点头的改法：按离它最近的固定灯（火盆、火把、蜡烛）算一次，倒向背光的一边；骑士身上的灯不参与（11-28 影子「到处乱飞」就是它引起的）；
+     * 没有灯照到的、自己会发光的，只留脚下那一圈。数是假设
+     */
+    cast: { minStrength: 0.1, selfDist: 40, lenMin: 0.7, lenMax: 1.4, squash: 0.7, taper: 0.35, fade: 0.7 },
+    /** 第 5 级（下标 4）= 往背光那边拖出去的落影：比脚下那一圈（26%）深一点，和骑士、怪的实时投影差不多 */
+    colors: [[0x000000, 0.5], [0x000000, 0.26], [0x2a1e16, 1], [0x7a6a58, 1], [0x000000, 0.4]] as readonly (readonly [number, number])[],
   },
 } as const;
 

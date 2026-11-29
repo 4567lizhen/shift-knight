@@ -421,6 +421,14 @@ export const SERPENT = {
    * 再朝骑士回来，离他 backDist 时开打。整条出洞以前照 emergeSpeed 游（破土那几秒的样子不变），出完加速到 speed：
    * 圈长约 14000 像素，照出洞的速度要 33 秒，所以绕圈时快。出场全程照旧无敌。数是假设，等 Jacky 试玩
    */
+  /**
+   * 整条蛇脚下的影子（2026-11-29 Jacky：「巨蛇的阴影有很大的问题」）。原来每个部件用小怪那一套：宽 = 判定半径 × 1.6 × 2，
+   * 体节 250 × 85（球只有 168 宽）、有一半露在球前面；一节一个、互相叠着越叠越黑；打废的空壳和尾巴没有影子；
+   * 每节还各挑各的灯投一块实时剪影，同一条蛇上朝向不一样。
+   * 现在整条蛇合成一片：每个部件一个扁圆，宽 = 判定半径 × 2 × widthMul、高 = 宽 × hMul，压在球底下、只往球前面露 peek 像素，
+   * 全部画进一层再整层按 alpha 压暗一次（叠的地方不再变黑）；空壳、尾巴（半径 tailR）也算；巨蛇不再投实时剪影。数是假设
+   */
+  bodyShadow: { widthMul: 0.95, hMul: 0.36, peek: 8, alpha: 0.4, tailR: 52, depth: -4.96 },
   lap: { margin: 500, spiralDeg: 45, blend: 400, speed: 1500, accel: 900, laps: 1, backDist: 700, brakeDist: 700, turnMul: 2, maxSec: 40 },
   contactHead: 20,
   contactSeg: 8,

@@ -14,6 +14,7 @@ import { LightShafts } from '../lightShafts';
 import { DUNGEON_DRESS } from '../../data/dungeonDress';
 import type { FogWader } from '../fluidFog';
 import type { Caster } from '../castShadows';
+import type { FixedLight } from '../../rules/groundMarks';
 import { FOG_FLUID } from '../../data/fog';
 import { bakePixel, even } from '../pixelLayer';
 import { ART, displayScale, originOf } from '../assets';
@@ -137,6 +138,10 @@ export class DungeonLevel implements Level {
 
   waders(out: FogWader[]): void {
     this.fixtures.waders(out);
+  }
+
+  fixedLights(): FixedLight[] {
+    return this.fixtures.fixedLights();
   }
 
   holeOpened(x: number, y: number, rx: number, ry: number): void {

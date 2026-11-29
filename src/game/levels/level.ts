@@ -1,6 +1,7 @@
 import type Phaser from 'phaser';
 import type { BloodKind } from '../../data/feel';
 import type { ArenaShape } from '../../rules/arenaShape';
+import type { FixedLight } from '../../rules/groundMarks';
 import type { Rng } from '../../rules/rng';
 import type { EnemyTable } from '../../rules/spawn';
 import type { Caster } from '../castShadows';
@@ -43,6 +44,8 @@ export interface Level {
   lights(add: AddLight): void;
   /** 这一关自己立着的场景小件（地牢的火盆、火把……）：要被地上的流体雾没过脚，加进 out */
   waders?(out: FogWader[]): void;
+  /** 这一关固定在场景里的灯（地牢的火盆、火把、蜡烛）：箱子、油桶的落影背着它倒。不给 = 物件只有脚下那一圈 */
+  fixedLights?(): readonly FixedLight[];
   /** 地上破了一个洞（巨蛇破土）：洞口椭圆里这一关自己的场景小件收掉（不然悬在洞上） */
   holeOpened?(x: number, y: number, rx: number, ry: number): void;
   /** 这一帧会投影子的（骑士、站在地上的怪）：这一关自己的影子要用（地牢的月光影子） */

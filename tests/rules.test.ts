@@ -19,7 +19,7 @@ import { TurnTracker } from '../src/rules/turning';
 import { slashFrameAt, slashRuns, slashTotalFrames, type SlashLook, type SlashSpec } from '../src/rules/slashRaster';
 import { Breakable, type BreakableSpec } from '../src/rules/breakables';
 import { corpseAlpha, greyPixel, greyStep, launchAt, launchFor, pickVariant, ringArrival, shoveAt, shoveFor, slideAt, staggerDelay, variantId } from '../src/rules/deaths';
-import { craterGlowRuns, craterRuns, dustRuns, groundingRuns } from '../src/rules/groundMarks';
+import { CAST_TONE, castFrom, craterGlowRuns, craterRuns, dustRuns, groundingRuns } from '../src/rules/groundMarks';
 import { DARK_TONE, blastRuns, emberPoints, emberRuns, frameAt, groundFireRuns, ringRuns, scorchRuns, totalHold, type BlastLook, type RingLook } from '../src/rules/burstRaster';
 import { CogTicker, Morph, arcFrame, chargeHeight, digitFrame, gearBars, heatLevel, litSegments } from '../src/rules/gauge';
 import { PixelFire, fireTone } from '../src/rules/pixelFire';
@@ -1657,6 +1657,71 @@ describe('接地影子按美术量的着地圈画', () => {
     // 大半在底边上方（被物件挡住），只在底边下面露出几格
     expect(Math.min(...ys)).toBeLessThan(-10);
     expect(Math.max(...ys)).toBeLessThanOrEqual(4);
+  });
+});
+
+describe('物件的落影背着固定的灯（2026-11-29）', () => {
+  const C = { minStrength: 0.1, selfDist: 40, lenMin: 0.7, lenMax: 1.4, squash: 0.7, taper: 0.35, fade: 0.7 };
+  const look = { footGrow: 1.15, rx: 0.6, ry: 0.22, dx: 0.06, dy: -0.1, coreRx: 0, coreH: 1, dirtReach: 1.2, dirt: 0 };
+  const foot = { dx: 0, dy: -7.5, rx: 16, ry: 7.5 };
+
+  it('往哪倒：背着照到它最亮的那一盏；灯离得越远影子越长', () => {
+    const brazier = { x: 0, y: 0, r: 260, a: 0.85 };
+    // 物件在灯的右边 → 影子往右；在灯的下面 → 影子往下
+    const right = castFrom([brazier], 150, 0, 32, C)!;
+    expect(right.dx).toBeCloseTo(1);
+    expect(right.dy).toBeCloseTo(0);
+    const below = castFrom([brazier], 0, 150, 32, C)!;
+    expect(below.dx).toBeCloseTo(0);
+    expect(below.dy).toBeCloseTo(1);
+    // 两盏灯：听近的、亮的那一盏
+    const far = { x: 400, y: 0, r: 260, a: 0.85 };
+    expect(castFrom([far, brazier], 150, 0, 32, C)!.dx).toBeCloseTo(1);
+    expect(castFrom([far, brazier], 300, 0, 32, C)!.dx).toBeCloseTo(-1);
+    // 越远越长，都在 lenMin～lenMax 倍物件高之间
+    const near = castFrom([brazier], 60, 0, 32, C)!;
+    const edge = castFrom([brazier], 200, 0, 32, C)!;
+    expect(edge.len).toBeGreaterThan(near.len);
+    expect(near.len).toBeGreaterThanOrEqual(32 * C.lenMin);
+    expect(edge.len).toBeLessThanOrEqual(32 * C.lenMax);
+  });
+
+  it('没有灯照到、贴着灯、灯太暗：不倒（只留脚下那一圈）', () => {
+    const brazier = { x: 0, y: 0, r: 260, a: 0.85 };
+    expect(castFrom([], 100, 0, 32, C)).toBeNull();
+    expect(castFrom([brazier], 300, 0, 32, C)).toBeNull();
+    expect(castFrom([brazier], 20, 0, 32, C)).toBeNull();
+    // 灯光最边上那一点点亮度不够
+    expect(castFrom([brazier], 250, 0, 32, C)).toBeNull();
+    expect(castFrom([{ ...brazier, a: 0.05 }], 100, 0, 32, C)).toBeNull();
+  });
+
+  it('画出来：只在背光那一边多出一截，朝着灯的那半边和原来一样', () => {
+    const plain = groundingRuns(32, 3, look, foot);
+    const ext = (runs: { x: number; y: number; len: number; tone: number }[], tone: number): { l: number; r: number; t: number; b: number; n: number } => {
+      const rs = runs.filter((q) => q.tone === tone);
+      return { l: Math.min(...rs.map((q) => q.x)), r: Math.max(...rs.map((q) => q.x + q.len)), t: Math.min(...rs.map((q) => q.y)), b: Math.max(...rs.map((q) => q.y)), n: rs.reduce((k, q) => k + q.len, 0) };
+    };
+    const ring = ext(plain, 1);
+    // 不给方向：和原来一模一样，没有第 5 级
+    expect(plain.some((q) => q.tone === CAST_TONE)).toBe(false);
+    expect(groundingRuns(32, 3, look, foot, null, C)).toEqual(plain);
+    // 灯在左边 → 影子往右拖
+    const toRight = groundingRuns(32, 3, look, foot, { dx: 1, dy: 0, len: 30 }, C);
+    const cr = ext(toRight, CAST_TONE);
+    expect(cr.n).toBeGreaterThan(100);
+    expect(cr.r).toBeGreaterThan(ring.r + 15);
+    // 朝着灯的那半边没有加深的格子
+    expect(cr.l).toBeGreaterThanOrEqual(0);
+    // 灯在右边 → 影子往左拖
+    const toLeft = groundingRuns(32, 3, look, foot, { dx: -1, dy: 0, len: 30 }, C);
+    const cl = ext(toLeft, CAST_TONE);
+    expect(cl.l).toBeLessThan(ring.l - 15);
+    expect(cl.r).toBeLessThanOrEqual(2);
+    // 灯在上面 → 影子往下拖，比往两边的短（地面是斜着看的）
+    const down = ext(groundingRuns(32, 3, look, foot, { dx: 0, dy: 1, len: 30 }, C), CAST_TONE);
+    expect(down.b).toBeGreaterThan(ring.b + 8);
+    expect(down.b - ring.b).toBeLessThan(cr.r - ring.r);
   });
 });
 

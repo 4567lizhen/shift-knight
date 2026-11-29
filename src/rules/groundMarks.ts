@@ -1,3 +1,4 @@
+import { lightFalloff } from './lightBands';
 import { band, hash, noise1, noise2, noiseLoop, rasterize, type PixelRun } from './pixelNoise';
 
 /**
@@ -84,17 +85,79 @@ export interface GroundingLook {
   dirt: number;
 }
 
+/** 一盏固定在场景里的灯（火盆、火把、蜡烛）：在地上的位置、照多远（屏幕像素）、多亮（0–1） */
+export interface FixedLight {
+  x: number;
+  y: number;
+  r: number;
+  a: number;
+}
+
+/** 往背光那边拖出去的落影用第几级色阶（比脚下那一圈深一点；调用方的颜色表里要有这一级） */
+export const CAST_TONE = 4;
+
+/** 落影往哪倒：方向（屏幕上的单位向量）、多长（美术像素） */
+export interface GroundCast {
+  dx: number;
+  dy: number;
+  len: number;
+}
+
+export interface CastLook {
+  /** 灯照到它身上至少这么亮才倒影子（落在它身上的那一档 × 灯的亮度） */
+  minStrength: number;
+  /** 离灯这么近以内不倒（屏幕像素；贴着灯的东西影子方向乱跳） */
+  selfDist: number;
+  /** 影子多长：贴着灯时 lenMin 倍物件高，在灯光边上 lenMax 倍 */
+  lenMin: number;
+  lenMax: number;
+  /** 地面是斜着看的：影子往上、往下倒时压扁到这么多 */
+  squash: number;
+  /** 影子往远处收窄多少（0 = 一样宽）、往远处变稀多少（抖点） */
+  taper: number;
+  fade: number;
+}
+
 /**
- * 物件脚下的接地影子。坐标原点 = 物件底边中点（美术像素）。色阶：0 最深（贴底边），1 落影，2 碎土（暗），3 小石子（亮）。
- * 调用方给每一级配颜色和不透明度（0、1 是半透明的黑，压暗地面；2、3 是不透明的土色）。
+ * 这件东西的落影往哪倒、多长：挑照在它身上最亮的一盏固定灯，往背光的一边倒；没有灯照到就 null（只留脚下那一圈）。
+ * 只看固定在场景里的灯——骑士身上的灯跟着人走，拿它算的话影子会跟着转、到处飞
+ * （2026-11-28 Jacky：「箱子的阴影会直接脱离主体，到处乱飞，非常不真实」）。摆的时候算一次，之后不变。
+ * (x, y) = 物件脚底（屏幕像素），heightArt = 物件多高（美术像素）
  */
-export function groundingRuns(width: number, seed: number, look: GroundingLook, foot?: Footprint): PixelRun[] {
+export function castFrom(lights: readonly FixedLight[], x: number, y: number, heightArt: number, C: CastLook): GroundCast | null {
+  let best: FixedLight | null = null;
+  let bk = 0;
+  let bd = 0;
+  for (const l of lights) {
+    const d = Math.hypot(x - l.x, y - l.y);
+    if (d < C.selfDist || d >= l.r) continue;
+    const k = lightFalloff(d / l.r) * l.a;
+    if (k >= C.minStrength && k > bk) {
+      best = l;
+      bk = k;
+      bd = d;
+    }
+  }
+  if (!best) return null;
+  return { dx: (x - best.x) / bd, dy: (y - best.y) / bd, len: heightArt * (C.lenMin + (C.lenMax - C.lenMin) * Math.min(1, bd / best.r)) };
+}
+
+/**
+ * 物件脚下的接地影子。坐标原点 = 物件底边中点（美术像素）。色阶：0 最深（贴底边），1 落影，2 碎土（暗），3 小石子（亮），
+ * 4 往背光那边拖出去的落影（CAST_TONE）。
+ * 调用方给每一级配颜色和不透明度（0、1、4 是半透明的黑，压暗地面；2、3 是不透明的土色）。
+ * cast = 再从脚下那一圈往背光的一边拖出一截落影（castFrom 算的）；castLook 是它的样子。不给就只有脚下那一圈
+ */
+export function groundingRuns(width: number, seed: number, look: GroundingLook, foot?: Footprint, cast?: GroundCast | null, castLook?: CastLook): PixelRun[] {
   // 有美术量的着地圈：落影就是这一圈稍放大、往右下偏一格（只从前脚和两侧露出来）；没有就按物件宽度估
   const rx = foot ? foot.rx * look.footGrow + 1 : Math.max(3, width * look.rx);
   const ry = foot ? foot.ry * look.footGrow + 1 : Math.max(2, width * look.ry);
   const cx = foot ? foot.dx + 1 : width * look.dx;
   const cy = foot ? foot.dy + 1 : width * look.dy;
-  const ext = Math.ceil(rx * look.dirtReach + Math.abs(cx) + 3);
+  // 拖出去的那一截：从脚下那一圈的中心扫到 (vx, vy)，按「落影的两个半径」量距离
+  const sweep = cast && castLook ? { vx: (cast.dx * cast.len) / rx, vy: (cast.dy * cast.len * castLook.squash) / ry } : null;
+  const reach = cast && castLook ? Math.ceil(cast.len) : 0;
+  const ext = Math.ceil(rx * look.dirtReach + Math.abs(cx) + reach + 3);
   const g = new Grid(ext);
   for (let y = -ext; y < ext; y++) {
     for (let x = -ext; x < ext; x++) {
@@ -105,6 +168,18 @@ export function groundingRuns(width: number, seed: number, look: GroundingLook, 
       if (d < 1) {
         const edge = (1 - d) * 3; // 0 在边上
         if (edge > bayer(x, y)) g.set(x, y, 1);
+      }
+      // 往背光那边拖出去的一截：越远越窄、越稀
+      if (sweep && castLook) {
+        const ux = (px - cx) / rx;
+        const uy = (py - cy) / ry;
+        const vv = sweep.vx * sweep.vx + sweep.vy * sweep.vy;
+        const along = ux * sweep.vx + uy * sweep.vy;
+        const t = vv > 0 ? Math.max(0, Math.min(1, along / vv)) : 0;
+        const ds = Math.hypot(ux - sweep.vx * t, uy - sweep.vy * t) / (1 - castLook.taper * t);
+        // 只画背光的那一半：朝着灯的那半圈还是脚下原来那一圈
+        // 中间是实的，只有最外一圈和最远那一头用抖点收掉
+        if (along > 0 && ds < 1 && (1 - ds) * 6 * (1 - castLook.fade * t * t) > bayer(x, y)) g.set(x, y, CAST_TONE);
       }
       // 最深的一条：贴着底边，往下 coreH 像素
       if (Math.abs(px) < width * look.coreRx * (1 - Math.max(0, py) / (look.coreH + 1) * 0.35) && py > -1 && py < look.coreH) g.set(x, y, 0);

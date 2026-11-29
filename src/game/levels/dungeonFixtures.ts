@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { WORLD } from '../../data/balance';
 import { DUNGEON_DRESS as D } from '../../data/dungeonDress';
 import { ENEMY_GLOW, LIGHTING, PIXEL, PROPS } from '../../data/pixel';
-import { groundingRuns } from '../../rules/groundMarks';
+import { groundingRuns, type FixedLight } from '../../rules/groundMarks';
 import { ART, displayScale, originOf } from '../assets';
 import { snap, ysort } from '../lighting';
 import type { FogWader } from '../fluidFog';
@@ -129,6 +129,11 @@ export class DungeonFixtures {
       f.light = null;
       f.standing = false;
     }
+  }
+
+  /** 固定的灯在地上的位置（火盆、火把、蜡烛……月光不算，它从天上照下来）：物件的落影背着它倒 */
+  fixedLights(): FixedLight[] {
+    return this.list.filter((f) => f.light && f.id !== D.moon.id).map((f) => ({ x: f.x, y: f.y, r: f.light!.r, a: Math.min(1, f.light!.intensity) }));
   }
 
   /** 月光斑在哪（世界坐标）：月光柱从这里往天花板拉 */

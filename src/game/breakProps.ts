@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { BREAK, BREAKABLES } from '../data/balance';
 import { DEPTH, PROPS } from '../data/pixel';
-import { groundingRuns } from '../rules/groundMarks';
+import { castFrom, groundingRuns, type FixedLight } from '../rules/groundMarks';
 import type { PixelRun } from '../rules/pixelNoise';
 import { Breakable, type HitResult } from '../rules/breakables';
 import { inSector } from '../rules/geometry';
@@ -43,7 +43,8 @@ export class BreakProps {
   private broken: Prop[] = [];
   private lightsCache: PropLight[] | null = null;
 
-  constructor(private readonly scene: Phaser.Scene) {}
+  /** fixedLights = 这一关固定在场景里的灯（火盆、火把、蜡烛）：物件的落影背着照到它最亮的那一盏倒 */
+  constructor(private readonly scene: Phaser.Scene, private readonly fixedLights: readonly FixedLight[] = []) {}
 
   add(id: string, x: number, y: number, flip: boolean, light: PropLight | null): Prop {
     const sprite = this.scene.add.image(x, y, id).setOrigin(...originOf(id)).setScale(displayScale(this.scene, id)).setFlipX(flip).setDepth(ysort(y));
@@ -55,7 +56,9 @@ export class BreakProps {
     const gnd = ART.get(id)?.ground;
     const foot = gnd ? { dx: (gnd[0] - w / 2) * (flip ? -1 : 1), dy: gnd[1] - src.height, rx: gnd[2], ry: gnd[3] } : undefined;
     const byTone: PixelRun[][] = PROPS.grounding.colors.map(() => []);
-    for (const r of groundingRuns(w, Math.round(x * 7 + y * 13), PROPS.grounding.look, foot)) byTone[r.tone]?.push(r);
+    // 落影往背光的一边倒：摆的时候按固定灯算一次（自己会发光的不倒）
+    const cast = light ? null : castFrom(this.fixedLights, x, y, src.height, PROPS.grounding.cast);
+    for (const r of groundingRuns(w, Math.round(x * 7 + y * 13), PROPS.grounding.look, foot, cast, PROPS.grounding.cast)) byTone[r.tone]?.push(r);
     const p: Prop = { id, x, y, flip, sprite, state: spec ? new Breakable(spec) : null, light, rubble: null, flashT: 0, grounding: byTone };
     this.all.push(p);
     this.lightsCache = null;

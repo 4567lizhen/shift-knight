@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CircleShape, RectShape, lastInside } from '../src/rules/arenaShape';
 import { FlowField, needsFlowField } from '../src/rules/flowField';
-import { Hammer, PhaseCycle, SteamFlood, SteamVent, beltPush, steamCover, troughField } from '../src/rules/forge';
+import { Hammer, PhaseCycle, troughField } from '../src/rules/forge';
 import { SinkingFloors } from '../src/rules/forgeFloor';
 import { bombStep, canGrab, dropBack, inTorch, inertia, welderStep, type BombState, type WelderState } from '../src/rules/forgeEnemies';
 import { SpawnDirector } from '../src/rules/spawn';
@@ -125,10 +125,6 @@ describe('arenaShape：长方形拼接的场地', () => {
       const s = new RectShape(lay.rects, lay.holes);
       expect(s.inside(lay.start[0], lay.start[1]), key).toBe(true);
       for (const h of lay.hammers) expect(s.clearance(h.x, h.y), `${key} 锤`).toBeGreaterThan(FORGE.hammer.radius * 0.5);
-      for (const v of lay.steam) expect(s.inside(v.x, v.y), `${key} 蒸汽`).toBe(true);
-      for (const b of lay.belts) {
-        expect(s.inside(b.x0, b.y0) && s.inside(b.x1, b.y1), `${key} 传送带`).toBe(true);
-      }
       // 面积：格子数一遍
       let n = 0;
       const b = s.bounds();
@@ -188,18 +184,6 @@ describe('flowField：怪绕路', () => {
 });
 
 describe('forge：三样机关', () => {
-  it('传送带：只带站在上面的，方向对', () => {
-    const belts = [{ x0: 0, y0: 0, x1: 100, y1: 20, dir: 'E' as const }];
-    expect(beltPush(belts, 50, 10, 120)).toEqual({ vx: 120, vy: 0 });
-    expect(beltPush(belts, 50, 40, 120)).toEqual({ vx: 0, vy: 0 });
-    expect(beltPush([{ ...belts[0], dir: 'N' }], 50, 10, 120)).toEqual({ vx: 0, vy: -120 });
-  });
-
-  it('传送带速度在 1 档和 2 档之间：1 档逆着走几乎走不动、但不会倒退', () => {
-    expect(FORGE.belt.speed).toBeGreaterThan(100);
-    expect(FORGE.belt.speed).toBeLessThan(150);
-  });
-
   it('阶段循环：按顺序走完回到 idle，一帧跨几个阶段也不漏', () => {
     const c = new PhaseCycle([{ name: 'a', sec: 1 }, { name: 'b', sec: 1 }], { idle: [2, 2], first: [0.5, 0.5] }, new Rng(1));
     expect(c.update(0.4)).toEqual([]);
@@ -234,18 +218,6 @@ describe('forge：三样机关', () => {
     expect(hit).toBe(true);
   });
 
-  it('蒸汽：嘶嘶 → 喷 → 满 → 散，满的时候中间全挡、圈外不挡', () => {
-    const cfg = { ...FORGE.steam, first: [0, 0] as const };
-    const v = new SteamVent({ x: 0, y: 0 }, cfg, new Rng(5));
-    v.update(cfg.hissSec + cfg.burstSec + 0.5);
-    expect(v.cycle.phase).toBe('linger');
-    expect(steamCover(v, 0, 0)).toBe(1);
-    expect(steamCover(v, cfg.radius + 5, 0)).toBe(0);
-    expect(steamCover(v, cfg.radius * 0.9, 0)).toBeGreaterThan(0);
-    expect(steamCover(v, cfg.radius * 0.9, 0)).toBeLessThan(1);
-    v.update(cfg.lingerSec + cfg.fadeSec);
-    expect(v.cloud.a).toBe(0);
-  });
 });
 
 describe('锻造室：五块区域和升降地板', () => {
@@ -370,50 +342,37 @@ describe('锻造室：五块区域和升降地板', () => {
 });
 
 describe('锻造室：熔炼槽和满地低雾', () => {
-  it('熔炼槽：从源头沿槽数格子，方环和四条支沟都接得上', () => {
+  it('铁水渠：从圆池旁边的四个源头往外数格子，四条主渠都通到平台边，八段支渠都接得上', () => {
     const B = FORGE_LAYOUTS.B;
     const f = troughField(B.troughs, B.troughSources, FORGE.molten.cell);
-    expect(f.size).toBeGreaterThan(100);
-    // 源头是 0；环上的格子都有距离（四条支沟都通到环上）
+    expect(f.size).toBeGreaterThan(200);
     for (const [sx, sy] of B.troughSources) expect(f.get(`${sx / 64},${sy / 64}`)).toBe(0);
-    for (let i = -12; i <= 12; i++) {
-      expect(f.has(`${i},-12`)).toBe(true);
-      expect(f.has(`${i},12`)).toBe(true);
-      expect(f.has(`-12,${i}`)).toBe(true);
-      expect(f.has(`12,${i}`)).toBe(true);
+    // 从圆池往外一格格走
+    expect(f.get('0,-5')).toBe(1);
+    expect(f.get('0,-6')).toBe(2);
+    // 四条主渠的尽头（平台边上那一格）、八段支渠的尽头都有距离
+    for (const k of ['0,-51', '54,0', '-54,0', '0,51', '-9,-35', '9,-44', '35,-6', '47,-6', '-35,-6', '-47,-6', '9,38', '-9,47']) expect(f.has(k), k).toBe(true);
+    // 所有渠都在场地里、不压在圆池里
+    const s = new RectShape(B.rects, B.holes);
+    for (const k of f.keys()) {
+      const [ix, iy] = k.split(',').map(Number);
+      expect(s.inside(ix * 64, iy * 64), `渠 ${k} 出了场地`).toBe(true);
+      expect(Math.hypot(ix * 64, iy * 64), `渠 ${k} 压在圆池里`).toBeGreaterThan(B.pool!.r);
     }
-    // 北支沟的前沿是一格格往南走的
-    expect(f.get('0,-47')).toBe(1);
-    expect(f.get('0,-46')).toBe(2);
   });
 
-  it('熔炼槽不压在传送带、铁砧、拉杆上', () => {
+  it('熔炼槽不压在铁砧、拉杆上', () => {
     const B = FORGE_LAYOUTS.B;
     const f = troughField(B.troughs, B.troughSources, 64);
     for (const k of f.keys()) {
       const [ix, iy] = k.split(',').map(Number);
       const x = ix * 64;
       const y = iy * 64;
-      for (const b of B.belts) expect(x + 32 > b.x0 && x - 32 < b.x1 && y + 32 > b.y0 && y - 32 < b.y1, `槽 ${k} 压在传送带上`).toBe(false);
       for (const h of B.hammers) expect(Math.hypot(h.x - x, h.y - y), `槽 ${k} 压在锤下`).toBeGreaterThan(FORGE.hammer.radius);
       for (const l of B.levers) expect(Math.hypot(l.x - x, l.y - y)).toBeGreaterThan(100);
     }
   });
 
-  it('满地低雾：嘶嘶 → 涨 → 满 → 散，浓度 0 → 1 → 0；start 立刻开始', () => {
-    const fl = new SteamFlood({ ...FORGE.flood, first: [1000, 1000] }, new Rng(1));
-    expect(fl.level).toBe(0);
-    fl.start();
-    expect(fl.update(0.01)).toContain('hiss');
-    fl.update(FORGE.flood.hissSec + FORGE.flood.riseSec / 2);
-    expect(fl.level).toBeGreaterThan(0.3);
-    expect(fl.level).toBeLessThan(0.7);
-    fl.update(FORGE.flood.riseSec / 2 + 1);
-    expect(fl.level).toBe(1);
-    fl.update(FORGE.flood.holdSec + FORGE.flood.fadeSec);
-    expect(fl.level).toBe(0);
-    expect(fl.cycle.phase).toBe('idle');
-  });
 });
 
 describe('锻造室：机械敌人的动法', () => {

@@ -87,3 +87,37 @@ export function canGrab(carried: number, max: number): boolean {
 export function dropBack(carried: number, mul: number): number {
   return carried > 0 ? Math.ceil(carried * mul) : 0;
 }
+
+export type IronState = 'walk' | 'punch' | 'slam' | 'recover';
+
+export interface IronCfg {
+  /** 贴近多少开始抡拳；蓄力多久 */
+  punchRange: number;
+  punchSec: number;
+  /** 骑士在多远以内才砸地；砸地前预警多久；两次砸地至少隔多久；刷出来以后多久才第一次砸 */
+  slamRange: number;
+  slamSec: number;
+  slamEvery: number;
+  slamFirst: number;
+  /** 出完招缓多久再走 */
+  recoverSec: number;
+}
+
+/**
+ * 铁人一帧（2026-11-29 Jacky 认的：「慢走、贴近了抡拳；每隔几秒双拳砸地——先出洋红预警圈，砸下去一圈铁水溅开伤人」）。
+ * cd = 离下一次能砸地还有多久。砸地优先（冷却好了、骑士在 slamRange 里、看得到）；不然贴近了抡拳。
+ * 返回新状态、阶段里还剩多久、新冷却、这一帧是不是刚出拳 / 刚砸下去
+ */
+export function ironStep(state: IronState, t: number, cd: number, d: number, dt: number, c: IronCfg): { state: IronState; t: number; cd: number; punch: boolean; slam: boolean } {
+  const ncd = Math.max(0, cd - dt);
+  if (state === 'walk') {
+    if (ncd <= 0 && d < c.slamRange) return { state: 'slam', t: c.slamSec, cd: c.slamEvery, punch: false, slam: false };
+    if (d < c.punchRange) return { state: 'punch', t: c.punchSec, cd: ncd, punch: false, slam: false };
+    return { state, t: 0, cd: ncd, punch: false, slam: false };
+  }
+  const left = t - dt;
+  if (left > 0) return { state, t: left, cd: ncd, punch: false, slam: false };
+  if (state === 'punch') return { state: 'recover', t: c.recoverSec, cd: ncd, punch: true, slam: false };
+  if (state === 'slam') return { state: 'recover', t: c.recoverSec, cd: ncd, punch: false, slam: true };
+  return { state: 'walk', t: 0, cd: ncd, punch: false, slam: false };
+}

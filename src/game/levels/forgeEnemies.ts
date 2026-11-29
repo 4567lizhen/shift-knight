@@ -6,7 +6,8 @@ import { PIXEL } from '../../data/pixel';
 import { COLORS } from '../../data/placeholders';
 import { ENEMY_DEATH } from '../../data/sprites';
 import { ringRuns } from '../../rules/burstRaster';
-import { bombStep, canGrab, dropBack, inTorch, inertia, welderStep, type BombState, type WelderState } from '../../rules/forgeEnemies';
+import { bombStep, canGrab, dropBack, inTorch, inertia, ironStep, welderStep, type BombState, type IronState, type WelderState } from '../../rules/forgeEnemies';
+import { ART } from '../assets';
 import { snap } from '../lighting';
 import { type Enemy, type GameScene, MAX_ENEMY_R } from '../scenes/GameScene';
 import type { AddLight } from './level';
@@ -25,6 +26,9 @@ interface Mech {
   t: number;
   /** 钩爪无人机手里抓了几颗零件 */
   carried: number;
+  /** 铁人：在干什么、离下一次能砸地还有多久 */
+  iron: IronState;
+  slamCd: number;
 }
 
 /** 炉渣炮的弹落地留的一小摊铁水 */
@@ -49,7 +53,7 @@ export class ForgeEnemies {
 
   constructor(private readonly g: GameScene) {}
 
-  /** 会飞的：不吃传送带，不掉进沉下去的地板 */
+  /** 会飞的：不掉进沉下去的地板 */
   flying(e: Enemy): boolean {
     return e.kind === 'hook_drone';
   }
@@ -58,6 +62,23 @@ export class ForgeEnemies {
     const m = this.st.get(e);
     if (m) Object.assign(m, FRESH);
     else this.st.set(e, { ...FRESH });
+    if (e.kind === 'iron_man') this.mech(e).slamCd = M.iron.slamFirst;
+  }
+
+  /** 正在憋着要砸地的铁人：哪只、预警走了几成（危险提示用，src/game/forgeWarn.ts） */
+  ironSlams(): { e: Enemy; k: number }[] {
+    const out: { e: Enemy; k: number }[] = [];
+    for (const e of this.g.active) {
+      if (!e.active || e.kind !== 'iron_man') continue;
+      const m = this.st.get(e);
+      if (m && m.iron === 'slam') out.push({ e, k: 1 - m.t / M.iron.slamSec });
+    }
+    return out;
+  }
+
+  /** 地上留一摊烧一会儿的铁水（炉渣弹、铁人砸地、制造仓炸开都用这个） */
+  addPuddle(x: number, y: number, r: number, sec: number): void {
+    this.puddles.push({ x, y, r, t: sec, life: sec, tick: 0 });
   }
 
   private mech(e: Enemy): Mech {
@@ -129,8 +150,63 @@ export class ForgeEnemies {
         }
         return { vx: 0, vy: 0 };
       }
+      case 'iron_man': {
+        // 慢慢走过来；贴近了抡拳；冷却好了、骑士在范围里先双拳砸地（洋红预警圈）
+        const I = M.iron;
+        const prev = m.iron;
+        const r = ironStep(m.iron, m.t, m.slamCd, direct ? d : Infinity, dt, I);
+        m.iron = r.state;
+        m.t = r.t;
+        m.slamCd = r.cd;
+        if (r.state !== prev && r.state === 'slam' && this.g.nearCamera(e.x, e.y)) this.g.sfxOr('sfx_forge_iron_raise', 'sfx_forge_hammer_warn', { volume: 0.6 });
+        // 砸地的动作在预警的最后一段才开始：动作第 land 帧砸到地正好是伤害那一下（预警圈先出来，骑士有时间躲）
+        const land = this.slamLand(e);
+        if (r.state === 'slam' && m.t <= land && m.t + dt > land) this.g.enemyAction(e, 'slam', land + 0.5);
+        if (r.state !== prev && r.state === 'punch') this.g.enemyAction(e, 'punch', I.punchSec + 0.2);
+        if (r.punch) this.ironPunch(e);
+        if (r.slam) this.ironSlam(e);
+        if (r.state === 'walk') return { vx: Math.cos(toK) * e.speed, vy: Math.sin(toK) * e.speed };
+        return { vx: 0, vy: 0 };
+      }
+      case 'forge_fab':
+      case 'steam_trap':
+        // 制造仓、蒸汽陷阱不动（钉在井口上，src/game/forgeFabs.ts / forgeTraps.ts）
+        return { vx: 0, vy: 0 };
       default:
         return { vx: Math.cos(toK) * e.speed, vy: Math.sin(toK) * e.speed };
+    }
+  }
+
+  /** 铁人砸地那段动作从开始到砸到地要多久（manifest 的 land 帧 / fps；没有图就 0） */
+  private slamLand(e: Enemy): number {
+    const a = ART.get(`${e.baseTex}_slam`) as { land?: number; fps?: number } | undefined;
+    return a?.land !== undefined ? a.land / (a.fps ?? 10) : 0;
+  }
+
+  /** 铁人出拳：骑士还在拳头够得着的地方就挨一下 */
+  private ironPunch(e: Enemy): void {
+    const I = M.iron;
+    if (Math.hypot(this.g.kx - e.x, this.g.ky - e.y) < I.punchRange + PLAYER.radius) this.g.damageKnight(I.punchDamage);
+    const a = Math.atan2(this.g.ky - e.y, this.g.kx - e.x);
+    this.g.feel.burst(e.x + Math.cos(a) * e.r, e.y + Math.sin(a) * e.r, 6, [0xffffff, 0xd8d8e0, 0x8a909a]);
+    if (this.g.nearCamera(e.x, e.y)) this.g.sfxOr('sfx_forge_iron_punch', 'sfx_gear_clank', { volume: 0.6 });
+  }
+
+  /** 铁人双拳砸地：半径 slamR 内骑士挨一下，一圈冲击、火星，地上留一摊铁水 */
+  private ironSlam(e: Enemy): void {
+    const I = M.iron;
+    const g = this.g;
+    if (Math.hypot(g.kx - e.x, g.ky - e.y) < I.slamR + PLAYER.radius) g.damageKnight(I.slamDamage);
+    this.addPuddle(e.x, e.y, I.puddleR, I.puddleSec);
+    const ringSeed = ++g.fxSeed;
+    const RL = FEEL.overheatFx.ring;
+    g.rasterFx.add({ x: e.x, y: e.y, layer: 'fx', holds: RL.look.frames, tones: RL.tones, delay: 0, realtime: true, build: (f) => ringRuns({ r: I.slamR / PIXEL.scale, seed: ringSeed }, f, RL.look) });
+    g.feel.burst(e.x, e.y, 16, [0xffd27a, 0xf08a2a, 0xc8481a]);
+    this.flashes.push({ x: e.x, y: e.y, t: 0.25 });
+    if (g.nearCamera(e.x, e.y)) {
+      const near = Math.max(0, 1 - Math.hypot(g.kx - e.x, g.ky - e.y) / 700);
+      g.feel.bigTrauma(FEEL.trauma.eliteKill * (0.25 + 0.4 * near));
+      g.sfxOr('sfx_forge_iron_slam', 'sfx_mortar_land', { volume: 0.5 + 0.4 * near });
     }
   }
 
@@ -162,6 +238,10 @@ export class ForgeEnemies {
       const n = dropBack(m.carried, M.drone.dropMul);
       for (let i = 0; i < n; i++) this.g.dropOrb(e.x + this.g.rng.range(-16, 16), e.y + this.g.rng.range(-16, 16), 1);
       m.carried = 0;
+    }
+    if (e.kind === 'iron_man') {
+      // 碎成几块冷掉的铁疙瘩（正式的碎裂逐帧等美术）
+      this.g.feel.burst(e.x, e.y - 20, 14, [0x2b2d34, 0x3c4150, 0x5a6170, 0x14151b]);
     }
     if (e.kind === 'boiler_bomb' && m.bomb !== 'boom') {
       const x = e.x;
@@ -218,6 +298,10 @@ export class ForgeEnemies {
         gg.arc(e.x, e.y, W.len, e.dir - half, e.dir + half, false);
         gg.lineTo(e.x, e.y);
         gg.strokePath();
+      } else if (e.kind === 'iron_man' && m.iron === 'slam') {
+        // 砸地的范围一圈圈收紧（外面那圈实线和感叹号在 src/game/forgeWarn.ts，画在光照上面）
+        const p = 1 - m.t / M.iron.slamSec;
+        gg.lineStyle(2, COLORS.danger, 0.7 * TG).strokeCircle(e.x, e.y, Math.max(2, M.iron.slamR * p));
       } else if (e.kind === 'boiler_bomb' && m.bomb === 'fuse') {
         const p = 1 - m.t / B.fuseSec;
         dashedCircle(gg, e.x, e.y, B.radius, COLORS.danger, (0.55 + 0.45 * p) * TG);
@@ -302,7 +386,7 @@ export class ForgeEnemies {
   }
 }
 
-const FRESH: Mech = { vx: 0, vy: 0, welder: 'walk', bomb: 'walk', t: 0, carried: 0 };
+const FRESH: Mech = { vx: 0, vy: 0, welder: 'walk', bomb: 'walk', t: 0, carried: 0, iron: 'walk', slamCd: 0 };
 
 /** 洋红虚线圈（和 GameScene 的预警圈一个样子：FEEL.telegraph 的虚线长、间隔、线宽） */
 function dashedCircle(g: Phaser.GameObjects.Graphics, x: number, y: number, r: number, color: number, alpha: number): void {

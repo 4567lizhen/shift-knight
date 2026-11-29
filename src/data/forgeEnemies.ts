@@ -7,7 +7,7 @@ import { MAP } from './map';
  * 游戏里由 ForgeMap 的 Level.enemies 交给刷怪，关卡选择从 LEVELS 的 enemies 读。行为在 src/game/levels/forgeEnemies.ts。
  * 数全是假设。
  */
-export type ForgeEnemyId = 'cog_roller' | 'welder' | 'hook_drone' | 'ram_cart' | 'boiler_bomb' | 'slag_mortar';
+export type ForgeEnemyId = 'cog_roller' | 'welder' | 'hook_drone' | 'ram_cart' | 'boiler_bomb' | 'slag_mortar' | 'iron_man' | 'forge_fab' | 'steam_trap';
 
 /** 第二关的刷怪时间线接着第一关往后（难度、刷怪密度都按整条时间线算），这一关开打时是第几秒 */
 const T0 = MAP.difficulty[1].timeOffset;
@@ -24,6 +24,13 @@ const SPECS: Record<ForgeEnemyId, EnemySpec> = {
   ram_cart: { hp: 80, speed: 70, radius: 32, contactDamage: 15, move: 'charger', energy: 5, appearAt: 240, weight: 1, maxAlive: 4 },
   boiler_bomb: { hp: 20, speed: 105, radius: 18, contactDamage: 4, move: 'level', energy: 2, appearAt: 240, weight: 2.5 },
   slag_mortar: { hp: 95, speed: 45, radius: 32, contactDamage: 6, move: 'ranged', energy: 6, appearAt: 360, weight: 0.8, maxAlive: 3 },
+  // 2026-11-29 Jacky 定的新设计（数 Jacky：「可以，按这组数做」）：权重 0 = 不走正常刷怪，只从制造仓出来 / 只从井口升起来（src/game/forgeFabs.ts）
+  // 铁人：制造仓造出来的精英（「比正常铁人厚三倍」），慢走、抡拳、双拳砸地；制造仓：不动、能打坏
+  // 半径：正式图的身子约 53×44 美术像素（和骑士一样高、宽一倍）
+  iron_man: { hp: 120, speed: 55, radius: 40, contactDamage: 8, move: 'level', energy: 6, appearAt: 0, weight: 0 },
+  forge_fab: { hp: 300, speed: 0, radius: 64, contactDamage: 0, move: 'level', energy: 10, appearAt: 0, weight: 0 },
+  // 蒸汽陷阱：从地下井口升起来、喷浓雾，不动、能打坏（src/game/forgeTraps.ts）
+  steam_trap: { hp: 150, speed: 0, radius: 44, contactDamage: 0, move: 'level', energy: 4, appearAt: 0, weight: 0 },
 };
 
 /** 刷怪用的怪表：出场时间换成整条时间线上的秒数 */
@@ -35,7 +42,7 @@ export const FORGE_ENEMIES: Readonly<Record<ForgeEnemyId, EnemySpec>> = Object.f
  * 六种的动法参数（规则 src/rules/forgeEnemies.ts）：
  * roller：accel 每秒追上目标速度的比例（越小越像惯性大、转得慢）。
  * welder：range 内停下、aimSec 焊枪变亮、fireSec 喷火（火长 len、半宽角 halfDeg，伤 damage）、recoverSec 缓一下。
- * drone：pickR 飞过零件多近能抓、maxCarry 最多抓几颗、dropMul 打下来掉多少倍。会飞：不吃传送带，不掉进沉下去的地板。
+ * drone：pickR 飞过零件多近能抓、maxCarry 最多抓几颗、dropMul 打下来掉多少倍。会飞：不掉进沉下去的地板。
  * ram：冲锋撞墙愣 wallStunSec 秒。
  * bomb：range 内开始升压、fuseSec 后炸（半径 radius、伤骑士 damage、伤怪 enemyDamage）；先被打死就原地泄压爆一下（只伤怪 popDamage、半径 popRadius）。
  * slag：炉渣弹落地留一摊铁水（puddleR、puddleSec 秒、每秒 puddleDps）
@@ -47,6 +54,11 @@ export const FORGE_ENEMY_MOVES = {
   ram: { wallStunSec: 1.0 },
   bomb: { range: 120, fuseSec: 1.0, radius: 110, damage: 25, enemyDamage: 60, popRadius: 90, popDamage: 45 },
   slag: { puddleR: 46, puddleSec: 2, puddleDps: 12 },
+  /**
+   * 铁人（规则 ironStep）：贴近 punchRange 蓄 punchSec 出拳打 punchDamage；骑士在 slamRange 以内、冷却好了就双拳砸地——洋红预警圈 slamSec，
+   * 砸下去半径 slamR 内伤 slamDamage，留一摊半径 puddleR 的铁水烧 puddleSec 秒（每秒照炉渣滩 slag.puddleDps）；两次砸地隔 slamEvery，刷出来 slamFirst 秒后才第一次砸
+   */
+  iron: { punchRange: 70, punchSec: 0.45, punchDamage: 14, slamRange: 300, slamSec: 1.1, slamEvery: 7, slamFirst: 3, slamR: 140, slamDamage: 20, puddleR: 60, puddleSec: 3, recoverSec: 0.5 },
 } as const;
 
 /** 关卡选择图鉴里的名字和一句话（英文，比赛版只做英文） */
@@ -57,4 +69,7 @@ export const FORGE_BESTIARY: Record<ForgeEnemyId, { name: string; blurb: string 
   ram_cart: { name: 'Ram Cart', blurb: 'Aims, then rams in a straight line. Lure it under a hammer or onto a sinking floor.' },
   boiler_bomb: { name: 'Boiler Bomb', blurb: 'Builds up pressure and bursts. Break it first and the blast only hurts its friends.' },
   slag_mortar: { name: 'Slag Mortar', blurb: 'Lobs molten slag from afar. The puddles burn for a while.' },
+  iron_man: { name: 'Iron Man', blurb: 'Poured fresh from the fabricator, still glowing. Slow, tough, and its double-fist slam splashes molten iron.' },
+  forge_fab: { name: 'Fabricator', blurb: 'Rises from the floor and casts Iron Men. Break it before it fills the hall.' },
+  steam_trap: { name: 'Steam Trap', blurb: 'Pops out of the floor, builds pressure and floods the hall with thick steam. Smash it to vent it early.' },
 };

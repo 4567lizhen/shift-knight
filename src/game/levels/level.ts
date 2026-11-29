@@ -27,6 +27,8 @@ export interface Level {
   /** 骑士开局站的位置 */
   readonly startX: number;
   readonly startY: number;
+  /** 骑士开局朝哪边（弧度，0 = 东、-π/2 = 北）；不写 = 朝北 */
+  readonly startHeading?: number;
   /** 能打碎的物件（箱子、油桶）放几个；0 = 这一关没有 */
   readonly propCount: number;
 
@@ -70,6 +72,8 @@ export interface Level {
   readonly ownSpawns?: boolean;
   /** 开场（骑士站起来）的时候：教学关从这里开始教 */
   begin?(): void;
+  /** 开场骑士站起来以后先别冲出去（还在开场里：不能操作、不刷怪）：true = 再等等（锻造室开局看铁水桶浇铁水） */
+  holdIntro?(): boolean;
   /** 画在特效层的、每帧变的东西（教学关地上的目标圈、指路箭头）：g 每帧清过 */
   drawFx?(g: import('phaser').GameObjects.Graphics): void;
   /** 一只怪倒了：返回 true = 不掉零件 */

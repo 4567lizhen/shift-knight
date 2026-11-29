@@ -132,11 +132,16 @@ export class FluidFog {
   /** 上一帧算流体花了多少毫秒（?debug 和实测用） */
   lastMs = 0;
 
+  /** 原始浓淡整体乘多少（FOG_FLUID.base.amount；关卡可以改，0 = 平时没有雾，只有关卡自己喷出来的） */
+  private readonly baseAmount: number;
+
   constructor(
     private readonly scene: Phaser.Scene,
     private readonly clip: { cx: number; cy: number; r: number } | null,
     lighting: Lighting | null = null,
+    baseAmount?: number,
   ) {
+    this.baseAmount = baseAmount ?? FOG_FLUID.base.amount;
     const F = FOG_FLUID;
     const L = F.look;
     const s = PIXEL.scale;
@@ -327,6 +332,19 @@ export class FluidFog {
     }
   }
 
+  /**
+   * 从一点往外喷雾（锻造室的蒸汽陷阱，2026-11-29）：半径 r（像素）里这一下添 amount 的浓淡，同时往外推 speed（像素 / 秒）。
+   * 喷的那几秒每帧调一次（amount 按这一帧的量给）
+   */
+  emit(x: number, y: number, r: number, amount: number, speed: number): void {
+    const c = this.cellPx;
+    const cx = this.cx(x);
+    const cy = this.cy(y);
+    if (!this.inWindow(cx, cy, r / c)) return;
+    this.sim.add(cx, cy, r / c, amount);
+    this.sim.pushOut(cx, cy, (r * 1.6) / c, speed / c, 0.6);
+  }
+
   /** 爆炸：中间的雾被掀到圈外堆成一圈、往外推一圈（圈边有几股强弱不一的气流），过后雾往稀处流回来。strength 0~1 */
   blast(x: number, y: number, radius: number, strength: number): void {
     const B = FOG_FLUID.blast;
@@ -361,7 +379,7 @@ export class FluidFog {
     this.t += step;
     // 原始浓淡跟着世界走、慢慢飘；窗口跟着镜头按整格挪
     const B = F.base;
-    fillFogBase(this.sim, this.noise, B.size, ox + this.t * B.driftX, oy + this.t * B.driftY, B.lo, B.hi, B.amount);
+    fillFogBase(this.sim, this.noise, B.size, ox + this.t * B.driftX, oy + this.t * B.driftY, B.lo, B.hi, this.baseAmount);
     if (!this.started) {
       this.started = true;
       this.sim.reset();

@@ -3,7 +3,7 @@
 // 规则在 src/rules/forge.ts、src/rules/arenaShape.ts、src/rules/flowField.ts。数全是假设，没试玩。
 // 坐标：世界像素，相对场地中心（游戏里加上 WORLD.cx / cy），y 向下。示意图在 review/美术样张/锻造室/锻造室_场地布局_三选一.png。
 import type { Rect } from '../rules/arenaShape';
-import type { BeltDef, FloodCfg, HammerCfg, HammerDef, SteamCfg, SteamDef, TroughSeg } from '../rules/forge';
+import type { HammerCfg, HammerDef, TroughSeg } from '../rules/forge';
 import type { FloorCfg, Lever } from '../rules/forgeFloor';
 
 type ZoneRect = Rect & { id: string };
@@ -16,24 +16,29 @@ export interface ForgeLayout {
   holes: readonly Rect[];
   /** 骑士开局站哪儿 */
   start: readonly [number, number];
-  belts: readonly BeltDef[];
   hammers: readonly HammerDef[];
-  steam: readonly SteamDef[];
   /** 拉杆：骑士撞一下，让它管的那块区域沉下去 */
   levers: readonly Lever[];
   /** 按时间轮流沉的顺序（空 = 不沉） */
   sinkOrder: readonly string[];
-  /** 地上预留的熔炼槽（平时空的、冷的，BOSS 进场时铁水从 troughSources 灌进来）；坐标对齐到 FORGE.molten.cell */
+  /**
+   * 铁水渠（坐标对齐到 FORGE.molten.cell）：开局铁水桶浇满中间的圆池（pool）以后，铁水从 troughSources（挨着圆池的那几格）沿渠往外流，
+   * 之后一直满着（2026-11-29 Jacky 定）。没有圆池的布局（A、C）没有渠
+   */
   troughs: readonly TroughSeg[];
   troughSources: readonly (readonly [number, number])[];
+  /** 中间的圆形铁水池：圆心、半径（世界像素，相对场地中心）。只有它烫骑士 */
+  pool?: { x: number; y: number; r: number };
+  /** 制造仓的位子（井口中心，相对场地中心）：支渠的尽头接在井口正面底下 */
+  fabSpots?: readonly (readonly [number, number])[];
 }
 
 /**
  * 布局（2026-11-28 提给 Jacky 三选一；面积都和第一关的圆差不多，约 2400 万平方像素）。
  * **用 B 十字形**（2026-11-28 Jacky 拿十字形举例：「把这个整个房间分成五个区域，然后每个区域在一定时间的时候会动」，主线按 B 定）：
  * 中厅 c + 北 n、东 e、南 s、西 w 四个工段。三样机关按区域分（第二关会话的提议，Jacky 没细看）：
- * 中厅安全区（不沉，2 个蒸汽炉，四个角各一根拉杆）；北「熔炉工段」3 个蒸汽炉；东「冲压工段」3 台锤；西「传送工段」两条反向传送带；
- * 南「流水线」传送带把怪送到锤底下 + 旁边一台锤。
+ * 中厅安全区（不沉，2 个蒸汽炉，四个角各一根拉杆）；北「熔炉工段」3 个蒸汽炉；东「冲压工段」3 台锤；西、南工段原来各有传送带
+ * （2026-11-29 Jacky：「把第二关传送带去掉，把这个元素去掉，我认为不太好」，拿掉了）。
  * A 风车形、C 回字形留着备用（Jacky 想换再用，网址 ?forge=A / C），没有拉杆、不沉。
  */
 export const FORGE_LAYOUTS: Record<'A' | 'B' | 'C', ForgeLayout> = {
@@ -45,50 +50,36 @@ export const FORGE_LAYOUTS: Record<'A' | 'B' | 'C', ForgeLayout> = {
     sinkOrder: [],
     troughs: [],
     troughSources: [],
-    belts: [
-      { x0: -1700, y0: -2100, x1: 0, y1: -1910, dir: 'E' },
-      { x0: 2600, y0: -1100, x1: 2790, y1: 500, dir: 'S' },
-      { x0: 0, y0: 1910, x1: 1700, y1: 2100, dir: 'W' },
-      { x0: -2790, y0: -500, x1: -2600, y1: 1100, dir: 'N' },
-    ],
     hammers: [], // 2026-11-28 固定锤子去掉了，改成随机落的铁柱（FORGE.pillar）
-    steam: [
-      { x: -1600, y: -1000 }, { x: 1600, y: 1000 }, { x: 1500, y: -1050 }, { x: -1500, y: 1050 },
-      { x: 3000, y: -1100 }, { x: -3000, y: 1100 }, { x: 1500, y: 2300 }, { x: -1500, y: -2300 },
-    ],
   },
   B: {
     rects: [R('c', -1300, -1300, 1300, 1300), R('n', -1100, -3300, 1100, -1300), R('e', 1300, -1000, 3500, 1000), R('s', -1100, 1300, 1100, 3300), R('w', -3500, -1000, -1300, 1000)],
     holes: [],
-    start: [0, 300],
-    belts: [
-      // 西「传送工段」：上面一条往中厅送、下面一条往外送。宽度 = 传送带图的整数倍（横带一条 74 像素，两条并排 148）
-      { x0: -3300, y0: -520, x1: -1500, y1: -372, dir: 'E' },
-      { x0: -3300, y0: 372, x1: -1500, y1: 520, dir: 'W' },
-      // 南「流水线」：从工段尽头往北，把怪送到工段口那台锤底下（竖带一条 100 像素，两条并排 200）
-      { x0: -100, y0: 1720, x1: 100, y1: 3100, dir: 'N' },
-    ],
+    // 骑士出生在圆池正下方（Jacky：「玩家出生在铁水罐的下方」），站在往南那条渠上（渠不伤人），侧身朝西；浇完往西跑
+    start: [0, 352],
     hammers: [], // 2026-11-28 固定锤子去掉了，改成随机落的铁柱（FORGE.pillar）
-    steam: [
-      // 北「熔炉工段」三个
-      { x: -600, y: -2950 }, { x: 550, y: -2450 }, { x: -450, y: -1850 },
-      // 中厅两个
-      { x: -700, y: 650 }, { x: 750, y: -700 },
-    ],
     // 中厅四个角各一根，顺时针管：西北 → 北、东北 → 东、东南 → 南、西南 → 西
     levers: [
       { x: -1200, y: -1180, zone: 'n' }, { x: 1200, y: -1180, zone: 'e' },
       { x: 1200, y: 1180, zone: 's' }, { x: -1200, y: 1180, zone: 'w' },
     ],
     sinkOrder: ['n', 'e', 's', 'w'],
-    // 熔炼槽：中厅一圈方环，四条支沟从各工段尽头（熔炉那头）通进来；南边那条让开传送带
+    // 新布局（2026-11-29 Jacky：「可以，就这样」，图 review/美术样张/锻造室/第二关_新布局提议_圆池水渠井口.png）：
+    // 圆池在中厅正中；四条主渠沿十字四条臂一直走到平台边（铁水从边上流进铁水海），每条臂跨一次「中厅 / 工段」交界；
+    // 每个工段两段短支渠，尽头是制造仓的位子（井口 96×64 = 屏幕 192×128，渠接在它正面底下）
+    // r = 铁水面半径（美术的 forge_px_pool：bed.r 99 × 2；Jacky 认的布局写的直径约 450，美术按它出图后铁水面是 396、框外沿约 508）
+    pool: { x: 0, y: 0, r: 198 },
     troughs: [
-      { x0: -768, y0: -768, x1: 768, y1: -768 }, { x0: -768, y0: 768, x1: 768, y1: 768 },
-      { x0: -768, y0: -768, x1: -768, y1: 768 }, { x0: 768, y0: -768, x1: 768, y1: 768 },
-      { x0: 0, y0: -3072, x1: 0, y1: -768 }, { x0: 512, y0: 768, x1: 512, y1: 3072 },
-      { x0: -3264, y0: 0, x1: -768, y1: 0 }, { x0: 768, y0: 0, x1: 3264, y1: 0 },
+      { x0: 0, y0: -256, x1: 0, y1: -3264 }, { x0: 256, y0: 0, x1: 3456, y1: 0 },
+      { x0: -256, y0: 0, x1: -3456, y1: 0 }, { x0: 0, y0: 256, x1: 0, y1: 3264 },
+      { x0: 0, y0: -2240, x1: -576, y1: -2240 }, { x0: 0, y0: -2816, x1: 576, y1: -2816 },
+      { x0: 2240, y0: 0, x1: 2240, y1: -384 }, { x0: 3008, y0: 0, x1: 3008, y1: -384 },
+      { x0: -2240, y0: 0, x1: -2240, y1: -384 }, { x0: -3008, y0: 0, x1: -3008, y1: -384 },
+      { x0: 0, y0: 2432, x1: 576, y1: 2432 }, { x0: 0, y0: 3008, x1: -576, y1: 3008 },
     ],
-    troughSources: [[0, -3072], [512, 3072], [-3264, 0], [3264, 0]],
+    troughSources: [[0, -256], [256, 0], [-256, 0], [0, 256]],
+    // 支渠尽头那一格的正上方（井口 192×128 的底边压在渠上）
+    fabSpots: [[-576, -2320], [576, -2896], [2240, -464], [3008, -464], [-2240, -464], [-3008, -464], [576, 2352], [-576, 2928]],
   },
   C: {
     rects: [R('n', -3000, -2200, 3000, -600), R('s', -3000, 600, 3000, 2200), R('w', -3000, -600, -1000, 600), R('e', 1000, -600, 3000, 600)],
@@ -98,14 +89,7 @@ export const FORGE_LAYOUTS: Record<'A' | 'B' | 'C', ForgeLayout> = {
     sinkOrder: [],
     troughs: [],
     troughSources: [],
-    belts: [
-      { x0: -95, y0: -2000, x1: 95, y1: -800, dir: 'S' },
-      { x0: -95, y0: 800, x1: 95, y1: 2000, dir: 'N' },
-      { x0: -2800, y0: -95, x1: -1200, y1: 95, dir: 'E' },
-      { x0: 1200, y0: -95, x1: 2800, y1: 95, dir: 'W' },
-    ],
     hammers: [], // 2026-11-28 固定锤子去掉了，改成随机落的铁柱（FORGE.pillar）
-    steam: [{ x: -2500, y: -1700 }, { x: 2500, y: -1700 }, { x: -2500, y: 1700 }, { x: 2500, y: 1700 }, { x: -600, y: -1500 }, { x: 600, y: 1500 }],
   },
 };
 
@@ -134,18 +118,42 @@ export const FORGE = {
       breaks: { scale: 1.6, speed: 3.5, turnDeg: 30, below: 0.36, darkAbove: 0.62 },
     },
     crust: { every: 260, jitter: 0.8, seed: 23 },
+    /**
+     * 铁水海里偶尔漂过的尸体（2026-11-29 Jacky：「下方的铁水海应该偶尔会飘过去一些我们现在这些怪物的尸体」；图是美术会话的 forge_px_float_*，各 2 帧）：
+     * 平均 every 秒（随机）一具，从画面一边慢慢漂到另一边（speed 像素 / 秒，横穿约 40 秒），同时最多 max 具；和铁水同一个视差、在暗壳上面
+     */
+    corpses: {
+      every: [15, 35] as [number, number], speed: 34, max: 2,
+      keys: ['forge_px_float_iron_half', 'forge_px_float_iron_fist', 'forge_px_float_welder', 'forge_px_float_roller', 'forge_px_float_ramcart', 'forge_px_float_mk2_leg', 'forge_px_float_mk2_plate'],
+    },
     outsideLight: { main: 0xb4845e, ground: 0xffffff },
     lit: { side: 20, north: 52, south: 80 },
     edgeLight: { every: 300, out: 70, outN: 90, radius: 330, color: 0x9a2a14, k: 0.55, flicker: 0.1 },
-    edge: { faceH: 80, railDrop: 4, railDropN: 6, railH: 50, railW: 20, pierEvery: 260, pierDrop: 160, postDrop: 8 },
+    // pierClear：水渠从南边流出平台的地方左右这么远不放墩子
+    edge: { faceH: 80, railDrop: 4, railDropN: 6, railH: 50, railW: 20, pierEvery: 260, pierDrop: 160, postDrop: 8, pierClear: 70 },
+  },
+  /**
+   * 危险提示（2026-11-29 Jacky：落铁柱、地板往下沉「一定一定要给会被影响到区域一个很明显的……粉色感叹号的一个提示，并且高频的震动」，
+   * 画面在 src/game/forgeWarn.ts）。都画在光照图上面。
+   * icon：警示图标（ui_px_warn_pop / _pulse / _out，美术会话出的）中心在出事的地方上方 lift 屏幕像素；弹出来以后上下浮 bob（每秒 bobHz 下，美术建议周期约 0.6 秒），
+   *   每秒换 jitterHz 次随机偏移，幅度从 jitter[0] 涨到 jitter[1] 个美术像素（美术建议 ±3 屏幕像素）。zoneEvery：要沉的工段里每隔多少屏幕像素放一个（整块都看得到）。
+   * area：整块受影响的区域——一层洋红（不亮 / 亮两档透明度 fill），一明一暗的快慢从 pulseHz[0] 涨到 pulseHz[1]；一圈 border 宽的洋红实线框，跟着抖 jitter 格。
+   * 数都是假设
+   */
+  warn: {
+    icon: { depth: 20.5, lift: 120, bob: 6, bobHz: 1.7, jitterHz: 30, jitter: [1, 2] as [number, number] },
+    zoneEvery: 480,
+    /**
+     * 要沉的工段只露出一部分在画面里、网格上的图标都不在画面里时，在露出来的部分上补放一个：中心离工段边至少 viewInset；
+     * iconW × iconH = 图标在屏幕上多大（让它整个留在画面里）
+     */
+    viewInset: 16,
+    iconW: 116,
+    iconH: 120,
+    area: { fill: [0.04, 0.16] as [number, number], pulseHz: [3, 10] as [number, number], border: 6, jitter: 1 },
   },
   /** 用哪个布局（2026-11-28 定 B 十字形；网址 ?forge=A / C 临时换） */
   layout: 'B' as 'A' | 'B' | 'C',
-  /**
-   * 传送带：站上去的骑士和怪都被往箭头方向带，只加速度、不改朝向。
-   * speed 定在 1 档（150）和 2 档（210）之间：1 档逆着走只剩 30、几乎走不动；4 档（360）逆着走只慢三分之一。boss：BOSS 带不带
-   */
-  belt: { speed: 120, boss: false },
   /**
    * 锻造锤：固定落点（地上一块铁砧），平时吊在半空。每台各自等 idle 秒 → 预警 warnSec（洋红虚线圈 + 链条声）→ 砸下 dropSec → 停 holdSec → 升回 riseSec。
    * 砸到底那一刻：半径 radius 内骑士吃 knightDamage（照常有受伤后的无敌时间）、怪吃 enemyDamage，都按爆炸的方式掀飞（launchMul 乘在爆炸力度上）。
@@ -177,13 +185,6 @@ export const FORGE = {
     radius: 150, knightDamage: 20, enemyDamage: 90, launchMul: 0.9, hang: 220, knightKnock: 1150, knockDecay: 6, ceiling: 640,
   } satisfies HammerCfg & Record<string, unknown>,
   /**
-   * 蒸汽炉：天花板上固定几处。每处等 idle 秒 → 嘶嘶响、冒小股汽 hissSec → 喷 burstSec（一团汽从三成大涨满）→ 满着 lingerSec → 散 fadeSec。
-   * 只挡视线、不掉血；骑士冲过去吹开（复用雾的吹开），怪身上的毒绿灯透得过（提议）
-   */
-  steam: {
-    idle: [7, 13], first: [3, 12], hissSec: 1.0, burstSec: 0.5, lingerSec: 4, fadeSec: 1.5, radius: 280,
-  } satisfies SteamCfg,
-  /**
    * 升降地板（2026-11-28 Jacky：「可以，升降不错，而且可以和最后的 BOSS 战有联动」；数是第二关会话定的假设）：
    * 预警 warnSec（抖 + 边缘洋红，留时间逃）→ 沉 sunkSec → 升回 riseSec。开打 firstAt 秒后每 everySec 秒按 sinkOrder 轮流沉一块；
    * 拉杆冷却 leverCooldownSec。沉下去那一刻：那块上的怪烧死（BOSS 另算）；骑士掉 knightDamage、被弹回最近的地板（bounce = 弹出去的初速）。
@@ -194,17 +195,76 @@ export const FORGE = {
     knightDamage: 25, bounce: 900, leverRadius: 46,
   } satisfies Omit<FloorCfg, 'order'> & Record<string, unknown>,
   /**
-   * 熔炼槽（2026-11-28 Jacky：「BOSS 出场的时候就可以转成第二种的暖色的地板……等 BOSS 出场的时候，这些熔炼液直接进场」）：
-   * 平时空槽；BOSS 进场那一刻铁水从源头往里流，前沿每秒走 flowSpeed 像素，走到的格子灌满。cell：槽宽 = 格子边长。
-   * 灌满的槽每 lightEvery 格一盏暖光；整个中厅再铺几盏大而淡的暖光（warm），地面整体变暖但压在骑士的热量光下面。
-   * 铁水槽在 BOSS 战里烫不烫，等 MK II 方案（现在只是画面）
+   * 铁水渠（2026-11-29 改：开局浇满圆池以后从圆池往外流，之后一直满着；原来是 BOSS 进场才从各工段尽头往中厅灌，拿掉了）：
+   * 前沿每秒走 flowSpeed 像素，走到的格子灌满。cell：渠宽 = 格子边长。
+   * 灌满的渠每 lightEvery 格一盏暖光；整个中厅再铺几盏大而淡的暖光（warm），地面整体变暖但压在骑士的热量光下面。
+   * 水渠不伤人（Jacky：「只有圆池伤人」）
    */
-  molten: { cell: 64, flowSpeed: 700, lightEvery: 3, lightRadius: 220, lightK: 0.45, warm: { radius: 900, k: 0.22, every: 1100 } },
+  // surfaceDepth：圆池、水渠里的铁水画在哪一层——地面光照图（actors − 0.01）上面一点、地上的零件（actors − 0.009）下面：只被主光照图乘一次，和铁水湖一样亮
   /**
-   * 满地低雾（「蒸汽弥漫」，偶尔出现）：每隔 idle 秒一次（开局第一次在 first 秒），嘶嘶 hissSec → 涨 riseSec → 满 holdSec → 散 fadeSec。
-   * steps：雾有几档浓度（按档换图，一格格多出雾，不整体淡入）
+   * 热浪（2026-11-29 Jacky「接着做热浪」，src/game/forgeHeat.ts；数都是假设）：
+   * amp 最热的地方画面最多错开几个美术像素；min 错开不到这么多格的不错（大部分地方不动，一缕一缕地抖）；
+   * scale 噪声一格多少美术像素（越大扭得越宽缓）；speed 往上飘多快（美术像素/秒）；fps 一秒换几次（像素动画那样一帧一帧跳，不是平滑滑动）；
+   * pool / channel / edge 三处多热（0–1）：圆池最热，水渠弱一点，平台外面那一圈铁水湖；soft 圆池边往外淡出几圈、每圈多宽（世界像素）；
+   * noise 噪声图边长、octaves 噪声的倍频、seed
    */
-  flood: { idle: [80, 120], first: [70, 110], hissSec: 1.5, riseSec: 2.5, holdSec: 8, fadeSec: 3, steps: 4 } satisfies FloodCfg & Record<string, unknown>,
+  heat: {
+    amp: 4,
+    min: 0.5,
+    scale: 1,
+    speed: 16,
+    fps: 12,
+    pool: 1,
+    channel: 0.5,
+    edge: 0.55,
+    soft: { steps: 2, step: 28 },
+    noise: 128,
+    octaves: [
+      [8, 0.5],
+      [16, 0.35],
+      [32, 0.15],
+    ] as [number, number][],
+    seed: 7,
+  },
+  molten: { cell: 64, flowSpeed: 110, lightEvery: 3, lightRadius: 220, lightK: 0.45, warm: { radius: 900, k: 0.22, every: 1100 }, surfaceDepth: 4.9905 },
+  /**
+   * 开局浇铁水（2026-11-29 Jacky 定；规则 src/rules/forgePour.ts）：骑士站起来以后先静 waitSec → 桶降 lowerSec → 倾斜 tiltSec → 浇 pourSec（圆池一点点满）
+   * → 回正 untiltSec（这时骑士能动了）→ 吊上去 raiseSec。浇的时候镜头往上抬 cameraLift，圆池和桶都在画面里。
+   * 桶停在圆池圆心上方 hang 屏幕像素（桶底），从画面上方 fromAbove 降下来；桶身 bucketW × bucketH（占位）。网址带 ?t= / ?boss / ?bossonly 直接浇完
+   */
+  pour: {
+    // tiltSec / untiltSec 跟着桶的逐帧走（tilt 9 帧 8 帧/秒、back 8 帧 8 帧/秒）
+    waitSec: 0.6, lowerSec: 2.2, tiltSec: 1.15, pourSec: 4.5, untiltSec: 1.0, raiseSec: 2.0,
+    cameraLift: 300, hang: 110, fromAbove: 760, bucketW: 160, bucketH: 128,
+  },
+  /**
+   * 制造仓（2026-11-29 Jacky 定，数「可以，按这组数做」；规则 src/rules/forgeFabs.ts，画面 src/game/forgeFabs.ts）：圆池浇满后 firstSec 秒升第一个，
+   * 场上不到 max 个时每 every 秒补一个（BOSS 来了不升）；升起来 buildFirst 秒后造第一个铁人、之后每 buildEvery 秒一个，自己造的同时最多 ownMax 个活着。
+   * 血、体型在 FORGE_ENEMIES.forge_fab。打坏 / 所在工段沉下去：炸开，原地淌一摊半径 puddleR 的铁水烧 puddleSec 秒。
+   * 离骑士不到 awayFromKnight 的位子不升（别在脚底下冒出来）；铁人从井口正面往前 exitDy 的地方走出来
+   */
+  // 正式图（美术会话）：开门那段第 releaseFrame 帧铁人走出来、开完停 openHold 秒；炸开那段播完停 burstHold 秒再沉回井里
+  fab: { firstSec: 15, every: 35, max: 3, buildFirst: 5, buildEvery: 14, ownMax: 3, puddleR: 80, puddleSec: 4, awayFromKnight: 300, exitDy: 40, releaseFrame: 6, openHold: 0.3, burstHold: 1.0 },
+  /**
+   * 蒸汽陷阱（2026-11-29 Jacky 定，数「可以，按这组数做」；画面 src/game/forgeTraps.ts，血在 FORGE_ENEMIES.steam_trap）：
+   * 圆池浇满后 firstSec 秒开始，同时最多 max 台；在离骑士 ring 的一圈里挑空地升起来（离边 / 圆池 / 水渠 / 拉杆 / 制造仓的位子 / 别的陷阱至少 clear）。
+   * 升到头等 waitSec → 憋气 windupSec（锅身抖、冒小股气 puff）→ 喷 sprayDur 秒（每秒往四周喷 spray.amount 的浓雾，半径 spray.radius、往外推 spray.speed 像素 / 秒，
+   * 雾是第一关那种流体雾、只挡视线）→ 停 holdSec → 缩回去；again 秒（随机）以后在别处再升一台。nozzleY = 喷嘴在脚底往上多高。BOSS 战不升新的
+   */
+  trap: {
+    firstSec: 20, max: 2, waitSec: 1.5, windupSec: 1.5, sprayDur: 1.2, holdSec: 2, again: [6, 12] as [number, number], ring: [300, 800] as [number, number],
+    // nozzleY：喷嘴那一圈在脚底往上多高（正式图 74×63，喷嘴在最上面十来行）；sprayFrom：喷那段第几帧开始放雾
+    nozzleY: 112, sprayFrom: 2, spray: { radius: 110, amount: 10, speed: 260 }, puff: { amount: 0.6, speed: 90 },
+    clear: { edge: 40, pool: 180, trough: 110, lever: 170, fab: 230, trap: 320 },
+  },
+  /** 圆池：骑士中心进到圆里（再往里 inset）每 tick 秒掉 dps × tick 血（只烫骑士，不烫怪——照第一关毒液）；圆池上不落铁柱、不摆物件。数是假设 */
+  pool: { dps: 16, tick: 0.5, inset: 12, glow: { radius: 420, k: 0.55 } },
+  /**
+   * 铁水往下淌（正式图 forge_px_spill 竖着接 + 底下 forge_px_ladle_splash 一朵水花；没图时 edge / joint 是占位那截的长度）。屏幕像素：
+   * edgeSouth = 南边从平台边一直淌到铁水海（侧面 80 再往下一点）；edgeSide = 东西边在边外面往下淌多长、sideOut 离开边多远、sideUp 从渠中线往上提多少；
+   * joint = 工段沉下去时渠口往坑里淌多长；behind = 朝北的流到后面看不见，只在边外这么远冒一朵水花。scroll：贴图每秒往下走几个美术像素（美术建议往下滚，快慢等 Jacky 看，假设）
+   */
+  pourFall: { edge: 70, joint: 90, edgeSouth: 112, edgeSide: 72, sideOut: 26, sideUp: 10, behind: 26, scroll: 30 },
   /**
    * 环境光（2026-11-28 概念图 1「冷钢地、热四周」比地牢亮一档、偏冷）：main = 全部、ground = 地面再多乘的那张。
    * 地牢是 0x8c8ea0 / 0x70737a（src/data/pixel.ts 的 LIGHTING）。假设，要 Jacky 看
@@ -223,10 +283,10 @@ export const FORGE = {
    */
   deck: { bayW: 256, bayH: 192, stagger: 128, grateChance: 0.06, seed: 11, grateLight: { radius: 150, color: 0x9a2a14, k: 0.5 } },
   /**
-   * 地上固定机关的铁框（forge_px_frame，和井口同一种暗铁框 + 铜铆钉）：传送带四周一圈，框外沿比传送带往外多 beltEnd（两头，要把滚筒框进去）/
-   * beltSide（两侧）屏幕像素（含框自己 16 厚），框里垫暗色的槽床 bed；拉杆底下一块 leverW × leverH 的带框钢板，中心比拉杆脚往上 leverDy。数都是假设
+   * 地上固定机关的铁框（forge_px_frame，和井口同一种暗铁框 + 铜铆钉）：拉杆底下一块 leverW × leverH 的带框钢板，中心比拉杆脚往上 leverDy。
+   * （传送带原来坐在带框的暗色槽床里，2026-11-29 传送带拿掉了。）数都是假设
    */
-  frames: { beltEnd: 44, beltSide: 24, bed: 0x14151b, leverW: 88, leverH: 64, leverDy: -6 },
+  frames: { leverW: 88, leverH: 64, leverDy: -6 },
   /**
    * 机关井口（2026-11-29 Jacky：以后会有很多从地面升起来的机关，「和地面的材质不冲突，并且美观」；规则 src/rules/forgeSocket.ts，画面 src/game/forgeSockets.ts）：
    * 平时盖着（就是地板的一格）；预警 warnSec → 盖板滑开 openSec → 机关站在托板上升起 riseSec → 立着；收回去 lowerSec、closeSec。
@@ -238,7 +298,7 @@ export const FORGE = {
     warnSec: 0.9, openSec: 0.6, riseSec: 1.1, lowerSec: 0.9, closeSec: 0.6, demoHoldSec: 2.4, demoIdleSec: 1.6,
     open: [10, 6, 87, 59] as [number, number, number, number],
     light: { radius: 170, color: 0xc8481a, k: 0.45 },
-    loads: { forge_px_pillar: { top: 49 } } as Record<string, { top: number }>,
+    loads: { forge_px_pillar: { top: 49 }, enemy_forge_fab: { top: 22 }, enemy_forge_fab_burst: { top: 22 }, enemy_steam_trap: { top: 20 }, forge_px_trap: { top: 22 }, forge_px_trap_broken: { top: 22 } } as Record<string, { top: number }>,
   },
   /** 能打碎的物件：会沉的工段里不摆（沉下去会悬在坑上），只摆在中厅，所以数量乘 propsMul（不然挤满中厅） */
   propsMul: 0.35,

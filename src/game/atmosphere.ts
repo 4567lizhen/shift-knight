@@ -42,7 +42,7 @@ export class Atmosphere {
   constructor(
     private readonly scene: Phaser.Scene,
     lighting: Lighting | null = null,
-    opts: { fog: boolean | 'fluid'; vignette: boolean; clip?: { cx: number; cy: number; r: number } | null } = { fog: true, vignette: true },
+    opts: { fog: boolean | 'fluid'; vignette: boolean; clip?: { cx: number; cy: number; r: number } | null; fogAmount?: number } = { fog: true, vignette: true },
   ) {
     const { width, height } = scene.scale;
     const F = ATMOSPHERE.fog;
@@ -50,7 +50,7 @@ export class Atmosphere {
     this.glow = OLD_LIGHT ? null : lighting?.glow ?? null;
     const lit = this.glow !== null;
     if (F.enabled && opts.fog === 'fluid' && !OLD_FOG && lighting && !OLD_LIGHT && scene.renderer instanceof Phaser.Renderer.WebGL.WebGLRenderer) {
-      this.fluid = new FluidFog(scene, opts.clip ?? null, lighting);
+      this.fluid = new FluidFog(scene, opts.clip ?? null, lighting, opts.fogAmount);
     } else if (F.enabled && opts.fog) {
       F.layers.forEach((L, i) => {
         const key = `fog_noise_${i}`;

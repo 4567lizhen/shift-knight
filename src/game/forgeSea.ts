@@ -67,18 +67,34 @@ export class ForgeSea {
   private readonly renderer: Phaser.Renderer.WebGL.WebGLRenderer;
   private readonly noiseTex: Phaser.Renderer.WebGL.Wrappers.WebGLTextureWrapper;
   private readonly shader: Phaser.GameObjects.Shader;
-  private readonly image: Phaser.GameObjects.Image;
+  /** 显示铁水的那张图（贴在镜头上）；圆池、水渠那一份用遮罩裁成灌满的形状 */
+  readonly image: Phaser.GameObjects.Image;
+  /** 跟着镜头动多少（海 0.6；圆池、水渠 1 = 和地面一起动）、画在哪一层、有没有暗壳和漂尸（只有海有） */
+  private readonly par: number;
+  private readonly depth: number;
+  private readonly extras: boolean;
   private readonly crusts: Phaser.GameObjects.Image[] = [];
+  /** 正在漂的尸体：图、每秒往哪边漂多快（视差空间里的像素） */
+  private readonly floats: { im: Phaser.GameObjects.Image; vx: number; fps: number; frames: number }[] = [];
+  /** 离下一具还有多久；上一帧的世界时间 */
+  private floatWait = 8;
+  private lastT = 0;
   private readonly dir: { x: number; y: number };
 
-  /** 没有铁水图（或不是 WebGL）就不建，返回 null */
-  static make(scene: Phaser.Scene, bounds: { x0: number; y0: number; x1: number; y1: number }): ForgeSea | null {
+  /**
+   * 没有铁水图（或不是 WebGL）就不建，返回 null。opts 不给 = 地图外的铁水海；圆池、水渠里的铁水用同一套画法（2026-11-29：「相似材质要有相同的物理效果」），
+   * 只是 parallax 1（贴着地面）、画在地面那一层、没有暗壳和漂尸
+   */
+  static make(scene: Phaser.Scene, bounds: { x0: number; y0: number; x1: number; y1: number }, opts?: { parallax: number; depth: number; extras: boolean }): ForgeSea | null {
     if (!scene.textures.exists('forge_px_molten') || !(scene.renderer instanceof Phaser.Renderer.WebGL.WebGLRenderer)) return null;
-    return new ForgeSea(scene, bounds);
+    return new ForgeSea(scene, bounds, opts ?? { parallax: FORGE.sea.parallax, depth: FORGE.sea.depth, extras: true });
   }
 
-  private constructor(private readonly scene: Phaser.Scene, bounds: { x0: number; y0: number; x1: number; y1: number }) {
+  private constructor(private readonly scene: Phaser.Scene, bounds: { x0: number; y0: number; x1: number; y1: number }, opts: { parallax: number; depth: number; extras: boolean }) {
     const S = FORGE.sea;
+    this.par = opts.parallax;
+    this.depth = opts.depth;
+    this.extras = opts.extras;
     const s = PIXEL.scale;
     const { width, height } = scene.scale;
     const aw = even(width / s) + 2;
@@ -120,19 +136,19 @@ export class ForgeSea {
       uBody: { type: '3f', value: rgb(hex(pal[1], 0xf08a2a)) },
       uBright: { type: '3f', value: rgb(hex(pal[2], 0xffd27a)) },
     });
-    this.shader = scene.add.shader(base, 0, 0, aw, ah).setDepth(S.depth - 0.0005).setScrollFactor(0);
+    this.shader = scene.add.shader(base, 0, 0, aw, ah).setDepth(this.depth - 0.0005).setScrollFactor(0);
     this.shader.uniforms.uTile.value = src.glTexture;
     this.shader.uniforms.uNoise.value = this.noiseTex;
     this.shader.setRenderToTexture(`${key}_out`);
     keepFramebuffer(this.shader);
-    this.image = scene.add.image(0, 0, `${key}_out`).setOrigin(0).setScale(s).setScrollFactor(0).setDepth(S.depth);
+    this.image = scene.add.image(0, 0, `${key}_out`).setOrigin(0).setScale(s).setScrollFactor(0).setDepth(this.depth);
     scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       scene.events.off(Phaser.Scenes.Events.PRE_RENDER, this.place, this);
       this.renderer.deleteTexture(this.noiseTex);
     });
     // 对位每帧画之前做（镜头这时已经定了）：?view 静态地图观察器不走关卡的 render，铁水照样跟着镜头
     scene.events.on(Phaser.Scenes.Events.PRE_RENDER, this.place, this);
-    this.scatterCrust(bounds);
+    if (this.extras) this.scatterCrust(bounds);
   }
 
   /**
@@ -165,12 +181,11 @@ export class ForgeSea {
 
   /** 铁水面对到视差位置（每帧画之前；镜头不缩放，FEEL.speed.zoomPerGear = 0。?view 观察器会把贴在镜头上的层都藏起来） */
   private place(): void {
-    const S = FORGE.sea;
     const s = PIXEL.scale;
     const cam = this.scene.cameras.main;
     // 视差 p 的东西：铁水坐标 X 画在 X − 镜头 × p 的地方；画面左上角往外多算一格
-    const sx = cam.scrollX * S.parallax;
-    const sy = cam.scrollY * S.parallax;
+    const sx = cam.scrollX * this.par;
+    const sy = cam.scrollY * this.par;
     const ix = Math.floor(sx / s) - 1;
     const iy = Math.floor(sy / s) - 1;
     this.image.setPosition(Math.round(ix * s - sx), Math.round(iy * s - sy));
@@ -179,8 +194,10 @@ export class ForgeSea {
     U.uView.value.y = iy;
   }
 
-  /** 每帧：往前推噪声（t = 世界时间，暂停、慢动作跟着停） */
+  /** 每帧：往前推噪声（t = 世界时间，暂停、慢动作跟着停）；偶尔漂过一具尸体 */
   update(t: number): void {
+    if (this.extras) this.drift(t - this.lastT, t);
+    this.lastT = t;
     const S = FORGE.sea;
     const U = this.shader.uniforms;
     const N = S.flow.noise;
@@ -195,7 +212,42 @@ export class ForgeSea {
     drift(U.uBrkA.value, S.flow.breaks);
   }
 
+  /**
+   * 漂尸：隔一阵从画面左边或右边外面出来一具，慢慢漂过去，漂出画面就收掉。和铁水同一个视差（放在视差空间里），
+   * 所以会从平台下面穿过去（被地板挡住），只在铁水露出来的地方看得到
+   */
+  private drift(dt: number, t: number): void {
+    if (dt <= 0 || dt > 1) return;
+    const C = FORGE.sea.corpses;
+    const cam = this.scene.cameras.main;
+    const p = FORGE.sea.parallax;
+    const vx0 = cam.scrollX * p;
+    const vy0 = cam.scrollY * p;
+    for (let i = this.floats.length - 1; i >= 0; i--) {
+      const c = this.floats[i];
+      c.im.x += c.vx * dt;
+      c.im.setFrame(Math.floor(t * c.fps + c.im.y * 0.01) % c.frames);
+      if (c.im.x < vx0 - 300 || c.im.x > vx0 + cam.width + 300) {
+        c.im.destroy();
+        this.floats.splice(i, 1);
+      }
+    }
+    this.floatWait -= dt;
+    if (this.floatWait > 0 || this.floats.length >= C.max) return;
+    this.floatWait = C.every[0] + Math.random() * (C.every[1] - C.every[0]);
+    const keys = C.keys.filter((k) => this.scene.textures.exists(k));
+    if (keys.length === 0) return;
+    const key = keys[Math.floor(Math.random() * keys.length)];
+    const a = ART.get(key) as { frames?: number; fps?: number } | undefined;
+    const fromLeft = Math.random() < 0.5;
+    const x = fromLeft ? vx0 - 120 : vx0 + cam.width + 120;
+    const y = vy0 + 80 + Math.random() * (cam.height - 160);
+    const im = this.scene.add.image(Math.round(x / 2) * 2, Math.round(y / 2) * 2, key, 0).setScale(2).setScrollFactor(p).setDepth(FORGE.sea.depth + 0.15).setFlipX(Math.random() < 0.5);
+    this.floats.push({ im, vx: fromLeft ? C.speed : -C.speed, fps: a?.fps ?? 2, frames: a?.frames ?? 1 });
+  }
+
   destroy(): void {
+    for (const c of this.floats) c.im.destroy();
     this.scene.events.off(Phaser.Scenes.Events.PRE_RENDER, this.place, this);
     this.shader.destroy();
     this.image.destroy();

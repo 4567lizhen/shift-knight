@@ -1,4 +1,4 @@
-import { gearSpec, PLAYER } from '../../data/balance';
+import { PLAYER } from '../../data/balance';
 import { COLORS } from '../../data/placeholders';
 import { ForgeLevel } from '../forgeLevel';
 import { FORGE } from '../../data/forge';
@@ -15,13 +15,17 @@ import type { Rng } from '../../rules/rng';
 import { snap, type Lighting } from '../lighting';
 import type { AddLight, Level } from './level';
 import type { BloodKind } from '../../data/feel';
-import { FORGE_ENEMIES } from '../../data/forgeEnemies';
+import { FORGE_ENEMIES, FORGE_ENEMY_MOVES } from '../../data/forgeEnemies';
 import { ForgeEnemies } from './forgeEnemies';
 import { Mk2Boss } from './mk2';
 import type { Enemy } from '../scenes/GameScene';
 import { PillarDropper, type Pillar } from '../../rules/forgePillars';
 import { PillarView } from '../forgePillars';
 import { ForgeSockets } from '../forgeSockets';
+import { ForgeWarnings, type WarnArea } from '../forgeWarn';
+import { ForgeFabs } from '../forgeFabs';
+import { ForgeTraps } from '../forgeTraps';
+import { ForgeHeat } from '../forgeHeat';
 import type { FloorSocket } from '../../rules/forgeSocket';
 import type { FixedLight } from '../../rules/groundMarks';
 import type { Clamped } from '../../rules/arenaShape';
@@ -35,6 +39,8 @@ export class ForgeMap implements Level {
   readonly arena: ArenaShape;
   readonly startX: number;
   readonly startY: number;
+  /** 开局站在圆池正下方、侧身朝西（浇完一放开往西跑，不会一头冲进圆池）；没有圆池的布局照旧朝北 */
+  readonly startHeading: number | undefined;
   readonly propCount = Math.round(PROPS.count * FORGE.propsMul);
   /** 这一关只刷自己的六种机器（src/data/forgeEnemies.ts），第一关的怪不出 */
   readonly enemies = FORGE_ENEMIES;
@@ -47,6 +53,15 @@ export class ForgeMap implements Level {
   private readonly pillarView: PillarView;
   /** 机关井口（2026-11-29）：机关从地板下面升起来的那套（规则 src/rules/forgeSocket.ts，画面 src/game/forgeSockets.ts） */
   readonly sockets: ForgeSockets;
+  /** 落铁柱、地板要沉时的感叹号和整块区域的框（2026-11-29 Jacky） */
+  private readonly warn: ForgeWarnings;
+  /** 制造仓：从地下井口升起来、造铁人、能打坏（2026-11-29 Jacky 定的新设计） */
+  readonly fabs: ForgeFabs;
+  /** 蒸汽陷阱：从地下井口升起来、喷浓雾、能打坏（换掉天花板蒸汽炉和满地低雾） */
+  readonly traps: ForgeTraps;
+  /** 热浪：圆池、水渠、平台外一圈铁水湖上的空气扭曲（镜头后期，src/game/forgeHeat.ts；建场景时才挂） */
+  private heat: ForgeHeat | null = null;
+  private heatT = 0;
   /** 网址带 ?socket：开局位置旁边摆一个井口，自己一遍遍升起、收回（给 Jacky 看样子用，正常游戏里没有） */
   private socketDemo: { s: FloorSocket; t: number } | null = null;
 
@@ -72,13 +87,18 @@ export class ForgeMap implements Level {
     };
     this.pillarView = new PillarView(g);
     this.sockets = new ForgeSockets(g);
+    this.warn = new ForgeWarnings(g);
     this.startX = this.f.startX;
     this.startY = this.f.startY;
+    this.startHeading = this.f.pool ? Math.PI : undefined;
     this.mechs = new ForgeEnemies(g);
+    this.fabs = new ForgeFabs(g, this.f, this.sockets, this.mechs);
+    this.traps = new ForgeTraps(g, this.f, this.sockets, this.fabs);
   }
 
   build(): void {
     this.f.buildStatic();
+    this.heat = ForgeHeat.create(this.g);
     if (new URLSearchParams(window.location.search).has('socket')) {
       // 演示：一个会动的（开局位置右上）、一个一直盖着的（左下），都对齐到 64 的玩法格
       const C = FORGE.molten.cell;
@@ -99,6 +119,8 @@ export class ForgeMap implements Level {
   update(dt: number, realDt: number): void {
     this.updateForge(dt);
     this.updateSockets(dt);
+    this.fabs.update(dt);
+    this.traps.update(dt);
     this.mechs.update(dt, realDt);
     this.mk2?.update(dt, realDt);
   }
@@ -122,11 +144,81 @@ export class ForgeMap implements Level {
     return this.mk2?.hud(hud, dt) ?? false;
   }
 
-  render(): void {
-    this.f.render(this.g.kx, this.g.ky);
+  render(dt: number): void {
+    this.f.render();
     this.pillarView.render(this.pillars.pillars, this.g.kx, this.g.ky);
     this.sockets.render();
+    this.fabs.render();
+    this.traps.render();
+    this.warn.update(dt, this.warnAreas());
     this.mk2?.render();
+    this.renderHeat(dt);
+  }
+
+  /** 热浪：这一帧哪里热（圆池按满了几成、灌了铁水的渠、平台外面），镜头定下来以后画进热度图 */
+  private renderHeat(dt: number): void {
+    const h = this.heat;
+    if (!h) return;
+    this.heatT += dt;
+    const H = FORGE.heat;
+    const a = this.f.heatAreas();
+    const g = this.g;
+    // 骑士、怪不扭
+    function* actors(): Generator<Phaser.GameObjects.Sprite> {
+      yield g.knight;
+      for (const e of g.active) if (e.active) yield e.sprite;
+    }
+    h.update(
+      this.heatT,
+      {
+        outside: H.edge,
+        holes: this.f.shape.zones,
+        circles: a.pool ? [{ ...a.pool, heat: H.pool }] : [],
+        rects: a.cells.map((c) => ({ ...c, heat: H.channel })),
+      },
+      actors(),
+    );
+  }
+
+  /** 这一帧在预警的：落铁柱的脚印（感叹号插在中间）、要沉的工段（感叹号每隔 FORGE.warn.zoneEvery 插一个） */
+  private warnAreas(): WarnArea[] {
+    const out: WarnArea[] = [];
+    const half = FORGE.pillar.half;
+    for (const p of this.pillars.pillars) {
+      if (p.phase !== 'warn') continue;
+      out.push({ id: p, k: p.k, area: { x0: p.x - half, y0: p.y - half, x1: p.x + half, y1: p.y + half }, icons: [[p.x, p.y]] });
+    }
+    // 铁人憋着要双拳砸地：砸地的那一圈 + 头上一个感叹号
+    const R = FORGE_ENEMY_MOVES.iron.slamR;
+    for (const { e, k } of this.mechs.ironSlams()) {
+      out.push({ id: e, k, area: { x0: e.x - R, y0: e.y - R, x1: e.x + R, y1: e.y + R }, circle: { x: e.x, y: e.y, r: R }, icons: [[e.x, e.y - 40]] });
+    }
+    const F = this.f;
+    const E = FORGE.warn.zoneEvery;
+    for (const z of F.shape.zones) {
+      if (F.floors.phase(z.id) !== 'warn') continue;
+      const icons: [number, number, number?][] = [];
+      const nx = Math.max(1, Math.round((z.x1 - z.x0) / E));
+      const ny = Math.max(1, Math.round((z.y1 - z.y0) / E));
+      for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) icons.push([z.x0 + ((i + 0.5) * (z.x1 - z.x0)) / nx, z.y0 + ((j + 0.5) * (z.y1 - z.y0)) / ny]);
+      // 只露出一条边在画面里（比如人在中厅、往要沉的工段看）、画面里一个图标都没有：在露出来的那部分上再放一个，离画面中间最近。
+      // 露出来的可能只有窄窄一条，这一个不往上飘（第三个数 0 = 图标中心就在这一点），整个图标留在画面里
+      const cam = this.g.cameras.main;
+      const Wn = FORGE.warn;
+      const lift = Wn.icon.lift;
+      const seen = icons.some(([x, y]) => x > cam.scrollX && x < cam.scrollX + cam.width && y - lift > cam.scrollY && y - lift < cam.scrollY + cam.height);
+      const vx0 = Math.max(z.x0 + Wn.viewInset, cam.scrollX + Wn.iconW / 2 + 4);
+      const vx1 = Math.min(z.x1 - Wn.viewInset, cam.scrollX + cam.width - Wn.iconW / 2 - 4);
+      const vy0 = Math.max(z.y0 + Wn.viewInset, cam.scrollY + Wn.iconH / 2 + 4);
+      const vy1 = Math.min(z.y1 - Wn.viewInset, cam.scrollY + cam.height - Wn.iconH / 2 - 4);
+      if (!seen && vx0 <= vx1 && vy0 <= vy1) {
+        const cx = cam.scrollX + cam.width / 2;
+        const cy = cam.scrollY + cam.height / 2;
+        icons.push([Math.min(vx1, Math.max(vx0, cx)), Math.min(vy1, Math.max(vy0, cy)), 0]);
+      }
+      out.push({ id: z, k: F.floors.progress(z.id), area: z, icons });
+    }
+    return out;
   }
 
   fixedLights(): FixedLight[] {
@@ -136,6 +228,7 @@ export class ForgeMap implements Level {
   lights(add: AddLight): void {
     this.f.lights((x, y, r, c, k) => add(x, y, r, c, k));
     this.sockets.lights((x, y, r, c, k) => add(x, y, r, c, k));
+    this.fabs.lights(add);
     this.mechs.lights(add);
     this.mk2?.lights(add);
   }
@@ -148,6 +241,7 @@ export class ForgeMap implements Level {
   }
 
   drawFx(g: Phaser.GameObjects.Graphics): void {
+    this.warn.drawAreas(g);
     this.mechs.drawFx(g);
     this.mk2?.drawFx(g);
   }
@@ -170,16 +264,23 @@ export class ForgeMap implements Level {
 
   /** 无人机掉回抓走的零件、锅炉被打死原地泄压；照常掉零件 */
   onEnemyKilled(e: Enemy): boolean {
+    this.fabs.killed(e);
+    this.traps.killed(e);
     this.mechs.killed(e);
     return false;
   }
 
-  /** 不抬（2026-11-29 第二关不要墙了，原来靠近北墙时抬镜头是为了看墙后的机器） */
+  /** 开局浇铁水时镜头往上抬，圆池和吊下来的桶都在画面里；浇完放回来（2026-11-29 第二关不要墙了，原来靠近北墙时抬镜头是为了看墙后的机器） */
   cameraLift(): number {
-    return 0;
+    return this.f.pour?.holdKnight ? FORGE.pour.cameraLift : 0;
   }
 
-  /** 场内随机一块空地（离墙、传送带、铁砧远一点），避开开局位置 */
+  /** 开局骑士站起来以后先看着铁水桶浇完再冲出去 */
+  holdIntro(): boolean {
+    return this.f.pour?.holdKnight ?? false;
+  }
+
+  /** 场内随机一块空地（离墙、铁砧远一点），避开开局位置 */
   propSpot(rng: Rng): { x: number; y: number } | null {
     const fp = this.f.randomFloorPoint(rng, 160);
     if (!fp || Math.hypot(fp.x - this.startX, fp.y - this.startY) < PROPS.centerClear) return null;
@@ -200,19 +301,13 @@ export class ForgeMap implements Level {
     return 'oil';
   }
 
-  /** 传送带带着走、被锤子砸飞（只推着走，不改朝向） */
-  carry(x: number, y: number, dt: number): { x: number; y: number } {
-    return this.f.carry(x, y, dt);
+  /** 被锤子 / 铁柱砸飞（只推着走，不改朝向） */
+  carry(_x: number, _y: number, dt: number): { x: number; y: number } {
+    return this.f.carry(dt);
   }
 
   steer(x: number, y: number): { x: number; y: number; direct: boolean } | null {
     return this.f.steer(x, y);
-  }
-
-  /** 站在传送带上的怪被带着走（会飞的无人机不算） */
-  belt(x: number, y: number, e?: Enemy): { vx: number; vy: number } {
-    if (e && this.mechs.flying(e)) return { vx: 0, vy: 0 };
-    return this.f.belt(x, y);
   }
 
   /** 锻造室每帧：流场、锤子、蒸汽往前走；锤子砸到底结算，预警和蒸汽放声 */
@@ -240,12 +335,14 @@ export class ForgeMap implements Level {
 
   private updateForge(dt: number): void {
     const F = this.f;
-    const speed = this.g.dying ? 0 : gearSpec(this.g.drive.gear).speed;
-    const ev = F.update(dt, this.g.kx, this.g.ky, speed, this.g.elapsed, PLAYER.radius);
+    const ev = F.update(dt, this.g.kx, this.g.ky, this.g.elapsed, PLAYER.radius);
     if (ev.lever >= 0) this.g.sfxOr('sfx_forge_lever', 'sfx_gear_clank', { volume: 0.8 });
-    // BOSS 进场：铁水灌进地上的熔炼槽（Jacky：「等 BOSS 出场的时候，这些熔炼液直接进场」）
-    if (this.g.bossSpawned) F.startMolten();
-    if (ev.flood.includes('hiss')) this.g.sfxOr('sfx_forge_flood', 'sfx_cooldown', { volume: 0.9 });
+    // 开局浇铁水：桶开始降、开始浇的声音（借现有的顶着，正式的等音频会话）；圆池烫骑士
+    for (const p of ev.pour) {
+      if (p === 'lower') this.g.sfxOr('sfx_forge_pour_chain', 'sfx_gear_clank', { volume: 0.7 });
+      if (p === 'pour') this.g.sfxOr('sfx_forge_pour', 'sfx_forge_floor_sink', { volume: 0.8 });
+    }
+    if (ev.poolBurn > 0) this.g.damageKnight(ev.poolBurn);
     for (const id of ev.floor.warn) {
       const z = F.shape.zone(id);
       if (z && this.g.nearCamera((z.x0 + z.x1) / 2, (z.y0 + z.y1) / 2)) this.g.sfxOr('sfx_forge_floor_warn', 'sfx_gear_clank', { volume: 0.9 });
@@ -261,11 +358,6 @@ export class ForgeMap implements Level {
     const pe = this.pillars.update(dt, active, this.g.kx, this.g.ky, this.g.heading, this.g.rng, (x, y) => this.pillarCanLand(x, y));
     for (const p of pe.warns) if (this.g.nearCamera(p.x, p.y)) this.g.sfxOr('sfx_forge_hammer_warn', 'sfx_gear_clank', { volume: 0.6 });
     for (const p of pe.slams) this.pillarSlam(p);
-    for (const v of ev.hiss) if (this.g.nearCamera(v.x, v.y)) this.g.sfxOr('sfx_forge_steam_hiss', 'sfx_cooldown', { volume: 0.5 });
-    for (const v of ev.bursts) {
-      if (!this.g.nearCamera(v.x, v.y)) continue;
-      this.g.sfxOr('sfx_forge_steam_burst', 'sfx_cooldown', { volume: 0.7 });
-    }
   }
   /**
    * 一块地板沉进熔炉（2026-11-28 Jacky 点头的升降地板）：那块上的怪烧死（BOSS 另算）；骑士没跑掉掉血、被弹回最近的地板。
@@ -309,6 +401,8 @@ export class ForgeMap implements Level {
       const px = x + dx * e;
       const py = y + dy * e;
       if (!F.shape.inside(px, py)) return false;
+      if (F.nearPool(px, py, 0)) return false;
+      if (this.fabs.near(px, py, 120) || this.traps.near(px, py, 120)) return false;
       const z = F.shape.zoneAt(px, py);
       if (z && F.floors.phase(z.id) !== 'up') return false;
     }

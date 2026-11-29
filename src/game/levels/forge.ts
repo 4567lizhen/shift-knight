@@ -150,17 +150,16 @@ export class ForgeMap implements Level {
       const nx = Math.max(1, Math.round((z.x1 - z.x0) / E));
       const ny = Math.max(1, Math.round((z.y1 - z.y0) / E));
       for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) icons.push([z.x0 + ((i + 0.5) * (z.x1 - z.x0)) / nx, z.y0 + ((j + 0.5) * (z.y1 - z.y0)) / ny]);
-      // 只露出一条边在画面里（比如人在中厅、往要沉的工段看）、画面里一个感叹号都没有：在露出来的那部分上再插一个，离画面中间最近。
-      // 露出来的可能只有窄窄一条，这一个不往上浮（第三个数 = 浮多高），尖贴着地、整个图标落在露出来的那部分里
+      // 只露出一条边在画面里（比如人在中厅、往要沉的工段看）、画面里一个图标都没有：在露出来的那部分上再放一个，离画面中间最近。
+      // 露出来的可能只有窄窄一条，这一个不往上飘（第三个数 0 = 图标中心就在这一点），整个图标留在画面里
       const cam = this.g.cameras.main;
-      const m = FORGE.warn.viewInset;
-      const H = FORGE.warn.iconH;
-      const lift = FORGE.warn.icon.lift;
-      const seen = icons.some(([x, y]) => x > cam.scrollX && x < cam.scrollX + cam.width && y - lift > cam.scrollY && y < cam.scrollY + cam.height);
-      const vx0 = Math.max(z.x0, cam.scrollX) + m;
-      const vx1 = Math.min(z.x1, cam.scrollX + cam.width) - m;
-      const vy0 = Math.max(z.y0, cam.scrollY) + H + 4;
-      const vy1 = Math.min(z.y1, cam.scrollY + cam.height) - 4;
+      const Wn = FORGE.warn;
+      const lift = Wn.icon.lift;
+      const seen = icons.some(([x, y]) => x > cam.scrollX && x < cam.scrollX + cam.width && y - lift > cam.scrollY && y - lift < cam.scrollY + cam.height);
+      const vx0 = Math.max(z.x0 + Wn.viewInset, cam.scrollX + Wn.iconW / 2 + 4);
+      const vx1 = Math.min(z.x1 - Wn.viewInset, cam.scrollX + cam.width - Wn.iconW / 2 - 4);
+      const vy0 = Math.max(z.y0 + Wn.viewInset, cam.scrollY + Wn.iconH / 2 + 4);
+      const vy1 = Math.min(z.y1 - Wn.viewInset, cam.scrollY + cam.height - Wn.iconH / 2 - 4);
       if (!seen && vx0 <= vx1 && vy0 <= vy1) {
         const cx = cam.scrollX + cam.width / 2;
         const cy = cam.scrollY + cam.height / 2;

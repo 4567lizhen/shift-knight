@@ -122,17 +122,21 @@ export const FORGE = {
   /**
    * 危险提示（2026-11-29 Jacky：落铁柱、地板往下沉「一定一定要给会被影响到区域一个很明显的……粉色感叹号的一个提示，并且高频的震动」，
    * 画面在 src/game/forgeWarn.ts）。都画在光照图上面。
-   * icon：感叹号浮在出事的地方上方 lift 屏幕像素，上下弹 bob（每秒 bobHz 下）；每秒换 jitterHz 次随机偏移，幅度从 jitter[0] 涨到 jitter[1] 个美术像素；
-   *   刚出来 popSec 秒里先放大再缩回；预警走过 flashFrom 以后每秒闪 flashHz 下。zoneEvery：要沉的工段里每隔多少屏幕像素插一个感叹号（整块都看得到）。
+   * icon：警示图标（ui_px_warn_pop / _pulse / _out，美术会话出的）中心在出事的地方上方 lift 屏幕像素；弹出来以后上下浮 bob（每秒 bobHz 下，美术建议周期约 0.6 秒），
+   *   每秒换 jitterHz 次随机偏移，幅度从 jitter[0] 涨到 jitter[1] 个美术像素（美术建议 ±3 屏幕像素）。zoneEvery：要沉的工段里每隔多少屏幕像素放一个（整块都看得到）。
    * area：整块受影响的区域——一层洋红（不亮 / 亮两档透明度 fill），一明一暗的快慢从 pulseHz[0] 涨到 pulseHz[1]；一圈 border 宽的洋红实线框，跟着抖 jitter 格。
    * 数都是假设
    */
   warn: {
-    icon: { depth: 20.5, lift: 56, bob: 6, bobHz: 2.4, jitterHz: 30, jitter: [1, 2] as [number, number], popSec: 0.16, flashFrom: 0.7, flashHz: 10 },
+    icon: { depth: 20.5, lift: 120, bob: 6, bobHz: 1.7, jitterHz: 30, jitter: [1, 2] as [number, number] },
     zoneEvery: 480,
-    /** 要沉的工段只露出一部分在画面里、网格上的感叹号都不在画面里时，在露出来的部分上补插一个（不往上浮）：左右离边至少 viewInset；iconH = 感叹号多高（屏幕像素，让它整个落在露出来的那部分里） */
-    viewInset: 40,
-    iconH: 60,
+    /**
+     * 要沉的工段只露出一部分在画面里、网格上的图标都不在画面里时，在露出来的部分上补放一个：中心离工段边至少 viewInset；
+     * iconW × iconH = 图标在屏幕上多大（让它整个留在画面里）
+     */
+    viewInset: 16,
+    iconW: 116,
+    iconH: 120,
     area: { fill: [0.04, 0.16] as [number, number], pulseHz: [3, 10] as [number, number], border: 6, jitter: 1 },
   },
   /** 用哪个布局（2026-11-28 定 B 十字形；网址 ?forge=A / C 临时换） */

@@ -101,6 +101,23 @@ export class ForgeMap implements Level {
   build(): void {
     this.f.buildStatic();
     this.heat = ForgeHeat.create(this.g);
+    // 铁水泡破开：崩几颗火星（一个美术像素的小方块，往上蹦、落回去），暖光在 ForgeLevel.lights 里
+    const sparks = this.g.add
+      .particles(0, 0, 'px', {
+        emitting: false,
+        speed: { min: 40, max: 140 },
+        angle: { min: 235, max: 305 },
+        gravityY: 340,
+        lifespan: { min: 260, max: 560 },
+        scale: 0.5,
+        alpha: { start: 1, end: 0.2 },
+        color: [0xfff3c8, 0xffd27a, 0xf08a2a],
+        blendMode: Phaser.BlendModes.ADD,
+      })
+      .setDepth(26);
+    this.f.onBubblePop = (x, y) => {
+      if (this.g.nearCamera(x, y)) sparks.explode(FORGE.melt.bubbles.sparks, x, y);
+    };
     if (new URLSearchParams(window.location.search).has('socket')) {
       // 演示：一个会动的（开局位置右上）、一个一直盖着的（左下），都对齐到 64 的玩法格
       const C = FORGE.molten.cell;
@@ -125,6 +142,25 @@ export class ForgeMap implements Level {
     this.traps.update(dt);
     this.mechs.update(dt, realDt);
     this.mk2?.update(dt, realDt);
+  }
+
+  /**
+   * 怪不踩圆池里的铁水（2026-11-29 Jacky：「不要让敌人踩这个铁水上，就敌人会自动的绕过这个铁水来锁追锁敌」）：
+   * 寻路的流场已经把圆池当成走不通（ForgeLevel 建流场时），这里兜底——被打飞、被挤进去的推回池边（身子最多压到铁水边上 enemyOverlap 成）。
+   * MK II 不管（它有自己的走法）
+   */
+  enemyClamp(e: Enemy): void {
+    const P = this.f.pool;
+    if (!P || e.kind === 'boss') return;
+    const dx = e.x - P.x;
+    const dy = e.y - P.y;
+    const d = Math.hypot(dx, dy);
+    const min = P.r + e.r * (1 - FORGE.pool.enemyOverlap);
+    if (d >= min) return;
+    // 正好在池心：往骑士那边推
+    const a = d > 0.001 ? Math.atan2(dy, dx) : Math.atan2(this.g.ky - P.y, this.g.kx - P.x);
+    e.x = P.x + Math.cos(a) * min;
+    e.y = P.y + Math.sin(a) * min;
   }
 
   /** 到点：这一关的 BOSS 是 MK II（不走 GameScene 的巨蛇 / 机械狂人） */

@@ -142,7 +142,7 @@ export const FORGE = {
      * 圆池定期喷发（2026-11-29 Jacky：「再加一条要定期猛烈喷发」）：池满了以后 first 秒第一次，之后每 every 秒（随机）一次。
      * 憋 warnSec 秒（翻滚、沸腾越来越凶，池心鼓起一个半径 dome 美术像素的大包，地面轻震 warnTrauma）→ 大包破开，喷 burstSec 秒
      * （池心冲起一根铁水柱 geyser，柱顶每秒甩 fountain 颗铁水滴；破开那一下四周溅 crown 颗、崩 sparks 颗火星、镜头震 trauma、闪光 light）→ calmSec 秒平息。
-     * 只是画面，不伤人。数都是假设
+     * 只是画面，不伤人（2026-11-29 Jacky 定：「只是画面」）。数都是假设
      */
     erupt: {
       first: 10, every: [16, 24] as [number, number], warnSec: 1.8, burstSec: 1.6, calmSec: 2.0, dome: 36,

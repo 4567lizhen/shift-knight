@@ -185,7 +185,34 @@ export const FORGE = {
   cameraLift: { max: 200, range: 700 },
   /** 地面零碎（油污、焦痕、地格栅、补丁板）撒多少张 */
   /** 2026-11-29 美术会话把地面零碎从 4 帧加到 58 帧，建议撒 300 以上（原来 90，一屏不到一件） */
-  decals: { count: 320 },
+  /** deckSkip：铺了整张钢板地面（forge_px_deck）时不用的帧——第 2、3 帧是按旧小方砖的平色画的整块地格栅和补丁板，放在新地面上是一块色差 */
+  decals: { count: 320, deckSkip: [2, 3] },
+  /**
+   * 整张钢板地面（2026-11-29 Jacky：「地板完全不合格，要做出复杂的地面，金属材质的地板……」；为什么、怎么做见 docs/调研/锻造室-地板.md）：
+   * 一格 = bayW × bayH 屏幕像素的一块嵌板（forge_px_deck 每帧一种；四边自带半根铆接压条，两块挨着就是一根铁梁）。
+   * 一行行铺，隔行整体错开 stagger（像砌砖，竖梁不上下对齐，看不出方格）。grateChance：这一格换成铁格栅的概率；
+   * grateLight：格栅底下透上来的那点暗红光（半径是屏幕像素）。
+   * 有这张图就不再铺 forge_px_floor 的小方砖；地面零碎照撒（FORGE.decals，跳过 deckSkip 那两帧）
+   */
+  deck: { bayW: 256, bayH: 192, stagger: 128, grateChance: 0.06, seed: 11, grateLight: { radius: 150, color: 0x9a2a14, k: 0.5 } },
+  /**
+   * 地上固定机关的铁框（forge_px_frame，和井口同一种暗铁框 + 铜铆钉）：传送带四周一圈，框外沿比传送带往外多 beltEnd（两头，要把滚筒框进去）/
+   * beltSide（两侧）屏幕像素（含框自己 16 厚），框里垫暗色的槽床 bed；拉杆底下一块 leverW × leverH 的带框钢板，中心比拉杆脚往上 leverDy。数都是假设
+   */
+  frames: { beltEnd: 44, beltSide: 24, bed: 0x14151b, leverW: 88, leverH: 64, leverDy: -6 },
+  /**
+   * 机关井口（2026-11-29 Jacky：以后会有很多从地面升起来的机关，「和地面的材质不冲突，并且美观」；规则 src/rules/forgeSocket.ts，画面 src/game/forgeSockets.ts）：
+   * 平时盖着（就是地板的一格）；预警 warnSec → 盖板滑开 openSec → 机关站在托板上升起 riseSec → 立着；收回去 lowerSec、closeSec。
+   * open：井口那个洞在井口图里的位置 [x0, y0, x1, y1]（美术像素；图的 manifest 里写了 open 就用图的）；
+   * light：井口开着时井里那点暗红的光（半径是屏幕像素）。loads：升起来的东西各自的顶面高度（美术像素，图的最上面这么多行是顶面）。
+   * 数都是假设；现在只有网址带 ?socket 时在开局位置旁边摆一个演示用的，正常游戏里还没有
+   */
+  socket: {
+    warnSec: 0.9, openSec: 0.6, riseSec: 1.1, lowerSec: 0.9, closeSec: 0.6, demoHoldSec: 2.4, demoIdleSec: 1.6,
+    open: [10, 6, 87, 59] as [number, number, number, number],
+    light: { radius: 170, color: 0xc8481a, k: 0.45 },
+    loads: { forge_px_pillar: { top: 49 } } as Record<string, { top: number }>,
+  },
   /** 能打碎的物件：会沉的工段里不摆（沉下去会悬在坑上），只摆在中厅，所以数量乘 propsMul（不然挤满中厅） */
   propsMul: 0.35,
   /** 怪绕路的流场：格子边长、格子中心离墙至少多远算能走、多久按骑士位置重算一次（秒） */

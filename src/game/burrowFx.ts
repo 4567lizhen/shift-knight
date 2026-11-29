@@ -109,11 +109,9 @@ export class BurrowFx {
     this.scene.feel.dustRing(this.hole.x, this.hole.y, this.hole.rx * 0.8, this.hole.ry * 0.8, BURROW.dust.seg, BURROW.dust.color);
   }
 
-  /** 整条蛇都出来了：前洞沿落回地面那一层（骑士从洞上走过去不会被它挡住），洞留在场上 */
+  /** 整条蛇都出来了：洞口不再掉渣，洞留在场上 */
   settle(): void {
-    if (this.settled) return;
     this.settled = true;
-    this.front?.setDepth(BURROW.depth.settled);
   }
 
   /**

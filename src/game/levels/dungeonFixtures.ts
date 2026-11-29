@@ -123,7 +123,7 @@ export class DungeonFixtures {
   clearAt(x: number, y: number, rx: number, ry: number): void {
     for (const f of this.list) {
       if (f.id === D.moon.id || !f.sprite.visible) continue;
-      if (((f.x - x) / (rx * 1.1)) ** 2 + ((f.y - y) / (ry * 1.1)) ** 2 > 1) continue;
+      if (((f.x - x) / rx) ** 2 + ((f.y - y) / ry) ** 2 > 1) continue;
       f.sprite.setVisible(false);
       f.glow?.setVisible(false);
       f.light = null;

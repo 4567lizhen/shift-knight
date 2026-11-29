@@ -803,7 +803,7 @@ export class GameScene extends Phaser.Scene {
   private gradeActors(): void {
     if (!this.grade) return;
     const list: GradeActor[] = [this.knight];
-    for (const e of this.active) if (e.active) list.push(e.sprite);
+    for (const e of this.active) if (e.active && !((e.sunk ?? 0) > 0)) list.push(e.sprite);
     for (const o of this.orbs) if (o.active) list.push(o.sprite);
     for (const p of this.potions) list.push(p.img);
     this.grade.actors(list);
@@ -3676,7 +3676,9 @@ export class GameScene extends Phaser.Scene {
     // 野猪、甲虫这种大身子再往身子底下挪一点、窄一点（ENEMY_SHADOW.body，2026-11-28 Jacky：「像是飘在空中一样」）
     const ES = ENEMY_SHADOW;
     for (const e of this.active) {
-      if (!e.active || e.hop > 1) continue;
+      // 没显示的（还在地底的巨蛇体节）、还沉在洞里的不画。2026-11-29 Jacky：洞「好像浮在天空上一样」——还没出洞的十几节都叠在洞口那一点，
+      // 每节一团 40% 的黑影，叠成一整片黑，正好露在洞口前沿下面的地上，洞沿的石板像悬在一片黑上面（这片黑在加洞之前就有，原来被当成了「洞」）
+      if (!e.active || e.hop > 1 || (e.sunk ?? 0) > 0 || !e.sprite.visible) continue;
       const fly = ES.flying.includes(e.kind);
       const body = fly ? undefined : ES.body[e.kind];
       const w = e.r * (fly ? ES.flyWidthMul : body?.widthMul ?? ES.widthMul);
@@ -4360,10 +4362,13 @@ export class GameScene extends Phaser.Scene {
     // 洞口上的箱子、油桶、残渣直接没了（被顶飞，混在抛出去的碎块里；不然悬在洞上，过一会儿还会在洞上刷新回来）。
     // 不走「打碎」那一套：油桶会炸、会在洞里留一片火（2026-11-29 实拍）。这一关立着的小件（蜡烛、火盆）也收掉
     const hole = this.burrow.hole!;
+    // 范围按洞沿的石头算（比洞口大一圈）：站在洞沿上的也拿掉
+    const clearX = hole.rx + BURROW.clear[0];
+    const clearY = hole.ry + BURROW.clear[1];
     for (const p of [...this.breakProps.all]) {
-      if (((p.x - hx) / (hole.rx * 1.15)) ** 2 + ((p.y - hy) / (hole.ry * 1.15)) ** 2 < 1) this.breakProps.remove(p);
+      if (((p.x - hx) / clearX) ** 2 + ((p.y - hy) / clearY) ** 2 < 1) this.breakProps.remove(p);
     }
-    this.level.holeOpened?.(hx, hy, hole.rx, hole.ry);
+    this.level.holeOpened?.(hx, hy, clearX, clearY);
     this.serpentEmergeT = 0;
     this.serpentOut = this.serpentSegs.map(() => false);
     this.serpentHeadOut = false;

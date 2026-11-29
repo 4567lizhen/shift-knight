@@ -1506,6 +1506,30 @@
       "note": "2026-11-28 新增（第十五批，第二关 BOSS MK II）：内核脉冲，1.85 秒，两个变体：蓄能 1.0 秒越来越高，第 1.0 秒放出冲击波。预警开始那一刻放。已拉平响度。Jacky 还没听。音量是假设。"
     },
     {
+      "id": "sfx_hit_flesh",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/hit_flesh_2",
+        "audio/sfx/hit_flesh_3",
+        "audio/sfx/hit_flesh_9"
+      ],
+      "volume": 0.82,
+      "status": "sample",
+      "note": "2026-11-29 新增（第十六批，命中音分材质）：砍中肉（野哥布林、齿轮鼠、污泥巨蛇），150 ms，三个变体（剁圆白菜、剁生猪肉、切生肉的闷「咚」）：本体在 150 Hz–1 kHz，湿声在 1–3 kHz，3–4 kHz 以上收掉，给击杀确认音（重心 3.3 kHz）让出频段；掉 20 dB 只要 38–67 ms。已拉平响度。Jacky 还没听。音量是假设。"
+    },
+    {
+      "id": "sfx_hit_metal",
+      "type": "sfx",
+      "variants": [
+        "audio/sfx/hit_metal_5",
+        "audio/sfx/hit_metal_11",
+        "audio/sfx/hit_metal_14"
+      ],
+      "volume": 0.54,
+      "status": "sample",
+      "note": "2026-11-29 新增（第十六批，命中音分材质）：砍中铁（铆钉哥布林、钢蝙蝠、铁野猪、迫击甲虫、锻造室机器、MK II），140 ms，三个变体（斧子咬钢盾、砍铆钉钢盾、砸凹厚铁桶）：1–4 kHz 的「哐」+ 碎响，铃音 50 ms 后压掉，8 kHz 以上（挥刀声那一段）收掉；掉 20 dB 只要 61–68 ms。已拉平响度。Jacky 还没听。音量是假设。"
+    },
+    {
       "id": "sfx_boss_intro",
       "type": "sfx",
       "variants": [

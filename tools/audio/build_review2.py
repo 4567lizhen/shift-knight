@@ -381,15 +381,20 @@ TEMPLATE = r"""<!doctype html>
   const ATTACK = {1: ['sfx_slash_1', 0.55, 1], 2: ['sfx_slash_2', 0.50, 1], 3: ['sfx_slash_3', 0.45, 2],
                   4: ['sfx_slash_4', 0.40, 1], 5: ['sfx_slash_4', 0.35, 1]};
   $('#fight').onclick = async () => {
-    await preload(['sfx_slash_1', 'sfx_slash_2', 'sfx_slash_3', 'sfx_slash_4', 'sfx_hit', 'sfx_kill_small', 'sfx_kill_big', 'sfx_orb']);
+    await preload(['sfx_slash_1', 'sfx_slash_2', 'sfx_slash_3', 'sfx_slash_4', 'sfx_hit', 'sfx_hit_flesh', 'sfx_hit_metal',
+                   'sfx_kill_confirm', 'sfx_kill_small', 'sfx_kill_big', 'sfx_orb']);
     const [sid, gap, swings] = ATTACK[state.lock ? 1 : state.gear];
     const t0 = ctx.currentTime + 0.1; let streak = 0;
     for (let t = 0; t < 8; t += gap) {
       for (let k = 0; k < swings; k++) {
         const ts = t0 + t + k * 0.12; shot(sid, ts);
+        // 2026-11-29 起和代码一样：一刀只响一声命中，按离骑士最近那只的材质挑肉 / 铁（这里一半一半），
+        // 音量 0.8 + 每多砍一只 0.05（最多 1.4）；砍死了再叠击杀确认音（0.8 + 每多杀一只 0.05，最多 1.2）
         const hits = 1 + Math.floor(Math.random() * 3);
-        for (let h = 0; h < hits; h++) shot('sfx_hit', ts + 0.07 + h * 0.03);
+        const mat = groups['sfx_hit_flesh'] ? (Math.random() < 0.5 ? 'sfx_hit_flesh' : 'sfx_hit_metal') : 'sfx_hit';
+        shot(mat, ts + 0.07, 0, Math.min(1.4, 0.8 + hits * 0.05));
         if (Math.random() < 0.55) { shot(Math.random() < 0.12 ? 'sfx_kill_big' : 'sfx_kill_small', ts + 0.10);
+          shot('sfx_kill_confirm', ts + 0.07, 0, 0.85);
           shot('sfx_orb', ts + 0.45, Math.min(streak++, 12) * 60, 0.6); }
       }
     }
@@ -670,6 +675,20 @@ TEMPLATE = r"""<!doctype html>
         shot('sfx_mk2_laser_charge', t0 + 3.6); shot('sfx_mk2_laser_burst', t0 + 4.4); shot('sfx_mk2_laser_burst', t0 + 5.4); });
       seq('内核脉冲（两次）', ['sfx_mk2_core_pulse'], t0 => { shot('sfx_mk2_core_pulse', t0); shot('sfx_mk2_core_pulse', t0 + 2.4); });
       seq('内核大爆炸（通关）', ['sfx_mk2_core_explode'], t0 => shot('sfx_mk2_core_explode', t0)); }
+    if (items.some(s => s.id === 'sfx_hit_flesh')) {
+      // 第十六批（2026-11-29）：命中音分材质。照代码：一刀只响一声，音量 0.8 + 每多砍一只 0.05（最多 1.4）；砍死了叠击杀确认音
+      const six = (t0, id, kill) => { for (let i = 0; i < 6; i++) { const t = t0 + i * 0.45; shot(id, t, 0, 0.85); if (kill && i % 2) shot('sfx_kill_confirm', t, 0, 0.85); } };
+      seq('新旧对照：旧的命中声 6 刀 → 砍肉 6 刀 → 砍铁 6 刀（隔 0.45 秒，每刀砍一只）', ['sfx_hit', 'sfx_hit_flesh', 'sfx_hit_metal'], t0 => {
+        six(t0, 'sfx_hit'); six(t0 + 3.2, 'sfx_hit_flesh'); six(t0 + 6.4, 'sfx_hit_metal'); });
+      seq('砍肉 6 刀：只有命中 / 命中 + 击杀确认 交替', ['sfx_hit_flesh', 'sfx_kill_confirm'], t0 => six(t0, 'sfx_hit_flesh', true));
+      seq('砍铁 6 刀：只有命中 / 命中 + 击杀确认 交替', ['sfx_hit_metal', 'sfx_kill_confirm'], t0 => six(t0, 'sfx_hit_metal', true));
+      // 5 档每 0.35 秒一刀；挥刀声和命中声隔 70 ms、怪里一半肉一半铁，都是我假设的
+      seq('5 档最快连砍 4 秒：突刺 + 命中（肉铁混着，每刀砍 1–8 只），时不时砍死', ['sfx_slash_4', 'sfx_hit_flesh', 'sfx_hit_metal', 'sfx_kill_confirm', 'sfx_kill_small'], t0 => {
+        for (let t = 0; t < 4; t += 0.35) { const n = 1 + Math.floor(Math.random() * 8); const ts = t0 + t;
+          shot('sfx_slash_4', ts); shot(Math.random() < 0.5 ? 'sfx_hit_flesh' : 'sfx_hit_metal', ts + 0.07, 0, Math.min(1.4, 0.8 + n * 0.05));
+          if (Math.random() < 0.5) { const k = 1 + Math.floor(Math.random() * n); shot('sfx_kill_confirm', ts + 0.07, 0, Math.min(1.2, 0.8 + k * 0.05)); shot('sfx_kill_small', ts + 0.1); } } });
+      seq('一刀砍死一片铁家伙：命中（8 只）+ 确认音 + 击杀声', ['sfx_hit_metal', 'sfx_kill_confirm', 'sfx_kill_big', 'sfx_kill_small'], t0 => {
+        shot('sfx_hit_metal', t0, 0, 1.2); shot('sfx_kill_confirm', t0, 0, 1.1); shot('sfx_kill_big', t0, 0, 1.15); shot('sfx_kill_small', t0, -1200, 0.8); }); }
     if (items.some(s => s.id === 'sfx_kill_confirm')) {
       // 和游戏里一样：命中声 + 砍死了再叠确认音（代码音量 0.8 + 每多杀一只 0.05）
       seq('连砍 6 刀：只有命中 / 命中 + 击杀确认 交替', ['sfx_hit', 'sfx_kill_confirm'], t0 => {
@@ -749,6 +768,7 @@ TEMPLATE = r"""<!doctype html>
     <li>音效和音乐的音量平衡没在游戏里听过。</li>
     <li>循环音（引擎、冷却）游戏代码还没接；过热警报代码现在是一次性播放，所以我做成了一次性的。</li>
     <li>档位表的嘎哒声要一直当背景响：连着听 15 秒烦不烦、叠在音乐上（先点上面的主战斗曲再点嘎哒的按钮）抢不抢戏，要你听。点火声很低调，和升档声叠在一起还听不听得出来，也要你听。</li>
+    <li>命中音分材质（2026-11-29 第十六批）：砍肉、砍铁两组都没人听过。我量了长度（140–150 ms）、起音、频段、响度（两组都对齐旧命中声的平均），肉和铁的频谱差（9–14 dB），和击杀确认音叠上来以后在 2–5 kHz 多出来多少（2.7–11.5 dB）。像不像「砍进肉」「砍在铁上」、连砍听不听得烦，要你听。上面的「模拟打斗」也改成了现在的代码：一刀只响一声命中，砍死叠确认音。</li>
     <li>第二关 BOSS MK II（2026-11-28 第十五批）：三段战斗曲和 24 个音效都没人听过。曲子的节拍、接缝、分轨我量过（见卡片）；阶段一和阶段二、三是分开生成的（一次生成里模型不肯换鼓型），换阶段时的衔接要你听。音效「连起来听」的先后和间隔照 sk-forge 会话的 mk2.ts，那边的代码还在写，没由游戏触发过。</li>
     <li>打击感第二轮（2026-11-28 第十四批）：击杀确认和低频冲击都没人听过。低频冲击的 40–60 Hz 那层笔记本喇叭放不出来，要戴耳机或者接音箱听；100–200 Hz 那层笔记本上应该听得到，要你确认。</li>
     <li>锻造室的 6 种机械敌人（2026-11-28 第十三批）：没人听过。焊工 0.5 秒处喷火、锅炉升压正好 1 秒是按锻造室代码里的数对的；「连起来听」里抓零件和连锁泄压的间隔是我假设的。</li>

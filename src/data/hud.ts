@@ -649,3 +649,27 @@ export const UI = {
    */
   announcements: false,
 } as const;
+
+/**
+ * BOSS 指针（2026-11-29 Jacky：「当 BOSS 存在的时候，玩家脚下永远会有一个指针，有一个 BOSS 样式的指针指向 BOSS 的位置。
+ * 不然的话，现在第一张、第二张图太大，玩家有时候很可能会找不到 BOSS」）。画在 GameScene.drawBossPointer：
+ * 骑士脚下方向圈（UI.steerRing）外面 gap 屏幕像素，一个朝着 BOSS 的箭头（代码画：黑边、暗红底、亮红芯，一呼一吸）；
+ * 箭头根部摆一个 BOSS 记号图（iconId，美术会话出；没到之前不画，只有箭头）。BOSS 在不在屏幕里都显示。
+ * len / width：箭头长、宽（美术像素），notch：尾巴中间往里凹多少（➤ 形，斜着也看得出尖朝哪边）；iconBack：记号图中心在箭头根部往骑士那边多少美术像素。数是假设（第一版 16×11 在第二关铁水上太小、红压在橙上看不清，放大一号、芯提亮）
+ */
+export const BOSS_POINTER = {
+  gap: 18,
+  len: 22,
+  width: 15,
+  notch: 7,
+  edge: 0x000000,
+  body: 0x8a1420,
+  core: 0xff3b3b,
+  tip: 0xffe0c8,
+  glow: 0xff4a3a,
+  glowAlpha: 0.45,
+  pulseHz: 1.4,
+  iconId: 'ui_px_boss_mark',
+  iconBack: 2,
+  iconDepthAbove: 0.25,
+} as const;

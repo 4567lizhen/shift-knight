@@ -224,6 +224,11 @@ export class ForgeMap implements Level {
     return this.mk2?.bar() ?? null;
   }
 
+  bossPos(): { x: number; y: number } | null {
+    const b = this.mk2;
+    return b && b.bar() ? { x: b.x, y: b.y } : null;
+  }
+
   bossHud(hud: Phaser.Scene, dt: number): boolean {
     return this.mk2?.hud(hud, dt) ?? false;
   }

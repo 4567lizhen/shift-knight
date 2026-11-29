@@ -111,6 +111,8 @@ export interface Level {
   bossPartKilled?(e: Enemy, dir: number): boolean;
   /** BOSS 血条：名字和还剩几成；null = 没有这一关自己的 BOSS（照旧看 GameScene 的） */
   bossBar?(): { name: string; frac: number } | null;
+  /** BOSS 在哪（骑士脚下的 BOSS 指针指着它，UI 的 BOSS_POINTER）；null = 这一关自己的 BOSS 还没出来或已经倒了。没实现的关照旧看 GameScene 的巨蛇 / 机械狂人 */
+  bossPos?(): { x: number; y: number } | null;
   /** BOSS 专属血条自己画在 HUD 场景里（每帧调）：返回 true = 画了，HUD 不画通用的血条和名字 */
   bossHud?(hud: Phaser.Scene, dt: number): boolean;
 }

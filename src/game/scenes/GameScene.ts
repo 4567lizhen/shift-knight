@@ -29,7 +29,7 @@ import { baseStats, type PlayerStats } from '../../rules/stats';
 import { UPGRADES, UpgradeBook, picksForLevel, statsFor, type UpgradeChoice } from '../../rules/upgrades';
 import { BLOOD, FEEL, type BloodKind } from '../../data/feel';
 import { BloodFx } from '../bloodFx';
-import { UI } from '../../data/hud';
+import { BOSS_POINTER, UI } from '../../data/hud';
 import { ENEMY_ACTIONS, ENEMY_DEATH, ENEMY_SHADOW, KNIGHT_DIRS, ORB_SPRITE, PICKUPS } from '../../data/sprites';
 import { ATMOSPHERE, DEPTH, ENEMY_GLOW, LIGHTING, PIXEL, PROPS } from '../../data/pixel';
 import { Lighting, OLD_LIGHT, snap, ysort } from '../lighting';
@@ -407,6 +407,8 @@ export class GameScene extends Phaser.Scene {
   private serpentHead: Enemy | null = null;
   private serpentSegs: Enemy[] = [];
   /** 破土前的地面震：还剩几秒、洞口在哪；locked = 洞口定下来了（地面在裂）；kx, ky, speed = 骑士上一帧在哪、现在跑多快 */
+  /** BOSS 指针根部的 BOSS 记号图（BOSS_POINTER.iconId；有图才建） */
+  private bossMark: Phaser.GameObjects.Image | null = null;
   private serpentRumble: { t: number; x: number; y: number; dustT: number; locked: boolean; kx: number; ky: number; speed: number } | null = null;
   /** 破土出场的画面：洞、裂纹、抛土、天花板落石（src/game/burrowFx.ts） */
   burrow!: BurrowFx;
@@ -3769,6 +3771,7 @@ export class GameScene extends Phaser.Scene {
     this.drawSerpentShadow();
     this.drawMods(dt, this.realDt, g);
     this.drawSteerRing(g);
+    this.drawBossPointer(g);
     this.drawZeroCooldown(g);
     // 游戏进行中藏起鼠标；倒地后（结算界面要点按钮）换回指针
     this.setCursor(this.dying || this.away ? 'menu' : 'game');
@@ -4121,6 +4124,64 @@ export class GameScene extends Phaser.Scene {
     g.fillStyle(R.needleEdge, 1).fillCircle(snap(bx), snap(by), s * 1.6);
     g.fillStyle(R.rivet, 1).fillRect(snap(bx) - s / 2, snap(by) - s / 2, s, s);
     this.needleAt = { x: bx + u * L * 0.6, y: by + v * L * 0.6, k: 0.8 + 0.2 * pulse };
+  }
+
+  /** BOSS 在哪（BOSS 指针用）：这一关自己的 BOSS 先问关卡；没有就看巨蛇（还在地下鼓包时指着鼓包）/ 机械狂人；都没有 = null */
+  private bossPos(): { x: number; y: number } | null {
+    if (this.level.bossPos) return this.level.bossPos();
+    if (this.serpent) return { x: this.serpent.x, y: this.serpent.y };
+    if (this.serpentRumble) return { x: this.serpentRumble.x, y: this.serpentRumble.y };
+    if (this.boss && this.boss.e.active) return { x: this.boss.e.x, y: this.boss.e.y };
+    return null;
+  }
+
+  /**
+   * BOSS 指针（BOSS_POINTER；2026-11-29 Jacky：BOSS 在的时候骑士脚下永远有一个指着 BOSS 的指针，场地大了找不到 BOSS）：
+   * 方向圈外面一个朝着 BOSS 的箭头（黑边、暗红底、亮红芯，一呼一吸），根部摆 BOSS 记号图（有图才摆）。BOSS 在不在屏幕里都画
+   */
+  private drawBossPointer(g: Phaser.GameObjects.Graphics): void {
+    const B = BOSS_POINTER;
+    const pos = this.intro || this.dying || this.away || !this.controls.enabled ? null : this.bossPos();
+    // 场景重开后原来那张图已经跟着场景销毁了（scene 变成 undefined），重建
+    if (this.textures.exists(B.iconId) && (!this.bossMark || !this.bossMark.scene)) {
+      this.bossMark = this.add.image(0, 0, B.iconId).setScale(displayScale(this, B.iconId)).setDepth(LIGHTING.depth + B.iconDepthAbove);
+    }
+    const icon = this.bossMark && this.bossMark.scene ? this.bossMark : null;
+    if (!pos) {
+      icon?.setVisible(false);
+      return;
+    }
+    const s = PIXEL.scale;
+    const cx = snap(this.kx);
+    const cy = snap(this.ky + UI.steerRing.offsetY);
+    const ang = Math.atan2(pos.y - cy, pos.x - cx);
+    const u = Math.cos(ang);
+    const v = Math.sin(ang);
+    const px = -v;
+    const py = u;
+    const rad = Math.max(this.ringR, 40) + B.gap;
+    const bx = cx + u * rad;
+    const by = cy + v * rad;
+    const L = B.len * s;
+    const W = (B.width * s) / 2;
+    const pulse = 0.5 + 0.5 * Math.sin(this.elapsed * Math.PI * 2 * B.pulseHz);
+    const N = B.notch * s;
+    // ➤ 形：尖、一边翅膀、尾巴中间的凹口、另一边翅膀
+    const arrow = (len: number, w: number, back: number, notch: number, color: number, alpha = 1): void => {
+      g.fillStyle(color, alpha).fillPoints([
+        { x: snap(bx + u * len), y: snap(by + v * len) },
+        { x: snap(bx - u * back + px * w), y: snap(by - v * back + py * w) },
+        { x: snap(bx - u * (back - notch)), y: snap(by - v * (back - notch)) },
+        { x: snap(bx - u * back - px * w), y: snap(by - v * back - py * w) },
+      ], true);
+    };
+    arrow(L + 3 * s, W + 3 * s, 3 * s, N, B.glow, B.glowAlpha * (0.5 + 0.5 * pulse));
+    arrow(L + s, W + s, s, N, B.edge);
+    arrow(L - s, W - s, -s, N, B.body);
+    arrow(L - 3 * s, W - 3 * s, -L * 0.25, N * 0.6, mixColor(B.core, B.tip, pulse * 0.5));
+    if (icon) {
+      icon.setVisible(true).setPosition(snap(bx - u * B.iconBack * s), snap(by - v * B.iconBack * s));
+    }
   }
 
   /**

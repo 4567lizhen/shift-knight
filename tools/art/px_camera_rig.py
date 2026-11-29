@@ -39,8 +39,9 @@ class Rig:
         return y * self.c - z * self.s  # 越大离镜头越远
 
     # —— 块面 ——
-    def ball(self, x, y, z, rx, ry, rz, color, top=None):
-        """椭球：投影是椭圆（横半径 rx，竖半径 = sqrt((rz·cos)² + (ry·sin)²)）；top = 朝上那一片的颜色（亮一档）"""
+    def ball(self, x, y, z, rx, ry, rz, color, top=None, bias=0):
+        """椭球：投影是椭圆（横半径 rx，竖半径 = sqrt((rz·cos)² + (ry·sin)²)）；top = 朝上那一片的颜色（亮一档）。
+        bias > 0：贴在别的块面表面上的东西（铁皮、眼睛、鼻子），往前排、后画"""
         px, py = self.pt(x, y, z)
         rv = math.hypot(rz * self.c, ry * self.s)
 
@@ -52,7 +53,7 @@ class Rig:
                 k = 0.45 + 0.35 * self.s
                 ty = py - rv * (1 - k) * 0.9
                 d.ellipse((px - rx * k, ty - rv * k * 0.8, px + rx * k, ty + rv * k * 0.8), fill=top)
-        self.items.append((self.depth(x, y, z), draw))
+        self.items.append((self.depth(x, y, z) - bias, draw))
 
     def drum(self, x, y, z0, z1, rx, ry, color, top):
         """竖着的圆桶（锅炉身子）：底圆 + 桶身 + 顶圆（顶圆整个露出来，这是最明显的俯视线索）"""
@@ -69,7 +70,7 @@ class Rig:
             d.ellipse((tx - rx, ty - rv, tx + rx, ty + rv), fill=top)
         self.items.append((self.depth(x, y, (z0 + z1) / 2), draw))
 
-    def limb(self, p0, p1, r, color):
+    def limb(self, p0, p1, r, color, bias=0):
         """一根圆棍（胳膊、腿、焊枪）：两头是圆"""
         a, b = self.pt(*p0), self.pt(*p1)
 
@@ -79,7 +80,7 @@ class Rig:
                 for q in (a, b):
                     d.ellipse((q[0] - w / 2, q[1] - w / 2, q[0] + w / 2, q[1] + w / 2), fill=col)
         mid = [(u + v) / 2 for u, v in zip(p0, p1)]
-        self.items.append((self.depth(*mid), draw))
+        self.items.append((self.depth(*mid) - bias, draw))
 
     def box(self, x, y, z0, z1, wx, wy, color, top):
         """方块（物件用）：正面 + 顶面，不带侧面"""
@@ -134,6 +135,53 @@ def welder_east(pitch=PITCH, size=64):
     return R.render()
 
 
+def goblin_east(variant='wild', pitch=PITCH, size=64):
+    """哥布林，朝右走（2026-11-29，Jacky：「可以，接着改哥布林」）：驼背、大光头 + 尖耳朵往前探，长胳膊，破布短裙，光脚。
+    从上往下看：头顶一大片、背和肩、脚背都是亮面；远侧的手脚画得比近侧高。
+    variant：wild（自然）/ armed（背上斜挎一把生锈砍刀）/ mod（远侧半个头是铁皮 + 毒绿眼，近侧胳膊是铁的）"""
+    R = Rig(size=size, ground=size - 9, cx=size // 2 - 3, pitch=pitch)
+    skin, skin_top = (96, 128, 44, 255), (176, 208, 104, 255)
+    skin_dk = (70, 96, 34, 255)
+    cloth, cloth_top = (101, 72, 46, 255), (170, 132, 92, 255)
+    iron, iron_top = (78, 80, 84, 255), (188, 190, 192, 255)
+    rust, rust_top = (128, 70, 40, 255), (206, 140, 92, 255)
+    green = (124, 255, 79, 255)
+    # 脚：近侧（y 负）往前迈，远侧在后；光脚，脚背朝上是亮面
+    for y, fx in ((4, -5), (-4, 6)):
+        R.limb((fx * 0.3, y, 11), (fx, y, 2.5), 2.2, skin_dk if y > 0 else skin)
+        R.ball(fx + 1.5, y, 1.5, 3.5, 2.5, 1.5, skin, skin_top)
+    # 破布短裙：一圈布，顶上被身子压住
+    R.drum(0, 0, 9, 13, 6, 5, cloth, cloth_top)
+    # 远侧胳膊往后摆（远的那条颜色暗一档）
+    R.limb((0, 7, 20), (-6, 8, 11), 2, skin_dk)
+    R.ball(-6.5, 8, 10, 2.5, 2.5, 2, skin_dk, skin)
+    if variant == 'armed':
+        # 背上斜挎的砍刀：刀把从肩后伸出来，刀身斜贴在背上
+        R.limb((-6, 2, 13), (-2, 1, 25), 1.2, cloth, bias=-3)
+        R.limb((-5, 3, 15), (-3.5, 3, 23), 2.2, rust, bias=-3)
+    # 身子：驼背往前倾，背和肩是一大片亮面
+    R.ball(1, 0, 18, 6.5, 6, 6, skin, skin_top)
+    # 头：往前探、比肩高一点，脖子把头和身子分开；头顶一大片光头
+    hx, hz = 10, 26
+    R.limb((5, 0, 21), (hx - 2, 0, hz - 2), 2.5, skin_dk)
+    R.ball(hx, -1, hz, 5.5, 5.5, 5, skin, skin_top if variant != 'mod' else None)
+    if variant == 'mod':
+        # 远侧半个头是铁皮（从上面看是头顶的远半边），近半边还是绿皮；铁皮上一只毒绿眼
+        R.ball(hx - 0.5, 1.8, hz + 1.2, 4.6, 3.4, 4.2, iron, iron_top, bias=2)
+        R.ball(hx + 0.5, -3.2, hz + 1.5, 3.4, 2.4, 3, skin, skin_top, bias=2)
+        R.ball(hx + 4.5, 1, hz, 1.4, 1.4, 1.4, green, bias=3)
+    # 尖耳朵：往两边、往后翘，从上面看两只都露出来
+    for y in (5, -5):
+        R.limb((hx - 1, y, hz + 1), (hx - 6, y * 1.9, hz + 3), 1.3, skin_dk if y > 0 else skin)
+    # 大鼻子
+    R.ball(hx + 5.5, -1.5, hz - 1.5, 2, 1.5, 1.5, skin, bias=2)
+    # 近侧胳膊往前摆（改造哥布林这条是铁的）
+    arm, arm_top = (iron, iron_top) if variant == 'mod' else (skin, skin_top)
+    R.limb((3, -7, 20), (9, -8, 11), 2.2 if variant == 'mod' else 2, arm)
+    R.ball(9.5, -8, 10, 2.5, 2.5, 2, arm, arm_top)
+    return R.render()
+
+
 def preview(im, path, scale=6):
     bg = Image.new('RGBA', im.size, (92, 88, 84, 255))
     bg.alpha_composite(im)
@@ -148,5 +196,11 @@ if __name__ == '__main__':
         im.save(OUT / 'welder_east.png')
         preview(im, OUT / 'welder_east_preview.png')
         print(OUT / 'welder_east.png', im.getbbox())
+    elif what.startswith('goblin'):      # goblin_wild / goblin_wild_armed / goblin_mod
+        v = {'goblin_wild': 'wild', 'goblin_wild_armed': 'armed', 'goblin_mod': 'mod'}[what]
+        im = goblin_east(v)
+        im.save(OUT / f'{what}_east.png')
+        preview(im, OUT / f'{what}_east_preview.png')
+        print(OUT / f'{what}_east.png', im.getbbox())
     else:
         raise SystemExit(__doc__)

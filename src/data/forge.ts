@@ -127,15 +127,54 @@ export const FORGE = {
     temp: { lake: 0.3, channel: 0.5, pool: 0.9 },
     flow: { lake: [7, 1.8] as [number, number], channel: 10, pool: [2, 0.6] as [number, number] },
     noise: { size: 256, bumps: 32, seed: 77 },
-    // 渣块多大（样张的两种格子 30、13 美术像素乘这个）：水渠只有 20 来个美术像素宽，渣块缩一半，不然一块就把渠截断
+    // 渣块多大（样张的两种格子 30、13 美术像素乘这个）：水渠很窄，渣块缩一半；
+    // channelSlag：水渠里的渣块最长不超过渠宽的几成（2026-11-29 Jacky：「最长的不应该超过这个铁水水渠的这个宽度」）
     raftScale: { channel: 0.5 },
+    channelSlag: 0.8,
+    /**
+     * 圆池沸腾、翻滚（2026-11-29 Jacky：「大锅里面的这个特效做的再多一点，可以加点什么那种冒泡、沸腾、翻滚的那种特效和感觉」）：
+     * - 小泡：池里每 cell × cell 美术像素一格，每格平均 every 秒一个周期、dense 成的周期在格子里随机一点冒一个半径 r 的小泡，泡占周期的 life 成（鼓起 → 破开荡一圈）；不冒在渣块上；
+     * - 翻滚：液面绕池心来回晃 swirl 弧度（每秒 swirlSpeed 弧度地晃，越往外每美术像素晚 ripple 拍），池里的液面扭得快 warp 倍；
+     * - 大泡：每 every 秒（随机）在池里冒一个半径 r 的大泡，活 life 秒（鼓起时把旁边的渣块、流纹往外顶，破开崩更多火星、溅一把铁水滴）。
+     * 都是假设，看过再调
+     */
+    /**
+     * 圆池定期喷发（2026-11-29 Jacky：「再加一条要定期猛烈喷发」）：池满了以后 first 秒第一次，之后每 every 秒（随机）一次。
+     * 憋 warnSec 秒（翻滚、沸腾越来越凶，池心鼓起一个半径 dome 美术像素的大包，地面轻震 warnTrauma）→ 大包破开，喷 burstSec 秒
+     * （池心冲起一根铁水柱 geyser，柱顶每秒甩 fountain 颗铁水滴；破开那一下四周溅 crown 颗、崩 sparks 颗火星、镜头震 trauma、闪光 light）→ calmSec 秒平息。
+     * 只是画面，不伤人（2026-11-29 Jacky 定：「只是画面」）。数都是假设
+     */
+    erupt: {
+      first: 10, every: [16, 24] as [number, number], warnSec: 1.8, burstSec: 1.6, calmSec: 2.0, dome: 36,
+      fountain: 240, crown: 80, sparks: 50, trauma: 0.45, warnTrauma: 0.3,
+      light: { radius: 760, k: 1.1 },
+      // 铁水柱（世界像素）：最高 height、柱底半宽 width、柱顶那团半径 crown、柱底溅开的圈最大半径 splash；喷的头 rise 成时间冲到顶，之后塌回去；
+      // 颜色：描边、柱身、芯、高光
+      // jets：几根柱（dx / dy 离池心多远、h 高几成、w 粗几成、delay 晚几成才冲）——中间一根最粗最高，两边两根小的晚一点
+      geyser: {
+        height: 300, width: 34, crown: 38, splash: 150, rise: 0.2,
+        colors: [0x2a110c, 0xf08a2a, 0xffd27a, 0xfff3c8] as [number, number, number, number],
+        jets: [
+          { dx: -58, dy: 14, h: 0.55, w: 0.55, delay: 0.12 },
+          { dx: 62, dy: 10, h: 0.45, w: 0.5, delay: 0.2 },
+          { dx: 0, dy: 0, h: 1, w: 1, delay: 0 },
+        ],
+      },
+    },
+    boil: {
+      cell: 9, every: 1.6, life: 0.4, dense: 0.35, r: [1, 2.6] as [number, number],
+      swirl: 0.12, swirlSpeed: 1.6, ripple: 0.06, warp: 4,
+      big: { every: [0.9, 2.0] as [number, number], r: [11, 16] as [number, number], life: [1.4, 1.9] as [number, number] },
+    },
     bubbles: {
-      max: 8,
-      rate: { lake: 4, pool: 14, channel: 10 },
-      r: { lake: [5, 8] as [number, number], pool: [5, 8] as [number, number], channel: [3, 4] as [number, number] },
+      max: 12,
+      rate: { lake: 4, pool: 24, channel: 10 },
+      r: { lake: [5, 8] as [number, number], pool: [4, 9] as [number, number], channel: [2, 3] as [number, number] },
       life: [1.0, 1.3] as [number, number],
       pop: 0.45,
       sparks: 5,
+      // 大泡破开溅几颗铁水滴（按泡多大乘）
+      drops: 12,
       light: { radius: 120, k: 0.55, sec: 0.35, color: 0xffb060 },
     },
   },

@@ -68,6 +68,8 @@ export interface ForgeEvents {
   pour: PourPhase[];
   /** 骑士这一帧被圆池烫了多少血（0 = 没烫） */
   poolBurn: number;
+  /** 圆池喷发：这一帧开始憋 / 开始喷 */
+  erupt: 'warn' | 'burst' | null;
 }
 
 export class ForgeLevel {
@@ -137,10 +139,16 @@ export class ForgeLevel {
   private readonly grateSpots: { x: number; y: number; phase: number }[] = [];
   /** 刚砸完的锤：打一下光（秒） */
   readonly flashes: { x: number; y: number; t: number }[] = [];
+  /**
+   * 圆池喷发（2026-11-29 Jacky：「再加一条要定期猛烈喷发」；FORGE.melt.erupt）：eruptT = 从开始憋算起过了几秒（-1 = 没在喷），
+   * eruptWait = 离下一次还有多久
+   */
+  private eruptT = -1;
+  private eruptWait: number = FORGE.melt.erupt.first;
   /** 铁水泡破开打的暖光（世界坐标、几时破的） */
-  private readonly pops: { x: number; y: number; t0: number }[] = [];
+  private readonly pops: { x: number; y: number; t0: number; k: number }[] = [];
   /** 铁水泡破开那一下（世界坐标）：关卡在这里崩火星（levels/forge.ts 设） */
-  onBubblePop: ((x: number, y: number, kind: MeltKind) => void) | null = null;
+  onBubblePop: ((x: number, y: number, kind: MeltKind, r: number) => void) | null = null;
 
   constructor(private readonly scene: Phaser.Scene, readonly cx: number, readonly cy: number, seed: number) {
     const q = new URLSearchParams(location.search).get('forge');
@@ -256,16 +264,30 @@ export class ForgeLevel {
     this.clipToArena(floorRt);
     this.placeEdges();
     this.sea?.destroy();
-    const onPop = (x: number, y: number, kind: MeltKind) => {
-      this.pops.push({ x, y, t0: this.t });
-      this.onBubblePop?.(x, y, kind);
+    const onPop = (x: number, y: number, kind: MeltKind, r: number) => {
+      // 大泡的暖光大一些、亮一些
+      this.pops.push({ x, y, t0: this.t, k: Math.min(2, r / 7) });
+      this.onBubblePop?.(x, y, kind, r);
     };
     this.sea = ForgeSea.make(this.scene, { where: (x, y) => (this.lakeShows(x, y) ? 'lake' : null), onPop });
     this.surface?.destroy();
     this.surfaceMask?.destroy();
     this.surface =
       this.pool || this.trough.length > 0
-        ? ForgeSea.make(this.scene, { parallax: 1, depth: FORGE.molten.surfaceDepth, extras: false, map: this.flowMap(), where: (x, y) => this.moltenKind(x, y), onPop })
+        ? ForgeSea.make(this.scene, {
+            parallax: 1,
+            depth: FORGE.molten.surfaceDepth,
+            extras: false,
+            map: this.flowMap(),
+            where: (x, y) => this.moltenKind(x, y),
+            onPop,
+            channelWidth: this.bedHalf * 2,
+            pool: () => {
+              const P = this.pool;
+              const fill = this.pour?.poolFill ?? 0;
+              return P && fill > 0 ? { x: P.x, y: P.y, r: P.r * Math.sqrt(fill) } : null;
+            },
+          })
         : null;
     this.surfaceMask = null;
     if (this.surface) {
@@ -783,6 +805,53 @@ export class ForgeLevel {
     return z && !this.zoneOn(z.id) ? null : 'channel';
   }
 
+  /**
+   * 圆池喷发：池满了以后隔一阵（FORGE.melt.erupt.every）一次——憋 warnSec 秒（翻滚越来越凶、池心鼓起一个大包）→ 大包破开、
+   * 喷 burstSec 秒（铁水柱往上喷、四周溅一圈、闪光、镜头震；levels/forge.ts 管粒子和声音）→ calmSec 秒慢慢平息。只是画面，不伤人
+   */
+  private updateErupt(dt: number): 'warn' | 'burst' | null {
+    const E = FORGE.melt.erupt;
+    const P = this.pool;
+    if (!P || (this.pour?.poolFill ?? 0) < 1) return null;
+    let ev: 'warn' | 'burst' | null = null;
+    if (this.eruptT < 0) {
+      this.eruptWait -= dt;
+      if (this.eruptWait <= 0) {
+        this.eruptT = 0;
+        ev = 'warn';
+        // 池心那个大包：鼓 warnSec 秒正好破（泡在寿命的 pop 成时破开）
+        this.surface?.addBubble(P.x, P.y, E.dome, E.warnSec / FORGE.melt.bubbles.pop, 'pool');
+      }
+    } else {
+      const was = this.eruptT;
+      this.eruptT += dt;
+      if (was < E.warnSec && this.eruptT >= E.warnSec) ev = 'burst';
+      if (this.eruptT >= E.warnSec + E.burstSec + E.calmSec) {
+        this.eruptT = -1;
+        this.eruptWait = E.every[0] + Math.random() * (E.every[1] - E.every[0]);
+      }
+    }
+    this.surface?.setChurn(this.eruptChurn);
+    return ev;
+  }
+
+  /** 喷发到哪了：0 平时，憋的时候 0 → 1，喷的时候 1，之后慢慢回到 0 */
+  get eruptChurn(): number {
+    const E = FORGE.melt.erupt;
+    const t = this.eruptT;
+    if (t < 0) return 0;
+    if (t < E.warnSec) return t / E.warnSec;
+    if (t < E.warnSec + E.burstSec) return 1;
+    return Math.max(0, 1 - (t - E.warnSec - E.burstSec) / E.calmSec);
+  }
+
+  /** 正在喷（往上喷铁水柱的那几秒）：0–1 喷到第几成；没在喷 = -1 */
+  get eruptBurst(): number {
+    const E = FORGE.melt.erupt;
+    const t = this.eruptT - E.warnSec;
+    return t >= 0 && t < E.burstSec ? t / E.burstSec : -1;
+  }
+
   /** 水渠灌了几成（0–1；画地面变暖的光用） */
   get moltenFill(): number {
     if (this.front < 0 || this.trough.length === 0) return 0;
@@ -846,7 +915,7 @@ export class ForgeLevel {
       });
     }
     for (const id of floor.up) this.shape.setZone(id, true);
-    const ev: ForgeEvents = { floor, lever, slams: [], warns: [], pour: [], poolBurn: 0 };
+    const ev: ForgeEvents = { floor, lever, slams: [], warns: [], pour: [], poolBurn: 0, erupt: null };
     if (this.pour) ev.pour = this.pour.update(dt);
     // 圆池满了以后烫骑士（照炉渣滩：每 tick 秒掉一口，第一口进去马上掉）
     const P = this.pool;
@@ -857,6 +926,7 @@ export class ForgeLevel {
         ev.poolBurn = FORGE.pool.dps * FORGE.pool.tick;
       }
     } else this.poolTick = 0;
+    ev.erupt = this.updateErupt(dt);
     if (this.flow) {
       this.flowT -= dt;
       if (this.flowT <= 0) {
@@ -1426,12 +1496,19 @@ export class ForgeLevel {
       add(l.x, l.y, EL.radius, EL.color, EL.k + EL.flicker * Math.sin(this.t * 2.3 + l.phase));
     }
     for (const f of this.flashes) add(f.x, f.y, 300, 0xfff0d0, f.t / 0.25);
+    // 喷发：憋的时候池子越来越亮，喷的那一下一大片闪光
+    const EC = this.eruptChurn;
+    const EP = this.pool;
+    if (EP && EC > 0) {
+      const EL = FORGE.melt.erupt.light;
+      add(EP.x, EP.y, EL.radius * (0.6 + 0.4 * EC), FORGE.melt.bubbles.light.color, EL.k * EC * (this.eruptBurst >= 0 ? 1 : 0.5));
+    }
     // 铁水泡破开：一下暖光，很快灭
     const BL = FORGE.melt.bubbles.light;
     for (let i = this.pops.length - 1; i >= 0; i--) {
       const k = 1 - (this.t - this.pops[i].t0) / BL.sec;
       if (k <= 0) this.pops.splice(i, 1);
-      else add(this.pops[i].x, this.pops[i].y, BL.radius, BL.color, BL.k * k);
+      else add(this.pops[i].x, this.pops[i].y, BL.radius * Math.max(1, this.pops[i].k), BL.color, BL.k * k * Math.max(1, this.pops[i].k * 0.7));
     }
     // 铁格栅底下透上来的暗红（只算镜头附近的）
     const GL = FORGE.deck.grateLight;

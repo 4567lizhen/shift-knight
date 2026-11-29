@@ -119,6 +119,18 @@ export class DungeonFixtures {
     for (const f of this.list) if (f.standing) out.push({ sprite: f.sprite, x: f.x, y: f.y });
   }
 
+  /** 地上破了一个洞：洞口椭圆里的小件收掉（图藏起来、灯灭掉；月光斑是光，不动） */
+  clearAt(x: number, y: number, rx: number, ry: number): void {
+    for (const f of this.list) {
+      if (f.id === D.moon.id || !f.sprite.visible) continue;
+      if (((f.x - x) / (rx * 1.1)) ** 2 + ((f.y - y) / (ry * 1.1)) ** 2 > 1) continue;
+      f.sprite.setVisible(false);
+      f.glow?.setVisible(false);
+      f.light = null;
+      f.standing = false;
+    }
+  }
+
   /** 月光斑在哪（世界坐标）：月光柱从这里往天花板拉 */
   moonSpots(): { x: number; y: number }[] {
     return this.list.filter((f) => f.id === D.moon.id).map((f) => ({ x: f.x, y: f.y }));

@@ -102,7 +102,13 @@ export class TraumaShake {
   constructor(private readonly cfg: ShakeConfig) {}
 
   add(amount: number): void {
-    this.trauma = Math.min(1, this.trauma + amount);
+    // 普通事件加到 1 为止；已经被 hold 托到 1 以上的不往回压
+    this.trauma = Math.max(this.trauma, Math.min(1, this.trauma + amount));
+  }
+
+  /** 托底：这一刻至少震这么强。可以超过平时的上限 1（BOSS 破土这种大场面，位移 = maxOffset × trauma²） */
+  hold(level: number): void {
+    if (level > this.trauma) this.trauma = level;
   }
 
   /** 朝某方向推一下镜头（px） */

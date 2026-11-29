@@ -139,6 +139,10 @@ export class DungeonLevel implements Level {
     this.fixtures.waders(out);
   }
 
+  holeOpened(x: number, y: number, rx: number, ry: number): void {
+    this.fixtures.clearAt(x, y, rx, ry);
+  }
+
   /** 月光影子：骑士、怪走进月光斑，影子只落在被照到的格子上（lightShafts.ts） */
   shadowCasters(casters: readonly Caster[]): void {
     this.shafts?.shadows(casters);

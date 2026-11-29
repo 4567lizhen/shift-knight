@@ -43,6 +43,8 @@ export interface Level {
   lights(add: AddLight): void;
   /** 这一关自己立着的场景小件（地牢的火盆、火把……）：要被地上的流体雾没过脚，加进 out */
   waders?(out: FogWader[]): void;
+  /** 地上破了一个洞（巨蛇破土）：洞口椭圆里这一关自己的场景小件收掉（不然悬在洞上） */
+  holeOpened?(x: number, y: number, rx: number, ry: number): void;
   /** 这一帧会投影子的（骑士、站在地上的怪）：这一关自己的影子要用（地牢的月光影子） */
   shadowCasters?(casters: readonly Caster[]): void;
   /** 骑士靠近北墙时镜头往上抬多少（屏幕像素） */

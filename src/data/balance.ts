@@ -97,8 +97,11 @@ export const MODS = {
     shots: [40, 60, 100] as readonly number[],
     rampMul: 3,
     damageGear: 4,
-    /** 打 BOSS（巨蛇、MK II 的部位、机械狂人）每发伤害再乘这个（2026-11-29 Jacky：「零档射击对boss的伤害减半」） */
-    bossDamageMul: 0.5,
+    /**
+     * 打 BOSS（巨蛇、MK II 的部位、机械狂人）每发伤害再乘这个（2026-11-29 Jacky：「零档射击对boss的伤害减半」→ 0.5；
+     * 同一天又说「零档射击对全部boss伤害降低75%」→ 0.25）
+     */
+    bossDamageMul: 0.25,
     range: 260,
     /** 每发加多少热：2026-11-27 Jacky「100 发子弹会增加 75% 的热力值」（HEAT.max 100）；扫射期间 0 档不散热（drivetrain.zeroFiring） */
     heatPerShot: 0.75,

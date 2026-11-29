@@ -302,6 +302,11 @@ export const FORGE = {
   },
   /** 能打碎的物件：会沉的工段里不摆（沉下去会悬在坑上），只摆在中厅，所以数量乘 propsMul（不然挤满中厅） */
   propsMul: 0.35,
+  /**
+   * 第二关自己的四件物件（2026-11-29 Jacky：「油桶啊、箱子……换个样子，就是像一模一样特效」，美术会话出的图）：
+   * 小推车替木箱、小坩埚替油桶（带一盏小灯）、砂箱替齿轮箱、压力罐替小锅炉罐；效果照替的那件（manifest 的 replaces）
+   */
+  props: ['forge_prop_px_cart', 'forge_prop_px_crucible', 'forge_prop_px_flask', 'forge_prop_px_tank'] as readonly string[],
   /** 怪绕路的流场：格子边长、格子中心离墙至少多远算能走、多久按骑士位置重算一次（秒） */
   flow: { cell: 64, clearance: 24, updateSec: 0.25 },
 };

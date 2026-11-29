@@ -56,6 +56,11 @@ export interface ArtEntry {
   land?: number;
   /** 物件真正着地那一圈：[中心 x, 中心 y, 半宽, 半高]（美术像素，相对本图左上；美术量的）。接地影子按它画 */
   ground?: [number, number, number, number];
+  /**
+   * 某一关自己的物件替的是第一关哪一件（比如第二关的小推车替木箱）：能不能打碎、挨几下、掉几个零件、炸不炸、碎的声音都照那一件
+   * （BREAKABLES 里没有自己这条时）
+   */
+  replaces?: string;
   /** 摆在哪（美术像素，左上角），主菜单分层背景用 */
   pos?: [number, number];
   /** 烟囱口（美术像素），主菜单分层背景用 */

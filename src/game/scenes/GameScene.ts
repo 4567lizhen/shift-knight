@@ -3120,7 +3120,8 @@ export class GameScene extends Phaser.Scene {
       this.dropOrb(p.x + Math.cos(a) * d, p.y - 6 + Math.sin(a) * d * 0.6, i < loot.big ? ORB_SPRITE.bigValue : 1);
     }
     if (spec.explodes) this.explodeProp(p.x, my, p);
-    else this.sfxOr(p.id === 'prop_px_gearbox' ? 'sfx_gearbox_break' : 'sfx_crate_break', 'sfx_kill_big', { volume: 0.8 });
+    // 别的关替换的物件（manifest 的 replaces）照它替的那件出声
+    else this.sfxOr((ART.get(p.id)?.replaces ?? p.id) === 'prop_px_gearbox' ? 'sfx_gearbox_break' : 'sfx_crate_break', 'sfx_kill_big', { volume: 0.8 });
   }
 
   /** 油桶、铁罐爆炸：炸怪、烧一小片地、把旁边的物件也炸一下。不伤骑士 */
@@ -3980,8 +3981,9 @@ export class GameScene extends Phaser.Scene {
     this.shells = new MortarShells(this);
     this.blastLights = [];
     this.pickupSmall = PICKUPS.small.filter((id) => this.textures.exists(id));
-    // 碎裂动画的图（<物件编号>_break）编号也是 prop_px_ 开头，不是拿来摆的
-    const ids = [...ART.keys()].filter((id) => id.startsWith(PROPS.prefix) && !id.endsWith(PROPS.breakSuffix) && !PROPS.exclude.includes(id) && this.textures.exists(id));
+    // 这一关有自己的物件就撒自己的（Level.propIds）；不然撒 prop_px_ 开头的。碎裂动画的图（<物件编号>_break）编号也是 prop_px_ 开头，不是拿来摆的
+    const own = (this.level.propIds ?? []).filter((id) => this.textures.exists(id));
+    const ids = own.length > 0 ? own : [...ART.keys()].filter((id) => id.startsWith(PROPS.prefix) && !id.endsWith(PROPS.breakSuffix) && !PROPS.exclude.includes(id) && this.textures.exists(id));
     if (ids.length === 0) return;
     const rng = new Rng(PROPS.seed);
     const placed: { x: number; y: number }[] = [];

@@ -347,14 +347,6 @@ export class Serpent {
     return ev;
   }
 
-  /**
-   * 第 i 节（-1 = 蛇头）从洞口沿着路游出来多远了（≤ 0 = 还在洞里）。破土出场时用它算「这一节升出洞口多少了」（rules/burrow.ts 的 sinkAt）。
-   * 只在蛇走过的路还没被截短时准（出洞那几秒够用；路长上限是身长的 1.5 倍）
-   */
-  outDist(i: number): number {
-    return this.trail.total - (i < 0 ? 0 : this.segs[i].d);
-  }
-
   /** 沿着蛇走过的路、离蛇头 d 处的点（尾巴尖之类只做样子的东西用）；over = 还在洞里 */
   pointAt(d: number): Pt & { over: boolean } {
     return this.trail.at(d);

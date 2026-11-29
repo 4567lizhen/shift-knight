@@ -10,25 +10,48 @@ export function lockHole(kx: number, ky: number, heading: number, speed: number,
   return { x: kx + Math.cos(heading) * d, y: ky + Math.sin(heading) * d };
 }
 
+/** 地上的洞：洞心 + 洞口那个扁椭圆的两个半径 */
+export interface Hole {
+  x: number;
+  y: number;
+  rx: number;
+  ry: number;
+}
+
 export interface RiseSpec {
   /** 刚出洞时沉在洞里多深 */
   depth: number;
-  /** 沿着路走多远升到地面 */
-  len: number;
+  /** 贴地的那一点走到洞口半径的几倍处升到地面（1 = 正好在洞沿上；略大于 1 = 翻过洞沿时还埋着一点点，被洞沿的石头挡着） */
+  reach: number;
 }
 
-/** 一节从洞口沿着路走了 dist 以后，还沉在洞里多深：没出洞（dist ≤ 0）= depth，走完 len = 0；先快后慢（一头顶出来，再慢慢爬平） */
-export function sinkAt(dist: number, R: RiseSpec): number {
-  if (dist <= 0) return R.depth;
-  if (dist >= R.len) return 0;
-  const k = 1 - dist / R.len;
+/** 地上一点离洞心多远，按洞口那个扁椭圆算：0 = 洞心，1 = 正好在洞沿上。往哪个方向出洞都一样：到洞沿就是 1 */
+export function holeDist(x: number, y: number, hole: Hole): number {
+  return Math.hypot((x - hole.x) / hole.rx, (y - hole.y) / hole.ry);
+}
+
+/** 贴地的那一点离洞心 d（holeDist）时，还沉在洞里多深：洞心 = depth，到 reach = 0；先快后慢（一头顶出来，再慢慢爬平） */
+export function sinkAt(d: number, R: RiseSpec): number {
+  if (d <= 0) return R.depth;
+  if (d >= R.reach) return 0;
+  const k = 1 - d / R.reach;
   return R.depth * k * k;
 }
 
-/** 洞口前沿（靠镜头那半圈）在 x 处的 y：椭圆下半圈；x 在洞口以外时取洞口最左 / 最右那一点的高度（= 洞心） */
-export function rimY(x: number, hole: { x: number; y: number; rx: number; ry: number }): number {
-  const u = Math.max(-1, Math.min(1, (x - hole.x) / hole.rx));
-  return hole.y + hole.ry * Math.sqrt(1 - u * u);
+/**
+ * 还沉着 sink 的一节，画到屏幕上哪条横线为止（线以下的被地面挡住）。(cx, cy) = 它贴地的那一点（升到地面以后球底在的位置）。
+ * - 埋在地下的那一截本来看不见：线就在 cy（它自己的地面线），埋多深藏多少；
+ * - 但贴地点还在洞口里面的时候，地下那一截能从洞口看到，一直到洞口前沿（再往下由前洞沿那张图盖住）；
+ * - 快到洞沿时（最后 band 那一圈）从「看到洞口前沿」平滑收回「只看到地面线以上」，不突然少一截。
+ * 第一版只按洞口前沿裁：洞口两侧的前沿退回洞心那条水平线，横着游出去的体节被齐腰裁掉一半、升完又突然变回整个球
+ * （2026-11-29 Jacky：「一个球体的下半部分看不见」）
+ */
+export function cutLine(cx: number, cy: number, sink: number, hole: Hole, band: number): number {
+  if (sink <= 0) return cy;
+  const u = Math.max(-1, Math.min(1, (cx - hole.x) / hole.rx));
+  const rim = hole.y + hole.ry * Math.sqrt(1 - u * u);
+  const w = Math.max(0, Math.min(1, (1 - holeDist(cx, cy, hole)) / band));
+  return Math.max(cy, Math.min(rim, cy + sink * w));
 }
 
 export interface ShakeSpec {
@@ -162,7 +185,7 @@ export interface EruptSpec {
 }
 
 /** 破土 / 每出一节：从洞口往四面八方抛 n 块（洞是扁的椭圆：rx, ry）。frames = 砖石土块素材有几帧 */
-export function erupt(rand: () => number, hole: { x: number; y: number; rx: number; ry: number }, n: number, E: EruptSpec, frames: number): Chunk[] {
+export function erupt(rand: () => number, hole: Hole, n: number, E: EruptSpec, frames: number): Chunk[] {
   const out: Chunk[] = [];
   for (let i = 0; i < n; i++) {
     const a = rand() * Math.PI * 2;

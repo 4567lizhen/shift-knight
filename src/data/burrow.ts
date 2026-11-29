@@ -23,8 +23,15 @@ export const BURROW = {
   depth: { back: -4.9, sunk: -4.895, front: -4.89 },
   /** 破土时洞口周围多大一圈里的箱子、油桶、小件拿掉：洞口椭圆的两个半径各加这么多（洞沿的石头比洞口宽出这么一圈） */
   clear: [50, 46] as [number, number],
-  /** 蛇头 / 体节刚出洞时沉多深、沿着路走多远升到地面（先快后慢） */
-  rise: { head: { depth: 190, len: 260 }, seg: { depth: 130, len: 190 } },
+  /**
+   * 蛇头 / 体节刚出洞时沉多深（depth）、贴地的那一点走到洞口半径的几倍处升到地面（reach；先快后慢）。
+   * 蛇的图锚点在球心，球底（贴地的地方）在球心下面一个半径（体节 84、蛇头约 98 屏幕像素）。洞画在「贴地点」出来的地方：
+   * 蛇身的路从洞心往上（北）抬一个体节半径开始（GameScene.emergeSerpent）。
+   * depth 按「刚露头时只有头顶 30 像素左右冒出前洞沿」定的：体节的图高 168、蛇头约 194，洞口前沿在洞心下面 62。
+   * band：快到洞沿的最后这一圈（占洞口半径的比例），洞里那一截从「看到洞口前沿」收回「只看到地面线以上」。
+   * 数是假设，等 Jacky 试玩
+   */
+  rise: { head: { depth: 210, reach: 1.5 }, seg: { depth: 200, reach: 1.5 }, band: 0.3 },
   /**
    * 整屏晃动（trauma：位移 = FEEL.shake.maxOffset 32 × trauma²）：预警里从 rumbleFrom 涨到 rumbleTo（连续的），
    * 破土那一下顶到 peak（平时的上限是 1 = 32 像素），之后保持 hold，holdSec 秒后用 fadeSec 秒收掉。

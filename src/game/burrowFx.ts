@@ -1,8 +1,9 @@
 import Phaser from 'phaser';
 import { BURROW } from '../data/burrow';
 import { DEPTH, ENEMY_GLOW, LIGHTING, PIXEL } from '../data/pixel';
-import { ceilingChunk, erupt, fallRate, rimY, stepChunks, type Chunk, type EruptSpec } from '../rules/burrow';
+import { ceilingChunk, cutLine, erupt, fallRate, stepChunks, type Chunk, type EruptSpec, type Hole } from '../rules/burrow';
 import { ART, displayScale, originOf } from './assets';
+import { frameFeet } from './frameFeet';
 import { snap, ysort } from './lighting';
 import type { FeelDirector } from './feel';
 
@@ -21,7 +22,7 @@ interface Host extends Phaser.Scene {
  * 洞、裂纹、碎块的图由美术会话出（BURROW.art）；图没到之前这里用代码画占位的。
  */
 export class BurrowFx {
-  hole: { x: number; y: number; rx: number; ry: number } | null = null;
+  hole: Hole | null = null;
   /** 相对破土那一刻的时间（负 = 还在预警）；null = 没在出场 */
   private t: number | null = null;
   private rumbleSec = 0;
@@ -114,22 +115,32 @@ export class BurrowFx {
     this.settled = true;
   }
 
+  /** 这张图贴地的那一点在锚点下面多远（屏幕像素）：蛇的图锚点在球心，球底在下面一个半径 */
+  contact(sp: Spr | Img): number {
+    const fr = sp.frame;
+    return (frameFeet(fr) - fr.height * sp.originY) * (Math.abs(sp.scaleY) || 1);
+  }
+
   /**
-   * 还沉在洞里的蛇头 / 体节：往下挪 sink、洞口前沿以下的部分裁掉（被前洞沿挡住）、排到前洞沿下面。
+   * 还沉在洞里的蛇头 / 体节：往下挪 sink、被地面挡住的那一截裁掉、排到前洞沿下面（前洞沿的石板盖在它上面）。
+   * 裁到哪条线由 rules/burrow.ts 的 cutLine 定：埋在地下的藏起来，但还在洞口里时，地下那一截能从洞口看到、一直到洞口前沿。
+   * inPit = 贴地的那一点还在洞口里面：排在前洞沿下面；已经翻过洞沿的（还埋着最后一点点）站在洞沿的石头前面，
+   * 用正常的前后顺序 depth——不然往镜头方向出洞时，球的下半截一直被洞沿的石头盖着，升完那一下才突然翻到前面来。
    * sink = 0（升到地面了）就恢复原样、用正常的前后顺序 depth。返回图里还露出来几行（-1 = 没裁），发光件照着裁
    */
-  rise(sp: Spr | Img, x: number, y: number, sink: number, depth: number): number {
+  rise(sp: Spr | Img, x: number, y: number, sink: number, depth: number, inPit = true): number {
     if (sink <= 0 || !this.hole) {
       if (sp.isCropped) sp.setCrop();
       sp.setPosition(snap(x), snap(y)).setDepth(depth);
       return -1;
     }
     const sy = snap(y + sink);
-    sp.setPosition(snap(x), sy).setDepth(BURROW.depth.sunk);
+    sp.setPosition(snap(x), sy).setDepth(inPit ? BURROW.depth.sunk : depth);
     const fr = sp.frame;
     const k = Math.abs(sp.scaleY) || 1;
+    const line = cutLine(x, y + this.contact(sp), sink, this.hole, BURROW.rise.band);
     const top = sy - fr.height * k * sp.originY;
-    const rows = Math.max(0, Math.min(fr.height, Math.floor((rimY(x, this.hole) - top) / k)));
+    const rows = Math.max(0, Math.min(fr.height, Math.round((line - top) / k)));
     sp.setCrop(0, 0, fr.width, rows);
     return rows;
   }
@@ -270,7 +281,7 @@ export class BurrowFx {
   }
 
   /** 洞口在世界上的椭圆：有图按 manifest 的 ground（图里的像素）换算，没有按 BURROW.hole */
-  private holeAt(x: number, y: number): { x: number; y: number; rx: number; ry: number } {
+  private holeAt(x: number, y: number): Hole {
     const g = ART.get(BURROW.art.back)?.ground;
     if (g && this.scene.textures.exists(BURROW.art.back)) {
       const k = this.scale(BURROW.art.back);

@@ -54,7 +54,7 @@ import { Controls } from '../controls';
 import { Grade, type GradeActor } from '../grade';
 import { BurrowFx } from '../burrowFx';
 import { BURROW } from '../../data/burrow';
-import { lockHole, shakeFloor, sinkAt } from '../../rules/burrow';
+import { holeDist, lockHole, shakeFloor, sinkAt } from '../../rules/burrow';
 import { FeelDirector } from '../feel';
 import { settings } from '../settings';
 import { MusicEngine } from '../music';
@@ -399,6 +399,10 @@ export class GameScene extends Phaser.Scene {
   private serpentEmergeT = 0;
   private serpentOut: boolean[] = [];
   private serpentHeadOut = false;
+  /** 蛇身的路比洞心高多少（= 体节贴地的那一点在球心下面多远）：洞画在蛇身贴地的地方，不是球心的地方 */
+  private serpentLift = 0;
+  /** 出场时每个部件还沉多深：只减不增（升上来以后再游过洞口不会又沉下去） */
+  private serpentSink: { head: number; segs: number[]; tail: number } = { head: 0, segs: [], tail: 0 };
   /** 尾巴尖（只做样子，跟在最后一节后面，打不到）；张嘴还要张几秒 */
   private serpentTail: Phaser.GameObjects.Sprite | null = null;
   private serpentMouthT = 0;
@@ -4319,7 +4323,6 @@ export class GameScene extends Phaser.Scene {
   private emergeSerpent(hx: number, hy: number): void {
     const S = SERPENT;
     const toK = Math.atan2(this.ky - hy, this.kx - hx);
-    this.serpent = new Serpent(S, { x: hx, y: hy }, toK, { cx: WORLD.cx, cy: WORLD.cy, r: ARENA.radius - 60 });
     const hpMul = this.floorDiff?.hpMul ?? 1;
     const make = (tex: string, r: number, hp: number, contact: number, kind: string): Enemy => {
       const e = this.spawnEnemy('boss', false, hx, hy);
@@ -4347,6 +4350,12 @@ export class GameScene extends Phaser.Scene {
     if (this.textures.exists('serpent_tail')) {
       this.serpentTail = this.add.sprite(hx, hy, 'serpent_tail', 0).setOrigin(...originOf('serpent_tail')).setScale(this.serpentScale('serpent_tail', S.drawPx.tail)).setVisible(false);
     }
+    // 洞画在蛇身「贴地」的地方：蛇的图锚点在球心，球底在球心下面一个半径，所以蛇身的路从洞心往上抬这么多开始。
+    // （原来路从洞心开始 = 球心在洞心，球底已经越过前洞沿 22 像素：横着出洞的体节一直有小半个球压在洞沿外面，
+    //   怎么裁都不对——2026-11-29 Jacky：「球出土的时候……一个球体的下半部分看不见」）
+    this.serpentLift = this.burrow.contact(this.serpentSegs[0].sprite);
+    this.serpent = new Serpent(S, { x: hx, y: hy - this.serpentLift }, toK, { cx: WORLD.cx, cy: WORLD.cy, r: ARENA.radius - 60 });
+    this.serpentSink = { head: BURROW.rise.head.depth, segs: this.serpentSegs.map(() => BURROW.rise.seg.depth), tail: BURROW.rise.seg.depth };
     // 吼一声：场上的小怪全震死（Jacky：「其他的小怪就不再生成了，或者直接被 boss 打死就可以了」）
     let n = 0;
     for (const e of [...this.active]) {
@@ -4486,15 +4495,23 @@ export class GameScene extends Phaser.Scene {
     head.sprite.setVisible(head.active).setFlipX(false);
     if (head.sprite.texture.key === 'serpent_head') head.sprite.setFrame(dir8(sp.heading) * 2 + (open ? 1 : 0));
     // 破土出场（2026-11-29 Jacky：蛇「完完全全从地里面硬生生一个一个闪现出来的，非常的假」）：蛇头、每一节都从洞沿后面升出来——
-    // 刚出洞时沉在洞里、洞口前沿以下的部分被挡住，沿着路走一段才升到地面（rules/burrow.ts 的 sinkAt）
+    // 刚出洞时沉在洞里，贴地的那一点走到洞沿外一点点就升到地面（rules/burrow.ts 的 sinkAt / cutLine）；往哪个方向出洞都一样
     const B = this.burrow;
     const rising = B.rising;
     const RS = BURROW.rise;
+    const hole = B.hole;
+    const lift = this.serpentLift;
+    const SK = this.serpentSink;
+    /** 这个部件现在还沉多深：按它贴地的那一点离洞心多远算，只减不增 */
+    const sinkOf = (x: number, y: number, prev: number, R: { depth: number; reach: number }): number =>
+      rising && hole ? Math.min(prev, sinkAt(holeDist(x, y + lift, hole), R)) : 0;
+    /** 贴地的那一点还在洞口里面（排在前洞沿下面）；翻过洞沿就站到洞沿的石头前面 */
+    const inPit = (x: number, y: number): boolean => !!hole && holeDist(x, y + lift, hole) < 1;
     let stillSunk = false;
-    const headSink = rising ? sinkAt(sp.outDist(-1), RS.head) : 0;
+    const headSink = (SK.head = sinkOf(head.x, head.y, SK.head, RS.head));
     head.sunk = headSink;
     if (headSink > 0) stillSunk = true;
-    const headRows = B.rise(head.sprite, head.x, head.y, headSink, ysort(head.y) + 0.004);
+    const headRows = B.rise(head.sprite, head.x, head.y, headSink, ysort(head.y) + 0.004, inPit(head.x, head.y));
     if (rising && !this.serpentHeadOut && headSink < RS.head.depth * 0.5) {
       this.serpentHeadOut = true;
       B.spray();
@@ -4533,10 +4550,10 @@ export class GameScene extends Phaser.Scene {
         else e.sprite.clearTint();
       }
       // 升出洞口：还在洞里的（没显示）不用管；刚露头的那一下洞口喷一把土
-      const sink = rising && !s.submerged ? sinkAt(sp.outDist(i), RS.seg) : 0;
+      const sink = rising && !s.submerged ? (SK.segs[i] = sinkOf(e.x, e.y, SK.segs[i] ?? RS.seg.depth, RS.seg)) : 0;
       e.sunk = sink;
       if (rising && (s.submerged || sink > 0)) stillSunk = true;
-      const rows = B.rise(e.sprite, e.x, e.y, sink, Math.min(ysort(e.y), underKnight));
+      const rows = B.rise(e.sprite, e.x, e.y, sink, Math.min(ysort(e.y), underKnight), inPit(e.x, e.y));
       if (rising && !s.submerged && !this.serpentOut[i]) {
         this.serpentOut[i] = true;
         B.spray();
@@ -4552,9 +4569,9 @@ export class GameScene extends Phaser.Scene {
       const q = d > 0 ? sp.pointAt(d) : { x: sp.x, y: sp.y };
       tail.setVisible(!p.over && head.active);
       tail.setFrame(dir8(Math.atan2(q.y - p.y, q.x - p.x)));
-      const tailSink = rising && !p.over ? sinkAt(sp.outDist(-1) - (d > 0 ? d : P.headGap * 0.5) - P.tailGap, RS.seg) : 0;
+      const tailSink = rising && !p.over ? (SK.tail = sinkOf(p.x, p.y, SK.tail, RS.seg)) : 0;
       if (rising && (p.over || tailSink > 0)) stillSunk = true;
-      B.rise(tail, p.x, p.y, tailSink, Math.min(ysort(p.y), underKnight) - 0.0005);
+      B.rise(tail, p.x, p.y, tailSink, Math.min(ysort(p.y), underKnight) - 0.0005, inPit(p.x, p.y));
     }
     // 整条蛇（连尾巴尖）都升到地面了：前洞沿落回地面，洞留在场上
     if (rising && !stillSunk) B.settle();

@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { SERPENT } from '../src/data/balance';
 import { BURROW } from '../src/data/burrow';
-import { ceilingChunk, erupt, fallRate, lockHole, rimY, shakeFloor, sinkAt, stepChunks, type Chunk } from '../src/rules/burrow';
+import { ceilingChunk, cutLine, erupt, fallRate, holeDist, lockHole, shakeFloor, sinkAt, stepChunks, type Chunk } from '../src/rules/burrow';
 import { Rng } from '../src/rules/rng';
-import { Serpent } from '../src/rules/serpent';
 
 const rnd = (seed = 7): (() => number) => {
   const r = new Rng(seed);
@@ -21,29 +20,77 @@ describe('巨蛇破土出场（2026-11-29）', () => {
     expect(lockHole(0, 0, Math.PI / 2, 0, 380, 0.8).y).toBeCloseTo(380);
   });
 
-  it('一节出洞：刚露头时沉得最深，沿着路越走越浅，走完就到地面；先快后慢', () => {
+  it('离洞心多远按洞口的扁椭圆算：洞心 0，洞沿上哪个方向都是 1', () => {
+    const hole = { x: 500, y: 300, rx: 118, ry: 62 };
+    expect(holeDist(500, 300, hole)).toBe(0);
+    expect(holeDist(500 + 118, 300, hole)).toBeCloseTo(1);
+    expect(holeDist(500, 300 - 62, hole)).toBeCloseTo(1);
+    expect(holeDist(500, 300 + 62, hole)).toBeCloseTo(1);
+    const a = 0.7;
+    expect(holeDist(500 + Math.cos(a) * 118, 300 + Math.sin(a) * 62, hole)).toBeCloseTo(1);
+    expect(holeDist(500 + 236, 300, hole)).toBeCloseTo(2);
+  });
+
+  it('一节出洞：在洞心沉得最深，贴地点越往洞沿走越浅，翻过洞沿一点点就到地面；先快后慢', () => {
     const R = BURROW.rise.seg;
-    expect(sinkAt(-10, R)).toBe(R.depth);
+    expect(sinkAt(-1, R)).toBe(R.depth);
     expect(sinkAt(0, R)).toBe(R.depth);
-    expect(sinkAt(R.len, R)).toBe(0);
-    expect(sinkAt(R.len * 2, R)).toBe(0);
+    expect(sinkAt(R.reach, R)).toBe(0);
+    expect(sinkAt(R.reach * 2, R)).toBe(0);
     let prev: number = R.depth;
-    for (let d = 10; d < R.len; d += 10) {
+    for (let d = 0.05; d < R.reach; d += 0.05) {
       const s = sinkAt(d, R);
       expect(s).toBeLessThan(prev);
       prev = s;
     }
-    // 走到一半已经升了一大半
-    expect(sinkAt(R.len / 2, R)).toBeLessThan(R.depth * 0.3);
+    // 走到一半已经升了一大半；翻过洞沿时只剩一点点（被洞沿的石头挡着）
+    expect(sinkAt(R.reach / 2, R)).toBeLessThan(R.depth * 0.3);
+    expect(R.reach).toBeGreaterThanOrEqual(1);
+    expect(sinkAt(1, R)).toBeLessThan(R.depth * 0.15);
   });
 
-  it('洞口前沿：正中最靠下，往两边收到洞心的高度', () => {
-    const hole = { x: 500, y: 300, rx: 130, ry: 72 };
-    expect(rimY(500, hole)).toBeCloseTo(372);
-    expect(rimY(500 + 130, hole)).toBeCloseTo(300);
-    expect(rimY(9999, hole)).toBeCloseTo(300);
-    expect(rimY(560, hole)).toBeGreaterThan(300);
-    expect(rimY(560, hole)).toBeLessThan(372);
+  it('沉着的一节画到哪条线：埋在地下的藏起来，在洞口里的看得到洞口前沿', () => {
+    const hole = { x: 500, y: 300, rx: 118, ry: 62 };
+    const band = BURROW.rise.band;
+    // 升到地面了：就是它自己的地面线
+    expect(cutLine(700, 310, 0, hole, band)).toBe(310);
+    // 在洞心、沉得很深：看得到洞口前沿（正中最靠下）
+    expect(cutLine(500, 300, 200, hole, band)).toBeCloseTo(362);
+    // 在洞口里、沉得不深，球底还没到洞口前沿：整个都看得到（线 = 球底）
+    expect(cutLine(500, 290, 30, hole, band)).toBeCloseTo(320);
+    // 已经出了洞口（横着出去的）：只藏埋在地下的那几像素，不是齐腰裁掉一半
+    // ——2026-11-29 Jacky：「一个球体的下半部分看不见」就是这里原来裁在洞心那条水平线上
+    expect(cutLine(500 + 118 + 23, 300, 8, hole, band)).toBe(300);
+    expect(cutLine(500 - 300, 305, 20, hole, band)).toBe(305);
+    // 往镜头方向出了洞口：也一样
+    expect(cutLine(500, 300 + 90, 12, hole, band)).toBe(390);
+  });
+
+  it('往哪个方向出洞，被挡住的那一截都是一点点变的：不会突然少一截，升完也不会突然变回整个球', () => {
+    const hole = { x: 0, y: 0, rx: 118, ry: 62 };
+    const band = BURROW.rise.band;
+    for (const R of [BURROW.rise.seg, BURROW.rise.head]) {
+      for (let deg = 0; deg < 360; deg += 15) {
+        const a = (deg * Math.PI) / 180;
+        // 一像素一像素地走：突然少一截 / 突然变回整个球，是一步就跳几十像素（原来升完那一下跳 80 多）
+        let prevHidden = -1;
+        let end = 0;
+        for (let dist = 0; dist <= 400; dist += 1) {
+          const cx = Math.cos(a) * dist;
+          const cy = Math.sin(a) * dist;
+          const sink = sinkAt(holeDist(cx, cy, hole), R);
+          const hidden = cy + sink - cutLine(cx, cy, sink, hole, band);
+          // 藏起来的不会比埋着的多，也不会是负的
+          expect(hidden).toBeGreaterThanOrEqual(-1e-9);
+          expect(hidden).toBeLessThanOrEqual(sink + 1e-9);
+          // 每走一像素最多变这么多（刚露头往上顶得最快：一像素升 4 像素多）
+          if (prevHidden >= 0) expect(Math.abs(hidden - prevHidden)).toBeLessThan(8);
+          prevHidden = hidden;
+          end = hidden;
+        }
+        expect(end).toBe(0);
+      }
+    }
   });
 
   it('整屏晃动：预警里越来越强，破土后保持一阵再收到 0', () => {
@@ -115,19 +162,4 @@ describe('巨蛇破土出场（2026-11-29）', () => {
     expect(dustGoneAt).toBeGreaterThan(0);
   });
 
-  it('每一节从洞口游出来多远：没出洞是负的，出了洞跟着蛇头走的路一起涨', () => {
-    const sp = new Serpent(SERPENT, { x: 0, y: 0 }, 0, { cx: 0, cy: 0, r: 5000 });
-    expect(sp.outDist(-1)).toBe(0);
-    expect(sp.outDist(0)).toBeLessThan(0);
-    // 骑士在正右方很远：蛇笔直游出来
-    for (let i = 0; i < 60; i++) sp.update(1 / 60, 4000, 0, () => 0.5);
-    const head = sp.outDist(-1);
-    expect(head).toBeGreaterThan(SERPENT.emergeSpeed * 0.9);
-    expect(sp.outDist(0)).toBeCloseTo(head - SERPENT.headGap, 0);
-    // 第一节已经出洞、沉得不深了；最后一节还在洞里
-    expect(sp.segs[0].submerged).toBe(false);
-    expect(sinkAt(sp.outDist(0), BURROW.rise.seg)).toBeLessThan(BURROW.rise.seg.depth);
-    expect(sp.outDist(SERPENT.segs - 1)).toBeLessThan(0);
-    expect(sp.segs[SERPENT.segs - 1].submerged).toBe(true);
-  });
 });

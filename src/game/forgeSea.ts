@@ -318,9 +318,9 @@ export class ForgeSea {
   /** 圆池里离下一个大泡还有多久 */
   private burpWait = 1;
   /** 正在漂的尸体：图、每秒往哪边漂多快（视差空间里的像素） */
-  private readonly floats: { im: Phaser.GameObjects.Image; vx: number; fps: number; frames: number }[] = [];
-  /** 离下一具还有多久；上一帧的世界时间 */
-  private floatWait = 8;
+  private readonly floats: { im: Phaser.GameObjects.Image; ring: Phaser.GameObjects.Image | null; dy: number; fps: number; frames: number; age: number; life: number }[] = [];
+  /** 离下一具漂尸还有多久；上一帧的世界时间 */
+  private floatWait = 1;
   private lastT = 0;
 
   /**
@@ -609,41 +609,98 @@ export class ForgeSea {
   }
 
   /**
-   * 漂尸：隔一阵从画面左边或右边外面出来一具，慢慢漂过去，漂出画面就收掉。和铁水同一个视差（放在视差空间里），
-   * 所以会从平台下面穿过去（被地板挡住），只在铁水露出来的地方看得到
+   * 漂尸：画面里露出铁水湖、看得到的漂尸又不到 visible 具时，隔 every 秒在露出来的湖面上浮上来一具（fade 秒慢慢显形），
+   * 跟着湖面的铁水一起漂（和着色器里铁水流的方向、快慢一样），漂够 life 秒或者离镜头很远了就沉下去收掉；同时最多 max 具。
+   * 放在视差空间里（视差 p 的东西画在 位置 − 镜头 × p），所以会从平台下面漂过去（被地板挡住）
    */
   private drift(dt: number, t: number): void {
     if (dt <= 0 || dt > 1) return;
     const C = FORGE.sea.corpses;
     const cam = this.scene.cameras.main;
     const p = FORGE.sea.parallax;
-    const vx0 = cam.scrollX * p;
-    const vy0 = cam.scrollY * p;
+    const fl = this.flowAt(0, 0);
+    const s = PIXEL.scale;
+    // 视差空间的点现在看着在世界的哪
+    const seen = (x: number, y: number) => ({ x: x + cam.scrollX * (1 - p), y: y + cam.scrollY * (1 - p) });
+    let visible = 0;
     for (let i = this.floats.length - 1; i >= 0; i--) {
       const c = this.floats[i];
-      c.im.x += c.vx * dt;
-      c.im.setFrame(Math.floor(t * c.fps + c.im.y * 0.01) % c.frames);
-      if (c.im.x < vx0 - 300 || c.im.x > vx0 + cam.width + 300) {
+      c.age += dt;
+      c.im.x += fl.x * fl.v * s * dt;
+      c.im.y += fl.y * fl.v * s * dt;
+      c.im.setFrame(Math.floor(t * c.fps + c.life) % c.frames);
+      const w = seen(c.im.x, c.im.y);
+      const far = Math.abs(w.x - cam.midPoint.x) > cam.width * 1.5 || Math.abs(w.y - cam.midPoint.y) > cam.height * 1.5;
+      if (far && c.age < c.life - C.fade) c.life = c.age + C.fade;
+      const a = Math.min(1, c.age / C.fade, (c.life - c.age) / C.fade);
+      c.im.setAlpha(Math.max(0, a));
+      c.ring?.setPosition(c.im.x, c.im.y + c.dy).setAlpha(Math.max(0, a));
+      if (c.age >= c.life) {
         c.im.destroy();
+        c.ring?.destroy();
         this.floats.splice(i, 1);
+        continue;
       }
+      if (w.x > cam.scrollX && w.x < cam.scrollX + cam.width && w.y > cam.scrollY && w.y < cam.scrollY + cam.height && this.opts.where?.(w.x, w.y)) visible++;
     }
     this.floatWait -= dt;
-    if (this.floatWait > 0 || this.floats.length >= C.max) return;
-    this.floatWait = C.every[0] + Math.random() * (C.every[1] - C.every[0]);
+    if (this.floatWait > 0 || visible >= C.visible || this.floats.length >= C.max || !this.opts.where) return;
     const keys = C.keys.filter((k) => this.scene.textures.exists(k));
     if (keys.length === 0) return;
+    // 画面里露出来的湖面上挑一点（离画面边留一点，免得一冒出来就只露半截）
+    let spot: { x: number; y: number } | null = null;
+    for (let k = 0; k < 24 && !spot; k++) {
+      const x = cam.scrollX + 60 + Math.random() * (cam.width - 120);
+      const y = cam.scrollY + 60 + Math.random() * (cam.height - 120);
+      if (this.opts.where(x, y) && this.opts.where(x - 40, y) && this.opts.where(x + 40, y)) spot = { x, y };
+    }
+    if (!spot) return;
+    this.floatWait = C.every[0] + Math.random() * (C.every[1] - C.every[0]);
     const key = keys[Math.floor(Math.random() * keys.length)];
     const a = ART.get(key) as { frames?: number; fps?: number } | undefined;
-    const fromLeft = Math.random() < 0.5;
-    const x = fromLeft ? vx0 - 120 : vx0 + cam.width + 120;
-    const y = vy0 + 80 + Math.random() * (cam.height - 160);
-    const im = this.scene.add.image(Math.round(x / 2) * 2, Math.round(y / 2) * 2, key, 0).setScale(2).setScrollFactor(p).setDepth(FORGE.sea.depth + 0.15).setFlipX(Math.random() < 0.5);
-    this.floats.push({ im, vx: fromLeft ? C.speed : -C.speed, fps: a?.fps ?? 2, frames: a?.frames ?? 1 });
+    const x = spot.x - cam.scrollX * (1 - p);
+    const y = spot.y - cam.scrollY * (1 - p);
+    const im = this.scene.add.image(Math.round(x / 2) * 2, Math.round(y / 2) * 2, key, 0).setScale(2).setScrollFactor(p).setDepth(FORGE.sea.depth + 0.15).setFlipX(Math.random() < 0.5).setAlpha(0);
+    // 底下一圈被烫亮、被挤开的铁水（漂尸是暗的铁块，不然混在湖面的黑渣里看不出来）
+    // 圈比漂尸宽一截、落在它下半身（吃水线）那里
+    const ring = this.scene.add.image(im.x, im.y, this.floatRing(Math.round(im.width) + 18)).setOrigin(0.5, 0.5).setScrollFactor(p).setDepth(FORGE.sea.depth + 0.14).setScale(2).setAlpha(0);
+    this.floats.push({ im, ring, dy: Math.round(im.height * 0.25) * 2, fps: a?.fps ?? 2, frames: a?.frames ?? 1, age: 0, life: C.life[0] + Math.random() * (C.life[1] - C.life[0]) });
+  }
+
+  /** 漂尸底下那圈亮铁水的图（W 美术像素宽，代码画一次存着：一个美术像素一格的椭圆环，外橙内黄两档） */
+  private floatRing(W: number): string {
+    const key = `forge_float_ring_${W}`;
+    if (this.scene.textures.exists(key)) return key;
+    const H = Math.max(8, Math.round(W * 0.4));
+    const g = this.scene.make.graphics({ x: 0, y: 0 }, false);
+    const band = (rx: number, ry: number, th: number, color: number) => {
+      g.fillStyle(color, 1);
+      for (let y = 0; y < H; y++) {
+        const fy = (y + 0.5 - H / 2) / ry;
+        if (Math.abs(fy) >= 1) continue;
+        const w = Math.round(rx * Math.sqrt(1 - fy * fy));
+        const fi = (y + 0.5 - H / 2) / (ry - th);
+        const wi = Math.abs(fi) < 1 ? Math.round((rx - th) * Math.sqrt(1 - fi * fi)) : 0;
+        if (wi <= 0) g.fillRect(W / 2 - w, y, w * 2, 1);
+        else {
+          g.fillRect(W / 2 - w, y, w - wi, 1);
+          g.fillRect(W / 2 + wi, y, w - wi, 1);
+        }
+      }
+    };
+    band(W / 2, H / 2, 3, 0xf08a2a);
+    band(W / 2 - 1, H / 2 - 0.6, 1.4, 0xffd27a);
+    g.generateTexture(key, W, H);
+    g.destroy();
+    this.scene.textures.get(key).setFilter(Phaser.Textures.FilterMode.NEAREST);
+    return key;
   }
 
   destroy(): void {
-    for (const c of this.floats) c.im.destroy();
+    for (const c of this.floats) {
+      c.im.destroy();
+      c.ring?.destroy();
+    }
     this.scene.events.off(Phaser.Scenes.Events.PRE_RENDER, this.place, this);
     this.shader.destroy();
     this.image.destroy();

@@ -187,11 +187,13 @@ export const FORGE = {
     parallax: 0.6,
     depth: -11,
     /**
-     * 铁水海里偶尔漂过的尸体（2026-11-29 Jacky：「下方的铁水海应该偶尔会飘过去一些我们现在这些怪物的尸体」；图是美术会话的 forge_px_float_*，各 2 帧）：
-     * 平均 every 秒（随机）一具，从画面一边慢慢漂到另一边（speed 像素 / 秒，横穿约 40 秒），同时最多 max 具；和铁水同一个视差、在暗壳上面
+     * 铁水海里漂的尸体（2026-11-29 Jacky：「下方的铁水海应该偶尔会飘过去一些我们现在这些怪物的尸体」；图是美术会话的 forge_px_float_*，各 2 帧）。
+     * 第一版每 15～35 秒才从画面边外刷一具、一秒漂 34 像素，镜头一跑就被甩出画面收掉，实际上几乎看不到（Jacky：「我没有看到……为什么没有？」）。
+     * 现在：画面里露出铁水湖、看得到的漂尸又不到 visible 具时，隔 every 秒在露出来的湖面上浮上来一具（fade 秒慢慢显形），跟着湖面的铁水一起漂，
+     * 漂够 life 秒或者离镜头很远了就沉下去；同时最多 max 具。底下一圈亮铁水（不然暗的铁块混在黑渣里看不出来）。和铁水同一个视差、被平台挡住
      */
     corpses: {
-      every: [15, 35] as [number, number], speed: 34, max: 2,
+      visible: 2, max: 8, every: [2, 5] as [number, number], life: [25, 45] as [number, number], fade: 1.5,
       keys: ['forge_px_float_iron_half', 'forge_px_float_iron_fist', 'forge_px_float_welder', 'forge_px_float_roller', 'forge_px_float_ramcart', 'forge_px_float_mk2_leg', 'forge_px_float_mk2_plate'],
     },
     outsideLight: { main: 0xb4845e, ground: 0xffffff },

@@ -138,6 +138,29 @@ export const FORGE = {
      * - 大泡：每 every 秒（随机）在池里冒一个半径 r 的大泡，活 life 秒（鼓起时把旁边的渣块、流纹往外顶，破开崩更多火星、溅一把铁水滴）。
      * 都是假设，看过再调
      */
+    /**
+     * 圆池定期喷发（2026-11-29 Jacky：「再加一条要定期猛烈喷发」）：池满了以后 first 秒第一次，之后每 every 秒（随机）一次。
+     * 憋 warnSec 秒（翻滚、沸腾越来越凶，池心鼓起一个半径 dome 美术像素的大包，地面轻震 warnTrauma）→ 大包破开，喷 burstSec 秒
+     * （池心冲起一根铁水柱 geyser，柱顶每秒甩 fountain 颗铁水滴；破开那一下四周溅 crown 颗、崩 sparks 颗火星、镜头震 trauma、闪光 light）→ calmSec 秒平息。
+     * 只是画面，不伤人。数都是假设
+     */
+    erupt: {
+      first: 10, every: [16, 24] as [number, number], warnSec: 1.8, burstSec: 1.6, calmSec: 2.0, dome: 36,
+      fountain: 240, crown: 80, sparks: 50, trauma: 0.45, warnTrauma: 0.3,
+      light: { radius: 760, k: 1.1 },
+      // 铁水柱（世界像素）：最高 height、柱底半宽 width、柱顶那团半径 crown、柱底溅开的圈最大半径 splash；喷的头 rise 成时间冲到顶，之后塌回去；
+      // 颜色：描边、柱身、芯、高光
+      // jets：几根柱（dx / dy 离池心多远、h 高几成、w 粗几成、delay 晚几成才冲）——中间一根最粗最高，两边两根小的晚一点
+      geyser: {
+        height: 300, width: 34, crown: 38, splash: 150, rise: 0.2,
+        colors: [0x2a110c, 0xf08a2a, 0xffd27a, 0xfff3c8] as [number, number, number, number],
+        jets: [
+          { dx: -58, dy: 14, h: 0.55, w: 0.55, delay: 0.12 },
+          { dx: 62, dy: 10, h: 0.45, w: 0.5, delay: 0.2 },
+          { dx: 0, dy: 0, h: 1, w: 1, delay: 0 },
+        ],
+      },
+    },
     boil: {
       cell: 9, every: 1.6, life: 0.4, dense: 0.35, r: [1, 2.6] as [number, number],
       swirl: 0.12, swirlSpeed: 1.6, ripple: 0.06, warp: 4,

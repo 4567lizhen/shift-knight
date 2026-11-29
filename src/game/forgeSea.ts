@@ -34,6 +34,7 @@ uniform vec4 uK;
 uniform vec4 uPool;
 uniform vec4 uBoil;
 uniform vec4 uBoil2;
+uniform float uChurn;
 uniform vec4 uB[NBUB];
 uniform float uBL[NBUB];
 uniform float uE[7];
@@ -78,24 +79,30 @@ void main() {
   float rsc = 1.0;
   float maxR = 999.0;
   bool inPool = false;
+  bool noSlag = false;
   float pr = 999.0;
   // 圆池、水渠：这一格在哪条渠上、往哪流（流向图）；不在渠上就是圆池（uFlow 就是圆池的）
   if (uSurf.x > 0.5) {
     vec2 ci = floor((p - uMapK.xy) / uMapK.z);
     vec4 m = texture2D(uMap, (ci + 0.5) / uMapK.w);
     if (m.a > 0.5) { dir = normalize(m.rg * 2.0 - 1.0); spd = uSurf.z; T = uSurf.w; rsc = uK.z; maxR = uK.w; }
-    else if (uPool.w > 0.5) { pr = distance(p, uPool.xy); inPool = pr < uPool.z + 6.0; }
+    else {
+      // 圆池（和池边接水渠的出水口）里没有渣（2026-11-29 Jacky：「把大池子中的炉渣完全去掉」）
+      noSlag = true;
+      if (uPool.w > 0.5) { pr = distance(p, uPool.xy); inPool = pr < uPool.z + 6.0; }
+    }
   }
   // 取噪声的位置：圆池里绕池心来回晃（越往外越晚一拍，翻滚着晃；来回晃，不会越拧越紧）、扭得更快
   vec2 pc = p;
   float wk = 1.0;
   if (inPool) {
-    float a = uBoil.w * sin(uBoil2.x * t - pr * uBoil2.y);
+    // 要喷发的时候（uChurn 0 → 1）晃得更凶、扭得更快
+    float a = uBoil.w * (1.0 + 2.0 * uChurn) * sin(uBoil2.x * (1.0 + uChurn) * t - pr * uBoil2.y);
     vec2 dv = p - uPool.xy;
     float cs = cos(a);
     float sn = sin(a);
     pc = uPool.xy + vec2(dv.x * cs - dv.y * sn, dv.x * sn + dv.y * cs);
-    wk = uBoil2.z;
+    wk = uBoil2.z * (1.0 + 2.0 * uChurn);
   }
   // 正在鼓起的泡把旁边的液面往外顶（渣块、流纹被推开）
   for (int i = 0; i < NBUB; i++) {
@@ -123,8 +130,11 @@ void main() {
   float cover = 0.75 - T * 0.65;
   vec2 f = vec2(fx, fy);
   vec2 q = vec2(qx, qy);
-  vec3 r = raft(f, q, pc, 30.0 * rsc, cover, 101.0, T, maxR);
-  if (r.x < 0.5) r = raft(f, q, pc, 13.0 * rsc, cover * 0.8, 201.0, T, maxR);
+  vec3 r = vec3(0.0);
+  if (!noSlag) {
+    r = raft(f, q, pc, 30.0 * rsc, cover, 101.0, T, maxR);
+    if (r.x < 0.5) r = raft(f, q, pc, 13.0 * rsc, cover * 0.8, 201.0, T, maxR);
+  }
   if (r.x > 0.5) {
     float crust = 0.06 + 0.1 * fbm(f * 0.07, 61.0) + 0.05 * r.z;
     float rim = max(0.0, 1.0 - r.y / 3.2);
@@ -135,12 +145,12 @@ void main() {
   if (inPool && pr < uPool.z - 3.0 && r.x < 0.5) {
     float S = uBoil.x;
     vec2 cell = floor(p / S);
-    float per = uBoil.y * (0.6 + 0.8 * h21(cell, 401.0));
+    float per = uBoil.y * (1.0 - 0.6 * uChurn) * (0.6 + 0.8 * h21(cell, 401.0));
     float ph = h21(cell, 402.0) * per;
     float cyc = floor((t + ph) / per);
     float k = fract((t + ph) / per) / uBoil.z;
     // 只有一部分格子在冒（不然满池子一格一个，排得太匀）
-    if (k < 1.0 && h21(cell + cyc * 1.37, 406.0) < BOILDENSE) {
+    if (k < 1.0 && h21(cell + cyc * 1.37, 406.0) < BOILDENSE + (1.0 - BOILDENSE) * 0.7 * uChurn) {
       vec2 o = vec2(h21(cell + cyc * 7.13, 403.0), h21(cell + cyc * 3.71, 404.0));
       vec2 c = (cell + 0.2 + 0.6 * o) * S;
       float rad = mix(uBoil2.w, BOILRMAX, h21(cell + cyc, 405.0));
@@ -180,6 +190,7 @@ void main() {
       else if (rr < R * 0.7) heat = max(heat, (0.95 - kk * 0.55) * (1.0 - (rr / (R * 0.7)) * 0.6));
     }
   }
+  if (inPool) heat += 0.08 * uChurn;
   heat = clamp(heat, 0.0, 1.0);
   // ③ 落到哪一档，档边网点
   float d = bayer(p);
@@ -346,6 +357,8 @@ export class ForgeSea {
       uBoil: { type: '4f', value: { x: Bo.cell, y: Bo.every, z: Bo.life, w: Bo.swirl } },
       // x 晃得多快（弧度 / 秒）、y 越往外晚多少拍（每美术像素）、z 圆池里液面扭得快几倍、w 小泡最小半径
       uBoil2: { type: '4f', value: { x: Bo.swirlSpeed, y: Bo.ripple, z: Bo.warp, w: Bo.r[0] } },
+      // 圆池要喷发了（0 平时 → 1 喷的那一下）：翻滚、沸腾都更凶
+      uChurn: { type: '1f', value: 0 },
       uB: { type: '4fv', value: this.bufB },
       uBL: { type: '1fv', value: this.bufL },
       uE: { type: '1fv', value: new Float32Array(M.edges) },
@@ -386,6 +399,19 @@ export class ForgeSea {
     const U = this.shader.uniforms;
     U.uView.value.x = ix;
     U.uView.value.y = iy;
+  }
+
+  /** 圆池翻滚得多凶（0 平时 → 1 喷发那一下） */
+  setChurn(k: number): void {
+    this.shader.uniforms.uChurn.value = k;
+  }
+
+  /** 指定地方冒一个泡（世界坐标、美术像素的半径、活多久）：喷发前中间那个大包。名额满了挤掉最早的 */
+  addBubble(x: number, y: number, r: number, life: number, kind: MeltKind): void {
+    const cam = this.scene.cameras.main;
+    const s = PIXEL.scale;
+    if (this.bubbles.length >= FORGE.melt.bubbles.max) this.bubbles.shift();
+    this.bubbles.push({ x: (x - cam.scrollX * (1 - this.par)) / s, y: (y - cam.scrollY * (1 - this.par)) / s, r, t0: this.lastT, life, kind, popped: false });
   }
 
   /** 圆池、水渠那一份：遮罩里什么都没有的时候连着色器一起不画 */

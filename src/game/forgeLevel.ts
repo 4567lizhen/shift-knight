@@ -114,6 +114,11 @@ export class ForgeLevel {
   readonly pour: MoltenPour | null;
   /** 圆池烫骑士的间隔计时 */
   private poolTick = 0;
+  /** 铁水桶的正式图（美术会话 2026-11-29）：桶身（四段动画换帧）、上面接到画面外的链子、落点的水花；没有图是 null，画占位 */
+  private ladle: { body: Phaser.GameObjects.Image; chain: Phaser.GameObjects.TileSprite; splash: Phaser.GameObjects.Image } | null = null;
+  /** 往下淌的铁水（forge_px_spill 竖着接 + 底下一朵水花），按位置记着，这一帧没用到的藏起来 */
+  private readonly spills = new Map<string, { s: Phaser.GameObjects.TileSprite; splash: Phaser.GameObjects.Image }>();
+  private readonly spillUsed = new Set<string>();
   readonly flood: SteamFlood;
   private readonly mistSprite: Phaser.GameObjects.TileSprite | null = null;
   private mistDrift = 0;
@@ -603,8 +608,12 @@ export class ForgeLevel {
       if (vert.some((v) => v.ax === x1 && Math.max(v.ay, v.by) === y && v.nx === -1)) x1 += E.railW;
       const n = Math.max(1, Math.round((x1 - x0) / E.pierEvery));
       if (this.has('forge_px_pier')) {
+        // 水渠从南边流出平台的地方不放墩子（铁水顺着侧面淌下来，别正好浇在墩子上）
+        const M = FORGE.molten.cell;
+        const spillX = this.trough.filter((t) => t.open & 4).map((t) => this.cx + t.ix * M);
         for (let k = 0; k < n; k++) {
           const px = x0 + ((k + 0.5) * (x1 - x0)) / n;
+          if (spillX.some((sx) => Math.abs(sx - px) < E.pierClear)) continue;
           this.edgeArt.push(sc.add.image(snap(px), snap(y + E.pierDrop), 'forge_px_pier').setOrigin(0.5, 1).setScale(2).setDepth(-8.93));
         }
       }
@@ -661,9 +670,22 @@ export class ForgeLevel {
     return true;
   }
 
-  /** 会动的：锤头和连杆、天花板喷口、拉杆 */
+  /** 会动的：锤头和连杆、天花板喷口、拉杆、铁水桶 */
   private makeSprites(): void {
     const sc = this.scene;
+    this.ladle?.body.destroy();
+    this.ladle?.chain.destroy();
+    this.ladle?.splash.destroy();
+    this.ladle = null;
+    if (this.pool && this.has('forge_px_ladle_tilt') && this.has('forge_px_ladle_pour') && this.has('forge_px_ladle_back')) {
+      const o = (ART.get('forge_px_ladle_tilt') as { origin?: number[] } | undefined)?.origin ?? [0.5, 0];
+      const air = DEPTH.actors + 1.21;
+      const body = sc.add.image(0, 0, 'forge_px_ladle_tilt', 0).setOrigin(o[0], o[1]).setScale(2).setDepth(air).setVisible(false);
+      const chain = sc.add.tileSprite(0, 0, 24, 14, this.has('forge_px_ladle_chain') ? 'forge_px_ladle_chain' : '__WHITE')
+        .setOrigin(0.5, 1).setTileScale(2).setDepth(air - 0.001).setVisible(false);
+      const splash = sc.add.image(0, 0, this.has('forge_px_ladle_splash') ? 'forge_px_ladle_splash' : '__WHITE', 0).setOrigin(0.5, 0.75).setScale(2).setDepth(-4.4).setVisible(false);
+      this.ladle = { body, chain, splash };
+    }
     this.hammerArt = [];
     if (this.has('forge_px_hammer') && this.has('forge_px_rod')) {
       for (const _ of this.hammers) {
@@ -905,10 +927,17 @@ export class ForgeLevel {
         if (rs[k] > 3) st.fillStyle(C.steam, 1).fillCircle(p.x, p.y, rs[k]);
       });
     });
+    this.spillUsed.clear();
     this.drawMolten(g, near);
     this.drawFloors(g);
     this.drawJoints(g, near);
-    this.drawBucket(air);
+    for (const [k, v] of this.spills) {
+      const on = this.spillUsed.has(k);
+      v.s.setVisible(on);
+      v.splash.setVisible(on && v.splash.getData('on') === true);
+    }
+    if (this.ladle) this.updateLadle();
+    else this.drawBucket(air);
     this.drawLevers(g);
     this.drawMist(kx, ky);
     this.sea?.update(this.t);
@@ -1011,10 +1040,98 @@ export class ForgeLevel {
       if (c.open && !this.nearPool(x, y, M.cell)) {
         for (const [dx, dy, bit] of [[0, -1, 1], [1, 0, 2], [0, 1, 4], [-1, 0, 8]] as const) {
           if (!(c.open & bit)) continue;
-          this.drawFall(g, x + dx * half, y + dy * half, dx, dy, FORGE.pourFall.edge, c.ix * 31 + c.iy);
+          this.pourOut(g, x + dx * half, y + dy * half, dx, dy, 'edge', c.ix * 31 + c.iy);
         }
       }
     }
+  }
+
+  /**
+   * 铁水从 (x, y)（渠口 / 渠出平台的那条边）往 (dx, dy) 那边流下去。有正式图（forge_px_spill）：一股竖着往下淌的铁水 + 底下一朵水花；
+   * 朝南（往镜头这边）的从边上一直淌下去，朝东西的在边外面往下淌，朝北的流到平台 / 中厅后面看不见，只在边外冒一朵水花。没图画占位（drawFall）
+   */
+  private pourOut(g: Phaser.GameObjects.Graphics, x: number, y: number, dx: number, dy: number, kind: 'edge' | 'joint', seed: number): void {
+    if (!this.has('forge_px_spill')) {
+      this.drawFall(g, x, y, dx, dy, kind === 'edge' ? FORGE.pourFall.edge : FORGE.pourFall.joint, seed);
+      return;
+    }
+    const F = FORGE.pourFall;
+    const depth = kind === 'edge' ? -8.85 : -4.4;
+    const key = `${kind}:${Math.round(x)},${Math.round(y)}`;
+    if (dy === -1) {
+      this.spillAt(key, x, y - F.behind, 0, depth);
+      return;
+    }
+    const len = kind === 'edge' ? (dy === 1 ? F.edgeSouth : F.edgeSide) : F.joint;
+    const sx = dx === 0 ? x : x + dx * F.sideOut;
+    const sy = dx === 0 ? y : y - F.sideUp;
+    this.spillAt(key, sx, sy, len, depth);
+  }
+
+  /** 一股往下淌的铁水：顶端 (x, y)、往下 len 长（0 = 只要底下的水花），贴图按整格往下走；底下一朵水花 */
+  private spillAt(key: string, x: number, y: number, len: number, depth: number): void {
+    let v = this.spills.get(key);
+    if (!v) {
+      const s = this.scene.add.tileSprite(0, 0, 32, 56, 'forge_px_spill').setOrigin(0.5, 0).setTileScale(2).setDepth(depth);
+      const splash = this.scene.add.image(0, 0, this.has('forge_px_ladle_splash') ? 'forge_px_ladle_splash' : '__WHITE', 0).setOrigin(0.5, 0.75).setScale(2).setDepth(depth + 0.001);
+      v = { s, splash };
+      this.spills.set(key, v);
+    }
+    this.spillUsed.add(key);
+    const h = Math.max(2, Math.round(len / 2) * 2);
+    v.s.setPosition(snap(x), snap(y)).setSize(32, h).setVisible(len > 0);
+    // 往下淌：贴图每秒往下走 FORGE.pourFall.scroll 个美术像素（按整格走）
+    v.s.tilePositionY = -Math.floor(this.t * FORGE.pourFall.scroll);
+    const splashOn = this.has('forge_px_ladle_splash');
+    v.splash.setData('on', splashOn);
+    if (splashOn) v.splash.setPosition(snap(x), snap(y + len)).setFrame(Math.floor(this.t * 12 + key.length) % 8);
+  }
+
+  /**
+   * 铁水桶（正式图）：降下来的时候满桶立着（tilt 第 0 帧）→ 歪过去开始浇（tilt 播一遍）→ 一直浇（pour 循环）→ 回正冒烟（back 播一遍，最后一帧是空桶）→ 空桶吊走。
+   * 锚点是链子顶端；浇的那股铁水在图里一直流到最底下一行（manifest 的 stream），桶挂的位置让它正好落在圆池中心。链子从锚点往上接到画面外
+   */
+  private updateLadle(): void {
+    const L = this.ladle!;
+    const P = this.pool;
+    const pour = this.pour;
+    if (!P || !pour || pour.drop <= 0) {
+      L.body.setVisible(false);
+      L.chain.setVisible(false);
+      L.splash.setVisible(false);
+      return;
+    }
+    const e = ART.get('forge_px_ladle_pour') as { frameWidth?: number; origin?: number[]; stream?: { x: number; w: number; bottom: number } } | undefined;
+    const ow = (e?.origin?.[0] ?? 0.5) * (e?.frameWidth ?? 83);
+    const st = e?.stream ?? { x: 72, w: 8, bottom: 127 };
+    const ax = P.x - (st.x + st.w / 2 - ow) * 2;
+    const ay = P.y - st.bottom * 2 - (1 - pour.drop) * FORGE.pour.fromAbove;
+    const fr = (id: string) => ART.get(id) as { frames?: number; fps?: number } | undefined;
+    const T = fr('forge_px_ladle_tilt');
+    const Pf = fr('forge_px_ladle_pour');
+    const B = fr('forge_px_ladle_back');
+    let key = 'forge_px_ladle_tilt';
+    let f = 0;
+    let splash = false;
+    if (pour.phase === 'tilt') {
+      f = Math.min((T?.frames ?? 1) - 1, Math.floor(pour.t * (T?.fps ?? 8)));
+      splash = f >= (T?.frames ?? 1) - 1;
+    } else if (pour.phase === 'pour') {
+      key = 'forge_px_ladle_pour';
+      f = Math.floor(pour.t * (Pf?.fps ?? 10)) % (Pf?.frames ?? 1);
+      splash = true;
+    } else if (pour.phase === 'untilt' || pour.phase === 'raise' || pour.phase === 'done') {
+      key = 'forge_px_ladle_back';
+      const n = B?.frames ?? 1;
+      f = pour.phase === 'untilt' ? Math.min(n - 1, Math.floor(pour.t * (B?.fps ?? 8))) : n - 1;
+      splash = pour.phase === 'untilt' && f < 3;
+    }
+    L.body.setTexture(key, f).setPosition(snap(ax), snap(ay)).setVisible(true);
+    // 链子：从锚点往上接到画面外，高度按一节（14）取整，节和桶一起动
+    const top = this.scene.cameras.main.scrollY - 40;
+    const h = Math.max(14, Math.ceil((ay - top) / 14) * 14);
+    L.chain.setPosition(snap(ax), snap(ay)).setSize(24, h).setVisible(this.has('forge_px_ladle_chain'));
+    L.splash.setVisible(splash && this.has('forge_px_ladle_splash')).setPosition(snap(P.x), snap(P.y)).setFrame(Math.floor(this.t * 12) % 8);
   }
 
   /**
@@ -1066,7 +1183,7 @@ export class ForgeLevel {
           const ny = y + dy * M;
           if (!(nx >= z.x0 && nx <= z.x1 && ny >= z.y0 && ny <= z.y1)) continue;
           if (!this.trough.some((t) => t.ix === c.ix + dx && t.iy === c.iy + dy)) continue;
-          this.drawFall(g, x + (dx * M) / 2, y + (dy * M) / 2, dx, dy, FORGE.pourFall.joint, c.ix * 17 + c.iy);
+          this.pourOut(g, x + (dx * M) / 2, y + (dy * M) / 2, dx, dy, 'joint', c.ix * 17 + c.iy);
         }
       }
     }

@@ -128,7 +128,8 @@ export const FORGE = {
     outsideLight: { main: 0xb4845e, ground: 0xffffff },
     lit: { side: 20, north: 52, south: 80 },
     edgeLight: { every: 300, out: 70, outN: 90, radius: 330, color: 0x9a2a14, k: 0.55, flicker: 0.1 },
-    edge: { faceH: 80, railDrop: 4, railDropN: 6, railH: 50, railW: 20, pierEvery: 260, pierDrop: 160, postDrop: 8 },
+    // pierClear：水渠从南边流出平台的地方左右这么远不放墩子
+    edge: { faceH: 80, railDrop: 4, railDropN: 6, railH: 50, railW: 20, pierEvery: 260, pierDrop: 160, postDrop: 8, pierClear: 70 },
   },
   /**
    * 危险提示（2026-11-29 Jacky：落铁柱、地板往下沉「一定一定要给会被影响到区域一个很明显的……粉色感叹号的一个提示，并且高频的震动」，
@@ -212,13 +213,18 @@ export const FORGE = {
    * 桶停在圆池圆心上方 hang 屏幕像素（桶底），从画面上方 fromAbove 降下来；桶身 bucketW × bucketH（占位）。网址带 ?t= / ?boss / ?bossonly 直接浇完
    */
   pour: {
-    waitSec: 0.6, lowerSec: 2.2, tiltSec: 0.8, pourSec: 4.5, untiltSec: 0.7, raiseSec: 2.0,
+    // tiltSec / untiltSec 跟着桶的逐帧走（tilt 9 帧 8 帧/秒、back 8 帧 8 帧/秒）
+    waitSec: 0.6, lowerSec: 2.2, tiltSec: 1.15, pourSec: 4.5, untiltSec: 1.0, raiseSec: 2.0,
     cameraLift: 300, hang: 110, fromAbove: 760, bucketW: 160, bucketH: 128,
   },
   /** 圆池：骑士中心进到圆里（再往里 inset）每 tick 秒掉 dps × tick 血（只烫骑士，不烫怪——照第一关毒液）；圆池上不落铁柱、不摆物件。数是假设 */
   pool: { dps: 16, tick: 0.5, inset: 12, glow: { radius: 420, k: 0.55 } },
-  /** 铁水往下淌的占位（正式的逐帧等美术出）：流出平台边那一截多长（edge）、工段沉下去时渠口往坑里淌多长（joint），屏幕像素 */
-  pourFall: { edge: 70, joint: 90 },
+  /**
+   * 铁水往下淌（正式图 forge_px_spill 竖着接 + 底下 forge_px_ladle_splash 一朵水花；没图时 edge / joint 是占位那截的长度）。屏幕像素：
+   * edgeSouth = 南边从平台边一直淌到铁水海（侧面 80 再往下一点）；edgeSide = 东西边在边外面往下淌多长、sideOut 离开边多远、sideUp 从渠中线往上提多少；
+   * joint = 工段沉下去时渠口往坑里淌多长；behind = 朝北的流到后面看不见，只在边外这么远冒一朵水花。scroll：贴图每秒往下走几个美术像素（美术建议往下滚，快慢等 Jacky 看，假设）
+   */
+  pourFall: { edge: 70, joint: 90, edgeSouth: 112, edgeSide: 72, sideOut: 26, sideUp: 10, behind: 26, scroll: 30 },
   /**
    * 满地低雾（「蒸汽弥漫」，偶尔出现）：每隔 idle 秒一次（开局第一次在 first 秒），嘶嘶 hissSec → 涨 riseSec → 满 holdSec → 散 fadeSec。
    * steps：雾有几档浓度（按档换图，一格格多出雾，不整体淡入）

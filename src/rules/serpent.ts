@@ -14,7 +14,8 @@ import { steer, wrapAngle } from './geometry';
  *   emerge 出场：从洞里游出来，不朝骑士去，斜着游到场地边、贴着边绕整个场地一圈（lap），绕完回到骑士附近才开始打；
  *   roam 追着骑士游（离得近时偏一点角度绕着走，不一头撞上去）+ 左右扭（wiggle）；
  *   aimLunge 往后缩、对准骑士 → lunge 沿直线猛冲；aimSpit 停一下 → spit 往骑士附近吐几团酸；
- *   phase2 起：coil 绕着骑士转圈越收越紧，身上随机一节鼓包发亮（pustuleWarn）→ 炸开（pustuleBurst）；
+ *   phase2 起：coil 绕着骑士转圈越收越紧 → uncoil 转完松开（蛇头背着骑士往外游开，把缠着他的身体带出去，这一段不出招）；
+ *   身上随机一节鼓包发亮（pustuleWarn）→ 炸开（pustuleBurst）；
  *   final：只剩蛇头，更快，扑咬更勤。
  */
 export interface Pt {
@@ -101,11 +102,16 @@ export interface SerpentSpec {
   lap: { margin: number; spiralDeg: number; blend: number; speed: number; accel: number; laps: number; backDist: number; brakeDist: number; turnMul: number; maxSec: number };
   lunge: { everySec: number; finalEverySec: number; aimSec: number; aimSpeedMul: number; dashSpeed: number; dashSec: number };
   spit: { everySec: number; aimSec: number; count: number; countP2: number; spread: number };
-  coil: { everySec: number; sec: number; r0: number; r1: number; angSpeed: number; turnMul: number };
+  /**
+   * 盘绕：每 everySec 秒一次，绕着骑士转 sec 秒，半径从 r0 收到 r1。
+   * release = 转完以后松开：蛇头背着骑士往外游（掉头比平时快 turnMul 倍），离他 dist 了（或者游了 maxSec 秒）才回头接着追；
+   * 回头以后至少再过 attackDelaySec 秒才扑咬、吐酸
+   */
+  coil: { everySec: number; sec: number; r0: number; r1: number; angSpeed: number; turnMul: number; release: { dist: number; maxSec: number; turnMul: number; attackDelaySec: number } };
   pustule: { everySec: number; warnSec: number };
 }
 
-export type SerpentMode = 'emerge' | 'roam' | 'aimLunge' | 'lunge' | 'aimSpit' | 'coil';
+export type SerpentMode = 'emerge' | 'roam' | 'aimLunge' | 'lunge' | 'aimSpit' | 'coil' | 'uncoil';
 
 export type SerpentEvent =
   | { type: 'emerged' }
@@ -116,6 +122,7 @@ export type SerpentEvent =
   | { type: 'aimSpit' }
   | { type: 'spit'; from: Pt; targets: Pt[] }
   | { type: 'coil' }
+  | { type: 'uncoil' }
   | { type: 'pustuleWarn'; seg: number }
   | { type: 'pustuleBurst'; seg: number; x: number; y: number };
 
@@ -234,7 +241,7 @@ export class Serpent {
     if (this.final && !this.finalSent) {
       this.finalSent = true;
       ev.push({ type: 'final' });
-      if (this.mode === 'coil') this.mode = 'roam';
+      if (this.mode === 'coil' || this.mode === 'uncoil') this.mode = 'roam';
     }
     const toK = Math.atan2(ky - this.y, kx - this.x);
     const dist = Math.hypot(kx - this.x, ky - this.y);
@@ -383,7 +390,26 @@ export class Serpent {
         desired = Math.atan2(ty - this.y, tx - this.x);
         turn *= C.turnMul;
         spd = Math.max(spd, C.angSpeed * r * 1.1);
-        if (this.modeT <= 0) this.mode = 'roam';
+        if (this.modeT <= 0) {
+          this.mode = 'uncoil';
+          this.modeT = C.release.maxSec;
+          ev.push({ type: 'uncoil' });
+        }
+        break;
+      }
+      case 'uncoil': {
+        // 转完松开（2026-11-29 Jacky：「巨蛇缠绕的问题就是在结束之后巨蛇没有给玩家让出一条冲出的道路」）：
+        // 原来转完直接回去追骑士——蛇头掉头往圈里钻，身体跟着接着往里缠，3 秒里缺口从 187° 缩到 76°，跟着就吐酸、扑咬。
+        // 现在蛇头背着骑士往外游，把缠着他的身体带出去；游开了才回头，这一段不出招
+        const C = S.coil;
+        desired = toK + Math.PI;
+        turn *= C.release.turnMul;
+        spd = Math.max(spd, C.angSpeed * C.r1 * 1.1);
+        if (dist >= C.release.dist || this.modeT <= 0) {
+          this.mode = 'roam';
+          this.lungeT = Math.max(this.lungeT, C.release.attackDelaySec);
+          this.spitT = Math.max(this.spitT, C.release.attackDelaySec);
+        }
         break;
       }
     }

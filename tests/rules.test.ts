@@ -1993,6 +1993,90 @@ describe('污泥巨蛇', () => {
     expect(s.speed()).toBeGreaterThan(SERPENT.finalSpeed);
   });
 
+  // 打到狂暴、等到盘绕转完那一刻（骑士在原地兜圈：1 档每秒 150，圈半径 70）
+  const coiled = (dead: number[]): { s: Serpent; step: () => string[]; knight: () => { x: number; y: number }; gap: () => number } => {
+    let seed = 7;
+    const rand = (): number => {
+      seed = (seed * 16807) % 2147483647;
+      return seed / 2147483647;
+    };
+    const s = new Serpent(SERPENT, { x: 600, y: 0 }, Math.PI, arena);
+    let ka = 0;
+    const knight = (): { x: number; y: number } => ({ x: Math.cos(ka) * 70, y: Math.sin(ka) * 70 });
+    const step = (): string[] => {
+      ka += 150 / 70 / 60;
+      const k = knight();
+      return s.update(1 / 60, k.x, k.y, rand).map((e) => e.type);
+    };
+    // 骑士身边 1000 像素里的蛇身（蛇头、体节、空壳都算，玩家看到的就是这些），从他那看过去最大的空档有多少度
+    const gap = (): number => {
+      const k = knight();
+      const angs = [{ x: s.x, y: s.y }, ...s.segs]
+        .filter((q) => Math.hypot(q.x - k.x, q.y - k.y) < 1000)
+        .map((q) => Math.atan2(q.y - k.y, q.x - k.x))
+        .sort((a, b) => a - b);
+      if (angs.length < 2) return 360;
+      let g = angs[0] + Math.PI * 2 - angs[angs.length - 1];
+      for (let j = 1; j < angs.length; j++) g = Math.max(g, angs[j] - angs[j - 1]);
+      return (g * 180) / Math.PI;
+    };
+    for (let i = 0; i < 60 * 12; i++) step();
+    for (const i of dead) s.killSeg(i);
+    let coil = false;
+    for (let i = 0; i < 60 * 60 && !coil; i++) coil = step().includes('coil');
+    expect(coil).toBe(true);
+    let un = false;
+    for (let i = 0; i < 60 * (SERPENT.coil.sec + 1) && !un; i++) un = step().includes('uncoil');
+    expect(un).toBe(true);
+    expect(s.mode).toBe('uncoil');
+    return { s, step, knight, gap };
+  };
+
+  it('狂暴盘绕转完要松开：蛇头背着骑士往外游开，缺口不再往里收，这一段不出招', () => {
+    // 2026-11-29 Jacky：「巨蛇缠绕的问题就是在结束之后巨蛇没有给玩家让出一条冲出的道路」
+    const R = SERPENT.coil.release;
+    for (const dead of [[0, 1, 2, 3, 4, 5, 6], [0, 2, 4, 6, 8, 10, 12], [7, 8, 9, 10, 11, 12, 13]]) {
+      const { s, step, knight, gap } = coiled(dead);
+      const headD = (): number => Math.hypot(s.x - knight().x, s.y - knight().y);
+      const gap0 = gap();
+      // 转的时候本来就没围死
+      expect(gap0).toBeGreaterThan(150);
+      let t = 0;
+      let roamAt = -1;
+      let minGap = gap0;
+      let far = headD();
+      let gapAt4 = 0;
+      for (let i = 0; i < 60 * 4; i++) {
+        const was = s.mode;
+        const ev = step();
+        t += 1 / 60;
+        const attack = ev.some((e) => e === 'aimLunge' || e === 'lunge' || e === 'aimSpit' || e === 'spit' || e === 'coil');
+        // 松开的时候不出招；回头以后也要等一会儿
+        if (was === 'uncoil') expect(attack).toBe(false);
+        if (roamAt < 0 && s.mode !== 'uncoil') roamAt = t;
+        else if (roamAt >= 0 && t - roamAt < R.attackDelaySec - 2 / 60) expect(attack).toBe(false);
+        minGap = Math.min(minGap, gap());
+        far = Math.max(far, headD());
+        gapAt4 = gap();
+      }
+      // 一两秒就游开了，游到离骑士 dist 以外
+      expect(roamAt).toBeGreaterThan(0.5);
+      expect(roamAt).toBeLessThanOrEqual(R.maxSec + 0.05);
+      expect(far).toBeGreaterThanOrEqual(R.dist - 5);
+      // 缺口一直开着（原来转完 3 秒里从 187° 缩到 76°，蛇头贴到 170 像素），之后越开越大
+      expect(minGap).toBeGreaterThan(150);
+      expect(gapAt4).toBeGreaterThan(gap0);
+    }
+  });
+
+  it('盘绕松开时骑士一直追着蛇头：最多 maxSec 秒就回头，不会一直往外游', () => {
+    const { s } = coiled([0, 2, 4, 6, 8, 10, 12]);
+    let t = 0;
+    for (; t < 10 && s.mode === 'uncoil'; t += 1 / 60) s.update(1 / 60, s.x + 200, s.y, rnd);
+    expect(s.mode).not.toBe('uncoil');
+    expect(t).toBeLessThanOrEqual(SERPENT.coil.release.maxSec + 0.05);
+  });
+
   it('扑咬：先预警，再沿直线冲；一直待在场地里', () => {
     const s = new Serpent(SERPENT, { x: 0, y: 0 }, 0, arena);
     const seen: string[] = [];

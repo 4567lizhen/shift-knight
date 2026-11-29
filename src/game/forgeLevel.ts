@@ -323,7 +323,8 @@ export class ForgeLevel {
         }
       }
     }
-    if (!deck) this.stampDecals(stamp, rng);
+    // 新钢板地面上照样撒地面零碎，只是不用那两帧按旧小方砖画的整块（地格栅、补丁板）：钢板地面自己有格栅和补丁
+    this.stampDecals(stamp, rng, deck ? FORGE.decals.deckSkip : []);
     if (deck) this.stampFixtureFrames(rt, stamp);
     if (artTrough) {
       const conn = ((ART.get('forge_px_trough') as { connections?: number[] } | undefined)?.connections) ?? [];
@@ -450,9 +451,11 @@ export class ForgeLevel {
   }
 
   /** 地面零碎（油污、焦痕、地格栅、补丁板）：撒在地砖上，躲开熔炼槽、传送带、铁砧、拉杆和墙边 */
-  private stampDecals(stamp: (key: string, frame: number, wx: number, wy: number, angle?: number, cropW?: number) => void, rng: Rng): void {
+  private stampDecals(stamp: (key: string, frame: number, wx: number, wy: number, angle?: number, cropW?: number) => void, rng: Rng, skip: readonly number[] = []): void {
     if (!this.has('forge_px_decal')) return;
     const n = ART.get('forge_px_decal')?.frames ?? 1;
+    const frames = Array.from({ length: n }, (_, i) => i).filter((i) => !skip.includes(i));
+    if (frames.length === 0) return;
     const M = FORGE.molten.cell;
     const tset = new Set(this.trough.map((t) => `${t.ix},${t.iy}`));
     const b = this.shape.bounds();
@@ -465,7 +468,7 @@ export class ForgeLevel {
       if (this.belts.some((t) => x > t.x0 - 50 && x < t.x1 + 50 && y > t.y0 - 50 && y < t.y1 + 50)) continue;
       if (this.hammers.some((h) => Math.hypot(h.def.x - x, h.def.y - y) < 110)) continue;
       if (this.levers.some((l) => Math.hypot(l.x - x, l.y - y) < 90)) continue;
-      stamp('forge_px_decal', Math.floor(rng.next() * n), x - 32, y - 32);
+      stamp('forge_px_decal', frames[Math.floor(rng.next() * frames.length)], x - 32, y - 32);
       placed++;
     }
   }

@@ -185,13 +185,14 @@ export const FORGE = {
   cameraLift: { max: 200, range: 700 },
   /** 地面零碎（油污、焦痕、地格栅、补丁板）撒多少张 */
   /** 2026-11-29 美术会话把地面零碎从 4 帧加到 58 帧，建议撒 300 以上（原来 90，一屏不到一件） */
-  decals: { count: 320 },
+  /** deckSkip：铺了整张钢板地面（forge_px_deck）时不用的帧——第 2、3 帧是按旧小方砖的平色画的整块地格栅和补丁板，放在新地面上是一块色差 */
+  decals: { count: 320, deckSkip: [2, 3] },
   /**
    * 整张钢板地面（2026-11-29 Jacky：「地板完全不合格，要做出复杂的地面，金属材质的地板……」；为什么、怎么做见 docs/调研/锻造室-地板.md）：
    * 一格 = bayW × bayH 屏幕像素的一块嵌板（forge_px_deck 每帧一种；四边自带半根铆接压条，两块挨着就是一根铁梁）。
    * 一行行铺，隔行整体错开 stagger（像砌砖，竖梁不上下对齐，看不出方格）。grateChance：这一格换成铁格栅的概率；
    * grateLight：格栅底下透上来的那点暗红光（半径是屏幕像素）。
-   * 有这张图就不再铺 forge_px_floor 的小方砖，也不撒旧的地面零碎（那批是按小方砖的平色画的）
+   * 有这张图就不再铺 forge_px_floor 的小方砖；地面零碎照撒（FORGE.decals，跳过 deckSkip 那两帧）
    */
   deck: { bayW: 256, bayH: 192, stagger: 128, grateChance: 0.06, seed: 11, grateLight: { radius: 150, color: 0x9a2a14, k: 0.5 } },
   /**

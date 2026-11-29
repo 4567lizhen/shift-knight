@@ -23,6 +23,7 @@ import { PillarDropper, type Pillar } from '../../rules/forgePillars';
 import { PillarView } from '../forgePillars';
 import { ForgeSockets } from '../forgeSockets';
 import type { FloorSocket } from '../../rules/forgeSocket';
+import type { FixedLight } from '../../rules/groundMarks';
 import type { Clamped } from '../../rules/arenaShape';
 
 /**
@@ -125,6 +126,10 @@ export class ForgeMap implements Level {
     this.pillarView.render(this.pillars.pillars, this.g.kx, this.g.ky);
     this.sockets.render();
     this.mk2?.render();
+  }
+
+  fixedLights(): FixedLight[] {
+    return this.f.fixedLights();
   }
 
   lights(add: AddLight): void {

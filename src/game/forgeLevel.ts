@@ -12,6 +12,7 @@ import { DEPTH } from '../data/pixel';
 import { RectShape, type Edge, type Rect } from '../rules/arenaShape';
 import { FlowField, needsFlowField } from '../rules/flowField';
 import { BELT_VEC, Hammer, SteamFlood, SteamVent, beltPush, troughField, type BeltDef, type HammerDef, type SteamDef } from '../rules/forge';
+import type { FixedLight } from '../rules/groundMarks';
 import { hash } from '../rules/pixelNoise';
 import { SinkingFloors, type FloorEvents, type Lever } from '../rules/forgeFloor';
 import { Rng } from '../rules/rng';
@@ -1187,9 +1188,17 @@ export class ForgeLevel {
     return null;
   }
 
+  /** 固定的灯在地上的位置（墙后的熔炉口按墙脚算、会发光的机器）：箱子、油桶的落影背着它倒 */
+  fixedLights(): FixedLight[] {
+    const out: FixedLight[] = this.furnaces.map((f) => ({ x: f.x, y: f.wallY, r: FORGE.furnaceLight.radius, a: FORGE.furnaceLight.k }));
+    for (const m of this.machines) if (m.light) out.push({ x: m.light.x, y: m.light.y, r: m.light.r, a: FORGE.machineLight.k });
+    return out;
+  }
+
   /** 光：墙后熔炉口的暗红光（一明一暗）、刚砸完的锤子一闪 */
   lights(add: (x: number, y: number, r: number, color: number, k: number) => void): void {
-    for (const f of this.furnaces) add(f.x, f.y, 380, C.furnace, 0.55 + 0.12 * Math.sin(this.t * 2.3 + f.phase) + 0.06 * Math.sin(this.t * 7.1 + f.phase * 2));
+    const FL = FORGE.furnaceLight;
+    for (const f of this.furnaces) add(f.x, f.y, FL.radius, C.furnace, FL.k + 0.12 * Math.sin(this.t * 2.3 + f.phase) + 0.06 * Math.sin(this.t * 7.1 + f.phase * 2));
     for (const f of this.flashes) add(f.x, f.y, 300, 0xfff0d0, f.t / 0.25);
     // 铁格栅底下透上来的暗红（只算镜头附近的）
     const GL = FORGE.deck.grateLight;
@@ -1198,7 +1207,7 @@ export class ForgeLevel {
       if (s.x < cam.scrollX - 300 || s.x > cam.scrollX + cam.width + 300 || s.y < cam.scrollY - 300 || s.y > cam.scrollY + cam.height + 300) continue;
       add(s.x, s.y, GL.radius, GL.color, GL.k * (0.85 + 0.15 * Math.sin(this.t * 1.7 + s.phase)));
     }
-    for (const m of this.machines) if (m.light) add(m.light.x, m.light.y, m.light.r, C.furnace, 0.55 + 0.1 * Math.sin(this.t * 3.1 + m.light.x));
+    for (const m of this.machines) if (m.light) add(m.light.x, m.light.y, m.light.r, C.furnace, FORGE.machineLight.k + 0.1 * Math.sin(this.t * 3.1 + m.light.x));
     // 铁水槽：灌满的格子每几格一盏暖光；灌了以后中厅再铺几盏大而淡的暖光（地面整体变暖，压在骑士的光下面）
     if (this.moltenT >= 0) {
       const M = FORGE.molten;

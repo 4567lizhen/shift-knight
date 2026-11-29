@@ -110,6 +110,12 @@ export const FORGE_LAYOUTS: Record<'A' | 'B' | 'C', ForgeLayout> = {
 };
 
 export const FORGE = {
+  /**
+   * 墙后熔炉口、会发光的机器照出来的暗红光：照多远（屏幕像素）、多亮（再叠一点一明一暗）。
+   * 它们是这一关固定的灯：箱子、油桶的落影背着它们倒（rules/groundMarks.ts 的 castFrom）
+   */
+  furnaceLight: { radius: 380, k: 0.55 },
+  machineLight: { k: 0.55 },
   /** 用哪个布局（2026-11-28 定 B 十字形；网址 ?forge=A / C 临时换） */
   layout: 'B' as 'A' | 'B' | 'C',
   /**

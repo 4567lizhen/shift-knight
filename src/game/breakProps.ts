@@ -48,7 +48,8 @@ export class BreakProps {
 
   add(id: string, x: number, y: number, flip: boolean, light: PropLight | null): Prop {
     const sprite = this.scene.add.image(x, y, id).setOrigin(...originOf(id)).setScale(displayScale(this.scene, id)).setFlipX(flip).setDepth(ysort(y));
-    const spec = BREAKABLES[id];
+    // 别的关自己的物件（manifest 的 replaces）照它替的那件：挨几下、掉几个、炸不炸
+    const spec = BREAKABLES[id] ?? BREAKABLES[ART.get(id)?.replaces ?? ''];
     // 接地影子：按这件物件的宽度算一次（美术像素），种子按位置，每件都不一样
     const src = this.scene.textures.get(id).getSourceImage();
     const w = src.width;

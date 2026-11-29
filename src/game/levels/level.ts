@@ -31,6 +31,8 @@ export interface Level {
   readonly startHeading?: number;
   /** 能打碎的物件（箱子、油桶）放几个；0 = 这一关没有 */
   readonly propCount: number;
+  /** 这一关撒哪几种物件（manifest 编号）；不写、或者这几张图都没有 = 照旧撒 manifest 里 prop_px_ 开头的那些（第一关的） */
+  readonly propIds?: readonly string[];
 
   /** 建地面、墙、场景物件。create 里骑士建好之前调一次 */
   build(): void;

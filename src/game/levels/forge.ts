@@ -42,6 +42,8 @@ export class ForgeMap implements Level {
   /** 开局站在圆池正下方、侧身朝西（浇完一放开往西跑，不会一头冲进圆池）；没有圆池的布局照旧朝北 */
   readonly startHeading: number | undefined;
   readonly propCount = Math.round(PROPS.count * FORGE.propsMul);
+  /** 第二关撒自己的推车、坩埚、砂箱、压力罐（替第一关的木箱、油桶、齿轮箱、锅炉罐，效果一样） */
+  readonly propIds = FORGE.props;
   /** 这一关只刷自己的六种机器（src/data/forgeEnemies.ts），第一关的怪不出 */
   readonly enemies = FORGE_ENEMIES;
   /** 六种机器怎么动、怎么打（src/game/levels/forgeEnemies.ts） */

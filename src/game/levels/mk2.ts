@@ -102,15 +102,14 @@ export class Mk2Boss {
 
   // ———————————————————————————— 进场 ————————————————————————————
 
-  /** 到点：北墙熔炉口（离中线最近那个）走出来；场上的小怪震死；地板不再自己沉、拉杆不管用 */
+  /** 到点：从北厅顶头出场（2026-11-29 第二关不要墙了，原来走出来的北墙熔炉口没有了）；场上的小怪震死；地板不再自己沉、拉杆不管用 */
   start(): void {
     const F = this.F;
     const cx = F.shape.zone('c');
     const midX = cx ? (cx.x0 + cx.x1) / 2 : this.g.kx;
-    const fur = [...F.furnaces].sort((a, b) => Math.abs(a.x - midX) - Math.abs(b.x - midX))[0];
     const n = F.shape.zone('n');
-    this.x = fur ? fur.x : midX;
-    this.y = fur ? fur.wallY + 90 : (n ? n.y0 + 200 : this.g.ky - 600);
+    this.x = midX;
+    this.y = n ? n.y0 + 200 : this.g.ky - 600;
     this.facing = Math.PI / 2;
     this.t = MK2.intro.sec;
     F.floors.auto = false;

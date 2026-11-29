@@ -20,6 +20,7 @@ import { slashFrameAt, slashRuns, slashTotalFrames, type SlashLook, type SlashSp
 import { Breakable, type BreakableSpec } from '../src/rules/breakables';
 import { corpseAlpha, greyPixel, greyStep, launchAt, launchFor, pickVariant, ringArrival, shoveAt, shoveFor, slideAt, staggerDelay, variantId } from '../src/rules/deaths';
 import { CAST_TONE, castFrom, craterGlowRuns, craterRuns, dustRuns, groundingRuns } from '../src/rules/groundMarks';
+import { clipRuns } from '../src/rules/pixelNoise';
 import { DARK_TONE, blastRuns, emberPoints, emberRuns, frameAt, groundFireRuns, ringRuns, scorchRuns, totalHold, type BlastLook, type RingLook } from '../src/rules/burstRaster';
 import { CogTicker, Morph, arcFrame, chargeHeight, digitFrame, gearBars, heatLevel, litSegments } from '../src/rules/gauge';
 import { PixelFire, fireTone } from '../src/rules/pixelFire';
@@ -1657,6 +1658,38 @@ describe('接地影子按美术量的着地圈画', () => {
     // 大半在底边上方（被物件挡住），只在底边下面露出几格
     expect(Math.min(...ys)).toBeLessThan(-10);
     expect(Math.max(...ys)).toBeLessThanOrEqual(4);
+  });
+});
+
+describe('地上的痕迹裁在场地里（2026-11-29）', () => {
+  it('不在里面的像素去掉，一条横条可以被切成几段；全在里面的原样', () => {
+    const runs = [{ x: -5, y: 0, len: 10, tone: 1 }, { x: 0, y: 3, len: 4, tone: 2 }];
+    // 全在里面
+    expect(clipRuns(runs, () => true)).toEqual(runs);
+    // 全在外面
+    expect(clipRuns(runs, () => false)).toEqual([]);
+    // 只留左半边（x < 0）：第一条剩左边 5 格，第二条没了
+    expect(clipRuns(runs, (x) => x < 0)).toEqual([{ x: -5, y: 0, len: 5, tone: 1 }]);
+    // 中间挖掉一段：切成两段，色阶不变
+    expect(clipRuns(runs, (x, y) => y > 1 || x < -2 || x > 2)).toEqual([
+      { x: -5, y: 0, len: 3, tone: 1 },
+      { x: 2, y: 0, len: 3, tone: 1 },
+      { x: 0, y: 3, len: 4, tone: 2 },
+    ]);
+  });
+
+  it('在圆形场地边上炸：坑留在场地里的那一半，场地外一个像素都不剩', () => {
+    // 场地是半径 200 的圆（美术像素），坑心正好在边上
+    const inside = (x: number, y: number): boolean => Math.hypot(x + 200, y) <= 200;
+    const all = craterRuns(40, 5, 0, FEEL.overheatFx.scorch.look);
+    const kept = clipRuns(all, inside);
+    const area = (rs: { len: number }[]): number => rs.reduce((n, r) => n + r.len, 0);
+    expect(area(all)).toBeGreaterThan(500);
+    // 留下来的每个像素都在场地里
+    for (const r of kept) for (let i = 0; i < r.len; i++) expect(inside(r.x + i + 0.5, r.y + 0.5)).toBe(true);
+    // 大约剩一半（坑心在边上）
+    expect(area(kept)).toBeGreaterThan(area(all) * 0.3);
+    expect(area(kept)).toBeLessThan(area(all) * 0.7);
   });
 });
 

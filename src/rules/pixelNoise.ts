@@ -48,6 +48,28 @@ export interface PixelRun {
 }
 
 /**
+ * 把横条裁在一个范围里：逐个像素问 inside(x, y)（x、y 是像素中心，和横条同一套坐标），不在里面的去掉，一条可能被切成几段。
+ * 爆炸留在地上的痕迹用它裁在场地里（2026-11-29 Jacky：「如果说我在地图的边缘爆炸的话，有一半的痕迹是在地图外面的。
+ * 不要让这个地图外面会有爆炸的痕迹」）
+ */
+export function clipRuns(runs: readonly PixelRun[], inside: (x: number, y: number) => boolean): PixelRun[] {
+  const out: PixelRun[] = [];
+  for (const r of runs) {
+    let start = -1;
+    for (let i = 0; i <= r.len; i++) {
+      const ok = i < r.len && inside(r.x + i + 0.5, r.y + 0.5);
+      if (ok) {
+        if (start < 0) start = i;
+      } else if (start >= 0) {
+        out.push({ x: r.x + start, y: r.y, len: i - start, tone: r.tone });
+        start = -1;
+      }
+    }
+  }
+  return out;
+}
+
+/**
  * 在 [-ext, ext) 见方的格子里逐像素问 toneAt(x, y)（x、y 是像素中心），把同一行里连续同色阶的像素并成横条。
  * toneAt 返回 -1 = 不画。
  */

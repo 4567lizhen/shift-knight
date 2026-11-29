@@ -1471,16 +1471,20 @@ export class GameScene extends Phaser.Scene {
     const scorchHolds = [{ hold: stay }, ...Array.from({ length: steps }, () => ({ hold: fadeHold }))];
     const craterR = R * SC.rMul;
     const craterSeed = seed + 2 + Math.floor(Math.random() * 100000);
-    this.rasterFx.add({ x, y, layer: 'ground', holds: scorchHolds, tones: SC.tones, build: (f) => craterRuns(craterR, craterSeed, f / (steps + 1), SC.look) });
+    // 坑、裂缝的红光、余烬都只留在场地里：在场地边上炸，墙上和地图外面不留痕迹（onFloor）
+    this.rasterFx.add({ x, y, layer: 'ground', holds: scorchHolds, tones: SC.tones, clip: this.onFloor, build: (f) => craterRuns(craterR, craterSeed, f / (steps + 1), SC.look) });
     // 坑里的裂缝先发红，从外往里一截截灭（画在光照上面）
     const glowN = Math.max(1, Math.round((SC.glow.sec * 60) / 6));
-    this.rasterFx.add({ x, y, layer: 'fx', holds: Array.from({ length: glowN }, () => ({ hold: 6 })), tones: SC.glow.tones, delay: 6, build: (f) => craterGlowRuns(craterR, craterSeed, f / glowN, SC.look) });
+    this.rasterFx.add({ x, y, layer: 'fx', holds: Array.from({ length: glowN }, () => ({ hold: 6 })), tones: SC.glow.tones, delay: 6, clip: this.onFloor, build: (f) => craterGlowRuns(craterR, craterSeed, f / glowN, SC.look) });
     // 余烬：每 6 个游戏帧看一次哪些灭了
     const EM = O.embers;
     const points = emberPoints({ r: R * EM.rMul, seed: seed + 3 }, EM.count, 1);
     const n = Math.max(1, Math.round((EM.sec * 60) / 6));
-    this.rasterFx.add({ x, y, layer: 'fx', holds: Array.from({ length: n }, () => ({ hold: 6 })), tones: EM.tones, delay: 8, build: (f) => emberRuns(points, f / n) });
+    this.rasterFx.add({ x, y, layer: 'fx', holds: Array.from({ length: n }, () => ({ hold: 6 })), tones: EM.tones, delay: 8, clip: this.onFloor, build: (f) => emberRuns(points, f / n) });
   }
+
+  /** 这一点在不在场地的地面上（留在地上的痕迹只画在这里面） */
+  private readonly onFloor = (x: number, y: number): boolean => this.level.arena.inside(x, y);
 
   /** 一片烧着的地：伤害照旧（hazards），画面是一根根往上舔的火舌（FEEL.groundFire） */
   private addBurn(x: number, y: number, r: number, sec: number, dps: number): void {
@@ -1493,7 +1497,7 @@ export class GameScene extends Phaser.Scene {
     const seed = ++this.fxSeed;
     const spec = { r: r / S, seed };
     this.rasterFx.add({
-      x, y, layer: 'floor', holds: Array.from({ length: n }, () => ({ hold })), tones: GF.tones,
+      x, y, layer: 'floor', holds: Array.from({ length: n }, () => ({ hold })), tones: GF.tones, clip: this.onFloor,
       build: (f) => groundFireRuns(spec, f, Math.max(0, (f - (n - fadeSteps)) / fadeSteps), GF.look),
     });
   }

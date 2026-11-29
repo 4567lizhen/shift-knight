@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { PIXEL } from '../data/pixel';
 import { frameAt } from '../rules/burstRaster';
-import type { PixelRun } from '../rules/pixelNoise';
+import { clipRuns, type PixelRun } from '../rules/pixelNoise';
 
 /**
  * 按像素算的特效怎么画到画面上（升档、过热爆炸、焦痕、余烬、烧地；画法在 rules/burstRaster.ts）。
@@ -27,6 +27,11 @@ export interface RasterFxSpec {
   realtime?: boolean;
   /** 跟着谁走：每帧取一次中心（旋风斩跟着骑士转，不留在原地） */
   follow?: () => { x: number; y: number };
+  /**
+   * 只画这个范围里的：给一个「这一点（世界坐标）画不画」的函数，换帧时裁一次。
+   * 留在地上的痕迹（爆炸坑、余烬、烧着的地）用它裁在场地里，不画到墙上和地图外面
+   */
+  clip?: (x: number, y: number) => boolean;
 }
 
 interface Item extends RasterFxSpec {
@@ -75,7 +80,14 @@ export class RasterFx {
         let sx = 0;
         let sy = 0;
         let n = 0;
-        const runs = it.build(f);
+        let runs = it.build(f);
+        if (it.clip) {
+          const S = PIXEL.scale;
+          const ox = Math.round(it.x / S) * S;
+          const oy = Math.round(it.y / S) * S;
+          const clip = it.clip;
+          runs = clipRuns(runs, (ax, ay) => clip(ox + ax * S, oy + ay * S));
+        }
         for (const r of runs) {
           it.byTone[Math.min(it.tones.length - 1, r.tone)]?.push(r);
           // 只算亮的几档（暗红、焦黑那几档不发光）

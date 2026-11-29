@@ -266,13 +266,13 @@ void main() {
         }
       }
     }
-    // 爆了以后池面荡开几圈涟漪
+    // 爆了以后池面荡开几圈涟漪（uRip.w − 1 = 从多大开始荡：接着喷发图里最后那圈）
     if (uRip.w > 0.5) {
       float age = t - uRip.z;
       for (int i = 0; i < RRINGS; i++) {
         float a = age - float(i) * RGAP;
         if (a <= 0.0 || a > RLIFE) continue;
-        float R = a * RSPEED;
+        float R = uRip.w - 1.0 + a * RSPEED;
         float rr = distance(p, uRip.xy);
         if (abs(rr - R) < 1.2) heat = max(heat, 0.97);
         else if (abs(rr - (R - 2.4)) < 1.0) heat = min(heat, 0.55 + 0.4 * a / RLIFE);
@@ -565,14 +565,14 @@ export class ForgeSea {
     v.w = k;
   }
 
-  /** 喷发爆开：从这一点（世界坐标）荡开几圈涟漪 */
-  startRipple(x: number, y: number): void {
+  /** 喷发爆开：从这一点（世界坐标）荡开几圈涟漪，从 r0 美术像素那么大开始 */
+  startRipple(x: number, y: number, r0 = 0): void {
     const v = this.shader.uniforms.uRip.value;
     const s = PIXEL.scale;
     v.x = (x - this.scene.cameras.main.scrollX * (1 - this.par)) / s;
     v.y = (y - this.scene.cameras.main.scrollY * (1 - this.par)) / s;
     v.z = this.lastT;
-    v.w = 1;
+    v.w = 1 + r0;
   }
 
   /** 指定地方冒一个泡（世界坐标、美术像素的半径、活多久）：铁水滴落回池子冒一下。名额满了挤掉最早的 */

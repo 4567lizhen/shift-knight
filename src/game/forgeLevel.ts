@@ -845,10 +845,7 @@ export class ForgeLevel {
     } else {
       const was = this.eruptT;
       this.eruptT += dt;
-      if (was < E.warnSec && this.eruptT >= E.warnSec) {
-        ev = 'burst';
-        this.surface?.startRipple(P.x, P.y);
-      }
+      if (was < E.warnSec && this.eruptT >= E.warnSec) ev = 'burst';
       if (this.eruptT >= E.warnSec + E.burstSec + E.calmSec) {
         this.eruptT = -1;
         this.eruptWait = E.every[0] + Math.random() * (E.every[1] - E.every[0]);
@@ -860,6 +857,11 @@ export class ForgeLevel {
     const hk = t < 0 ? 0 : t < E.warnSec ? t / E.warnSec : Math.max(0, 1 - (t - E.warnSec) / 0.3);
     this.surface?.setHeave(P.x, P.y, hk);
     return ev;
+  }
+
+  /** 喷发：池面从池心荡开几圈涟漪，从 r0 美术像素那么大开始 */
+  poolRipple(r0: number): void {
+    if (this.pool) this.surface?.startRipple(this.pool.x, this.pool.y, r0);
   }
 
   /** 喷发溅出来的铁水滴落回池子：池面冒一个小泡（落点、很小、很快破） */
@@ -1659,7 +1661,8 @@ export class ForgeLevel {
     const EP = this.pool;
     if (EP && EC > 0) {
       const EL = FORGE.melt.erupt.light;
-      add(EP.x, EP.y, EL.radius * (0.6 + 0.4 * EC), FORGE.melt.bubbles.light.color, EL.k * EC * (this.eruptBurst >= 0 ? 1 : 0.5));
+      // 爆的那一下的大闪光在 forgeErupt.ts（对准图里冠冲到最高那一帧）
+      add(EP.x, EP.y, EL.radius * (0.6 + 0.4 * EC), FORGE.melt.bubbles.light.color, EL.k * EC * 0.5);
     }
     // 铁水泡破开：一下暖光，很快灭
     const BL = FORGE.melt.bubbles.light;

@@ -50,9 +50,12 @@ export class ForgeErupt {
   private readonly sparks: Phaser.GameObjects.Particles.ParticleEmitter;
   /** 爆的逐帧图（美术的 forge_px_erupt；没有就不建） */
   private sprite: Phaser.GameObjects.Sprite | null = null;
-  /** 爆了多久（-1 = 没在爆）；喷流还要往外冒几颗 */
+  /** 爆了多久（-1 = 没在爆）；喷流还要往外冒几颗；冠冲到最高那下（闪光、震屏、炸响）、池面大涟漪放过了没；那下是几时 */
   private burstT = -1;
   private jetAcc = 0;
+  private popped = false;
+  private rippled = false;
+  private popT = -1;
 
   constructor(
     private readonly g: GameScene,
@@ -71,16 +74,31 @@ export class ForgeErupt {
     }
   }
 
-  /** 大包破开那一下：逐帧图从头播（或者铁水滴的冠），一大把火星、镜头震、闪光（ForgeLevel.lights）、炸响 */
+  /** 憋完了：逐帧图从头播（没有图就直接爆开：铁水滴的冠、喷流） */
   burst(): void {
     const P = this.f.pool;
     if (!P) return;
-    const E = FORGE.melt.erupt;
     this.burstT = 0;
     this.jetAcc = 0;
+    this.popped = false;
+    this.rippled = false;
+    if (this.sprite) this.sprite.setPosition(snap(P.x), snap(P.y)).setFrame(0).setAlpha(1).setVisible(true);
+    else this.pop();
+  }
+
+  /** 冠撕开冲到最高那一下（有图时对准第 popFrame 帧）：一大把火星、镜头震、闪光、炸响，甩出画框的铁水滴 */
+  private pop(): void {
+    const P = this.f.pool;
+    if (!P) return;
+    const E = FORGE.melt.erupt;
     const D = E.drops;
+    this.popped = true;
+    this.popT = this.burstT;
     const near = this.g.nearCamera(P.x, P.y);
-    if (this.sprite) this.sprite.setPosition(snap(P.x), snap(P.y)).setFrame(0).setVisible(true);
+    if (!this.sprite) {
+      this.rippled = true;
+      this.f.poolRipple(0);
+    }
     // 冠：池心四周一圈往外、往上甩（有图时图里已经有冠，这里只甩飞出画框的那些）
     const n = this.sprite ? D.crown.withArt : D.crown.n;
     for (let i = 0; i < n; i++) {
@@ -93,6 +111,15 @@ export class ForgeErupt {
     this.sparks.explode(E.sparks, P.x, P.y);
     this.g.feel.trauma(E.trauma);
     this.g.sfxOr('sfx_forge_erupt', 'sfx_forge_bomb_boom', { volume: 0.9 });
+  }
+
+  /** 冠冲到最高那一下的大闪光（很快灭） */
+  lights(add: (x: number, y: number, r: number, color: number, k: number) => void): void {
+    const P = this.f.pool;
+    if (!P || this.burstT < 0 || !this.popped) return;
+    const F = FORGE.melt.erupt.flash;
+    const k = 1 - (this.burstT - this.popT) / F.sec;
+    if (k > 0) add(P.x, P.y, F.radius, FORGE.melt.bubbles.light.color, F.k * k);
   }
 
   private add(x: number, y: number, vx: number, vy: number, vz: number): void {
@@ -125,10 +152,17 @@ export class ForgeErupt {
         }
         if (this.sprite) {
           const a = E.spriteFps;
-          const fr = Math.floor(this.burstT * a);
+          const f = this.burstT * a;
           const total = this.sprite.texture.frameTotal - 1;
-          if (fr >= total) this.sprite.setVisible(false);
-          else this.sprite.setFrame(fr);
+          if (!this.popped && f >= E.popFrame) this.pop();
+          if (!this.rippled && f >= E.rippleFrame) {
+            this.rippled = true;
+            this.f.poolRipple(E.rippleFrom);
+          }
+          // 放完停在最后一帧、很快淡掉（最后一帧还悬着几颗铁水滴）
+          const over = this.burstT - total / a;
+          if (over >= E.fade) this.sprite.setVisible(false);
+          else this.sprite.setFrame(Math.min(total - 1, Math.floor(f))).setAlpha(over > 0 ? 1 - over / E.fade : 1);
         }
         if (this.burstT > E.burstSec + E.calmSec) this.burstT = -1;
       }

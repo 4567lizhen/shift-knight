@@ -156,8 +156,16 @@ export const FORGE = {
       light: { radius: 760, k: 1.1 },
       heave: { r: 30, push: 10, waves: { len: 13, speed: 24, reach: 0.92 } },
       ripple: { rings: 3, speed: 60, gap: 0.22, life: 1.7 },
+      // 美术的逐帧图（2026-11-29，交接笔记「美术-2026-11-29-圆池喷发逐帧图-交接.md」）：12 帧 12 fps，第 popFrame 帧（冠撕开冲到最高那下）
+      // 闪光、震屏、炸响、甩出画框的铁水滴；第 rippleFrame 帧起池面的大涟漪从 rippleFrom 美术像素（图里最后那圈涟漪的边）接着往外荡；
+      // 放完 fade 秒淡掉（最后一帧还悬着几颗铁水滴）。图已经调亮过一档，代码不再提亮
       sprite: 'forge_px_erupt',
       spriteFps: 12,
+      popFrame: 2.5,
+      rippleFrame: 9,
+      rippleFrom: 50,
+      fade: 0.18,
+      flash: { radius: 820, k: 1.3, sec: 0.45 },
       drops: {
         max: 260, gravity: 900, flat: 0.55, size: [1, 3] as [number, number], coolSec: 0.9,
         crown: { n: 90, withArt: 30, r: [14, 40] as [number, number], speed: [80, 320] as [number, number], up: [260, 560] as [number, number] },

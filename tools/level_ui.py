@@ -865,7 +865,10 @@ GROUPS['terrain2'] = {'names': ['terrain2_v2'], 'ref': SCENE_REF, 'bg': True,
 
 
 def terrain2(seed: int = 9800):
-    """Codex 图 codex_terrain2_v2.png → 裁成地形框的 paint 大小（154×74）→ PixelLab 重画（按 measure.json 的 paint 尺寸）"""
+    """Codex 图 codex_terrain2_v2.png → 裁成地形框的 paint 大小（154×74）→ PixelLab 重画（按 measure.json 的 paint 尺寸）。
+    作废（2026-11-29 记）：这一版画了工段口的黄黑警示条，11-28 Jacky 定了场景里不放这类现代工业元素（不符合中世纪疯狂机械改造师的背景）。
+    现在游戏里的 ui_lvl_terrain_2 是美术会话去掉警示条后重出的（提交 672f029），要重出请用 tools/art/px_forge_fix.py terrain2"""
+    raise SystemExit('这一版带黄黑警示条，已作废；第二关地形图请用 python tools/art/px_forge_fix.py terrain2 重出')
     w, h = measure()['ui_lvl_terrain_frame']['paint'][2:]
     im = cover_fit(Image.open(DIR / 'codex_terrain2_v2.png').convert('RGB'), w, h)
     im.save(INIT / 'terrain2_v2.png')

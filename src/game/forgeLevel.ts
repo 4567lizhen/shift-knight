@@ -22,7 +22,7 @@ import { TAU } from '../rules/geometry';
 import { PixelLayer, bakePixel } from './pixelLayer';
 import { ART } from './assets';
 import { snap, ysort } from './lighting';
-import { ForgeSea } from './forgeSea';
+import { ForgeSea, type FlowMap, type MeltKind } from './forgeSea';
 
 /** 占位配色（提议的方向：冷钢地）。美术到了就不用了 */
 const C = {
@@ -137,6 +137,10 @@ export class ForgeLevel {
   private readonly grateSpots: { x: number; y: number; phase: number }[] = [];
   /** 刚砸完的锤：打一下光（秒） */
   readonly flashes: { x: number; y: number; t: number }[] = [];
+  /** 铁水泡破开打的暖光（世界坐标、几时破的） */
+  private readonly pops: { x: number; y: number; t0: number }[] = [];
+  /** 铁水泡破开那一下（世界坐标）：关卡在这里崩火星（levels/forge.ts 设） */
+  onBubblePop: ((x: number, y: number, kind: MeltKind) => void) | null = null;
 
   constructor(private readonly scene: Phaser.Scene, readonly cx: number, readonly cy: number, seed: number) {
     const q = new URLSearchParams(location.search).get('forge');
@@ -248,10 +252,17 @@ export class ForgeLevel {
     this.clipToArena(floorRt);
     this.placeEdges();
     this.sea?.destroy();
-    this.sea = ForgeSea.make(this.scene, this.shape.bounds());
+    const onPop = (x: number, y: number, kind: MeltKind) => {
+      this.pops.push({ x, y, t0: this.t });
+      this.onBubblePop?.(x, y, kind);
+    };
+    this.sea = ForgeSea.make(this.scene, { where: (x, y) => (this.lakeShows(x, y) ? 'lake' : null), onPop });
     this.surface?.destroy();
     this.surfaceMask?.destroy();
-    this.surface = this.pool || this.trough.length > 0 ? ForgeSea.make(this.scene, this.shape.bounds(), { parallax: 1, depth: FORGE.molten.surfaceDepth, extras: false }) : null;
+    this.surface =
+      this.pool || this.trough.length > 0
+        ? ForgeSea.make(this.scene, { parallax: 1, depth: FORGE.molten.surfaceDepth, extras: false, map: this.flowMap(), where: (x, y) => this.moltenKind(x, y), onPop })
+        : null;
     this.surfaceMask = null;
     if (this.surface) {
       this.surfaceMask = this.scene.make.graphics({ x: 0, y: 0 }, false);
@@ -715,6 +726,59 @@ export class ForgeLevel {
     return (P.flowT * FORGE.molten.flowSpeed) / FORGE.molten.cell;
   }
 
+  /**
+   * 水渠的流向图（铁水着色器用）：每个渠格子往哪流——往下游那一格（离源头更远的邻格）；最后一格往开口（流出平台的那边）、
+   * 没开口就接着上游流过来的方向
+   */
+  private flowMap(): FlowMap {
+    const M = FORGE.molten.cell;
+    const size = 128;
+    const half = size / 2;
+    const at = new Map(this.trough.map((c) => [`${c.ix},${c.iy}`, c]));
+    const dirs: ([number, number] | null)[] = new Array(size * size).fill(null);
+    const steps = [[0, -1, 1], [1, 0, 2], [0, 1, 4], [-1, 0, 8]] as const;
+    for (const c of this.trough) {
+      const gx = c.ix + half;
+      const gy = c.iy + half;
+      if (gx < 0 || gy < 0 || gx >= size || gy >= size) continue;
+      let d: [number, number] | null = null;
+      for (const [dx, dy] of steps) if (at.get(`${c.ix + dx},${c.iy + dy}`)?.d === c.d + 1) d = [dx, dy];
+      if (!d) for (const [dx, dy, bit] of steps) if (c.open & bit && !(this.pool && Math.hypot(this.cx + (c.ix + dx) * M - this.pool.x, this.cy + (c.iy + dy) * M - this.pool.y) < this.pool.r)) d = [dx, dy];
+      if (!d) for (const [dx, dy] of steps) if (at.get(`${c.ix - dx},${c.iy - dy}`)?.d === c.d - 1) d = [dx, dy];
+      dirs[gy * size + gx] = d ?? [1, 0];
+    }
+    return { ox: this.cx - M / 2 - half * M, oy: this.cy - M / 2 - half * M, cell: M, size, dirs };
+  }
+
+  /** 这一点（世界坐标）露出来的是铁水湖吗：不在平台和平台的边（护栏、南边侧面）底下 */
+  private lakeShows(x: number, y: number): boolean {
+    return !this.litRects.some((r) => x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1);
+  }
+
+  /** 这一点（世界坐标）是圆池里灌了的铁水、还是灌满的水渠中间（冒泡用；渠很窄，只算中线附近） */
+  private moltenKind(x: number, y: number): MeltKind | null {
+    const P = this.pool;
+    const fill = this.pour?.poolFill ?? 0;
+    if (P && fill > 0 && Math.hypot(x - P.x, y - P.y) < P.r * Math.sqrt(fill) - 16) return 'pool';
+    const front = this.front;
+    if (front < 0) return null;
+    const M = FORGE.molten.cell;
+    const ix = Math.round((x - this.cx) / M);
+    const iy = Math.round((y - this.cy) / M);
+    const c = this.trough.find((q) => q.ix === ix && q.iy === iy);
+    if (!c || front - c.d < 1) return null;
+    const ox = x - (this.cx + ix * M);
+    const oy = y - (this.cy + iy * M);
+    // 这一格的渠是横的还是竖的（往左右 / 上下接着别的渠格或开口）：泡只冒在渠的中线附近
+    const w = this.bedHalf - 10;
+    const has = (dx: number, dy: number, bit: number) => c.open & bit || this.trough.some((q) => q.ix === ix + dx && q.iy === iy + dy);
+    const horiz = has(1, 0, 2) || has(-1, 0, 8);
+    const vert = has(0, -1, 1) || has(0, 1, 4);
+    if (!((horiz && Math.abs(oy) < w) || (vert && Math.abs(ox) < w))) return null;
+    const z = this.shape.zones.find((q) => x >= q.x0 && x <= q.x1 && y >= q.y0 && y <= q.y1);
+    return z && !this.zoneOn(z.id) ? null : 'channel';
+  }
+
   /** 水渠灌了几成（0–1；画地面变暖的光用） */
   get moltenFill(): number {
     if (this.front < 0 || this.trough.length === 0) return 0;
@@ -985,7 +1049,7 @@ export class ForgeLevel {
         mask.fillRect(x - inner, y - U, inner * 2, U + D);
       }
     }
-    surf.image.setVisible(any);
+    surf.setShown(any);
     return true;
   }
 
@@ -1358,6 +1422,13 @@ export class ForgeLevel {
       add(l.x, l.y, EL.radius, EL.color, EL.k + EL.flicker * Math.sin(this.t * 2.3 + l.phase));
     }
     for (const f of this.flashes) add(f.x, f.y, 300, 0xfff0d0, f.t / 0.25);
+    // 铁水泡破开：一下暖光，很快灭
+    const BL = FORGE.melt.bubbles.light;
+    for (let i = this.pops.length - 1; i >= 0; i--) {
+      const k = 1 - (this.t - this.pops[i].t0) / BL.sec;
+      if (k <= 0) this.pops.splice(i, 1);
+      else add(this.pops[i].x, this.pops[i].y, BL.radius, BL.color, BL.k * k);
+    }
     // 铁格栅底下透上来的暗红（只算镜头附近的）
     const GL = FORGE.deck.grateLight;
     for (const s of this.grateSpots) {

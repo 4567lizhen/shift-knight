@@ -99,25 +99,49 @@ export const FORGE = {
    * 「我们这是一个沿江海上的平台，请问这样的平台需要墙吗？」。北墙、墙顶、炉口、墙后的机器都拿掉了。
    * 美术会话的摆法写在共享笔记「美术-2026-11-29-地图外铁水-交接.md」；画面在 src/game/forgeSea.ts（铁水面、暗壳）和 forgeLevel.ts（平台的边）。
    * - parallax：铁水面跟着镜头动多少（1 = 和场地一起动；小于 1 看着在平台下面很远）。depth：铁水面垫在地板烤图（−10）下面。
-   * - flow：铁水面原地一格格换色（只用 forge_px_molten 原有的三档颜色；Jacky 否过整层平移）。两层噪声（noise 格平铺）各自顺着 wind 慢慢飘
-   *   （scale = 噪声一格放大成几个美术像素，speed = 每秒飘几个美术像素）：wobble 高过 up 的地方取上面一格的颜色、低过 down 的取下面一格的（亮波纹一格格拱起塌下）；
-   *   breaks 低过 below 的地方亮线断开、高过 darkAbove 的地方暗纹变淡。
-   * - crust：漂着的暗壳（forge_px_crust）每 every × every 屏幕像素一片，格子里随机偏 jitter 格。
+   * - 铁水面怎么画见 FORGE.melt（2026-11-29 重做；原来的三色铁水图原地换色、漂的暗壳精灵都拿掉了）。
    * - outsideLight：场地外光照图的颜色（主图约七成亮、偏暖，不压黑；地面图白 = 不再多乘一次）；lit：各面往外多少还按场地打光（护栏、南边的侧面）。
    * - edgeLight：沿每条朝外的边每隔 every 一盏暖光，放在边外 out（北边 outN）；当固定灯，物件的落影背着它倒。
    * - edge：南边平台侧面多高（faceH）、护栏底边比边沿往下多少（railDrop，北边 railDropN）、高 railH；东西两边护栏条宽 railW；
    *   南边侧面底下每隔 pierEvery 一根墩子，墩子底边在边沿往下 pierDrop；外转角的柱子底边在边沿往下 postDrop。都是屏幕像素
    * 亮度七成、视差 0.6、暖光间距都是美术看着定的，假设，要 Jacky 看
    */
+  /**
+   * 铁水（2026-11-29 重做，Jacky：「现在的铁水非常不真实……能不能把它做成像第一关毒液那种，稍微带点泡，然后有流动效果……范围面积要大得多」；
+   * 主线调研和样张 docs/调研/铁水重做.md、docs/看图/铁水重做_方案.jpg，他回「照这个改」，渣块顺流慢慢漂也认了）。画面在 src/game/forgeSea.ts：
+   * 着色器按美术像素直接算——① 液面：顺着流向拉长、扭过的噪声做冷热起伏 + 一丝丝亮流纹；② 渣块：两种大小的 Voronoi 格里一部分结壳，
+   * 壳比格子缩一圈（缩多少随处变：块边参差、块之间露铁水），近黑，块边最外一格烧亮，随液面一起顺流漂；③ 8 档颜色、档边 4×4 网点（和第一关毒液同一种画法）；
+   * ④ 冒泡：鼓起亮包（外圈一圈暗）→ 破开荡一圈亮环 → 中间亮一下暗回去，破开时崩几颗火星、打一下暖光。
+   * - tones：8 档颜色（冷壳黑褐 → 暗红 → 红 → 原铁水图三档 → 白热）；edges：热度落在哪一档的分界，档边 ±dither 之内用网点。
+   * - temp：多烫（湖凉、渣多；水渠中间；圆池刚浇、几乎没渣）——同一种东西同一种画法，只差这一个数。
+   * - flow：顺流漂多快（美术像素 / 秒）：湖按 lake 的方向；水渠顺着渠往外流（每格的方向按铁水从圆池流出去的先后算）；圆池慢慢往 pool 的方向转。
+   * - noise：噪声图边长、一张图里几个起伏（bumps）、种子。raftScale：水渠里渣块缩成几成大。
+   * - bubbles：每秒冒几个（rate = 整屏都是这种铁水时一秒几个；实际按画面里露出来多少算），同一层最多 max 个；半径 r（美术像素）、寿命 life（秒），
+   *   第 pop 成时破开；破开崩 sparks 颗火星、打一盏 light（半径、亮度、几秒灭）。只在镜头里冒。
+   * 大小、快慢、渣有多少、亮度都是样张的假设，实机看过再调
+   */
+  melt: {
+    tones: ['#160a08', '#2a110c', '#4e170d', '#8a240f', '#c8481a', '#f08a2a', '#ffd27a', '#fff3c8'],
+    edges: [0.12, 0.22, 0.34, 0.48, 0.62, 0.76, 0.9],
+    dither: 0.025,
+    temp: { lake: 0.3, channel: 0.5, pool: 0.9 },
+    flow: { lake: [7, 1.8] as [number, number], channel: 10, pool: [2, 0.6] as [number, number] },
+    noise: { size: 256, bumps: 32, seed: 77 },
+    // 渣块多大（样张的两种格子 30、13 美术像素乘这个）：水渠只有 20 来个美术像素宽，渣块缩一半，不然一块就把渠截断
+    raftScale: { channel: 0.5 },
+    bubbles: {
+      max: 8,
+      rate: { lake: 4, pool: 14, channel: 10 },
+      r: { lake: [5, 8] as [number, number], pool: [5, 8] as [number, number], channel: [3, 4] as [number, number] },
+      life: [1.0, 1.3] as [number, number],
+      pop: 0.45,
+      sparks: 5,
+      light: { radius: 120, k: 0.55, sec: 0.35, color: 0xffb060 },
+    },
+  },
   sea: {
     parallax: 0.6,
     depth: -11,
-    flow: {
-      noise: 64, seed: 41, wind: [1, 0.3] as [number, number],
-      wobble: { scale: 2.5, speed: 2.5, turnDeg: 0, up: 0.6, down: 0.4 },
-      breaks: { scale: 1.6, speed: 3.5, turnDeg: 30, below: 0.36, darkAbove: 0.62 },
-    },
-    crust: { every: 260, jitter: 0.8, seed: 23 },
     /**
      * 铁水海里偶尔漂过的尸体（2026-11-29 Jacky：「下方的铁水海应该偶尔会飘过去一些我们现在这些怪物的尸体」；图是美术会话的 forge_px_float_*，各 2 帧）：
      * 平均 every 秒（随机）一具，从画面一边慢慢漂到另一边（speed 像素 / 秒，横穿约 40 秒），同时最多 max 具；和铁水同一个视差、在暗壳上面

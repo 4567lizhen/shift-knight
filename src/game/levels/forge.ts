@@ -101,6 +101,23 @@ export class ForgeMap implements Level {
   build(): void {
     this.f.buildStatic();
     this.heat = ForgeHeat.create(this.g);
+    // 铁水泡破开：崩几颗火星（一个美术像素的小方块，往上蹦、落回去），暖光在 ForgeLevel.lights 里
+    const sparks = this.g.add
+      .particles(0, 0, 'px', {
+        emitting: false,
+        speed: { min: 40, max: 140 },
+        angle: { min: 235, max: 305 },
+        gravityY: 340,
+        lifespan: { min: 260, max: 560 },
+        scale: 0.5,
+        alpha: { start: 1, end: 0.2 },
+        color: [0xfff3c8, 0xffd27a, 0xf08a2a],
+        blendMode: Phaser.BlendModes.ADD,
+      })
+      .setDepth(26);
+    this.f.onBubblePop = (x, y) => {
+      if (this.g.nearCamera(x, y)) sparks.explode(FORGE.melt.bubbles.sparks, x, y);
+    };
     if (new URLSearchParams(window.location.search).has('socket')) {
       // 演示：一个会动的（开局位置右上）、一个一直盖着的（左下），都对齐到 64 的玩法格
       const C = FORGE.molten.cell;

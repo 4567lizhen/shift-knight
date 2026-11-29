@@ -367,8 +367,57 @@ export const ACID_LOOK = {
    * 正好压在骑士的倒影（reflections.ts）上，看着像倒影被划花了。骑士的倒影本身保留。
    */
   reflect: { enabled: false, near: 260, length: 150, width: 18, rowStep: 4, alpha: 0.55, wobble: 5 },
-  /** 液面上慢慢游走的反光短线（每摊几条） */
-  shimmer: { count: 6, alpha: 0.35 },
+} as const;
+
+/**
+ * 液面待机动效（2026-11-29 Jacky：「水面水体太平静了……没有产生任何交互的时候，稍微产生点那种表面的涟漪……被小风吹动或者是流动那种感觉」）。
+ * 一遍着色器（src/game/liquidIdle.ts）按美术像素画在毒液图上面，只换颜色、不挪形状：判定、倒影、血落液面都不受影响。
+ * 原来每摊 6 条慢慢游走的淡反光短线（shimmer）由这里的涟漪代替。风向跟地上的雾一致（雾往 −FOG_FLUID.base.drift 那边飘）。
+ * 距离、速度都是美术像素（1 美术像素 = 2 屏幕像素）。数都是假设，等 Jacky 试玩。
+ */
+export const LIQUID_IDLE = {
+  /** 毒液图（ACID_LOOK.depth = −8）之上一点；倒影（−6.5）、地面图层（−5）之下 */
+  depth: -7.99,
+  /** 平铺的平滑噪声：边长、种子（起伏和岸边轻拍共用） */
+  noise: { size: 64, seed: 29 },
+  /** 毒液图里原有的颜色（美术会话的色板 acid 一条）：中间那圈、液面、亮边、闪点 */
+  acid: { mid: 0x3d8f2a, body: 0x5fd13a, bright: 0x7cff4f, glint: 0xc8ff9e },
+  /**
+   * ① 起伏：两层噪声（a 顺风、b 偏 turnDeg 度）各自按 speed 漂，scale = 噪声一格放大成几个美术像素
+   * （噪声图 64 格、三层细节 16 / 8 / 4 格一起伏，scale 1.8 ≈ 一块起伏 30 像素、细碎处 7 像素）。
+   * 叠起来高过 up 的换亮一档（约 14%）、低过 down 的换暗一档（约 7%；两层叠起来的分布中间多两头少，2026-11-29 实测分位数），
+   * 档边用 4×4 网点（幅度 dither）。离岸 inset 格以内不起伏（留给岸边轻拍）
+   */
+  swell: {
+    a: { scale: 1.8, speed: 3, turnDeg: 0 },
+    b: { scale: 3.2, speed: 1.6, turnDeg: 40 },
+    up: 0.66,
+    down: 0.31,
+    dither: 0.08,
+    inset: 2,
+  },
+  /**
+   * ② 涟漪：液面切成 cell 大小的格子，整格整格顺风挪（speed）；chance 比例的格子里每隔 period 秒冒一道 1 像素高的亮短线，
+   * 一个周期里前 on 那么长亮着：长到 len 那么长再缩回去，过了 split 从中间断开；glint 这段时间线正中闪一下。离岸 inset 格以内不画
+   */
+  lines: {
+    cell: [20, 7] as [number, number],
+    chance: 0.55,
+    len: [4, 10] as [number, number],
+    period: [2.2, 3.8] as [number, number],
+    on: 0.65,
+    split: 0.6,
+    glint: [0.35, 0.55] as [number, number],
+    speed: 4.5,
+    inset: 2,
+  },
+  /**
+   * ③ 岸边轻拍：离岸 2～depth 格的边带一格一格进退；每秒 hz 拍，thresh 越大进退的时间越短。
+   * 每处的节拍错开多少看噪声（scale 2.5 ≈ 沿岸 40 像素左右一段一个节拍，一波波沿岸走；太大整圈岸会同时一进一退）
+   */
+  shore: { scale: 2.5, hz: 0.45, thresh: 0.5, depth: 6 },
+  /** 墙脚积水（颜色画在地面里，这里只叠半透明）：亮档颜色和不透明度、暗档不透明度、涟漪线颜色和不透明度；离边 inset 格以内不画 */
+  water: { hi: 0xaab8c8, hiAlpha: 0.12, lowAlpha: 0.16, line: 0xc8d4de, lineAlpha: 0.35, inset: 2 },
 } as const;
 
 /**

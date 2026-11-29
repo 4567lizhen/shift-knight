@@ -16,10 +16,11 @@ import { SettingsPanel } from '../settingsPanel';
 import { MenuSettings, menuSettingsArtReady } from '../menuSettings';
 import { displayScale } from '../assets';
 import { HowToPage } from '../howToPage';
+import { LeaderboardPage } from '../leaderboardPage';
 import { MenuBackdrop } from '../menuBackdrop';
 import { hoverCursor, setCursorMode } from '../cursor';
 
-type Mode = 'menu' | 'settings' | 'howto' | 'quit';
+type Mode = 'menu' | 'settings' | 'howto' | 'board' | 'quit';
 
 /**
  * 主菜单（2026-11-25 Jacky 改）：START / SETTINGS / HOW TO PLAY / QUIT 四个按钮，画面上不放操作说明。
@@ -36,6 +37,7 @@ export class MenuScene extends Phaser.Scene {
   private panel: SettingsPanel | MenuSettings | null = null;
   private overlay: Phaser.GameObjects.Container | null = null;
   private howTo: HowToPage | null = null;
+  private board: LeaderboardPage | null = null;
   private backdrop: MenuBackdrop | null = null;
   private starting = false;
   /** Shift / 手柄 A 按住了多久（秒），null = 没按 */
@@ -57,6 +59,7 @@ export class MenuScene extends Phaser.Scene {
     this.panel = null;
     this.overlay = null;
     this.howTo = null;
+    this.board = null;
     this.starting = false;
     this.holdT = null;
     this.holdFired = false;
@@ -120,6 +123,10 @@ export class MenuScene extends Phaser.Scene {
       if (e.key === 'Enter' || e.key === ' ') this.back();
       return;
     }
+    if (this.mode === 'board') {
+      this.board?.key(e);
+      return;
+    }
     if (this.mode !== 'menu') return;
     if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') this.move(-1);
     else if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') this.move(1);
@@ -146,6 +153,7 @@ export class MenuScene extends Phaser.Scene {
     const id: MenuItemId = MENU.items[this.cursor].id;
     this.bus.sfx('sfx_ui_confirm');
     if (id === 'start') this.start();
+    else if (id === 'board') this.openBoard();
     else if (id === 'settings') this.openSettings();
     else if (id === 'howto') this.openHowTo();
     else this.quit();
@@ -157,7 +165,7 @@ export class MenuScene extends Phaser.Scene {
       this.panel?.setVisible(false);
       this.mode = 'menu';
       this.refresh(false);
-    } else if (this.mode === 'howto' || this.mode === 'quit') {
+    } else if (this.mode === 'howto' || this.mode === 'board' || this.mode === 'quit') {
       this.closeOverlay();
     }
   }
@@ -200,6 +208,13 @@ export class MenuScene extends Phaser.Scene {
     this.refresh(false);
   }
 
+  /** 排行榜：直接在游戏里看（2026-11-29 Jacky：不要跳到别的网站），见 leaderboardPage.ts */
+  private openBoard(): void {
+    this.mode = 'board';
+    this.board = new LeaderboardPage(this, { onBack: () => this.back(), sfx: (id) => this.bus.sfx(id) });
+    this.refresh(false);
+  }
+
   /** 网页里不能真的关掉页面：退出全屏，黑屏道别，按任意键 / 点一下回菜单 */
   private quit(): void {
     this.mode = 'quit';
@@ -219,6 +234,8 @@ export class MenuScene extends Phaser.Scene {
     this.overlay = null;
     this.howTo?.destroy();
     this.howTo = null;
+    this.board?.destroy();
+    this.board = null;
     this.mode = 'menu';
     if (wasQuit) this.bus.playMusic('music_menu');
     this.refresh(false);
@@ -268,13 +285,14 @@ export class MenuScene extends Phaser.Scene {
     this.markerLayer.render();
     this.backdrop?.update(deltaMs / 1000);
     this.howTo?.update(deltaMs / 1000);
+    this.board?.update(deltaMs / 1000);
     // Shift / 手柄 A 长按 = 确认
     if (this.holdT !== null && !this.holdFired) {
       this.holdT += deltaMs / 1000;
       if (this.holdT >= SHIFT.holdThresholdSec && MENU.shiftNav) {
         this.holdFired = true;
         if (this.mode === 'menu') this.confirm();
-        else if (this.mode === 'howto' || this.mode === 'quit') this.back();
+        else if (this.mode === 'howto' || this.mode === 'board' || this.mode === 'quit') this.back();
       }
     }
     this.pollPad();

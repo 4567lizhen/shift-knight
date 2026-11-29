@@ -2,20 +2,22 @@
 // 背景（远处的高塔、近处骑士背影和农田庄园）和标题字等美术样图定了再换；按钮位置先放左下，样图里给按钮留的位置定了再对。
 // 数都是屏幕像素（1280×720），会落在美术像素格上。假设。
 
-export type MenuItemId = 'start' | 'settings' | 'howto' | 'quit';
+export type MenuItemId = 'start' | 'board' | 'settings' | 'howto' | 'quit';
 
 export const MENU = {
   /** 按钮字用 Alagard（中世纪像素体），首字母大写比全大写好看 */
   items: [
     { id: 'start', label: 'Start' },
+    // 2026-11-29 Jacky：排行榜「可以直接在主菜单和结算界面进入」
+    { id: 'board', label: 'Leaderboard' },
     { id: 'settings', label: 'Settings' },
     { id: 'howto', label: 'How to Play' },
     { id: 'quit', label: 'Quit' },
   ] as readonly { id: MenuItemId; label: string }[],
   /** 第一项的左边、竖直位置，每项间隔；字号（PxText 的 size） */
   x: 120,
-  y: 430,
-  gap: 62,
+  y: 404,
+  gap: 58,
   size: 3,
   /** 没选中的颜色、选中的颜色（选中项左边还有一个小三角） */
   color: 0xb8b0a2,

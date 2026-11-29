@@ -9,7 +9,8 @@ import { dot, needle } from './pixelDraw';
 import { FireSmoke } from './fireSmoke';
 import { NoiseFire } from '../rules/noiseFire';
 import { fireTone } from '../rules/pixelFire';
-import { leaderboardUrl, openBoard, submitScore, type ScoreEntry } from './leaderboard';
+import { leaderboardUrl, submitScore, type ScoreEntry } from './leaderboard';
+import { LeaderboardPage } from './leaderboardPage';
 import { progress, updateProgress } from './progress';
 import { cleanName } from '../rules/levels';
 
@@ -78,11 +79,13 @@ export class EndScreen {
   private readonly buttons: { img: Phaser.GameObjects.Image; text: PxText; act: 'restart' | 'menu' | 'endless' }[] = [];
   /** 右边的分数面板：分数从 0 滚上去、表针按「这一局 / 最高分」摆、破纪录一闪一闪 */
   /**
-   * 面板下半格的排行榜（2026-11-27 Jacky：玩家自愿上传）：名字框（点一下打字，回车交、Esc 停）、SUBMIT、名次 / 出错提示、VIEW ONLINE。
+   * 面板下半格的排行榜（2026-11-27 Jacky：玩家自愿上传）：名字框（点一下打字，回车交、Esc 停）、SUBMIT、名次 / 出错提示、VIEW BOARD（在游戏里打开榜单，不跳到别的网站）。
    * 排行榜没上线（data/leaderboard.ts 的 url 空）就整格不显示
    */
   private board: { nameText: PxText; status: PxText; btn: Phaser.GameObjects.Image; btnText: PxText; field: Phaser.GameObjects.Graphics; editing: boolean; name: string; sent: boolean; busy: boolean; entry: Omit<ScoreEntry, 'name'> } | null = null;
   private scorePanel: { fanfare?: boolean; text: PxText; target: number; best: number; newBest: PxText | null; gauge: [number, number, number]; g: Phaser.GameObjects.Graphics; shown: number; angle: number } | null = null;
+  /** 游戏里的榜单页（点 VIEW BOARD 打开，盖在结算界面上面；开着的时候结算界面不收键） */
+  private boardPage: LeaderboardPage | null = null;
   private cursor = 0;
   private t = 0;
   private lastTick = -1;
@@ -234,11 +237,11 @@ export class EndScreen {
           .on('pointerdown', () => this.submit());
         const status = new PxText(scene, (x0 + lw / 2) * s, (y0 + B.statusY) * s, '', { font: 'body', color: B.statusColor, origin: [0.5, 0.5], edge: true, capCenter: true });
         parts.push(status.obj);
-        const link = new PxText(scene, (x0 + lw / 2) * s, (y0 + B.linkY) * s, 'VIEW ONLINE', { font: 'body', color: 0x8a7a68, origin: [0.5, 0.5], edge: true, capCenter: true });
+        const link = new PxText(scene, (x0 + lw / 2) * s, (y0 + B.linkY) * s, 'VIEW BOARD', { font: 'body', color: 0x8a7a68, origin: [0.5, 0.5], edge: true, capCenter: true });
         link.obj.setInteractive({ cursor: hoverCursor() })
           .on('pointerover', () => link.color(UI.accent))
           .on('pointerout', () => link.color(0x8a7a68))
-          .on('pointerdown', () => openBoard(sum.levelId as number, sum.mode ?? 'normal'));
+          .on('pointerdown', () => this.openBoard(sum.levelId as number, sum.mode ?? 'normal'));
         parts.push(link.obj);
         this.board = {
           nameText, status, btn, btnText, field, editing: false, name: progress().name, sent: false, busy: false,
@@ -253,6 +256,12 @@ export class EndScreen {
     this.root = scene.add.container(0, 0, parts).setDepth(200);
     this.keyHandler = (e: KeyboardEvent) => {
       const k = e.key;
+      // 榜单页开着：键都给它，Esc 关掉
+      if (this.boardPage) {
+        if (k === 'Escape') this.closeBoard();
+        else this.boardPage.key(e);
+        return;
+      }
       // 正在打名字：键都给名字框
       if (this.board?.editing) {
         this.typeKey(e);
@@ -269,6 +278,7 @@ export class EndScreen {
   }
 
   pad(dir: 'left' | 'right' | 'a'): void {
+    if (this.boardPage) return;
     if (dir === 'left') this.move(-1);
     else if (dir === 'right') this.move(1);
     else this.activate(this.cursor);
@@ -278,6 +288,7 @@ export class EndScreen {
     const E = UI.end;
     const s = PIXEL.scale;
     this.t += dt;
+    this.boardPage?.update(dt);
     // ———— 计数轮 ————
     const g = this.gDigits.clear();
     let moved = false;
@@ -363,12 +374,26 @@ export class EndScreen {
 
   destroy(): void {
     this.scene.input.keyboard?.off('keydown', this.keyHandler);
+    this.boardPage?.destroy();
+    this.boardPage = null;
     this.root.destroy();
   }
 
-  /** 正在往名字框里打字（HudScene 这时不处理 R / M 这些快捷键） */
+  /** 正在往名字框里打字、或者榜单页开着（HudScene 这时不处理 R / M 这些快捷键） */
   get typing(): boolean {
-    return !!this.board?.editing;
+    return !!this.board?.editing || !!this.boardPage;
+  }
+
+  /** 在游戏里打开榜单（2026-11-29 Jacky：不要跳到别的网站）：先停在刚打完的这一关、这个模式 */
+  private openBoard(level: number, mode: 'normal' | 'endless'): void {
+    if (this.boardPage) return;
+    if (this.board) this.board.editing = false;
+    this.boardPage = new LeaderboardPage(this.scene, { level, mode, depth: 300, onBack: () => this.closeBoard(), sfx: () => this.act.tick(1) });
+  }
+
+  private closeBoard(): void {
+    this.boardPage?.destroy();
+    this.boardPage = null;
   }
 
   // ———————————————————————————— 排行榜 ————————————————————————————

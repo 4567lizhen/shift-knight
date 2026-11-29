@@ -587,7 +587,7 @@ export const UI = {
      * 上半格（manifest upper）里：标题、分数（字号 numberSize）、BEST、破纪录闪 NEW BEST!（这几行离上半格顶多远）。
      * 分数在五行战绩滚完后用 rollSec 秒滚上去；顶上压力表的表针按「这一局 / 最高分」从 needleFrom 度摆到 needleTo 度
      */
-    /** 分数面板下半格的排行榜：标题、名字框（高 fieldH）、SUBMIT 按钮、名次 / 出错、VIEW ONLINE 离下半格顶多远 */
+    /** 分数面板下半格的排行榜：标题、名字框（高 fieldH）、SUBMIT 按钮、名次 / 出错、VIEW BOARD 离下半格顶多远 */
     board: { headY: 9, fieldY: 18, fieldH: 15, btnY: 38, statusY: 75, linkY: 92, statusColor: 0xc8b898 },
     score: { panelId: 'ui_pause_panel', gapX: 6, dy: 0, labelY: 12, numberY: 38, numberSize: 3, bestY: 66, newY: 86, bestColor: 0xc8b898, rollSec: 1.2, needleFrom: 200, needleTo: 345 },
     /** 五个战绩铜牌的悬停名字 */

@@ -186,6 +186,12 @@ export const TUTORIAL_UI = {
   key: { face: 0xece4d2, down: 0xf3d9a4, side: 0x4a4038, light: 0xffffff },
   pip: { done: 0xffd27a, cur: 0xfff4c8, dim: 0x4a3a2a },
   stamp: { color: 0x9ad84a, edge: 0x1e3a12 },
+  /**
+   * 美术木牌（ui_tut_board）一行字放不下时拉长（2026-11-29 Jacky：「Start your adventure」去掉箭头、字放正中，需要的话把框拉长）：
+   * 在美术像素 insertAt 两处（冠饰左右两边的木板，都切在两颗铆钉中间）各插 n 段 period 宽的木板（整段复制前面那一段，铆钉间距 10 格接得上）。
+   * pad：字离空位左右两边至少多少屏幕像素
+   */
+  boardStretch: { period: 10, insertAt: [64, 166] as [number, number], pad: 14 },
 } as const;
 
 /**

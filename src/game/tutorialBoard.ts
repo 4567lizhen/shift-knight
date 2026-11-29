@@ -3,6 +3,7 @@ import { TUTORIAL_UI } from '../data/tutorial';
 import { PxText } from './pixelFont';
 import { SpriteOutline } from './spriteOutline';
 import { ART, displayScale, originOf } from './assets';
+import { stretchPeriods } from '../rules/boardFit';
 
 const g2 = (v: number): number => Math.round(v / 2) * 2;
 
@@ -123,18 +124,21 @@ export class TutorialBoard {
       this.updateArt(g, st, width, drop, held);
       return;
     }
-    const iconW = 96;
+    // 最后一步不放图标，字放正中（和美术木牌一样）
+    const noIcon = st.id === 'exit';
+    const iconW = noIcon ? 0 : 96;
+    const iconGap = noIcon ? 0 : 16;
     const textW = Math.ceil(this.label.width);
-    const w = g2(Math.max(U.minW, 24 + iconW + 16 + textW + 28));
+    const w = g2(Math.max(U.minW, 24 + iconW + iconGap + textW + 28));
     const h = U.h;
     const x = g2(width / 2 - w / 2);
     const y = g2(U.y + drop);
     this.plank(g, x, y, w, h);
     // 图标
-    const ix = x + 24;
+    const ix = noIcon ? g2(x + (w - textW) / 2) : x + 24;
     const iy = y + h / 2;
-    this.icon(g, st.key, st.id, ix, iy, held, hold);
-    this.label.at(ix + iconW + 16, iy);
+    if (!noIcon) this.icon(g, st.key, st.id, ix, iy, held, hold);
+    this.label.at(ix + iconW + iconGap, iy);
     this.keyText.obj.setVisible(!!st.key?.includes('SHIFT'));
     // 进度宝石
     const pipY = y + h + 14;
@@ -162,21 +166,30 @@ export class TutorialBoard {
     const S = 2;
     const bx = g2(width / 2);
     const by = g2(TUTORIAL_UI.y + drop);
+    const [sx0, sy0, sw0, sh0] = A.slot;
+    // 一行放不下（两边留够边）：木牌在冠饰两边各插几段木板拉长（TUTORIAL_UI.boardStretch）
+    const BS = TUTORIAL_UI.boardStretch;
+    const needW = st.id === 'exit' ? Math.ceil(this.label.width) : 0;
+    const n = stretchPeriods(needW, sw0 * S, BS.pad, BS.period * S);
+    const tex = this.boardKey(n);
+    if (A.board.texture.key !== tex) A.board.setTexture(tex);
     A.board.setPosition(bx, by);
     const left = bx - A.board.displayWidth * A.board.originX;
-    const [sx0, sy0, sw0, sh0] = A.slot;
     const sx = left + sx0 * S;
     const sy = by + sy0 * S;
-    const sw = sw0 * S;
+    const sw = (sw0 + 2 * n * BS.period) * S;
     const cy = sy + (sh0 * S) / 2;
     const key = st.key;
     const shift = !!key?.includes('SHIFT');
     const steer = !!key && !shift;
+    // 最后一步「Start your adventure」不放图标，字放正中（2026-11-29 Jacky：把左边的箭头去掉、字移到框的正中间）
+    const noIcon = st.id === 'exit';
     const keyW = A.keys[0].displayWidth;
-    const iconW = shift ? A.shift.displayWidth : steer ? A.mouse.displayWidth + 8 + keyW * 4 + 2 * 3 : st.id === 'exit' ? 56 : 84;
+    const iconW = noIcon ? 0 : shift ? A.shift.displayWidth : steer ? A.mouse.displayWidth + 8 + keyW * 4 + 2 * 3 : 84;
     const textW = Math.ceil(this.label.width);
-    const gap = 14;
-    const x0 = g2(sx + Math.max(0, (sw - iconW - gap - textW) / 2));
+    const gap = noIcon ? 0 : 14;
+    const contentW = iconW + gap + textW;
+    const x0 = g2(sx + Math.max(0, (sw - contentW) / 2));
     this.label.at(x0 + iconW + gap, cy);
     A.shift.setVisible(shift);
     A.mouse.setVisible(steer);
@@ -195,11 +208,11 @@ export class TutorialBoard {
       A.mouse.setFrame(Math.floor(this.t * 2.5) % 2).setPosition(g2(x0 + A.mouse.displayWidth / 2), g2(cy));
       const lit = Math.floor(this.t * 3) % 4;
       A.keys.forEach((k, i) => k.setFrame(i === lit ? 1 : 0).setPosition(g2(x0 + A.mouse.displayWidth + 8 + i * (keyW + 2) + keyW / 2), g2(cy)));
-    } else {
+    } else if (!noIcon) {
       this.icon(g, key, st.id, x0, cy, held, 0);
     }
-    // 印章盖在图标上
-    A.stamp.setPosition(g2(x0 + Math.min(iconW, 80) / 2), g2(cy));
+    // 印章盖在图标上（没图标的盖在字中间）
+    A.stamp.setPosition(g2(x0 + (noIcon ? textW / 2 : Math.min(iconW, 80) / 2)), g2(cy));
     // 进度宝石：木牌下面一排
     const pipY = by + A.board.displayHeight + 10;
     for (let i = 0; i < st.total; i++) {
@@ -211,6 +224,39 @@ export class TutorialBoard {
       g.fillStyle(color, 1).fillRect(px - 4, pipY, 8, 4).fillRect(px - 2, pipY - 4, 4, 12);
     }
     if (this.stampT >= 0) this.stampT += 1 / 60;
+  }
+
+  /**
+   * 拉长 n 段的木牌贴图（n = 0 用原图）：在 boardStretch.insertAt 两处各插 n 段 period 宽的木板（复制插入点前面那一段），
+   * 第一次用到时画一张新贴图存起来
+   */
+  private boardKey(n: number): string {
+    if (n <= 0) return 'ui_tut_board';
+    const key = `ui_tut_board+${n}`;
+    if (this.scene.textures.exists(key)) return key;
+    const B = TUTORIAL_UI.boardStretch;
+    const src = this.scene.textures.get('ui_tut_board').getSourceImage() as HTMLImageElement | HTMLCanvasElement;
+    const W = src.width;
+    const H = src.height;
+    const P = B.period;
+    const [L, R] = B.insertAt;
+    const tex = this.scene.textures.createCanvas(key, W + 2 * n * P, H);
+    if (!tex) return 'ui_tut_board';
+    const ctx = tex.getContext();
+    ctx.imageSmoothingEnabled = false;
+    let x = 0;
+    const put = (a: number, b: number): void => {
+      ctx.drawImage(src, a, 0, b - a, H, x, 0, b - a, H);
+      x += b - a;
+    };
+    put(0, L);
+    for (let i = 0; i < n; i++) put(L - P, L);
+    put(L, R);
+    for (let i = 0; i < n; i++) put(R - P, R);
+    put(R, W);
+    tex.refresh();
+    tex.setFilter(Phaser.Textures.FilterMode.NEAREST);
+    return key;
   }
 
   /** 木牌：深色描边、几块木板（上亮下暗、板缝）、黄铜包角 + 铆钉、上面两个挂环 */

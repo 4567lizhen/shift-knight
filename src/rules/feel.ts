@@ -205,3 +205,14 @@ export function massKillTier(kills: number, tiers: readonly MassKillTier[]): Mas
   for (const t of tiers) if (kills >= t.kills && (!best || t.kills > best.kills)) best = t;
   return best;
 }
+
+/**
+ * 挨一刀被推多远、踉跄多久（打击感第三轮，2026-11-29 Jacky 点头）：原来击退初速 90，比怪追骑士的速度（72–105）大不了多少，
+ * 定格一结束两边一抵，实测挨刀后十几帧一点没往后退。现在：初速 knock × 体重系数 weight（轻的鼠、蝙蝠 1，野猪、甲虫 0.35），
+ * 精英再 × eliteMul；踉跄 staggerSec × 体重系数 × 精英系数秒内不追骑士，只被击退推着走（重的几乎不踉跄）。knock 是 0 的（爆炸等）不推也不踉跄
+ */
+export function hitPush(knock: number, weight: number, elite: boolean, staggerSec: number, eliteMul: number): { speed: number; stagger: number } {
+  if (knock <= 0) return { speed: 0, stagger: 0 };
+  const m = weight * (elite ? eliteMul : 1);
+  return { speed: knock * m, stagger: staggerSec * m };
+}

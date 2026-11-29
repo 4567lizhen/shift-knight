@@ -183,8 +183,10 @@ export const FEEL = {
      * 我们不显示伤害数字，「这一刀打中了几只」只能靠白剪影的数量说。每刀离骑士最近的 whiteCount 只闪纯白，
      * 其余闪 dimFill（半亮的剪影），免得大群同时纯白闪逼近光敏安全线（每秒 3 次、约两成屏幕）；设置里关掉闪烁时全部用 dimFill。
      * 2 帧 → 3 帧。都是假设
+     * 2026-11-29 打击感第三轮（Jacky：「攻击打在敌人身上的确认感有待提升」；逐帧看图 docs/看图/打击感_现状逐帧.jpg）：
+     * 3 帧正好是刀光最亮的那 3 帧、又叠在同一处，白剪影和刀光糊成一片，刀光一散白闪也没了 → 6 帧，刀光散了怪还白着
      */
-    flash: 3 * F,
+    flash: 6 * F,
     whiteCount: 6,
     dimFill: 0x9a9488,
     /**
@@ -197,8 +199,21 @@ export const FEEL = {
     squashSec: 0.1,
     /** 卡帧期间受击方横向抖动幅度 px（樱井：受击方抖得比攻击方多，逐渐衰减） */
     jitter: 4,
-    /** 击退初速度 px/s；按 e^-8t 衰减，总位移约为它的 1/8 */
-    knockback: 90,
+    /**
+     * 击退初速度 px/s；按 e^-8t 衰减，总位移约为它的 1/8。
+     * 2026-11-29 打击感第三轮：90 比怪追骑士的速度大不了多少，挨刀后实测一点没退 → 280 试了只推开 14 像素（哥布林）→ 360，踉跄 0.12 → 0.16 秒；
+     * 再乘怪的体重系数（ENEMIES 的 knockMul，没写的按 knockDefault），精英 × eliteKnock。规则 src/rules/feel.ts 的 hitPush
+     */
+    knockback: 360,
+    knockDefault: 0.6,
+    eliteKnock: 0.3,
+    /** 挨刀踉跄：这么多秒 × 体重系数内不追骑士，只被击退推着走（冲锋中的野猪不停）。假设 */
+    staggerSec: 0.16,
+    /**
+     * 命中音分材质（2026-11-29）：一刀按离骑士最近的那只算肉还是铁（ENEMIES 的 hitSound；没写的看血：黑油 = 铁，其余 = 肉），
+     * 音效是音频会话出；没到之前照旧用 fallback
+     */
+    hitSfx: { flesh: 'sfx_hit_flesh', metal: 'sfx_hit_metal', fallback: 'sfx_hit' },
   },
   particles: {
     /** 每帧新粒子预算 */
@@ -920,10 +935,11 @@ export const BLOOD = {
   bodyZ: 0.9,
   zRange: [10, 40] as [number, number],
   /** 普通一刀 */
+  // 2026-11-29 打击感第三轮：每刀看得见的只有五六滴（绿血压在褐地上更不显）→ 血线 4 → 6、血滴 5 → 8、血雾 6 → 9。假设
   hit: {
-    jet: { n: 4, speed: [160, 330] as [number, number], spreadDeg: 6, up: [40, 120] as [number, number] },
-    spray: { n: 5, speed: [70, 240] as [number, number], spreadDeg: 38, up: [60, 190] as [number, number] },
-    mist: { n: 6, speed: [120, 300] as [number, number], spreadDeg: 30, life: [0.07, 0.14] as [number, number] },
+    jet: { n: 6, speed: [160, 330] as [number, number], spreadDeg: 6, up: [40, 120] as [number, number] },
+    spray: { n: 8, speed: [70, 240] as [number, number], spreadDeg: 38, up: [60, 190] as [number, number] },
+    mist: { n: 9, speed: [120, 300] as [number, number], spreadDeg: 30, life: [0.07, 0.14] as [number, number] },
     sizeWeights: [5, 3, 1] as [number, number, number],
   },
   /** 击杀（和最后那一刀的喷血叠在一起） */

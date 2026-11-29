@@ -31,6 +31,7 @@ import { BLOOD, FEEL, type BloodKind } from '../../data/feel';
 import { BloodFx } from '../bloodFx';
 import { BOSS_POINTER, type SteerColorKey, UI } from '../../data/hud';
 import { potionChance } from '../../rules/potion';
+import { hitPush } from '../../rules/feel';
 import { ENEMY_ACTIONS, ENEMY_DEATH, ENEMY_SHADOW, KNIGHT_DIRS, ORB_SPRITE, PICKUPS } from '../../data/sprites';
 import { ATMOSPHERE, DEPTH, ENEMY_GLOW, LIGHTING, PIXEL, PROPS } from '../../data/pixel';
 import { Lighting, OLD_LIGHT, snap, ysort } from '../lighting';
@@ -111,6 +112,8 @@ export interface Enemy {
   dustT: number;
   /** 被砍中后自己定格还剩几秒（真实时间，FEEL.juice.victim）：这段时间不走、动画停住 */
   freezeT?: number;
+  /** 挨刀踉跄还剩几秒（FEEL.target.staggerSec）：定格完以后这段时间不追骑士，只被击退推着走 */
+  staggerT?: number;
   /** 黑剪影冲击帧还剩几秒（真实时间，FEEL.juice.impact），到 0 换成白闪 */
   impactT?: number;
   /** 蝙蝠：碰到墙边换了绕圈的方向（和 phase 定下的方向反着绕，ORBIT_WALL） */
@@ -2511,6 +2514,7 @@ export class GameScene extends Phaser.Scene {
     e.actionT = 0;
     e.dustT = 0;
     e.freezeT = 0;
+    e.staggerT = 0;
     e.impactT = 0;
     e.orbitFlip = false;
     if (e.sprite.anims.isPaused) e.sprite.anims.resume();
@@ -2675,6 +2679,14 @@ export class GameScene extends Phaser.Scene {
           break;
         }
       }
+      // 挨刀踉跄（FEEL.target.staggerSec）：这一小会儿不追骑士，只被击退推着走；冲锋中的野猪不停
+      if ((e.staggerT ?? 0) > 0) {
+        e.staggerT! -= dt;
+        if (e.state !== 'charge') {
+          vx = 0;
+          vy = 0;
+        }
+      }
       // 锻造室：站在传送带上的怪也被带着走
       if (this.level.belt) {
         const b = this.level.belt(e.x, e.y, e);
@@ -2799,6 +2811,11 @@ export class GameScene extends Phaser.Scene {
     return this.level.bloodOf?.(e) ?? BLOOD.kinds[e.kind] ?? 'red';
   }
 
+  /** 挨打的声音是肉还是铁：怪表写了按怪表，没写看血（黑油 = 铁） */
+  private hitMaterial(e: Enemy): 'flesh' | 'metal' {
+    return e.spec?.hitSound ?? (this.bloodKind(e) === 'oil' ? 'metal' : 'flesh');
+  }
+
   /** 命中一个敌人。返回是否打死。 */
   /** bright：这只闪纯白剪影（每刀离骑士最近的几只）；否则闪半亮的剪影。设置里关掉闪烁时一律半亮 */
   hitEnemy(e: Enemy, dmg: number, dir: number, knock: number = FEEL.target.knockback, bright = true): boolean {
@@ -2840,9 +2857,12 @@ export class GameScene extends Phaser.Scene {
       if (e.hp > 0) this.enemyAction(e, 'hit');
     }
     if (e.kind !== 'boss' && e.kind !== 'dummy') {
-      const k = e.elite ? knock * 0.3 : knock;
-      e.kvx += Math.cos(dir) * k;
-      e.kvy += Math.sin(dir) * k;
+      // 按体重推开、踉跄一下（rules/feel.ts 的 hitPush）
+      const T = FEEL.target;
+      const push = hitPush(knock, e.spec?.knockMul ?? T.knockDefault, e.elite, T.staggerSec, T.eliteKnock);
+      e.kvx += Math.cos(dir) * push.speed;
+      e.kvy += Math.sin(dir) * push.speed;
+      e.staggerT = Math.max(e.staggerT ?? 0, push.stagger);
     }
     if (e.hp <= 0) {
       this.killEnemy(e, dir);
@@ -3072,6 +3092,8 @@ export class GameScene extends Phaser.Scene {
     let killed = 0;
     let bossHit = false;
     this.lastStrikeKills = 0;
+    // 命中音按离骑士最近的那只算肉还是铁（FEEL.target.hitSfx）
+    const firstMat = victims.length > 0 ? this.hitMaterial(victims[0]) : 'flesh';
     for (const e of victims) {
       const hx = e.x - Math.cos(dir) * e.r * 0.5;
       const hy = e.y - Math.sin(dir) * e.r * 0.5;
@@ -3133,7 +3155,7 @@ export class GameScene extends Phaser.Scene {
     if (this.atmosphere.fluid) this.atmosphere.fluid.gust(this.kx, this.ky, dir, reach, atk.arcDeg);
     else this.atmosphere.blow(this.kx + Math.cos(dir) * reach * 0.6, this.ky + Math.sin(dir) * reach * 0.6, reach * FS.radiusMul, FS.strength, FS.life);
     // 一次挥刀不管打中几只，只播一声命中，打中越多越响
-    if (hits > 0) this.audio.sfx('sfx_hit', { volume: Math.min(1.4, 0.8 + hits * 0.05) });
+    if (hits > 0) this.sfxOr(FEEL.target.hitSfx[firstMat], FEEL.target.hitSfx.fallback, { volume: Math.min(1.4, 0.8 + hits * 0.05) });
     // 击杀确认音（打击感第二轮 ③）：这一刀砍死了东西再脆脆地响一声，砍死得多稍响一点；音效没到就不放
     if (this.lastStrikeKills > 0 && AUDIO.has('sfx_kill_confirm')) this.audio.sfx('sfx_kill_confirm', { volume: Math.min(1.2, 0.8 + this.lastStrikeKills * 0.05) });
   }

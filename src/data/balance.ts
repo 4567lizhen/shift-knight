@@ -347,22 +347,26 @@ export interface EnemySpec {
   fadeTo?: number;
   /** 普通模式场上同时最多几只（大怪用，2026-11-28 Jacky：「野猪、甲虫这种高级的怪刷的数量一定要少」）；不写不限 */
   maxAlive?: number;
+  /** 体重系数：挨刀推多远、踉跄多久（1 = 最轻；不写按 FEEL.target.knockDefault）。2026-11-29 打击感第三轮，假设 */
+  knockMul?: number;
+  /** 命中音是肉还是铁（FEEL.target.hitSfx）；不写看血：黑油 = 铁，其余 = 肉 */
+  hitSound?: 'flesh' | 'metal';
 }
 
 export const ENEMIES: Record<EnemyId, EnemySpec> = {
   /** 教学关的木头人（src/data/tutorial.ts）：不动、不伤人，刷怪表里永远不出（appearAt 很大、权重 0） */
   dummy: { hp: 20, speed: 0, radius: 18, contactDamage: 0, move: 'still', energy: 2, appearAt: 1e9, weight: 0 },
-  cog_rat: { hp: 8, speed: 105, radius: 14, contactDamage: 5, move: 'chase', energy: 1, appearAt: 0, weight: 10 },
+  cog_rat: { hp: 8, speed: 105, radius: 14, contactDamage: 5, move: 'chase', energy: 1, appearAt: 0, weight: 10, knockMul: 1, hitSound: 'flesh' },
   // 自然哥布林（Jacky 2026-11-23 加的：没改造过的普通哥布林）。定位 Jacky 2026-11-23 定了：
   // 开局的弱哥布林，0:30 起；4:00 起逐渐被改造哥布林取代，6:00 后不再出现。具体数值和权重是假设，没试玩过。
   // 2026-11-28 Jacky 试玩打不过第一关：「一开始多刷点小蝙蝠、小老鼠啥的，这种一刀能砍死的小怪」「野猪、甲虫这种高级的怪刷的数量一定要少」→
   // 蝙蝠开局就出、血 12 → 10（1 档一刀）；哥布林往后推（野哥布林 30 → 60、铆钉 60 → 120）；野猪 240 → 300、权重 2 → 1、同时最多 4 只；
   // 甲虫 360 → 420、权重 1.5 → 0.8、同时最多 3 只。出场时间是 10 分钟时间线上的秒数，普通模式 × 1/2。数是假设
-  goblin_wild: { hp: 16, speed: 72, radius: 20, contactDamage: 6, move: 'wobble', energy: 1, appearAt: 60, weight: 6, fadeFrom: 240, fadeTo: 360 },
-  rivet_goblin: { hp: 25, speed: 76, radius: 22, contactDamage: 8, move: 'wobble', energy: 2, appearAt: 120, weight: 6 },
-  steel_bat: { hp: 10, speed: 150, radius: 14, contactDamage: 6, move: 'orbit', energy: 1, appearAt: 0, weight: 5 },
-  iron_boar: { hp: 70, speed: 80, radius: 32, contactDamage: 15, move: 'charger', energy: 5, appearAt: 300, weight: 1, maxAlive: 4 },
-  mortar_beetle: { hp: 90, speed: 50, radius: 32, contactDamage: 6, move: 'ranged', energy: 6, appearAt: 420, weight: 0.8, maxAlive: 3 },
+  goblin_wild: { hp: 16, speed: 72, radius: 20, contactDamage: 6, move: 'wobble', energy: 1, appearAt: 60, weight: 6, fadeFrom: 240, fadeTo: 360, knockMul: 0.8, hitSound: 'flesh' },
+  rivet_goblin: { hp: 25, speed: 76, radius: 22, contactDamage: 8, move: 'wobble', energy: 2, appearAt: 120, weight: 6, knockMul: 0.6, hitSound: 'metal' },
+  steel_bat: { hp: 10, speed: 150, radius: 14, contactDamage: 6, move: 'orbit', energy: 1, appearAt: 0, weight: 5, knockMul: 1, hitSound: 'metal' },
+  iron_boar: { hp: 70, speed: 80, radius: 32, contactDamage: 15, move: 'charger', energy: 5, appearAt: 300, weight: 1, maxAlive: 4, knockMul: 0.35, hitSound: 'metal' },
+  mortar_beetle: { hp: 90, speed: 50, radius: 32, contactDamage: 6, move: 'ranged', energy: 6, appearAt: 420, weight: 0.8, maxAlive: 3, knockMul: 0.35, hitSound: 'metal' },
 };
 
 /**

@@ -2225,3 +2225,24 @@ describe('2026-11-29 难度：第一关伤害、BOSS 血量、零档打 BOSS、�
     expect(MODS.zero.bossDamageMul).toBe(0.5);
   });
 });
+
+import { hitPush } from '../src/rules/feel';
+
+describe('打击感第三轮：挨刀推开、踉跄（2026-11-29）', () => {
+  it('击退比怪追骑士快得多，轻的推得远、踉跄久，重的、精英几乎不动；爆炸那种 knock 0 不推', () => {
+    const T = FEEL.target;
+    const rat = hitPush(T.knockback, ENEMIES.cog_rat.knockMul!, false, T.staggerSec, T.eliteKnock);
+    const boar = hitPush(T.knockback, ENEMIES.iron_boar.knockMul!, false, T.staggerSec, T.eliteKnock);
+    const eliteRat = hitPush(T.knockback, ENEMIES.cog_rat.knockMul!, true, T.staggerSec, T.eliteKnock);
+    // 原来 90，比齿轮鼠追人的 105 还慢；现在轻的怪初速要明显超过它追人的速度
+    expect(rat.speed).toBeGreaterThan(ENEMIES.cog_rat.speed * 2);
+    expect(boar.speed).toBeLessThan(rat.speed / 2);
+    expect(rat.stagger).toBeGreaterThan(boar.stagger);
+    expect(eliteRat.speed).toBeLessThan(rat.speed);
+    expect(hitPush(0, 1, false, T.staggerSec, T.eliteKnock)).toEqual({ speed: 0, stagger: 0 });
+  });
+
+  it('闪白比刀光最亮那几帧长（3 帧 → 6 帧）', () => {
+    expect(FEEL.target.flash).toBeGreaterThan(5 / 60);
+  });
+});

@@ -26,7 +26,7 @@ import { slashFrameAt, slashRuns, slashTotalFrames, type SlashRun, type SlashSpe
 import { SpatialGrid } from '../../rules/spatialGrid';
 import { SpawnDirector, type SpawnCurve } from '../../rules/spawn';
 import { baseStats, type PlayerStats } from '../../rules/stats';
-import { UpgradeBook, picksForLevel, statsFor, type UpgradeChoice } from '../../rules/upgrades';
+import { UPGRADES, UpgradeBook, picksForLevel, statsFor, type UpgradeChoice } from '../../rules/upgrades';
 import { BLOOD, FEEL, type BloodKind } from '../../data/feel';
 import { BloodFx } from '../bloodFx';
 import { UI } from '../../data/hud';
@@ -233,6 +233,11 @@ export const DEBUG = {
   view: params.has('view'),
   /** ?boss：每一层一开打就快到 BOSS（离 BOSS 进场还有 3 秒） */
   boss: params.has('boss'),
+  /**
+   * ?bossonly（?bossonly=2 = 第二关的 BOSS，不写 = 第一关）：BOSS 试打。不刷小怪，站起来 MAP.bossTest.afterSec 秒后 BOSS 出场，
+   * 开局所有升级和改造全满；不记通关、最高分、图鉴（试打不动存档）
+   */
+  bossOnly: params.has('bossonly'),
 };
 
 export const MAX_ENEMY_R = BOSS.radius;
@@ -530,6 +535,11 @@ export class GameScene extends Phaser.Scene {
     this.progression = new Progression();
     this.combo = new Combo(PLAYER.comboWindowSec);
     this.book = new UpgradeBook();
+    // BOSS 试打：所有升级、改造一开局就全满（血量在下面按满的上限给）
+    if (DEBUG.bossOnly) {
+      for (const u of UPGRADES) this.book.set(u.id, u.levels.length);
+      Object.assign(this.stats, statsFor(this.book));
+    }
     this.rng = new Rng(DEBUG.seed);
     this.director = new SpawnDirector(0, this.level.enemies, this.normalCurve(0, 1));
     this.floorDiff = null;
@@ -1599,6 +1609,12 @@ export class GameScene extends Phaser.Scene {
     // 每层从 0 计时，MAP.floorSec（5:00）这一层的 BOSS 进场；刷怪时间线从这一层的 timeOffset 起
     this.floorDiff = MAP.difficulty[Math.max(0, Math.min(MAP.difficulty.length - 1, node.floor - 1))];
     this.elapsed = DEBUG.boss && node.kind !== 'start' ? MAP.floorSec - 3 : 0;
+    // BOSS 试打：站起来能操作以后 afterSec 秒 BOSS 出场。巨蛇破土前地面要先震 rumbleSec 秒，提前这么多开始
+    // （开场那 intro.endSec 秒里时间照走、但不会触发出场，所以一起算进去）
+    if (DEBUG.bossOnly && node.kind !== 'start') {
+      const lead = MAP.bosses[node.floor] === 'serpent' ? SERPENT.rumbleSec : 0;
+      this.elapsed = MAP.floorSec - MAP.intro.endSec - Math.max(0, MAP.bossTest.afterSec - lead);
+    }
     // 计时归零了：按 elapsed 记时间的东西一起清掉（不然旧时间戳比现在大，滑轮火带一直是刚喷出来的白芯、
     // 还会从上一层最后的位置连一条线拉到这一层的起点；擦痕同理。2026-11-25 Jacky 试玩：出村进第一层「屏幕上巨大的白色条痕迹」）
     this.trailFx.reset();
@@ -3400,7 +3416,8 @@ export class GameScene extends Phaser.Scene {
       } else if (this.floorBoss() === 'serpent') this.startSerpent();
       else this.spawnAtEdge('boss', false);
     }
-    if (!this.bossSpawned) {
+    // BOSS 试打（?bossonly）：BOSS 出场前也不刷小怪
+    if (!this.bossSpawned && !DEBUG.bossOnly) {
       // 普通模式：出怪顺序按比例压进这一关的时长（原来 10 分钟的时间线 → 五分钟，MAP.timelineSec）；刷怪密度、精英照真实时间
       const off = this.floorDiff?.timeOffset ?? 0;
       const tAppear = off + (this.elapsed * MAP.timelineSec) / this.floorLen();
@@ -3548,7 +3565,8 @@ export class GameScene extends Phaser.Scene {
     if (victory && this.mode === 'normal' && lv !== null) this.score.clear();
     let best = this.score.total;
     let newBest = false;
-    if (lv !== null) {
+    // BOSS 试打不动存档（不记最高分、通关、图鉴）
+    if (lv !== null && !DEBUG.bossOnly) {
       this.flushKills(victory && this.mode === 'normal');
       updateProgress((p) => {
         newBest = recordBest(p, lv, this.mode, this.score.total);
@@ -3566,7 +3584,7 @@ export class GameScene extends Phaser.Scene {
   /** 进了一关：记进图鉴存档（关卡信息解锁） */
   private markEntered(): void {
     const id = this.levelId;
-    if (id === null) return;
+    if (id === null || DEBUG.bossOnly) return;
     updateProgress((p) => {
       if (!p.entered.includes(id)) p.entered.push(id);
     });
@@ -3574,6 +3592,11 @@ export class GameScene extends Phaser.Scene {
 
   /** 这一局杀过的怪并进图鉴存档；cleared：这一关（普通模式）算打通了 */
   private flushKills(cleared: boolean): void {
+    // BOSS 试打不动存档
+    if (DEBUG.bossOnly) {
+      this.killKinds = {};
+      return;
+    }
     const id = this.levelId;
     updateProgress((p) => {
       for (const [k, n] of Object.entries(this.killKinds)) p.kills[k] = (p.kills[k] ?? 0) + n;

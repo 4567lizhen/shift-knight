@@ -29,7 +29,8 @@ CHOSEN = SRC / 'chosen.json'
 # 怪: (编号前缀, 朝向, 走路 fps, [(动作后缀, 候选动作（先找前面的）, fps, 循环)], 名字)
 ENEMY = {
     'roller': ('enemy_cog_roller', 'south-east', 14, [], '滚轮仔'),
-    'welder': ('enemy_welder', 'east', 12, [('torch', ('torch',), 12, False)], '焊工'),
+    # 焊工按机位草图重画（RIG）：喷火 7 帧放 8 fps，火柱在 0.375–0.75 秒，正好盖住游戏里 aim 0.5 秒之后那 0.25 秒的喷火
+    'welder': ('enemy_welder', 'east', 12, [('torch', ('torch',), 8, False)], '焊工'),
     'drone': ('enemy_hook_drone', 'south-east', 14, [], '钩爪无人机'),
     # charge2 / fire2：2026-11-28 收尾重出的版本（冲锋要和走路看得出差别、开炮要像铁水），没有就用第一版
     'ramcart': ('enemy_ram_cart', 'east', 10, [('charge', ('charge3', 'charge2', 'charge'), 16, True)], '冲车'),
@@ -44,6 +45,12 @@ OUTLINE = {'drone'}
 # 色板多带一条铁水橙（和锻造室地图的 MOLTEN 一样）：炉渣炮开炮的炮口要像铁水，敌人色板里没有橙
 MOLTEN = ['#5c1a0c', '#8a2a10', '#c0481a', '#f08a2a', '#ffd27a']
 MOLTEN_GROUPS = {'mortar'}
+# 只有这一段多带铁水橙：焊工的喷火（不带的话火柱被锁成毒绿和锈棕；整只怪都带的话身上几格锈色会变成铁水暗红）
+MOLTEN_KINDS = {('welder', 'torch')}
+
+
+def palette_for(key, kind):
+    return 'forge_molten' if key in MOLTEN_GROUPS or (key, kind) in MOLTEN_KINDS else 'enemy'
 
 _hexes = PAL.hexes
 
@@ -94,12 +101,13 @@ def frames_of(ck, kind, direction, loop):
     if base_key(ck) in OUTLINE:
         fr = [outline_light_edges(f) for f in fr]
     # 质检看的是进游戏的样子：锁过色板的
-    return [PAL.snap(f, 'forge_molten' if base_key(ck) in MOLTEN_GROUPS else 'enemy') for f in fr]
+    return [PAL.snap(f, palette_for(base_key(ck), kind)) for f in fr]
 
 
-def outline_light_edges(im):
+def outline_light_edges(im, light=110):
     """只在「亮的外轮廓」外面补一格纯黑（原图缺描边的地方）。不改原来的任何像素、不填洞：
-    补的那一格要是会把一个缺口封成透明小洞，那格就不补（同第一关木头人 px_dummy.unseal 的做法）"""
+    补的那一格要是会把一个缺口封成透明小洞，那格就不补（同第一关木头人 px_dummy.unseal 的做法）。
+    light：轮廓格亮度到多少算「亮」要补（质检 sprite_qc 的 LIGHT = 110；MK II 护甲片用 72 = 质检的 DARK：不是深色描边的都补）"""
     from collections import deque
     a = np.asarray(im.convert('RGBA')).copy()
     a = np.pad(a, ((1, 1), (1, 1), (0, 0)))
@@ -108,7 +116,7 @@ def outline_light_edges(im):
     nb = np.zeros_like(op)
     for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
         nb |= np.roll(np.roll(~op, dy, 0), dx, 1)
-    light_edge = op & nb & (lum >= 110)
+    light_edge = op & nb & (lum >= light)
     add = np.zeros_like(op)
     for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
         add |= np.roll(np.roll(light_edge, dy, 0), dx, 1)
@@ -130,9 +138,36 @@ def outline_light_edges(im):
                     q.append((ny, nx))
         return ~opq & ~seen
 
+    def small_parts(mask, limit=8):
+        """mask 里四连通、不超过 limit 格的小块"""
+        h, w = mask.shape
+        seen = np.zeros_like(mask)
+        out = np.zeros_like(mask)
+        for y0, x0 in zip(*np.nonzero(mask)):
+            if seen[y0, x0]:
+                continue
+            seen[y0, x0] = True
+            q, comp = deque([(y0, x0)]), [(y0, x0)]
+            while q:
+                y, x = q.popleft()
+                for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    ny, nx = y + dy, x + dx
+                    if 0 <= ny < h and 0 <= nx < w and mask[ny, nx] and not seen[ny, nx]:
+                        seen[ny, nx] = True
+                        q.append((ny, nx))
+                        comp.append((ny, nx))
+            if len(comp) <= limit:
+                for y, x in comp:
+                    out[y, x] = True
+        return out
+
     before = holes(op)
-    for _ in range(4):
-        new = holes(op | add) & ~before
+    small_before = small_parts(before)
+    # 新洞两种：本来能走到外面的空当被封住；本来是一个大空当（腿和身子之间），补边把它切出一个小洞（MK II 踩踏抬起的腿）。
+    # 撤掉封口的格子后，缺口可能还被外面一圈补边封着，一直撤到没有新洞为止
+    for _ in range(64):
+        after = holes(op | add)
+        new = (after & ~before) | (small_parts(after) & ~small_before)
         if not new.any():
             break
         near = np.zeros_like(op)
@@ -144,9 +179,16 @@ def outline_light_edges(im):
     return Image.fromarray(a, 'RGBA')
 
 
+# 按机位草图重画的怪（2026-11-28 Jacky：俯角要和骑士一样；tools/art/px_rig_gen.py）：只认 px_rig_gen.py adopt 登记的段
+# （文件夹 <怪>_rig/…），不回落到老角色（老的是 low top-down 侧面），免得新身子配老死法
+RIG = {'welder'}
+
+
 def _raw_frames(ck, kind, direction, loop):
     """导出会用到的帧：质检重出挑中的那版（chosen.json）优先，没有就用角色上的那段；循环动作扔掉起始姿势。没有返回 None"""
     c = _chosen(ck, kind, direction)
+    if base_key(ck) in RIG and not (c and c['folder'].startswith(f'{ck}_rig/')):
+        return None
     if c:
         d = SRC / c['folder'] / direction
         fr, dropped = [Image.open(f).convert('RGBA') for f in sorted(d.glob('*.png'))], bool(c.get('dropped'))
@@ -231,7 +273,7 @@ def export_enemy(key, elite=False):
     _drop_from_manifest(slots[len(passing):], '死法空位，拿掉旧图')
     if not frames:
         return []
-    strips, cell, base = X.strip_from(frames, list(frames), 'forge_molten' if key in MOLTEN_GROUPS else 'enemy')
+    strips, cell, base = X.strip_from(frames, list(frames), {eid: palette_for(key, info[eid][0]) for eid in frames})
     (ART / 'enemies' / 'px').mkdir(parents=True, exist_ok=True)
     out = []
     face = '朝右' if direction == 'east' else '朝右下（3/4 正面）'

@@ -1,0 +1,7 @@
+﻿id,frames,bad_frames,small_holes,holes,max_holes,strays,parts,no_outline_pct_max,cuts,semi
+enemy_welder,8,0,0,0,0,0,0,0.0,0,0
+enemy_welder_torch,7,0,0,0,0,0,0,1.0,8,0
+enemy_welder_death,8,0,0,0,0,0,0,0.0,0,0
+enemy_welder_death2,8,0,0,8,8,0,0,0.0,0,0
+enemy_welder_death3,8,0,0,0,0,0,0,0.0,0,0
+enemy_welder_death4,9,0,0,5,5,0,0,0.0,0,0

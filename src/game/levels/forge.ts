@@ -101,6 +101,10 @@ export class ForgeMap implements Level {
     return this.mk2?.bar() ?? null;
   }
 
+  bossHud(hud: Phaser.Scene, dt: number): boolean {
+    return this.mk2?.hud(hud, dt) ?? false;
+  }
+
   render(): void {
     this.f.render(this.g.kx, this.g.ky);
     this.pillarView.render(this.pillars.pillars, this.g.kx, this.g.ky);

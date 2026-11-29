@@ -1,3 +1,4 @@
+import type Phaser from 'phaser';
 import type { BloodKind } from '../../data/feel';
 import type { ArenaShape } from '../../rules/arenaShape';
 import type { Rng } from '../../rules/rng';
@@ -91,4 +92,6 @@ export interface Level {
   bossPartKilled?(e: Enemy, dir: number): boolean;
   /** BOSS 血条：名字和还剩几成；null = 没有这一关自己的 BOSS（照旧看 GameScene 的） */
   bossBar?(): { name: string; frac: number } | null;
+  /** BOSS 专属血条自己画在 HUD 场景里（每帧调）：返回 true = 画了，HUD 不画通用的血条和名字 */
+  bossHud?(hud: Phaser.Scene, dt: number): boolean;
 }

@@ -819,20 +819,30 @@ export class ForgeLevel {
       if (this.eruptWait <= 0) {
         this.eruptT = 0;
         ev = 'warn';
-        // 池心那个大包：鼓 warnSec 秒正好破（泡在寿命的 pop 成时破开）
-        this.surface?.addBubble(P.x, P.y, E.dome, E.warnSec / FORGE.melt.bubbles.pop, 'pool');
       }
     } else {
       const was = this.eruptT;
       this.eruptT += dt;
-      if (was < E.warnSec && this.eruptT >= E.warnSec) ev = 'burst';
+      if (was < E.warnSec && this.eruptT >= E.warnSec) {
+        ev = 'burst';
+        this.surface?.startRipple(P.x, P.y);
+      }
       if (this.eruptT >= E.warnSec + E.burstSec + E.calmSec) {
         this.eruptT = -1;
         this.eruptWait = E.every[0] + Math.random() * (E.every[1] - E.every[0]);
       }
     }
     this.surface?.setChurn(this.eruptChurn);
+    // 池心拱起：憋的时候 0 → 1，爆了以后 0.3 秒塌回去
+    const t = this.eruptT;
+    const hk = t < 0 ? 0 : t < E.warnSec ? t / E.warnSec : Math.max(0, 1 - (t - E.warnSec) / 0.3);
+    this.surface?.setHeave(P.x, P.y, hk);
     return ev;
+  }
+
+  /** 喷发溅出来的铁水滴落回池子：池面冒一个小泡（落点、很小、很快破） */
+  dropSplash(x: number, y: number): void {
+    this.surface?.addBubble(x, y, 1.5 + Math.random() * 1.5, 0.45, 'pool');
   }
 
   /** 喷发到哪了：0 平时，憋的时候 0 → 1，喷的时候 1，之后慢慢回到 0 */

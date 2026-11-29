@@ -35,6 +35,8 @@ uniform vec4 uPool;
 uniform vec4 uBoil;
 uniform vec4 uBoil2;
 uniform float uChurn;
+uniform vec4 uHeave;
+uniform vec4 uRip;
 uniform vec4 uB[NBUB];
 uniform float uBL[NBUB];
 uniform float uE[7];
@@ -103,6 +105,15 @@ void main() {
     float sn = sin(a);
     pc = uPool.xy + vec2(dv.x * cs - dv.y * sn, dv.x * sn + dv.y * cs);
     wk = uBoil2.z * (1.0 + 2.0 * uChurn);
+  }
+  // 要喷发：池心一片往上拱，把旁边的液面往外顶
+  float hk = uHeave.w;
+  float hd = 999.0;
+  if (inPool && hk > 0.0) {
+    vec2 dv = p - uHeave.xy;
+    hd = length(dv);
+    float R = uHeave.z * 2.5;
+    if (hd < R && hd > 0.001) pc -= dv / hd * (1.0 - hd / R) * HPUSH * hk;
   }
   // 正在鼓起的泡把旁边的液面往外顶（渣块、流纹被推开）
   for (int i = 0; i < NBUB; i++) {
@@ -190,7 +201,41 @@ void main() {
       else if (rr < R * 0.7) heat = max(heat, (0.95 - kk * 0.55) * (1.0 - (rr / (R * 0.7)) * 0.6));
     }
   }
-  if (inPool) heat += 0.08 * uChurn;
+  if (inPool) {
+    heat += 0.08 * uChurn;
+    // 拱起的那一片：被底下的气顶起来的表层——撑开的表皮颜色深一点，上面裂出白热的缝，边上不规则、一圈暗边（不是光滑的球）
+    if (hk > 0.0) {
+      vec2 dv = p - uHeave.xy;
+      float ang = atan(dv.y, dv.x);
+      float R = uHeave.z * (0.45 + 0.55 * hk) * (0.75 + 0.5 * vn(vec2(ang * 3.0, t * 0.8), 501.0));
+      if (hd < R) {
+        heat = mix(heat, 0.74, hk * 0.85);
+        float cr = abs(vn(dv * 0.22 + vec2(t * 0.6, 0.0), 503.0) - 0.5);
+        if (cr < 0.035 + 0.04 * hk) heat = 0.98;
+      } else if (hd < R + 1.6) heat = min(heat, 0.5);
+      // 液面往外推的波：断断续续、歪歪扭扭（跟着噪声错开），离中心越远越弱
+      if (pr > R && pr < uPool.z * WREACH) {
+        float w = sin((pr + 5.0 * vn(p * 0.07 + vec2(t * 0.4, 0.0), 505.0) - t * WSPEED) * 6.2832 / WLEN);
+        float fade = 1.0 - pr / (uPool.z * WREACH);
+        if (vn(p * 0.09, 507.0) > 0.35) {
+          if (w < -0.93) heat = min(heat, mix(heat, 0.6, hk * fade));
+          else if (w > 0.96) heat = max(heat, 0.97);
+        }
+      }
+    }
+    // 爆了以后池面荡开几圈涟漪
+    if (uRip.w > 0.5) {
+      float age = t - uRip.z;
+      for (int i = 0; i < RRINGS; i++) {
+        float a = age - float(i) * RGAP;
+        if (a <= 0.0 || a > RLIFE) continue;
+        float R = a * RSPEED;
+        float rr = distance(p, uRip.xy);
+        if (abs(rr - R) < 1.2) heat = max(heat, 0.97);
+        else if (abs(rr - (R - 2.4)) < 1.0) heat = min(heat, 0.55 + 0.4 * a / RLIFE);
+      }
+    }
+  }
   heat = clamp(heat, 0.0, 1.0);
   // ③ 落到哪一档，档边网点
   float d = bayer(p);
@@ -336,7 +381,15 @@ export class ForgeSea {
       tones[i * 3 + 2] = v.z;
     });
     const key = `forge_sea_${serial++}`;
-    const frag = FRAG.replace(/DITHER/g, M.dither.toFixed(4)).replace(/NBUB/g, String(M.bubbles.max)).replace(/BOILRMAX/g, M.boil.r[1].toFixed(2)).replace(/BOILDENSE/g, M.boil.dense.toFixed(3));
+    const frag = FRAG.replace(/DITHER/g, M.dither.toFixed(4)).replace(/NBUB/g, String(M.bubbles.max)).replace(/BOILRMAX/g, M.boil.r[1].toFixed(2)).replace(/BOILDENSE/g, M.boil.dense.toFixed(3))
+      .replace(/HPUSH/g, M.erupt.heave.push.toFixed(2))
+      .replace(/WLEN/g, M.erupt.heave.waves.len.toFixed(2))
+      .replace(/WSPEED/g, M.erupt.heave.waves.speed.toFixed(2))
+      .replace(/WREACH/g, M.erupt.heave.waves.reach.toFixed(3))
+      .replace(/RRINGS/g, String(M.erupt.ripple.rings))
+      .replace(/RGAP/g, M.erupt.ripple.gap.toFixed(3))
+      .replace(/RLIFE/g, M.erupt.ripple.life.toFixed(3))
+      .replace(/RSPEED/g, M.erupt.ripple.speed.toFixed(2));
     // 水渠里渣块离块心最远几个美术像素：渠宽（美术像素）× channelSlag 的一半
     const slagR = opts.channelWidth ? (opts.channelWidth / s) * M.channelSlag * 0.5 : 999;
     const Bo = M.boil;
@@ -359,6 +412,9 @@ export class ForgeSea {
       uBoil2: { type: '4f', value: { x: Bo.swirlSpeed, y: Bo.ripple, z: Bo.warp, w: Bo.r[0] } },
       // 圆池要喷发了（0 平时 → 1 喷的那一下）：翻滚、沸腾都更凶
       uChurn: { type: '1f', value: 0 },
+      // 要喷发时池心拱起那一片（这一层的美术像素：中心、半径、拱到几成）；爆了以后的涟漪（中心、几时开始、有没有）
+      uHeave: { type: '4f', value: { x: 0, y: 0, z: 0, w: 0 } },
+      uRip: { type: '4f', value: { x: 0, y: 0, z: 0, w: 0 } },
       uB: { type: '4fv', value: this.bufB },
       uBL: { type: '1fv', value: this.bufL },
       uE: { type: '1fv', value: new Float32Array(M.edges) },
@@ -406,7 +462,27 @@ export class ForgeSea {
     this.shader.uniforms.uChurn.value = k;
   }
 
-  /** 指定地方冒一个泡（世界坐标、美术像素的半径、活多久）：喷发前中间那个大包。名额满了挤掉最早的 */
+  /** 要喷发：池心（世界坐标）拱到几成（0 = 没拱） */
+  setHeave(x: number, y: number, k: number): void {
+    const v = this.shader.uniforms.uHeave.value;
+    const s = PIXEL.scale;
+    v.x = (x - this.scene.cameras.main.scrollX * (1 - this.par)) / s;
+    v.y = (y - this.scene.cameras.main.scrollY * (1 - this.par)) / s;
+    v.z = FORGE.melt.erupt.heave.r;
+    v.w = k;
+  }
+
+  /** 喷发爆开：从这一点（世界坐标）荡开几圈涟漪 */
+  startRipple(x: number, y: number): void {
+    const v = this.shader.uniforms.uRip.value;
+    const s = PIXEL.scale;
+    v.x = (x - this.scene.cameras.main.scrollX * (1 - this.par)) / s;
+    v.y = (y - this.scene.cameras.main.scrollY * (1 - this.par)) / s;
+    v.z = this.lastT;
+    v.w = 1;
+  }
+
+  /** 指定地方冒一个泡（世界坐标、美术像素的半径、活多久）：铁水滴落回池子冒一下。名额满了挤掉最早的 */
   addBubble(x: number, y: number, r: number, life: number, kind: MeltKind): void {
     const cam = this.scene.cameras.main;
     const s = PIXEL.scale;

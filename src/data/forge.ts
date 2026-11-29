@@ -139,26 +139,31 @@ export const FORGE = {
      * 都是假设，看过再调
      */
     /**
-     * 圆池定期喷发（2026-11-29 Jacky：「再加一条要定期猛烈喷发」）：池满了以后 first 秒第一次，之后每 every 秒（随机）一次。
-     * 憋 warnSec 秒（翻滚、沸腾越来越凶，池心鼓起一个半径 dome 美术像素的大包，地面轻震 warnTrauma）→ 大包破开，喷 burstSec 秒
-     * （池心冲起一根铁水柱 geyser，柱顶每秒甩 fountain 颗铁水滴；破开那一下四周溅 crown 颗、崩 sparks 颗火星、镜头震 trauma、闪光 light）→ calmSec 秒平息。
-     * 只是画面，不伤人（2026-11-29 Jacky 定：「只是画面」）。数都是假设
+     * 圆池定期喷发（2026-11-29 Jacky：「再加一条要定期猛烈喷发」；第一版代码画的大球、铁水柱他嫌难看、不合物理，按真实熔岩湖冒大泡重做，
+     * 方案「可以，按这个做」；画面在 src/game/forgeErupt.ts）。池满了以后 first 秒第一次，之后每 every 秒（随机）一次：
+     * - 憋 warnSec 秒：翻滚、沸腾越来越凶；池心一片（heave.r 美术像素，边上不规则）往上拱、发白，把旁边的液面往外顶 heave.push；
+     *   液面一圈圈往外推（waves：间隔 len、每秒 speed 美术像素、推到池子半径的 reach 成）；地面轻震 warnTrauma、一声闷响。
+     * - 爆：美术的逐帧图 sprite（spriteFps）；崩 sparks 颗火星、镜头震 trauma、闪光 light、炸响；池面荡开 ripple.rings 圈涟漪
+     *   （每秒 speed 美术像素、一圈比一圈晚 gap 秒、life 秒）。
+     * - 铁水滴（drops，世界像素）：冠 = 池心四周 r 远一圈往外 speed、往上 up 甩（有图时只甩 withArt 颗飞出画框的）；喷流 = 头 sec 秒每秒 perSec 颗
+     *   从池心往上冲，一开始冲 up[1] 高、越往后越低（图没到时才有）；flat = 地面方向的速度在纵向压扁多少（俯角）；gravity 重力；size 几个美术像素；
+     *   飞 coolSec 秒从白热凉到暗红（colors：描边 + 由热到凉）；落回池子 poolSplash 成冒一个小泡；落在地板上留一块斑，spotSec 秒冷掉、fadeSec 秒淡掉。
+     * - calmSec 秒平息。只是画面，不伤人（2026-11-29 Jacky 定：「只是画面」）。数都是假设
      */
     erupt: {
-      first: 10, every: [16, 24] as [number, number], warnSec: 1.8, burstSec: 1.6, calmSec: 2.0, dome: 36,
-      fountain: 240, crown: 80, sparks: 50, trauma: 0.45, warnTrauma: 0.3,
+      first: 10, every: [16, 24] as [number, number], warnSec: 1.8, burstSec: 1.6, calmSec: 2.0,
+      sparks: 50, trauma: 0.45, warnTrauma: 0.3,
       light: { radius: 760, k: 1.1 },
-      // 铁水柱（世界像素）：最高 height、柱底半宽 width、柱顶那团半径 crown、柱底溅开的圈最大半径 splash；喷的头 rise 成时间冲到顶，之后塌回去；
-      // 颜色：描边、柱身、芯、高光
-      // jets：几根柱（dx / dy 离池心多远、h 高几成、w 粗几成、delay 晚几成才冲）——中间一根最粗最高，两边两根小的晚一点
-      geyser: {
-        height: 300, width: 34, crown: 38, splash: 150, rise: 0.2,
-        colors: [0x2a110c, 0xf08a2a, 0xffd27a, 0xfff3c8] as [number, number, number, number],
-        jets: [
-          { dx: -58, dy: 14, h: 0.55, w: 0.55, delay: 0.12 },
-          { dx: 62, dy: 10, h: 0.45, w: 0.5, delay: 0.2 },
-          { dx: 0, dy: 0, h: 1, w: 1, delay: 0 },
-        ],
+      heave: { r: 30, push: 10, waves: { len: 13, speed: 24, reach: 0.92 } },
+      ripple: { rings: 3, speed: 60, gap: 0.22, life: 1.7 },
+      sprite: 'forge_px_erupt',
+      spriteFps: 12,
+      drops: {
+        max: 260, gravity: 900, flat: 0.55, size: [1, 3] as [number, number], coolSec: 0.9,
+        crown: { n: 90, withArt: 30, r: [14, 40] as [number, number], speed: [80, 320] as [number, number], up: [260, 560] as [number, number] },
+        jet: { sec: 0.6, perSec: 90, speed: [0, 45] as [number, number], up: [360, 820] as [number, number] },
+        poolSplash: 0.35, spotSec: 3, fadeSec: 2, maxSpots: 60,
+        colors: [0x2a110c, 0xfff3c8, 0xffd27a, 0xf08a2a, 0xc8481a, 0x8a240f] as number[],
       },
     },
     boil: {

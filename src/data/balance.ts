@@ -413,6 +413,15 @@ export const SERPENT = {
   biasFlipSec: 4,
   edgeMargin: 600,
   emergeSpeed: 420,
+  /**
+   * 出场先绕整个场地一圈（2026-11-29 Jacky：「出场的时候不要直接冲向玩家，而是围绕着场地先转一圈」）。
+   * 第一版我嫌整个场地太大，做成绕骑士出场位置一屏大小的一圈，蛇身正好把他围死。他：「是在整个场地上绕一圈，不是绕骑士一圈。
+   * 永远不要绕骑士一圈，你绕骑士一圈，他根本就出不去，他不死了吗？」
+   * 现在：出洞后往外斜着游（两个斜向里挑离骑士远的那个），贴到离场地边 margin 的圈上绕一整圈（从出洞那一刻的方位绕回同一个方位），
+   * 再朝骑士回来，离他 backDist 时开打。整条出洞以前照 emergeSpeed 游（破土那几秒的样子不变），出完加速到 speed：
+   * 圈长约 14000 像素，照出洞的速度要 33 秒，所以绕圈时快。出场全程照旧无敌。数是假设，等 Jacky 试玩
+   */
+  lap: { margin: 500, spiralDeg: 45, blend: 400, speed: 1500, accel: 900, laps: 1, backDist: 700, brakeDist: 700, turnMul: 2, maxSec: 40 },
   contactHead: 20,
   contactSeg: 8,
   rumbleSec: 2,
@@ -420,7 +429,11 @@ export const SERPENT = {
   holeDy: 380,
   lunge: { everySec: 6, finalEverySec: 3, aimSec: 0.8, aimSpeedMul: 0.25, dashSpeed: 760, dashSec: 0.8, damage: 22 },
   spit: { everySec: 7, aimSec: 0.5, count: 3, countP2: 5, spread: 140, flightSec: 1.0, radius: 60, damage: 12, puddleR: 52, puddleSec: 4, puddleDps: 10 },
-  coil: { everySec: 12, sec: 4.5, r0: 760, r1: 400, angSpeed: 0.9, turnMul: 2.5 },
+  /**
+   * 盘绕转完要松开（release）：蛇头背着骑士往外游到离他 dist（最多 maxSec 秒），回头以后至少 attackDelaySec 秒不扑咬、不吐酸。
+   * 2026-11-29 Jacky：「巨蛇缠绕的问题就是在结束之后巨蛇没有给玩家让出一条冲出的道路」。数是假设
+   */
+  coil: { everySec: 12, sec: 4.5, r0: 760, r1: 400, angSpeed: 0.9, turnMul: 2.5, release: { dist: 900, maxSec: 3, turnMul: 2.5, attackDelaySec: 1 } },
   /** 鼓包预警 0.88 秒：鼓包音效 sfx_serpent_pustule 正好在第 0.88 秒爆开，预警一开始就放，声音和画面一起炸 */
   pustule: { everySec: 3, warnSec: 0.88, radius: 160, damage: 10 },
   /**

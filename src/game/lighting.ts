@@ -14,7 +14,7 @@ export const SMOOTH_LIGHT = typeof window !== 'undefined' && new URLSearchParams
  * dir：朝向光（骑士的灯）朝第几个方向（LIGHTING.knight.dir.dirs 个里的一个）；没有 = 正圆。
  * smooth：平滑渐变的灯（不分档、不抖点）；angle：平滑朝向光朝哪（弧度，连续转，不按 dirs 取整）
  */
-interface Light { x: number; y: number; r: number; color: number; a: number; dir?: number; smooth?: boolean; angle?: number }
+interface Light { x: number; y: number; r: number; color: number; a: number; dir?: number; smooth?: boolean; angle?: number; noShadow?: boolean }
 
 /** add() 的可选项 */
 export interface LightOpts {
@@ -22,6 +22,8 @@ export interface LightOpts {
   smooth?: boolean;
   /** 平滑朝向光的朝向（弧度）；给了就画蛋形（LIGHTING.knight.dir 的前后比例），不给是正圆 */
   angle?: number;
+  /** 不按这盏灯投会动的影子（castShadows.ts）：从天上照下来的月光有自己的影子（lightShafts.ts），不能当地上的灯从中心往外倒 */
+  noShadow?: boolean;
 }
 
 /**
@@ -101,7 +103,7 @@ export class Lighting {
   /** 这一帧加一个光源（世界坐标，半径是屏幕像素）。dir：朝向光的方向序号（见 LIGHTING.knight.dir），不给就是正圆；opts：平滑光 */
   add(x: number, y: number, radius: number, color: number, intensity = 1, dir?: number, opts?: LightOpts): void {
     if (intensity <= 0 || radius <= 0) return;
-    this.queue.push({ x, y, r: radius, color, a: Math.min(1, intensity), dir, smooth: opts?.smooth, angle: opts?.angle });
+    this.queue.push({ x, y, r: radius, color, a: Math.min(1, intensity), dir, smooth: opts?.smooth, angle: opts?.angle, noShadow: opts?.noShadow });
   }
 
   /** 每帧镜头定下来之后调用一次 */

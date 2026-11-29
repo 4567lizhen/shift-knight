@@ -280,6 +280,30 @@ export class FeelDirector {
     this.shake.add(amount);
   }
 
+  /** 托底震动：这一帧屏幕至少震这么强（BOSS 破土：预警里越震越强、破土后保持一阵）。可以超过平时的上限 1 */
+  rumble(level: number): void {
+    if (level > 0) this.shake.hold(level);
+  }
+
+  /** 一圈尘土往外推（破土、每出一节）：n 团，从 (x, y) 周围 rx × ry 的椭圆边上往外滚。不占每帧的粒子预算（大场面） */
+  dustRing(x: number, y: number, rx: number, ry: number, n: number, tint: number): void {
+    const parts = 8;
+    for (let k = 0; k < parts; k++) {
+      const deg = (k / parts) * 360;
+      const a = (deg * Math.PI) / 180;
+      this.dustCloud.setConfig({
+        emitting: false,
+        speed: { min: 50, max: 230 },
+        lifespan: { min: 650, max: 1250 },
+        scale: { start: 1.6, end: 4.6 },
+        alpha: { start: FEEL.chargeDust.alpha, end: 0 },
+        tint,
+        angle: { min: deg - 32, max: deg + 32 },
+      });
+      this.dustCloud.explode(Math.max(1, Math.round(n / parts)), x + Math.cos(a) * rx, y + Math.sin(a) * ry);
+    }
+  }
+
   /** 推镜：朝 dir 推几格 × 几帧（FEEL.punch 里的一档）。同时来的只取最大的 */
   punch(dir: number, p: Punch): void {
     this.punchCam.punch(dir, p);

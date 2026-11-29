@@ -40,6 +40,11 @@ export class BootScene extends Phaser.Scene {
     setCursorMode(this, 'menu');
     const p = new URLSearchParams(window.location.search);
     const debug = ['t', 'stress', 'god', 'gear5', 'seed', 'play', 'view'].some((k) => p.has(k));
+    // ?bossonly（?bossonly=2 = 第二关）：BOSS 试打，直接开那一关（不刷小怪、几秒后 BOSS 出场、升级全满，见 GameScene 的 DEBUG.bossOnly）
+    if (p.has('bossonly')) {
+      this.scene.start('game', { level: Number(p.get('bossonly')) || 1, mode: 'normal' });
+      return;
+    }
     // ?level=1（可加 &endless）：直接开关卡选择里的第几关（跳过主菜单）；配 ?boss 一开打就到 BOSS
     if (p.has('level')) {
       this.scene.start('game', { level: Number(p.get('level')) || 0, mode: p.has('endless') ? 'endless' : 'normal' });

@@ -147,6 +147,19 @@ export class BreakProps {
     return this.scene.textures.exists(`${p.id}${PROPS.breakSuffix}`);
   }
 
+  /** 这件物件从场上拿掉（巨蛇破土的洞开在它脚下）：不留残渣、不再刷新回来 */
+  remove(p: Prop): void {
+    const i = this.all.indexOf(p);
+    if (i < 0) return;
+    this.all.splice(i, 1);
+    p.sprite.destroy();
+    p.rubble?.destroy();
+    p.rubble = null;
+    this.flashing = this.flashing.filter((q) => q !== p);
+    this.broken = this.broken.filter((q) => q !== p);
+    this.lightsCache = null;
+  }
+
   /** 每帧：闪白计时；碎了的到时间、骑士又离得够远就回来 */
   update(dt: number, now: number, kx: number, ky: number): void {
     for (let i = this.flashing.length - 1; i >= 0; i--) {

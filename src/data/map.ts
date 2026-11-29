@@ -54,4 +54,10 @@ export const MAP = {
   clearSec: 2.6,
   /** 进场：骑士在地上躺着 → 站起来 → 起跑（有 knight_px_standup 的图就播图；没有就用代码的占位：暗着亮起来、冒烟、点火冲出去） */
   intro: { id: 'knight_px_standup', riseSec: 1.1, dashAt: 1.3, endSec: 1.6, puff: 10 },
+  /**
+   * BOSS 试打（网址 ?bossonly，2026-11-29 Jacky：「给我一个特殊的通道，让我进去三秒钟之后，boss 直接从地上面上钻出来，
+   * 不要有任何其他小怪，只有 boss。然后我默认开局，我拥有所有的这个武装和升级」）：
+   * 骑士站起来能操作以后 afterSec 秒，BOSS 出场（巨蛇 = 破土那一下；破土前的地面震照正式流程，算在这几秒里）
+   */
+  bossTest: { afterSec: 3 },
 } as const;

@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { LIQUID_IDLE, PIXEL } from '../data/pixel';
 import { makeFogNoise } from '../rules/fogFluid';
 import { Rng } from '../rules/rng';
-import { even } from './pixelLayer';
+import { even, keepFramebuffer } from './pixelLayer';
 
 /**
  * 液面待机动效的着色器（按美术像素出图，每个输出像素 = 液体图的一个像素）。三层，都只换颜色、不挪形状：
@@ -247,6 +247,7 @@ export class LiquidIdle {
     this.shader.uniforms.uWater.value = waterTex ?? fallback;
     this.shader.uniforms.uNoise.value = this.noiseTex;
     this.shader.setRenderToTexture(`${key}_out`);
+    keepFramebuffer(this.shader);
     this.image = scene.add.image(0, 0, `${key}_out`).setOrigin(0).setScale(s).setDepth(I.depth);
     scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.renderer.deleteTexture(this.noiseTex));
   }

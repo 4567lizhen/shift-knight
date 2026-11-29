@@ -8,6 +8,6 @@ export const LEADERBOARD = {
   /** 2026-11-28 部署在 Jacky 自己的 Cloudflare 账号上（Worker + D1 shift-knight-scores） */
   url: 'https://shift-knight-leaderboard.4567lizhen.workers.dev',
   /** 网址带这些调试参数（无敌、跳时间、刷怪、解锁 5 档、跳到 BOSS……）开的局不往线上交分（不然测试分数混进真榜）；?lb= 指定了地址的照常交 */
-  debugParams: ['god', 't', 'stress', 'gear5', 'seed', 'boss', 'view', 'play', 'map', 'tutorial', 'level', 'endless', 'mute', 'debug', 'dirs4', 'shot'] as readonly string[],
+  debugParams: ['god', 't', 'stress', 'gear5', 'seed', 'boss', 'view', 'play', 'map', 'tutorial', 'level', 'endless', 'mute', 'debug', 'dirs4', 'shot', 'bossonly'] as readonly string[],
   timeoutMs: 8000,
 };

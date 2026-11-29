@@ -26,7 +26,7 @@ import { slashFrameAt, slashRuns, slashTotalFrames, type SlashRun, type SlashSpe
 import { SpatialGrid } from '../../rules/spatialGrid';
 import { SpawnDirector, type SpawnCurve } from '../../rules/spawn';
 import { baseStats, type PlayerStats } from '../../rules/stats';
-import { UpgradeBook, picksForLevel, statsFor, type UpgradeChoice } from '../../rules/upgrades';
+import { UPGRADES, UpgradeBook, picksForLevel, statsFor, type UpgradeChoice } from '../../rules/upgrades';
 import { BLOOD, FEEL, type BloodKind } from '../../data/feel';
 import { BloodFx } from '../bloodFx';
 import { UI } from '../../data/hud';
@@ -51,6 +51,10 @@ import { PixelLayer } from '../pixelLayer';
 import { ART, AUDIO, displayScale, originOf } from '../assets';
 import { AudioBus } from '../audioBus';
 import { Controls } from '../controls';
+import { Grade, type GradeActor } from '../grade';
+import { BurrowFx } from '../burrowFx';
+import { BURROW } from '../../data/burrow';
+import { holeDist, lockHole, shakeFloor, sinkAt } from '../../rules/burrow';
 import { FeelDirector } from '../feel';
 import { settings } from '../settings';
 import { MusicEngine } from '../music';
@@ -116,6 +120,8 @@ export interface Enemy {
   /** 被爆炸冲击波推开（没炸死的）：推多远、往哪推、还要等多久冲击波才到、推了多久；hop = 现在离地多高。null = 没在被推 */
   shove: (Shove & { dir: number; wait: number; t: number }) | null;
   hop: number;
+  /** 巨蛇破土出场：这一节还沉在洞里多深（屏幕像素；> 0 时不投影子） */
+  sunk?: number;
 }
 
 interface Fx {
@@ -232,6 +238,11 @@ export const DEBUG = {
   view: params.has('view'),
   /** ?boss：每一层一开打就快到 BOSS（离 BOSS 进场还有 3 秒） */
   boss: params.has('boss'),
+  /**
+   * ?bossonly（?bossonly=2 = 第二关的 BOSS，不写 = 第一关）：BOSS 试打。不刷小怪，站起来 MAP.bossTest.afterSec 秒后 BOSS 出场，
+   * 开局所有升级和改造全满；不记通关、最高分、图鉴（试打不动存档）
+   */
+  bossOnly: params.has('bossonly'),
 };
 
 export const MAX_ENEMY_R = BOSS.radius;
@@ -305,6 +316,8 @@ export class GameScene extends Phaser.Scene {
   private knightPrefix: string | null = null;
   private flames!: Flames;
   atmosphere!: Atmosphere;
+  /** 这一关的统一调色（LevelDef.grade；没有就不调） */
+  private grade: Grade | null = null;
   /** 场地形状：第二关锻造室是长方形拼接（forge），其余是圆 */
   private arena!: ArenaShape;
   /**
@@ -378,7 +391,18 @@ export class GameScene extends Phaser.Scene {
   private serpent: Serpent | null = null;
   private serpentHead: Enemy | null = null;
   private serpentSegs: Enemy[] = [];
-  private serpentRumble: { t: number; x: number; y: number; dustT: number } | null = null;
+  /** 破土前的地面震：还剩几秒、洞口在哪；locked = 洞口定下来了（地面在裂）；kx, ky, speed = 骑士上一帧在哪、现在跑多快 */
+  private serpentRumble: { t: number; x: number; y: number; dustT: number; locked: boolean; kx: number; ky: number; speed: number } | null = null;
+  /** 破土出场的画面：洞、裂纹、抛土、天花板落石（src/game/burrowFx.ts） */
+  burrow!: BurrowFx;
+  /** 破土后过了几秒（整屏晃动按它收）；每一节出过洞没有（出洞那一下喷一把土） */
+  private serpentEmergeT = 0;
+  private serpentOut: boolean[] = [];
+  private serpentHeadOut = false;
+  /** 蛇身的路比洞心高多少（= 体节贴地的那一点在球心下面多远）：洞画在蛇身贴地的地方，不是球心的地方 */
+  private serpentLift = 0;
+  /** 出场时每个部件还沉多深：只减不增（升上来以后再游过洞口不会又沉下去） */
+  private serpentSink: { head: number; segs: number[]; tail: number } = { head: 0, segs: [], tail: 0 };
   /** 尾巴尖（只做样子，跟在最后一节后面，打不到）；张嘴还要张几秒 */
   private serpentTail: Phaser.GameObjects.Sprite | null = null;
   private serpentMouthT = 0;
@@ -527,6 +551,11 @@ export class GameScene extends Phaser.Scene {
     this.progression = new Progression();
     this.combo = new Combo(PLAYER.comboWindowSec);
     this.book = new UpgradeBook();
+    // BOSS 试打：所有升级、改造一开局就全满（血量在下面按满的上限给）
+    if (DEBUG.bossOnly) {
+      for (const u of UPGRADES) this.book.set(u.id, u.levels.length);
+      Object.assign(this.stats, statsFor(this.book));
+    }
     this.rng = new Rng(DEBUG.seed);
     this.director = new SpawnDirector(0, this.level.enemies, this.normalCurve(0, 1));
     this.floorDiff = null;
@@ -620,6 +649,9 @@ export class GameScene extends Phaser.Scene {
       vignette: this.levelDef.vignette,
       clip: ab ? { cx: (ab.x0 + ab.x1) / 2, cy: (ab.y0 + ab.y1) / 2, r: (ab.x1 - ab.x0) / 2 } : null,
     });
+    // 统一调色：场景吃满，骑士、怪、掉落物少吃（观察器里不调）
+    const GD = this.levelDef.grade;
+    this.grade = GD && !DEBUG.view ? Grade.create(this, { lut: GD.lut, actors: GD.actors }) : null;
     this.flameLight = 0;
     this.overheatFlashT = 0;
     this.feel = new FeelDirector(this, this.kx, this.ky);
@@ -633,6 +665,7 @@ export class GameScene extends Phaser.Scene {
     // 升档的冲击环、喷火画在骑士正下面（跟着骑士的前后）；烧地的火画在所有角色下面
     this.rasterFx = new RasterFx();
     this.deaths = new DeathFx(this);
+    this.burrow = new BurrowFx(this, (x, y) => !this.arena.clamp(x, y, 0).hit);
     this.deathWave = null;
     this.missileT = 0;
     this.underG = this.add.graphics();
@@ -715,6 +748,7 @@ export class GameScene extends Phaser.Scene {
       this.fxLayer.render();
       this.level.render(realDt);
       this.renderLights(realDt);
+      this.gradeActors();
       return;
     }
     const dt = this.feel.frame(realDt);
@@ -737,6 +771,7 @@ export class GameScene extends Phaser.Scene {
     this.updateHazards(dt);
     // 这一关自己的机关和场景动画（腐蚀液、齿轮、传送带和锻造锤、教学步骤……）
     this.level.update(dt, realDt);
+    this.burrow.update(dt);
     if (this.ended) return;
     if (!this.dying) this.updateOrbs(dt);
     if (!this.dying) this.updatePotions(dt);
@@ -763,8 +798,19 @@ export class GameScene extends Phaser.Scene {
     this.level.render(dt);
     this.trailFx.layer.render();
     this.renderLights(realDt);
+    this.gradeActors();
     this.music.apply({ gear: this.drive.gear, heatFrac: this.drive.heatFrac, locked: this.drive.locked, timeScale: this.feel.timeScale, ducked: false, punchDuck: this.duckT > 0 ? FEEL.juice.duck.mul : 1 });
     this.updateLoops();
+  }
+
+  /** 统一调色的「哪里是角色」：骑士、怪、能量球和零件、血瓶（它们只吃一部分调色，跳得出来） */
+  private gradeActors(): void {
+    if (!this.grade) return;
+    const list: GradeActor[] = [this.knight];
+    for (const e of this.active) if (e.active && !((e.sunk ?? 0) > 0)) list.push(e.sprite);
+    for (const o of this.orbs) if (o.active) list.push(o.sprite);
+    for (const p of this.potions) list.push(p.img);
+    this.grade.actors(list);
   }
 
   /** 引擎声跟着档位变调变响；过热锁档时引擎压低、叠上冷却的嘶嘶声 */
@@ -1581,6 +1627,12 @@ export class GameScene extends Phaser.Scene {
     // 每层从 0 计时，MAP.floorSec（5:00）这一层的 BOSS 进场；刷怪时间线从这一层的 timeOffset 起
     this.floorDiff = MAP.difficulty[Math.max(0, Math.min(MAP.difficulty.length - 1, node.floor - 1))];
     this.elapsed = DEBUG.boss && node.kind !== 'start' ? MAP.floorSec - 3 : 0;
+    // BOSS 试打：站起来能操作以后 afterSec 秒 BOSS 出场。巨蛇破土前地面要先震 rumbleSec 秒，提前这么多开始
+    // （开场那 intro.endSec 秒里时间照走、但不会触发出场，所以一起算进去）
+    if (DEBUG.bossOnly && node.kind !== 'start') {
+      const lead = MAP.bosses[node.floor] === 'serpent' ? SERPENT.rumbleSec : 0;
+      this.elapsed = MAP.floorSec - MAP.intro.endSec - Math.max(0, MAP.bossTest.afterSec - lead);
+    }
     // 计时归零了：按 elapsed 记时间的东西一起清掉（不然旧时间戳比现在大，滑轮火带一直是刚喷出来的白芯、
     // 还会从上一层最后的位置连一条线拉到这一层的起点；擦痕同理。2026-11-25 Jacky 试玩：出村进第一层「屏幕上巨大的白色条痕迹」）
     this.trailFx.reset();
@@ -3382,7 +3434,8 @@ export class GameScene extends Phaser.Scene {
       } else if (this.floorBoss() === 'serpent') this.startSerpent();
       else this.spawnAtEdge('boss', false);
     }
-    if (!this.bossSpawned) {
+    // BOSS 试打（?bossonly）：BOSS 出场前也不刷小怪
+    if (!this.bossSpawned && !DEBUG.bossOnly) {
       // 普通模式：出怪顺序按比例压进这一关的时长（原来 10 分钟的时间线 → 五分钟，MAP.timelineSec）；刷怪密度、精英照真实时间
       const off = this.floorDiff?.timeOffset ?? 0;
       const tAppear = off + (this.elapsed * MAP.timelineSec) / this.floorLen();
@@ -3530,7 +3583,8 @@ export class GameScene extends Phaser.Scene {
     if (victory && this.mode === 'normal' && lv !== null) this.score.clear();
     let best = this.score.total;
     let newBest = false;
-    if (lv !== null) {
+    // BOSS 试打不动存档（不记最高分、通关、图鉴）
+    if (lv !== null && !DEBUG.bossOnly) {
       this.flushKills(victory && this.mode === 'normal');
       updateProgress((p) => {
         newBest = recordBest(p, lv, this.mode, this.score.total);
@@ -3548,7 +3602,7 @@ export class GameScene extends Phaser.Scene {
   /** 进了一关：记进图鉴存档（关卡信息解锁） */
   private markEntered(): void {
     const id = this.levelId;
-    if (id === null) return;
+    if (id === null || DEBUG.bossOnly) return;
     updateProgress((p) => {
       if (!p.entered.includes(id)) p.entered.push(id);
     });
@@ -3556,6 +3610,11 @@ export class GameScene extends Phaser.Scene {
 
   /** 这一局杀过的怪并进图鉴存档；cleared：这一关（普通模式）算打通了 */
   private flushKills(cleared: boolean): void {
+    // BOSS 试打不动存档
+    if (DEBUG.bossOnly) {
+      this.killKinds = {};
+      return;
+    }
     const id = this.levelId;
     updateProgress((p) => {
       for (const [k, n] of Object.entries(this.killKinds)) p.kills[k] = (p.kills[k] ?? 0) + n;
@@ -3621,7 +3680,9 @@ export class GameScene extends Phaser.Scene {
     // 野猪、甲虫这种大身子再往身子底下挪一点、窄一点（ENEMY_SHADOW.body，2026-11-28 Jacky：「像是飘在空中一样」）
     const ES = ENEMY_SHADOW;
     for (const e of this.active) {
-      if (!e.active || e.hop > 1) continue;
+      // 没显示的（还在地底的巨蛇体节）、还沉在洞里的不画。2026-11-29 Jacky：洞「好像浮在天空上一样」——还没出洞的十几节都叠在洞口那一点，
+      // 每节一团 40% 的黑影，叠成一整片黑，正好露在洞口前沿下面的地上，洞沿的石板像悬在一片黑上面（这片黑在加洞之前就有，原来被当成了「洞」）
+      if (!e.active || e.hop > 1 || (e.sunk ?? 0) > 0 || !e.sprite.visible) continue;
       const fly = ES.flying.includes(e.kind);
       const body = fly ? undefined : ES.body[e.kind];
       const w = e.r * (fly ? ES.flyWidthMul : body?.widthMul ?? ES.widthMul);
@@ -4033,14 +4094,17 @@ export class GameScene extends Phaser.Scene {
     if (!(CS && CS.enabled) && !fluid) return;
     const casters: Caster[] = [{ sprite: this.knight, x: this.kx, y: this.ky }];
     for (const e of this.active) {
-      if (!e.active || e.hop > 1 || ENEMY_SHADOW.flying.includes(e.kind)) continue;
+      if (!e.active || e.hop > 1 || (e.sunk ?? 0) > 0 || ENEMY_SHADOW.flying.includes(e.kind)) continue;
       casters.push({ sprite: e.sprite, x: e.x, y: e.y });
     }
     if (CS && CS.enabled) CS.render(L.frameLights, casters, dt);
+    // 这一关自己的影子（地牢：从天上照下来的月光，只落在被照到的格子上）
+    this.level.shadowCasters?.(casters);
     // 流体雾没过小腿：骑士、怪，再加上立着的物件和血瓶（不投影子，但要被雾没过脚 / 瓶底）
     if (fluid) {
       for (const p of this.breakProps.all) if (p.sprite.visible) casters.push({ sprite: p.sprite });
       for (const p of this.potions) if (p.img.visible) casters.push({ sprite: p.img, x: p.x, y: p.y });
+      this.level.waders?.(casters);
       fluid.wade(casters);
     }
   }
@@ -4087,7 +4151,8 @@ export class GameScene extends Phaser.Scene {
       this.trailFx.lights(this.elapsed, (x, y, k) => L.add(x, y, tr, COLORS.heat0, TL.intensity * k, undefined, soft));
     }
     for (const p of this.propLights) L.add(p.x, p.y, p.r, p.color);
-    this.level.lights((x, y, r, c, k) => L.add(x, y, r, c, k));
+    this.level.lights((x, y, r, c, k, o) => L.add(x, y, r, c, k, undefined, o));
+    this.burrow.lights((x, y, r, c, k) => L.add(x, y, r, c, k));
     for (const p of this.breakProps.lights()) L.add(p.x, p.y, p.r, p.color);
     // 烧着的地自己发光，一跳一跳地闪
     const FL = FEEL.groundFire.light;
@@ -4249,7 +4314,8 @@ export class GameScene extends Phaser.Scene {
     const c = this.arena.clamp(hx, hy, 400);
     hx = c.x;
     hy = c.y;
-    this.serpentRumble = { t: S.rumbleSec, x: hx, y: hy, dustT: 0 };
+    this.serpentRumble = { t: S.rumbleSec, x: hx, y: hy, dustT: 0, locked: false, kx: this.kx, ky: this.ky, speed: 0 };
+    this.burrow.begin(S.rumbleSec);
     this.sfxOr('sfx_serpent_rumble', 'sfx_boss_intro', { volume: 0.9 });
   }
 
@@ -4257,7 +4323,6 @@ export class GameScene extends Phaser.Scene {
   private emergeSerpent(hx: number, hy: number): void {
     const S = SERPENT;
     const toK = Math.atan2(this.ky - hy, this.kx - hx);
-    this.serpent = new Serpent(S, { x: hx, y: hy }, toK, { cx: WORLD.cx, cy: WORLD.cy, r: ARENA.radius - 60 });
     const hpMul = this.floorDiff?.hpMul ?? 1;
     const make = (tex: string, r: number, hp: number, contact: number, kind: string): Enemy => {
       const e = this.spawnEnemy('boss', false, hx, hy);
@@ -4285,6 +4350,13 @@ export class GameScene extends Phaser.Scene {
     if (this.textures.exists('serpent_tail')) {
       this.serpentTail = this.add.sprite(hx, hy, 'serpent_tail', 0).setOrigin(...originOf('serpent_tail')).setScale(this.serpentScale('serpent_tail', S.drawPx.tail)).setVisible(false);
     }
+    // 洞画在蛇身「贴地」的地方：蛇的图锚点在球心，球底在球心下面一个半径，所以蛇身的路从洞心往上抬这么多开始。
+    // （原来路从洞心开始 = 球心在洞心，球底已经越过前洞沿 22 像素：横着出洞的体节一直有小半个球压在洞沿外面，
+    //   怎么裁都不对——2026-11-29 Jacky：「球出土的时候……一个球体的下半部分看不见」）
+    this.serpentLift = this.burrow.contact(this.serpentSegs[0].sprite);
+    // 出场不直接冲向骑士：先绕整个场地一圈，再回来找他（rules/serpent.ts 的 lap）
+    this.serpent = new Serpent(S, { x: hx, y: hy - this.serpentLift }, toK, { cx: WORLD.cx, cy: WORLD.cy, r: ARENA.radius - 60 }, true);
+    this.serpentSink = { head: BURROW.rise.head.depth, segs: this.serpentSegs.map(() => BURROW.rise.seg.depth), tail: BURROW.rise.seg.depth };
     // 吼一声：场上的小怪全震死（Jacky：「其他的小怪就不再生成了，或者直接被 boss 打死就可以了」）
     let n = 0;
     for (const e of [...this.active]) {
@@ -4295,7 +4367,23 @@ export class GameScene extends Phaser.Scene {
     // 这一帧震死的小怪不放击杀声：破土那一声已经是最响的（音频会话 2026-11-27 提醒）
     this.frameKills.n = 0;
     this.frameKills.big = false;
-    this.feel.bigTrauma(FEEL.trauma.overheat);
+    // 破土（2026-11-29 Jacky：「应该整个屏幕出现巨大的晃动」）：地面炸成一个洞、往外抛土块碎石，震到比平时的上限还高一档，整个世界顿几帧
+    this.burrow.open(hx, hy);
+    // 洞口上的箱子、油桶、残渣直接没了（被顶飞，混在抛出去的碎块里；不然悬在洞上，过一会儿还会在洞上刷新回来）。
+    // 不走「打碎」那一套：油桶会炸、会在洞里留一片火（2026-11-29 实拍）。这一关立着的小件（蜡烛、火盆）也收掉
+    const hole = this.burrow.hole!;
+    // 范围按洞沿的石头算（比洞口大一圈）：站在洞沿上的也拿掉
+    const clearX = hole.rx + BURROW.clear[0];
+    const clearY = hole.ry + BURROW.clear[1];
+    for (const p of [...this.breakProps.all]) {
+      if (((p.x - hx) / clearX) ** 2 + ((p.y - hy) / clearY) ** 2 < 1) this.breakProps.remove(p);
+    }
+    this.level.holeOpened?.(hx, hy, clearX, clearY);
+    this.serpentEmergeT = 0;
+    this.serpentOut = this.serpentSegs.map(() => false);
+    this.serpentHeadOut = false;
+    this.feel.rumble(BURROW.shake.peak);
+    this.feel.hitstop('burrow', true);
     this.feel.burst(hx, hy, 40, [0x5a4a3a, 0x8a7a5a, COLORS.toxic]);
     this.atmosphere.blow(hx, hy, 700, 1, 1.5);
     this.flash(120, 124, 255, 79);
@@ -4314,15 +4402,34 @@ export class GameScene extends Phaser.Scene {
   private updateSerpent(dt: number): void {
     const R = this.serpentRumble;
     if (R) {
-      // 地面震：洞口跟着骑士走（停在骑士前方 holeDy），钻出来时在画面里；一阵阵小震屏、洞口冒碎石
-      const hc = this.arena.clamp(this.kx + Math.cos(this.heading) * SERPENT.holeDy, this.ky + Math.sin(this.heading) * SERPENT.holeDy, 400);
-      R.x = hc.x;
-      R.y = hc.y;
+      // 骑士现在跑多快（定洞口的时候要往前多放这一段）
+      if (dt > 0) {
+        const v = Math.hypot(this.kx - R.kx, this.ky - R.ky) / dt;
+        if (v < 2000) R.speed += (v - R.speed) * Math.min(1, dt * 8);
+      }
+      R.kx = this.kx;
+      R.ky = this.ky;
+      if (!R.locked) {
+        // 地面震：洞口先跟着骑士走（在骑士前方 holeDy），钻出来时在画面里……
+        const hc = this.arena.clamp(this.kx + Math.cos(this.heading) * SERPENT.holeDy, this.ky + Math.sin(this.heading) * SERPENT.holeDy, 400);
+        R.x = hc.x;
+        R.y = hc.y;
+        // ……最后 BURROW.lockSec 秒定下来：地面在那里裂开（裂纹不能在地上滑），往前多放骑士这段时间会跑的路
+        if (R.t <= BURROW.lockSec) {
+          const lp = lockHole(this.kx, this.ky, this.heading, R.speed, SERPENT.holeDy, Math.max(0, R.t));
+          const lc = this.arena.clamp(lp.x, lp.y, 400);
+          R.x = lc.x;
+          R.y = lc.y;
+          R.locked = true;
+          this.burrow.lock(R.x, R.y, Math.max(0, R.t));
+        }
+      }
       R.t -= dt;
+      // 整屏晃动：越来越强（原来是每 0.25 秒一下很小的，位移不到 2 像素，看不出来）
+      this.feel.rumble(shakeFloor(-R.t, SERPENT.rumbleSec, BURROW.shake));
       R.dustT -= dt;
       if (R.dustT <= 0) {
         R.dustT = 0.25;
-        this.feel.bigTrauma(FEEL.trauma.playerHurt * 0.35);
         const a = this.rng.range(0, Math.PI * 2);
         this.feel.burst(R.x + Math.cos(a) * 60, R.y + Math.sin(a) * 40, 5, [0x5a4a3a, 0x8a7a5a, 0x3a3028]);
       }
@@ -4335,6 +4442,9 @@ export class GameScene extends Phaser.Scene {
     const sp = this.serpent!;
     const head = this.serpentHead!;
     const P = SERPENT;
+    // 破土后的整屏晃动：保持一阵再慢慢收
+    this.serpentEmergeT += dt;
+    this.feel.rumble(shakeFloor(this.serpentEmergeT, P.rumbleSec, BURROW.shake));
     for (const ev of sp.update(dt, this.kx, this.ky, () => this.rng.next())) {
       switch (ev.type) {
         case 'phase2':
@@ -4383,9 +4493,32 @@ export class GameScene extends Phaser.Scene {
     head.y = sp.y;
     head.entering = false;
     head.contact = sp.mode === 'lunge' ? P.lunge.damage : P.contactHead;
-    head.sprite.setVisible(head.active).setPosition(snap(head.x), snap(head.y)).setDepth(ysort(head.y) + 0.004).setFlipX(false);
+    head.sprite.setVisible(head.active).setFlipX(false);
     if (head.sprite.texture.key === 'serpent_head') head.sprite.setFrame(dir8(sp.heading) * 2 + (open ? 1 : 0));
+    // 破土出场（2026-11-29 Jacky：蛇「完完全全从地里面硬生生一个一个闪现出来的，非常的假」）：蛇头、每一节都从洞沿后面升出来——
+    // 刚出洞时沉在洞里，贴地的那一点走到洞沿外一点点就升到地面（rules/burrow.ts 的 sinkAt / cutLine）；往哪个方向出洞都一样
+    const B = this.burrow;
+    const rising = B.rising;
+    const RS = BURROW.rise;
+    const hole = B.hole;
+    const lift = this.serpentLift;
+    const SK = this.serpentSink;
+    /** 这个部件现在还沉多深：按它贴地的那一点离洞心多远算，只减不增 */
+    const sinkOf = (x: number, y: number, prev: number, R: { depth: number; reach: number }): number =>
+      rising && hole ? Math.min(prev, sinkAt(holeDist(x, y + lift, hole), R)) : 0;
+    /** 贴地的那一点还在洞口里面（排在前洞沿下面）；翻过洞沿就站到洞沿的石头前面 */
+    const inPit = (x: number, y: number): boolean => !!hole && holeDist(x, y + lift, hole) < 1;
+    let stillSunk = false;
+    const headSink = (SK.head = sinkOf(head.x, head.y, SK.head, RS.head));
+    head.sunk = headSink;
+    if (headSink > 0) stillSunk = true;
+    const headRows = B.rise(head.sprite, head.x, head.y, headSink, ysort(head.y) + 0.004, inPit(head.x, head.y));
+    if (rising && !this.serpentHeadOut && headSink < RS.head.depth * 0.5) {
+      this.serpentHeadOut = true;
+      B.spray();
+    }
     this.syncGlow(head);
+    B.cropGlow(head.glow, headRows);
     // 身体、尾巴、空壳画在骑士下面（放大三倍后整条蛇老压在骑士身上，看不见自己在哪）；蛇头照常按前后排
     const underKnight = ysort(this.ky) - 0.002;
     // 出场（整条蛇从洞里游出来之前）全程无敌（2026-11-28 Jacky：「巨蛇Boss出现的动画应该是全程无敌的，玩家现在可以在巨蛇出现的地点攻击到它的全部体节」）
@@ -4403,7 +4536,7 @@ export class GameScene extends Phaser.Scene {
       e.y = s.y;
       e.entering = s.submerged;
       e.invuln = emerging;
-      e.sprite.setVisible(!s.submerged).setPosition(snap(e.x), snap(e.y)).setDepth(Math.min(ysort(e.y), underKnight)).setFlipX(false);
+      e.sprite.setVisible(!s.submerged).setFlipX(false);
       // 鼓包（快炸）> 半血 > 满血。有图换图；鼓包没图就一闪一闪发绿光、半血没图就压暗一点；挨打的白闪优先
       const pustule = s.warnT > 0;
       const half = e.hp <= e.maxHp * ST.half;
@@ -4417,7 +4550,17 @@ export class GameScene extends Phaser.Scene {
         } else if (half && tex !== 'serpent_seg_half') e.sprite.setTint(ST.halfTint);
         else e.sprite.clearTint();
       }
+      // 升出洞口：还在洞里的（没显示）不用管；刚露头的那一下洞口喷一把土
+      const sink = rising && !s.submerged ? (SK.segs[i] = sinkOf(e.x, e.y, SK.segs[i] ?? RS.seg.depth, RS.seg)) : 0;
+      e.sunk = sink;
+      if (rising && (s.submerged || sink > 0)) stillSunk = true;
+      const rows = B.rise(e.sprite, e.x, e.y, sink, Math.min(ysort(e.y), underKnight), inPit(e.x, e.y));
+      if (rising && !s.submerged && !this.serpentOut[i]) {
+        this.serpentOut[i] = true;
+        B.spray();
+      }
       this.syncGlow(e);
+      B.cropGlow(e.glow, rows);
     });
     // 尾巴尖：跟在最后一节后面，朝着蛇游的方向（从尾巴指向最后一节）
     const tail = this.serpentTail;
@@ -4425,9 +4568,14 @@ export class GameScene extends Phaser.Scene {
       const d = sp.tailD();
       const p = sp.pointAt((d > 0 ? d : P.headGap * 0.5) + P.tailGap);
       const q = d > 0 ? sp.pointAt(d) : { x: sp.x, y: sp.y };
-      tail.setVisible(!p.over && head.active).setPosition(snap(p.x), snap(p.y)).setDepth(Math.min(ysort(p.y), underKnight) - 0.0005);
+      tail.setVisible(!p.over && head.active);
       tail.setFrame(dir8(Math.atan2(q.y - p.y, q.x - p.x)));
+      const tailSink = rising && !p.over ? (SK.tail = sinkOf(p.x, p.y, SK.tail, RS.seg)) : 0;
+      if (rising && (p.over || tailSink > 0)) stillSunk = true;
+      B.rise(tail, p.x, p.y, tailSink, Math.min(ysort(p.y), underKnight) - 0.0005, inPit(p.x, p.y));
     }
+    // 整条蛇（连尾巴尖）都升到地面了：前洞沿落回地面，洞留在场上
+    if (rising && !stillSunk) B.settle();
   }
 
   /** 巨蛇的一个部件死了：一节身体 → 断开补位、掉零件，返回 true（不走普通 BOSS 的死法）；蛇头 → 收拾干净，返回 false（照 BOSS 死法通关） */

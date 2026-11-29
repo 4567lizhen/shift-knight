@@ -3,12 +3,13 @@ import type { BloodKind } from '../../data/feel';
 import type { ArenaShape } from '../../rules/arenaShape';
 import type { Rng } from '../../rules/rng';
 import type { EnemyTable } from '../../rules/spawn';
+import type { Caster } from '../castShadows';
 import type { FogWader } from '../fluidFog';
 import type { Lighting } from '../lighting';
 import type { Enemy } from '../scenes/GameScene';
 
-/** 加一盏灯：位置、半径（屏幕像素）、颜色、亮度（不写 = 1） */
-export type AddLight = (x: number, y: number, r: number, color: number, intensity?: number) => void;
+/** 加一盏灯：位置、半径（屏幕像素）、颜色、亮度（不写 = 1）；noShadow = 不按它投会动的影子（月光） */
+export type AddLight = (x: number, y: number, r: number, color: number, intensity?: number, opts?: { noShadow?: boolean }) => void;
 
 /**
  * 一关的场地模块（2026-11-28 Jacky：「每一关都应该有自己独立的地图独立的光照独立的敌人所有东西都是独立的……
@@ -42,6 +43,8 @@ export interface Level {
   lights(add: AddLight): void;
   /** 这一关自己立着的场景小件（地牢的火盆、火把……）：要被地上的流体雾没过脚，加进 out */
   waders?(out: FogWader[]): void;
+  /** 这一帧会投影子的（骑士、站在地上的怪）：这一关自己的影子要用（地牢的月光影子） */
+  shadowCasters?(casters: readonly Caster[]): void;
   /** 骑士靠近北墙时镜头往上抬多少（屏幕像素） */
   cameraLift(): number;
 

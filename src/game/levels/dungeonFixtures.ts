@@ -109,7 +109,8 @@ export class DungeonFixtures {
       if (!l) continue;
       let k = 1;
       if (f.fire) k += F.amount * (0.6 * Math.sin(t * TAU * F.hz[0] + f.phase) + 0.4 * Math.sin(t * TAU * F.hz[1] + f.phase * 1.7));
-      add(l.x, l.y, l.r, l.color, l.intensity * k);
+      // 月光是从天上照下来的：不当地上的灯往外投影子，它的影子在 lightShafts（只落在被照到的格子上）
+      add(l.x, l.y, l.r, l.color, l.intensity * k, f.id === D.moon.id ? { noShadow: true } : undefined);
     }
   }
 

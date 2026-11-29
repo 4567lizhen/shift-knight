@@ -13,6 +13,7 @@ import { DungeonFixtures } from './dungeonFixtures';
 import { LightShafts } from '../lightShafts';
 import { DUNGEON_DRESS } from '../../data/dungeonDress';
 import type { FogWader } from '../fluidFog';
+import type { Caster } from '../castShadows';
 import { FOG_FLUID } from '../../data/fog';
 import { bakePixel, even } from '../pixelLayer';
 import { ART, displayScale, originOf } from '../assets';
@@ -138,6 +139,11 @@ export class DungeonLevel implements Level {
     this.fixtures.waders(out);
   }
 
+  /** 月光影子：骑士、怪走进月光斑，影子只落在被照到的格子上（lightShafts.ts） */
+  shadowCasters(casters: readonly Caster[]): void {
+    this.shafts?.shadows(casters);
+  }
+
   /** 天花板水管跟着镜头（视差）、液面倒影：镜头定下来之后 */
   render(dt: number): void {
     this.updateCeiling(dt);
@@ -147,7 +153,8 @@ export class DungeonLevel implements Level {
       const spots = this.fixtures.moonSpots();
       // 光柱是光：只在有暗处那套光照的时候画（观察器、没打光时不画）
       if (spots.length > 0 && LIGHTING.enabled && this.g.levelDef.lit && !DEBUG.view && this.g.textures.exists(DUNGEON_DRESS.moon.id)) {
-        this.shafts = new LightShafts(this.g, DUNGEON_DRESS.moon.id, spots, DUNGEON_DRESS.shafts, LIGHTING.depth, this.g.atmosphere?.fluid ?? null);
+        // 地上的月光影子画在月光斑（flatDepth + 0.001）之上一点、站着的东西之下
+        this.shafts = new LightShafts(this.g, DUNGEON_DRESS.moon.id, spots, DUNGEON_DRESS.shafts, LIGHTING.depth, DUNGEON_DRESS.flatDepth + 0.002, this.g.atmosphere?.fluid ?? null);
       }
     }
     this.shafts?.update(this.g.elapsed);

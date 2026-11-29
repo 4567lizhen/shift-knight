@@ -4055,6 +4055,8 @@ export class GameScene extends Phaser.Scene {
       casters.push({ sprite: e.sprite, x: e.x, y: e.y });
     }
     if (CS && CS.enabled) CS.render(L.frameLights, casters, dt);
+    // 这一关自己的影子（地牢：从天上照下来的月光，只落在被照到的格子上）
+    this.level.shadowCasters?.(casters);
     // 流体雾没过小腿：骑士、怪，再加上立着的物件和血瓶（不投影子，但要被雾没过脚 / 瓶底）
     if (fluid) {
       for (const p of this.breakProps.all) if (p.sprite.visible) casters.push({ sprite: p.sprite });
@@ -4106,7 +4108,7 @@ export class GameScene extends Phaser.Scene {
       this.trailFx.lights(this.elapsed, (x, y, k) => L.add(x, y, tr, COLORS.heat0, TL.intensity * k, undefined, soft));
     }
     for (const p of this.propLights) L.add(p.x, p.y, p.r, p.color);
-    this.level.lights((x, y, r, c, k) => L.add(x, y, r, c, k));
+    this.level.lights((x, y, r, c, k, o) => L.add(x, y, r, c, k, undefined, o));
     for (const p of this.breakProps.lights()) L.add(p.x, p.y, p.r, p.color);
     // 烧着的地自己发光，一跳一跳地闪
     const FL = FEEL.groundFire.light;

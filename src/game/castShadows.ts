@@ -6,7 +6,7 @@ import { even } from './pixelLayer';
 import { frameFeet } from './frameFeet';
 
 /** 这一帧的一盏灯（世界坐标，半径屏幕像素），和 Lighting 里的一样 */
-export interface FrameLight { x: number; y: number; r: number; color: number; a: number }
+export interface FrameLight { x: number; y: number; r: number; color: number; a: number; noShadow?: boolean }
 
 /** 会投影子的东西：现在显示的这一帧图、脚底在哪 */
 export interface Caster {
@@ -51,7 +51,7 @@ export class CastShadows {
     const s = PIXEL.scale;
     const cam = this.scene.cameras.main;
     const view = cam.worldView;
-    const big = lights.filter((l) => l.r >= S.minRadius && l.a >= S.minIntensity);
+    const big = lights.filter((l) => !l.noShadow && l.r >= S.minRadius && l.a >= S.minIntensity);
     this.rt.clear();
     if (big.length === 0) {
       this.state.clear();

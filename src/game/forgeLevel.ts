@@ -95,6 +95,8 @@ export class ForgeLevel {
   readonly pour: MoltenPour | null;
   /** 圆池烫骑士的间隔计时 */
   private poolTick = 0;
+  /** 圆池的正式图（没有图时圆池画在地板烤图里） */
+  private poolArt: Phaser.GameObjects.Image | null = null;
   /** 铁水桶的正式图（美术会话 2026-11-29）：桶身（四段动画换帧）、上面接到画面外的链子、落点的水花；没有图是 null，画占位 */
   private ladle: { body: Phaser.GameObjects.Image; chain: Phaser.GameObjects.TileSprite; splash: Phaser.GameObjects.Image } | null = null;
   /** 往下淌的铁水（forge_px_spill 竖着接 + 底下一朵水花），按位置记着，这一帧没用到的藏起来 */
@@ -417,6 +419,13 @@ export class ForgeLevel {
   private stampPool(rt: Phaser.GameObjects.RenderTexture): void {
     const P = this.pool;
     if (!P) return;
+    // 正式图（美术会话 2026-11-29，forge_px_pool 256×256：一圈带铆钉的钢框、黑池底、四个出水口伸到图边）：摆一张图在地板上面、铁水下面；
+    // 第一格水渠压在图下面，出水口的槽底和渠的槽底对齐（manifest 的 bed.outlet）
+    if (this.has('forge_px_pool')) {
+      this.poolArt?.destroy();
+      this.poolArt = this.scene.add.image(snap(P.x), snap(P.y), 'forge_px_pool').setScale(2).setDepth(-9.6);
+      return;
+    }
     const g = this.scene.make.graphics({ x: 0, y: 0 }, false);
     const R = P.r;
     g.fillStyle(0x000000, 1).fillCircle(P.x, P.y, R + 18);
@@ -874,6 +883,22 @@ export class ForgeLevel {
     const P = this.pool;
     const fill = this.pour?.poolFill ?? 0;
     if (P && fill > 0 && near(P.x, P.y)) {
+      // 先画出水口（画到圆心为止，再盖上池面）——满了以后：池边到第一格水渠之间的出水口也灌上（水渠开始往外流的那一刻起）
+      if (fill >= 1 && this.front >= 0) {
+        const M = FORGE.molten.cell;
+        const w = this.bedHalf;
+        for (const c of this.trough) {
+          const x = this.cx + c.ix * M;
+          const y = this.cy + c.iy * M;
+          if (!c.open || Math.hypot(x - P.x, y - P.y) > P.r + M) continue;
+          const x0 = Math.min(x, P.x) - (x === P.x ? w : 0);
+          const x1 = Math.max(x, P.x) + (x === P.x ? w : 0);
+          const y0 = Math.min(y, P.y) - (y === P.y ? w : 0);
+          const y1 = Math.max(y, P.y) + (y === P.y ? w : 0);
+          g.fillStyle(C.molten0, 1).fillRect(x0, y0, x1 - x0, y1 - y0);
+          g.fillStyle(C.molten1, 1).fillRect(x === P.x ? x - 2 : x0, y === P.y ? y - 2 : y0, x === P.x ? 4 : x1 - x0, y === P.y ? 4 : y1 - y0);
+        }
+      }
       const r = Math.max(6, Math.round((P.r * Math.sqrt(fill)) / 2) * 2);
       g.fillStyle(C.molten0, 1).fillCircle(P.x, P.y, r);
       g.fillStyle(C.molten1, 1).fillCircle(P.x, P.y, Math.max(2, r - 14));

@@ -722,6 +722,32 @@ export class ForgeLevel {
     return Math.min(1, this.front / maxD);
   }
 
+  /**
+   * 热浪（src/game/forgeHeat.ts）要的：圆池里铁水面现在多大（按满了几成）、灌了铁水的渠格子（整格灌满的按一整格、
+   * 前沿那格按长出来多少；沉下去 / 正在升的工段里的不算）。没浇的时候都没有
+   */
+  heatAreas(): { pool: { x: number; y: number; r: number } | null; cells: { x0: number; y0: number; x1: number; y1: number }[] } {
+    const P = this.pool;
+    const fill = this.pour?.poolFill ?? 0;
+    const pool = P && fill > 0 ? { x: P.x, y: P.y, r: P.r * Math.sqrt(fill) } : null;
+    const cells: { x0: number; y0: number; x1: number; y1: number }[] = [];
+    const front = this.front;
+    if (front >= 0) {
+      const M = FORGE.molten.cell;
+      for (const c of this.trough) {
+        const f = Math.min(1, front - c.d);
+        if (f <= 0) continue;
+        const x = this.cx + c.ix * M;
+        const y = this.cy + c.iy * M;
+        const z = this.shape.zones.find((q) => x >= q.x0 && x <= q.x1 && y >= q.y0 && y <= q.y1);
+        if (z && !this.zoneOn(z.id)) continue;
+        const r = f >= 1 ? M / 2 : this.bedHalf * f;
+        cells.push({ x0: x - r, y0: y - r, x1: x + r, y1: y + r });
+      }
+    }
+    return { pool, cells };
+  }
+
   /** 骑士被锤子砸飞：给一个往外的速度，慢慢停下 */
   knock(vx: number, vy: number): void {
     this.knockX = vx;

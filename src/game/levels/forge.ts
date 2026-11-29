@@ -25,6 +25,7 @@ import { ForgeSockets } from '../forgeSockets';
 import { ForgeWarnings, type WarnArea } from '../forgeWarn';
 import { ForgeFabs } from '../forgeFabs';
 import { ForgeTraps } from '../forgeTraps';
+import { ForgeHeat } from '../forgeHeat';
 import type { FloorSocket } from '../../rules/forgeSocket';
 import type { FixedLight } from '../../rules/groundMarks';
 import type { Clamped } from '../../rules/arenaShape';
@@ -58,6 +59,9 @@ export class ForgeMap implements Level {
   readonly fabs: ForgeFabs;
   /** 蒸汽陷阱：从地下井口升起来、喷浓雾、能打坏（换掉天花板蒸汽炉和满地低雾） */
   readonly traps: ForgeTraps;
+  /** 热浪：圆池、水渠、平台外一圈铁水湖上的空气扭曲（镜头后期，src/game/forgeHeat.ts；建场景时才挂） */
+  private heat: ForgeHeat | null = null;
+  private heatT = 0;
   /** 网址带 ?socket：开局位置旁边摆一个井口，自己一遍遍升起、收回（给 Jacky 看样子用，正常游戏里没有） */
   private socketDemo: { s: FloorSocket; t: number } | null = null;
 
@@ -94,6 +98,7 @@ export class ForgeMap implements Level {
 
   build(): void {
     this.f.buildStatic();
+    this.heat = ForgeHeat.create(this.g);
     if (new URLSearchParams(window.location.search).has('socket')) {
       // 演示：一个会动的（开局位置右上）、一个一直盖着的（左下），都对齐到 64 的玩法格
       const C = FORGE.molten.cell;
@@ -147,6 +152,32 @@ export class ForgeMap implements Level {
     this.traps.render();
     this.warn.update(dt, this.warnAreas());
     this.mk2?.render();
+    this.renderHeat(dt);
+  }
+
+  /** 热浪：这一帧哪里热（圆池按满了几成、灌了铁水的渠、平台外面），镜头定下来以后画进热度图 */
+  private renderHeat(dt: number): void {
+    const h = this.heat;
+    if (!h) return;
+    this.heatT += dt;
+    const H = FORGE.heat;
+    const a = this.f.heatAreas();
+    const g = this.g;
+    // 骑士、怪不扭
+    function* actors(): Generator<Phaser.GameObjects.Sprite> {
+      yield g.knight;
+      for (const e of g.active) if (e.active) yield e.sprite;
+    }
+    h.update(
+      this.heatT,
+      {
+        outside: H.edge,
+        holes: this.f.shape.zones,
+        circles: a.pool ? [{ ...a.pool, heat: H.pool }] : [],
+        rects: a.cells.map((c) => ({ ...c, heat: H.channel })),
+      },
+      actors(),
+    );
   }
 
   /** 这一帧在预警的：落铁柱的脚印（感叹号插在中间）、要沉的工段（感叹号每隔 FORGE.warn.zoneEvery 插一个） */

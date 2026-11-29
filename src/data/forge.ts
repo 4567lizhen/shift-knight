@@ -201,6 +201,31 @@ export const FORGE = {
    * 水渠不伤人（Jacky：「只有圆池伤人」）
    */
   // surfaceDepth：圆池、水渠里的铁水画在哪一层——地面光照图（actors − 0.01）上面一点、地上的零件（actors − 0.009）下面：只被主光照图乘一次，和铁水湖一样亮
+  /**
+   * 热浪（2026-11-29 Jacky「接着做热浪」，src/game/forgeHeat.ts；数都是假设）：
+   * amp 最热的地方画面最多错开几个美术像素；min 错开不到这么多格的不错（大部分地方不动，一缕一缕地抖）；
+   * scale 噪声一格多少美术像素（越大扭得越宽缓）；speed 往上飘多快（美术像素/秒）；fps 一秒换几次（像素动画那样一帧一帧跳，不是平滑滑动）；
+   * pool / channel / edge 三处多热（0–1）：圆池最热，水渠弱一点，平台外面那一圈铁水湖；soft 圆池边往外淡出几圈、每圈多宽（世界像素）；
+   * noise 噪声图边长、octaves 噪声的倍频、seed
+   */
+  heat: {
+    amp: 4,
+    min: 0.5,
+    scale: 1,
+    speed: 16,
+    fps: 12,
+    pool: 1,
+    channel: 0.5,
+    edge: 0.55,
+    soft: { steps: 2, step: 28 },
+    noise: 128,
+    octaves: [
+      [8, 0.5],
+      [16, 0.35],
+      [32, 0.15],
+    ] as [number, number][],
+    seed: 7,
+  },
   molten: { cell: 64, flowSpeed: 110, lightEvery: 3, lightRadius: 220, lightK: 0.45, warm: { radius: 900, k: 0.22, every: 1100 }, surfaceDepth: 4.9905 },
   /**
    * 开局浇铁水（2026-11-29 Jacky 定；规则 src/rules/forgePour.ts）：骑士站起来以后先静 waitSec → 桶降 lowerSec → 倾斜 tiltSec → 浇 pourSec（圆池一点点满）

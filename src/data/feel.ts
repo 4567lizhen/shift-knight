@@ -422,6 +422,35 @@ export const FEEL = {
     tones: [0xfff2c8, 0xffc050, 0xf0701e, 0xa83016] as readonly number[],
   },
   /**
+   * 降档时脚跟喷出的散热蒸汽（rules/steamPuff.ts；2026-11-29 Jacky：原来「还是非常规矩的圆形，非常的不美观。按照我们现有的美术标准……重新做一遍」）。
+   * 和落地扬土同一套逐像素画法：一串主烟团各长几个小鼓包（菜花云）、每个鼓包左上亮右下暗、四档冷白灰，往身后喷、往上飘，散的时候鼓包一个个缩没（不淡出）。
+   * r = 基准半径（美术像素）；画在角色下面、地面上面（被光照压暗）。帧、大小、颜色都是假设
+   */
+  downshiftSteam: {
+    r: 7,
+    look: {
+      frames: [
+        { hold: 2, grow: 0.45, drift: 0.25, rise: 0, erode: 0 },
+        { hold: 3, grow: 0.7, drift: 0.5, rise: 0.15, erode: 0 },
+        { hold: 4, grow: 0.88, drift: 0.72, rise: 0.35, erode: 0 },
+        { hold: 5, grow: 1, drift: 0.88, rise: 0.6, erode: 0.08 },
+        { hold: 5, grow: 1.08, drift: 1, rise: 0.85, erode: 0.2 },
+        { hold: 6, grow: 1.14, drift: 1.08, rise: 1.1, erode: 0.38 },
+        { hold: 6, grow: 1.18, drift: 1.14, rise: 1.35, erode: 0.58 },
+        { hold: 6, grow: 1.21, drift: 1.18, rise: 1.6, erode: 0.78 },
+        { hold: 6, grow: 1.23, drift: 1.21, rise: 1.85, erode: 0.95 },
+      ],
+      puffs: 5,
+      bumps: 3,
+      len: 3.2,
+      squash: 0.6,
+      round: 0.9,
+      wobble: 0.08,
+      bands: [0.3, 0.5, 0.68, 1.01] as readonly number[],
+    },
+    tones: [0xeef1f3, 0xc8ced5, 0x949eaa, 0x5f6875] as readonly number[],
+  },
+  /**
    * 被炸飞的怪落地扬起的土（rules/groundMarks.ts 的 dustRuns）：半径 = 这只怪的半径 × rMul（换成美术像素）。
    * 画在角色下面、地面上面（被光照压暗，像地上的土，不发光）。帧和色阶都是假设
    */
@@ -791,8 +820,6 @@ export const FEEL = {
     warn: { blinkHz: 8, sparksPerSec: 16 },
     /** 按住 Shift 蓄力时脚跟火焰变旺：喷射量和速度最多加这么多倍 */
     holdFlameBoost: 1.2,
-    /** 降档：脚跟喷一团灰烟（团数） */
-    downshiftPuff: 8,
     /** 锁档解除（又能换挡了）：背包崩一圈火花 */
     readySparks: 16,
   },

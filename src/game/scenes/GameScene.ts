@@ -46,6 +46,7 @@ import { DeathFx } from '../deathFx';
 import { launchFor, ringArrival, shoveAt, shoveFor, staggerDelay, type Shove } from '../../rules/deaths';
 import { blastRuns, emberPoints, emberRuns, groundFireRuns, ringRuns } from '../../rules/burstRaster';
 import { craterGlowRuns, craterRuns, dustRuns } from '../../rules/groundMarks';
+import { steamRuns } from '../../rules/steamPuff';
 import { SkateTrailFx } from '../skateTrailFx';
 import { Flames } from '../flames';
 import { Atmosphere } from '../atmosphere';
@@ -906,7 +907,7 @@ export class GameScene extends Phaser.Scene {
           }
         }
         this.audio.sfx('sfx_downshift');
-        this.feel.steam(this.kx - Math.cos(this.heading) * FEEL.flame.back, this.ky + FEEL.flame.lift, FEEL.body.downshiftPuff, 10);
+        this.downshiftSteam();
         // 降档：光圈收一下，镜头往前轻轻一顿
         this.shiftDipT = FEEL.shiftBeat.dip.sec;
         this.feel.punch(this.heading, FEEL.punch.downshift);
@@ -1241,6 +1242,16 @@ export class GameScene extends Phaser.Scene {
       this.skidCount++;
       this.skidPrev = p;
     }
+  }
+
+  /** 降档：脚跟往身后喷一串散热蒸汽（FEEL.downshiftSteam，逐像素画；原来是一团团规矩的圆粒子） */
+  private downshiftSteam(): void {
+    const DS = FEEL.downshiftSteam;
+    const seed = Math.floor(Math.random() * 100000);
+    const dir = this.heading + Math.PI;
+    const x = this.kx - Math.cos(this.heading) * FEEL.flame.back;
+    const y = this.ky + FEEL.flame.lift;
+    this.rasterFx.add({ x, y, layer: 'floor', holds: DS.look.frames, tones: DS.tones, build: (f) => steamRuns(DS.r, dir, seed, f, DS.look) });
   }
 
   /** 被炸飞的怪砸到地上扬起的一团土（FEEL.landDust，逐像素画） */

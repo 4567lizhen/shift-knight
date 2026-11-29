@@ -53,6 +53,14 @@ export function levelPlayable(level: number, p: ProgressData): boolean {
   return level <= 1 || p.cleared.includes(level - 1);
 }
 
+/**
+ * 关卡选择里这一关开不开：封起来的关（sealed，2026-11-29 Jacky：「把第三关封起来」）不管存档怎样都锁着；
+ * 其余的 openUpTo 以内直接开（测试用），再往后要前一关打通过
+ */
+export function levelOpen(level: number, sealed: boolean, openUpTo: number, p: ProgressData): boolean {
+  return !sealed && (level <= openUpTo || levelPlayable(level, p));
+}
+
 /** 关卡详情（地形、有哪些敌人）显示不显示：进过才显示 */
 export function levelKnown(level: number, p: ProgressData): boolean {
   return p.entered.includes(level);

@@ -32,7 +32,6 @@ const POOL_CACHE = new Map<string, AcidPool[]>();
 /**
  * 第一关：废弃的地牢（2026-11-28 从 GameScene 拆出来：Jacky「每一关都应该有自己独立的地图独立的光照独立的敌人」）。
  * 圆形场地、石板地、北半圈高墙和墙后的机械、东西南几面矮墙、天花板水管滴液、墙上的齿轮、地上的腐蚀液和积水倒影、地面零碎。
- * 第三关还没设计，暂时也用这个模块（自己一份实例）。
  */
 export class DungeonLevel implements Level {
   readonly arena = new CircleShape(WORLD.cx, WORLD.cy, ARENA.radius);

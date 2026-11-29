@@ -68,7 +68,7 @@ export class LeaderboardPage {
     this.me = boardName(progress().name);
     // 只列已经开放的关（第 0 关是教学，没有榜）
     const open = Math.max(1, LEVEL_UI.openUpTo);
-    this.levels = LEVELS.filter((l) => !l.tutorial && l.id >= 1 && l.id <= Math.max(open, o.level ?? 1)).map((l) => l.id).slice(0, P.maxLevels);
+    this.levels = LEVELS.filter((l) => !l.tutorial && !l.sealed && l.id >= 1 && l.id <= Math.max(open, o.level ?? 1)).map((l) => l.id).slice(0, P.maxLevels);
     this.level = o.level && this.levels.includes(o.level) ? o.level : this.levels[0];
     this.mode = o.mode ?? 'normal';
 

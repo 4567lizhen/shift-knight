@@ -29,7 +29,7 @@ import { baseStats, type PlayerStats } from '../../rules/stats';
 import { UPGRADES, UpgradeBook, picksForLevel, statsFor, type UpgradeChoice } from '../../rules/upgrades';
 import { BLOOD, FEEL, type BloodKind } from '../../data/feel';
 import { BloodFx } from '../bloodFx';
-import { BOSS_POINTER, UI } from '../../data/hud';
+import { BOSS_POINTER, type SteerColorKey, UI } from '../../data/hud';
 import { ENEMY_ACTIONS, ENEMY_DEATH, ENEMY_SHADOW, KNIGHT_DIRS, ORB_SPRITE, PICKUPS } from '../../data/sprites';
 import { ATMOSPHERE, DEPTH, ENEMY_GLOW, LIGHTING, PIXEL, PROPS } from '../../data/pixel';
 import { Lighting, OLD_LIGHT, snap, ysort } from '../lighting';
@@ -407,6 +407,8 @@ export class GameScene extends Phaser.Scene {
   private serpentHead: Enemy | null = null;
   private serpentSegs: Enemy[] = [];
   /** 破土前的地面震：还剩几秒、洞口在哪；locked = 洞口定下来了（地面在裂）；kx, ky, speed = 骑士上一帧在哪、现在跑多快 */
+  /** 方向圈的样子：UI.steerRing，这一关有 LEVEL_LOOK.steer 就换上那几种颜色（create 里定） */
+  private steerLook: Omit<typeof UI.steerRing, SteerColorKey> & Record<SteerColorKey, number> = UI.steerRing;
   /** BOSS 指针根部的 BOSS 记号图（BOSS_POINTER.iconId；有图才建） */
   private bossMark: Phaser.GameObjects.Image | null = null;
   private serpentRumble: { t: number; x: number; y: number; dustT: number; locked: boolean; kx: number; ky: number; speed: number } | null = null;
@@ -542,9 +544,15 @@ export class GameScene extends Phaser.Scene {
     this.stage = data?.node ?? (this.levelId !== null ? levelNode(this.levelId) : null);
     // 这一关是哪一关：关卡选择 / ?level 直接给；走旧地图的按层数；什么都没给（调试参数直接开局）= 第一关
     const lv = this.levelId ?? (this.stage ? Math.min(LEVELS.length - 1, this.stage.floor) : 1);
-    this.levelDef = LEVELS[Math.max(0, Math.min(LEVELS.length - 1, lv))];
+    let def = LEVELS[Math.max(0, Math.min(LEVELS.length - 1, lv))];
+    // 封起来的关（第三关）不建：?level=3、旧地图走到第三层时退回前面最近一个没封的关（不拿别的关的场地顶替它）
+    while (def.sealed && def.id > 0) def = LEVELS[def.id - 1];
+    if (this.levelId !== null) this.levelId = def.id;
+    this.levelDef = def;
+    this.steerLook = { ...UI.steerRing, ...this.levelDef.steer };
     // 只建这一关的场地模块（村庄 / 地牢 / 锻造室，src/game/levels/）
-    this.level = makeLevel(this, this.levelDef.map, DEBUG.seed);
+    if (!def.map) throw new Error(`level ${def.id} has no map`);
+    this.level = makeLevel(this, def.map, DEBUG.seed);
     this.arena = this.level.arena;
     // 换关是整个场景重开（同一个场景对象再跑一遍 create），上一关切走时立的标记要清掉
     this.leaving = false;
@@ -4046,7 +4054,7 @@ export class GameScene extends Phaser.Scene {
    * 画在光照上面那层（一格一格落在美术像素格上）
    */
   private drawSteerRing(g: Phaser.GameObjects.Graphics): void {
-    const R = UI.steerRing;
+    const R = this.steerLook;
     this.needleAt = null;
     if (this.intro || this.dying || this.away || !this.controls.enabled) return;
     const s = PIXEL.scale;

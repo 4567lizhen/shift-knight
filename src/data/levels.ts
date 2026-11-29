@@ -1,5 +1,6 @@
 import type { EnemySpec } from './balance';
 import { FORGE_BESTIARY, FORGE_ENEMIES } from './forgeEnemies';
+import { STEER_ON_SAND, type SteerColors } from './hud';
 import { MAP } from './map';
 
 /**
@@ -14,6 +15,11 @@ export interface LevelDef {
   color: number;
   floor: number;
   tutorial: boolean;
+  /**
+   * 封起来了（2026-11-29 Jacky：「把第三关封起来，不要拿第一关的内容放到第三关」）：关卡选择里一直锁着、点不开，
+   * 游戏里也不建（没有场地模块，map = null）。有了自己的场地再打开
+   */
+  sealed: boolean;
   terrain: string;
   coverId: string;
   terrainId: string;
@@ -22,9 +28,9 @@ export interface LevelDef {
   boss: string;
   /**
    * 这一关的场地模块（src/game/levels/，2026-11-28 Jacky：「每一关都应该有自己独立的地图独立的光照独立的敌人……代码层面上应该是完全独立的」）：
-   * 开哪一关就只建哪一关的模块，别的关的东西一件都不建。第三关还没设计，暂时用地牢的模块（自己一份实例）
+   * 开哪一关就只建哪一关的模块，别的关的东西一件都不建。null = 还没有自己的场地（第三关，封着）
    */
-  map: LevelMap;
+  map: LevelMap | null;
   /** 曲子：single = 单轨放（村庄），否则走分层音乐引擎；ambience = 环境音循环（没有就 null） */
   music: { id: string; single: boolean; ambience: string | null };
   /**
@@ -43,26 +49,28 @@ export interface LevelDef {
    * lut = 调色表的图编号；场景吃满，骑士、怪、掉落物只吃 actors；界面不调。不写 = 不调色
    */
   grade?: { lut: string; actors: number };
+  /** 骑士脚下方向圈换色（地面跟黄铜 / 橙色撞色的关；src/data/hud.ts）。不写 = 照 UI.steerRing */
+  steer?: SteerColors;
 }
 
 export type LevelMap = 'village' | 'dungeon' | 'forge';
 
 /** 各关自己的场地、曲子、光照（按关卡编号） */
-const LEVEL_LOOK: Record<number, Pick<LevelDef, 'map' | 'music' | 'lit' | 'fog' | 'fogAmount' | 'vignette' | 'enemies' | 'grade'>> = {
-  0: { map: 'village', music: { id: 'music_village', single: true, ambience: 'amb_village' }, lit: false, fog: false, vignette: false, grade: { lut: 'village_lut', actors: 0.35 } },
+const LEVEL_LOOK: Record<number, Pick<LevelDef, 'map' | 'music' | 'lit' | 'fog' | 'fogAmount' | 'vignette' | 'enemies' | 'grade' | 'steer'>> = {
+  0: { map: 'village', music: { id: 'music_village', single: true, ambience: 'amb_village' }, lit: false, fog: false, vignette: false, grade: { lut: 'village_lut', actors: 0.35 }, steer: STEER_ON_SAND },
   // 2026-11-28 Jacky 点头：第一关先换成贴地的流体雾（第三关暂时借地牢的场地，跟着一起）；锻造室有自己的蒸汽，先不动
   1: { map: 'dungeon', music: { id: 'music_main', single: false, ambience: null }, lit: true, fog: 'fluid', vignette: true, grade: { lut: 'dungeon_lut', actors: 0.35 } },
   // 2026-11-29 Jacky 定的新设计：雾只从地下升起来的蒸汽陷阱里喷出来（第一关那种流体雾，「一开始没有」）——平时没有雾
   2: { map: 'forge', music: { id: 'music_main', single: false, ambience: null }, lit: true, fog: 'fluid', fogAmount: 0, vignette: true, enemies: FORGE_ENEMIES, grade: { lut: 'forge_lut', actors: 0.35 } },
-  // 第三关还没有自己的场地和调色，借地牢的（场地、调色一起借）
-  3: { map: 'dungeon', music: { id: 'music_main', single: false, ambience: null }, lit: true, fog: 'fluid', vignette: true, grade: { lut: 'dungeon_lut', actors: 0.35 } },
+  // 第三关封着（sealed）：还没有自己的场地、曲子、调色，不再借地牢的。这几项只是占位，游戏里不会建这一关
+  3: { map: null, music: { id: '', single: true, ambience: null }, lit: false, fog: false, vignette: false },
 };
 
 export const LEVELS: readonly LevelDef[] = [
-  { id: 0, floor: 0, tutorial: true, comicAfter: null, terrain: 'A village at the edge of the castle. Training dummies only - learn to shift.' },
-  { id: 1, floor: 1, tutorial: false, comicAfter: 2, terrain: 'An abandoned dungeon in the dark. Glowing acid pools burn anyone who wades through.' },
-  { id: 2, floor: 2, tutorial: false, comicAfter: 3, terrain: 'The forge: five steel halls over molten iron, falling pillars and floors that sink into it. Only machines here.' },
-  { id: 3, floor: 3, tutorial: false, comicAfter: 4, terrain: 'The top of the spire, where Malvex waits. Only the strongest machines remain.' },
+  { id: 0, floor: 0, tutorial: true, sealed: false, comicAfter: null, terrain: 'A village at the edge of the castle. Training dummies only - learn to shift.' },
+  { id: 1, floor: 1, tutorial: false, sealed: false, comicAfter: 2, terrain: 'An abandoned dungeon in the dark. Glowing acid pools burn anyone who wades through.' },
+  { id: 2, floor: 2, tutorial: false, sealed: false, comicAfter: 3, terrain: 'The forge: five steel halls over molten iron, falling pillars and floors that sink into it. Only machines here.' },
+  { id: 3, floor: 3, tutorial: false, sealed: true, comicAfter: 4, terrain: 'The top of the spire, where Malvex waits. Only the strongest machines remain.' },
 ].map((l) => ({
   ...l,
   name: MAP.floors[l.floor].name,

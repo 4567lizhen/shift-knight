@@ -1846,7 +1846,8 @@ describe('零档射击（2026-11-27 改：40/60/100 发、射速线性涨、冷�
 
 import { ScoreKeeper, comboMultiplier, endlessScale, killPoints } from '../src/rules/score';
 import { SCORE, ENDLESS } from '../src/data/score';
-import { cleanName, emptyProgress, endlessUnlocked, enemyKnown, levelEnemies, levelKnown, levelPlayable, recordBest, sanitizeProgress } from '../src/rules/levels';
+import { cleanName, emptyProgress, endlessUnlocked, enemyKnown, levelEnemies, levelKnown, levelOpen, levelPlayable, recordBest, sanitizeProgress } from '../src/rules/levels';
+import { LEVELS } from '../src/data/levels';
 
 describe('分数', () => {
   it('连击越高乘得越多，精英、BOSS 分高', () => {
@@ -1887,6 +1888,20 @@ describe('关卡解锁和图鉴', () => {
     expect(levelPlayable(3, p)).toBe(false);
     expect(endlessUnlocked(1, p)).toBe(true);
     expect(endlessUnlocked(2, p)).toBe(false);
+  });
+
+  it('封起来的关（第三关）打通了第二关、openUpTo 放开了也锁着，也不借别的关的场地', () => {
+    const p = emptyProgress();
+    p.cleared.push(0, 1, 2);
+    expect(levelOpen(3, true, 3, p)).toBe(false);
+    expect(levelOpen(3, false, 0, p)).toBe(true);
+    expect(levelOpen(2, false, 2, emptyProgress())).toBe(true);
+    expect(levelOpen(2, false, 0, emptyProgress())).toBe(false);
+    const third = LEVELS.find((l) => l.id === 3)!;
+    expect(third.sealed).toBe(true);
+    expect(third.map).toBeNull();
+    expect(third.grade).toBeUndefined();
+    expect(LEVELS.filter((l) => !l.sealed).every((l) => l.map !== null)).toBe(true);
   });
 
   it('进过关卡才显示信息，杀过才解锁敌人；最高分只记更高的', () => {

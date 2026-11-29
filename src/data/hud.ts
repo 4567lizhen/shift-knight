@@ -650,6 +650,29 @@ export const UI = {
   announcements: false,
 } as const;
 
+/** 方向圈（UI.steerRing）里可以按关换的颜色：地面跟黄铜圈、橙色表针撞色的关在 src/data/levels.ts 的 LEVEL_LOOK.steer 里换 */
+export type SteerColorKey = 'ringColor' | 'ringAlpha' | 'tickAlpha' | 'litColor' | 'glowColor' | 'haloAlpha' | 'needleEdge' | 'needleCore' | 'needleTip' | 'rivet' | 'needleHaloAlpha';
+export type SteerColors = Partial<Record<SteerColorKey, number>>;
+
+/**
+ * 村庄教学关的方向圈（2026-11-29 Jacky：「新手教学的地面颜色和方向指针太相似了，几乎看不见方向指针，调色解决一下」）：
+ * 地面是橙黄的沙土，黄铜圈和橙色表针一放上去就融进去了。换成黑边白芯的表针、深褐的圈、白色的亮刻度和光晕；
+ * 骑士、表针都过村庄调色表（会偏暖一点），所以芯用纯白。数是假设
+ */
+export const STEER_ON_SAND: SteerColors = {
+  ringColor: 0x2a1a12,
+  ringAlpha: 0.5,
+  tickAlpha: 0.6,
+  litColor: 0xffffff,
+  glowColor: 0xffffff,
+  haloAlpha: 0.5,
+  needleEdge: 0x000000,
+  needleCore: 0xf2f2f2,
+  needleTip: 0xffffff,
+  rivet: 0x2a1a12,
+  needleHaloAlpha: 0.35,
+};
+
 /**
  * BOSS 指针（2026-11-29 Jacky：「当 BOSS 存在的时候，玩家脚下永远会有一个指针，有一个 BOSS 样式的指针指向 BOSS 的位置。
  * 不然的话，现在第一张、第二张图太大，玩家有时候很可能会找不到 BOSS」）。画在 GameScene.drawBossPointer：

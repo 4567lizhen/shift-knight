@@ -4,7 +4,7 @@ import { UI } from '../../data/hud';
 import { MAP } from '../../data/map';
 import { BOSS, ENEMIES, SERPENT, SHIFT, type EnemySpec } from '../../data/balance';
 import { BESTIARY, LEVELS, LEVEL_UI, type LevelDef } from '../../data/levels';
-import { endlessUnlocked, enemyKnown, levelEnemies, levelKnown, levelPlayable } from '../../rules/levels';
+import { endlessUnlocked, enemyKnown, levelEnemies, levelKnown, levelOpen } from '../../rules/levels';
 import { progress } from '../progress';
 import { ART, displayScale } from '../assets';
 import { AudioBus } from '../audioBus';
@@ -101,7 +101,7 @@ export class LevelSelectScene extends Phaser.Scene {
     const sw = this.textures.get(L.scroll.id).getSourceImage().width as number;
     const total = LEVELS.length * sw + (LEVELS.length - 1) * L.scroll.gap;
     const x0 = Math.round((W - total) / 2);
-    const open = (id: number): boolean => id <= LEVEL_UI.openUpTo || levelPlayable(id, p);
+    const open = (id: number): boolean => levelOpen(id, LEVELS[id].sealed, LEVEL_UI.openUpTo, p);
     LEVELS.forEach((lv, i) => this.scrolls.push(this.buildScroll(lv, x0 + i * (sw + L.scroll.gap), open(lv.id))));
     // 默认选第一个还没打通、能玩的关
     const firstOpen = LEVELS.find((lv) => open(lv.id) && !p.cleared.includes(lv.id));

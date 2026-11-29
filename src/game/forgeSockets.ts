@@ -41,9 +41,20 @@ export class ForgeSockets {
     const s = new FloorSocket(x, y, FORGE.socket);
     const base = this.scene.add.sprite(snap(x), snap(y), SOCKET_ID, 0).setScale(PIXEL.scale).setDepth(-7.9);
     const src = tex.get(loadKey).getSourceImage();
-    const load = this.scene.add.image(0, 0, loadKey).setOrigin(0.5, 1).setScale(PIXEL.scale).setVisible(false);
-    this.views.push({ s, base, load, h: src.height as number, top: FORGE.socket.loads[loadKey]?.top ?? Math.round((src.height as number) / 3), hidden: false });
+    const load = this.scene.add.image(0, 0, loadKey, 0).setOrigin(0.5, 1).setScale(PIXEL.scale).setVisible(false);
+    this.views.push({ s, base, load, h: load.frame.height, top: FORGE.socket.loads[loadKey]?.top ?? Math.round((src.height as number) / 3), hidden: false });
     return s;
+  }
+
+  /** 井口里升起来的那张图换一张 / 换一帧（制造仓炸开、蒸汽陷阱打坏后沉回去用）；顶面高度按新图的 FORGE.socket.loads */
+  setLoad(s: FloorSocket, key: string, frame = 0): void {
+    const v = this.views.find((q) => q.s === s);
+    if (!v || !this.scene.textures.exists(key)) return;
+    if (v.load.texture.key !== key) {
+      v.load.setTexture(key, frame);
+      v.h = v.load.frame.height;
+      v.top = FORGE.socket.loads[key]?.top ?? Math.round(v.h / 3);
+    } else v.load.setFrame(frame);
   }
 
   /** 井口里升起来的那张图先不画（升到头换成怪站在那；打坏了收回去时也不画） */

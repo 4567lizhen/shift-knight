@@ -7,6 +7,7 @@ import { COLORS } from '../../data/placeholders';
 import { ENEMY_DEATH } from '../../data/sprites';
 import { ringRuns } from '../../rules/burstRaster';
 import { bombStep, canGrab, dropBack, inTorch, inertia, ironStep, welderStep, type BombState, type IronState, type WelderState } from '../../rules/forgeEnemies';
+import { ART } from '../assets';
 import { snap } from '../lighting';
 import { type Enemy, type GameScene, MAX_ENEMY_R } from '../scenes/GameScene';
 import type { AddLight } from './level';
@@ -157,10 +158,10 @@ export class ForgeEnemies {
         m.iron = r.state;
         m.t = r.t;
         m.slamCd = r.cd;
-        if (r.state !== prev && r.state === 'slam') {
-          this.g.enemyAction(e, 'slam', I.slamSec + 0.2);
-          if (this.g.nearCamera(e.x, e.y)) this.g.sfxOr('sfx_forge_iron_raise', 'sfx_forge_hammer_warn', { volume: 0.6 });
-        }
+        if (r.state !== prev && r.state === 'slam' && this.g.nearCamera(e.x, e.y)) this.g.sfxOr('sfx_forge_iron_raise', 'sfx_forge_hammer_warn', { volume: 0.6 });
+        // 砸地的动作在预警的最后一段才开始：动作第 land 帧砸到地正好是伤害那一下（预警圈先出来，骑士有时间躲）
+        const land = this.slamLand(e);
+        if (r.state === 'slam' && m.t <= land && m.t + dt > land) this.g.enemyAction(e, 'slam', land + 0.5);
         if (r.state !== prev && r.state === 'punch') this.g.enemyAction(e, 'punch', I.punchSec + 0.2);
         if (r.punch) this.ironPunch(e);
         if (r.slam) this.ironSlam(e);
@@ -174,6 +175,12 @@ export class ForgeEnemies {
       default:
         return { vx: Math.cos(toK) * e.speed, vy: Math.sin(toK) * e.speed };
     }
+  }
+
+  /** 铁人砸地那段动作从开始到砸到地要多久（manifest 的 land 帧 / fps；没有图就 0） */
+  private slamLand(e: Enemy): number {
+    const a = ART.get(`${e.baseTex}_slam`) as { land?: number; fps?: number } | undefined;
+    return a?.land !== undefined ? a.land / (a.fps ?? 10) : 0;
   }
 
   /** 铁人出拳：骑士还在拳头够得着的地方就挨一下 */

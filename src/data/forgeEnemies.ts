@@ -26,7 +26,8 @@ const SPECS: Record<ForgeEnemyId, EnemySpec> = {
   slag_mortar: { hp: 95, speed: 45, radius: 32, contactDamage: 6, move: 'ranged', energy: 6, appearAt: 360, weight: 0.8, maxAlive: 3 },
   // 2026-11-29 Jacky 定的新设计（数 Jacky：「可以，按这组数做」）：权重 0 = 不走正常刷怪，只从制造仓出来 / 只从井口升起来（src/game/forgeFabs.ts）
   // 铁人：制造仓造出来的精英（「比正常铁人厚三倍」），慢走、抡拳、双拳砸地；制造仓：不动、能打坏
-  iron_man: { hp: 120, speed: 55, radius: 30, contactDamage: 8, move: 'level', energy: 6, appearAt: 0, weight: 0 },
+  // 半径：正式图的身子约 53×44 美术像素（和骑士一样高、宽一倍）
+  iron_man: { hp: 120, speed: 55, radius: 40, contactDamage: 8, move: 'level', energy: 6, appearAt: 0, weight: 0 },
   forge_fab: { hp: 300, speed: 0, radius: 64, contactDamage: 0, move: 'level', energy: 10, appearAt: 0, weight: 0 },
   // 蒸汽陷阱：从地下井口升起来、喷浓雾，不动、能打坏（src/game/forgeTraps.ts）
   steam_trap: { hp: 150, speed: 0, radius: 44, contactDamage: 0, move: 'level', energy: 4, appearAt: 0, weight: 0 },

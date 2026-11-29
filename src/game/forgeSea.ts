@@ -69,6 +69,11 @@ export class ForgeSea {
   private readonly shader: Phaser.GameObjects.Shader;
   private readonly image: Phaser.GameObjects.Image;
   private readonly crusts: Phaser.GameObjects.Image[] = [];
+  /** 正在漂的尸体：图、每秒往哪边漂多快（视差空间里的像素） */
+  private readonly floats: { im: Phaser.GameObjects.Image; vx: number; fps: number; frames: number }[] = [];
+  /** 离下一具还有多久；上一帧的世界时间 */
+  private floatWait = 8;
+  private lastT = 0;
   private readonly dir: { x: number; y: number };
 
   /** 没有铁水图（或不是 WebGL）就不建，返回 null */
@@ -179,8 +184,10 @@ export class ForgeSea {
     U.uView.value.y = iy;
   }
 
-  /** 每帧：往前推噪声（t = 世界时间，暂停、慢动作跟着停） */
+  /** 每帧：往前推噪声（t = 世界时间，暂停、慢动作跟着停）；偶尔漂过一具尸体 */
   update(t: number): void {
+    this.drift(t - this.lastT, t);
+    this.lastT = t;
     const S = FORGE.sea;
     const U = this.shader.uniforms;
     const N = S.flow.noise;
@@ -195,7 +202,42 @@ export class ForgeSea {
     drift(U.uBrkA.value, S.flow.breaks);
   }
 
+  /**
+   * 漂尸：隔一阵从画面左边或右边外面出来一具，慢慢漂过去，漂出画面就收掉。和铁水同一个视差（放在视差空间里），
+   * 所以会从平台下面穿过去（被地板挡住），只在铁水露出来的地方看得到
+   */
+  private drift(dt: number, t: number): void {
+    if (dt <= 0 || dt > 1) return;
+    const C = FORGE.sea.corpses;
+    const cam = this.scene.cameras.main;
+    const p = FORGE.sea.parallax;
+    const vx0 = cam.scrollX * p;
+    const vy0 = cam.scrollY * p;
+    for (let i = this.floats.length - 1; i >= 0; i--) {
+      const c = this.floats[i];
+      c.im.x += c.vx * dt;
+      c.im.setFrame(Math.floor(t * c.fps + c.im.y * 0.01) % c.frames);
+      if (c.im.x < vx0 - 300 || c.im.x > vx0 + cam.width + 300) {
+        c.im.destroy();
+        this.floats.splice(i, 1);
+      }
+    }
+    this.floatWait -= dt;
+    if (this.floatWait > 0 || this.floats.length >= C.max) return;
+    this.floatWait = C.every[0] + Math.random() * (C.every[1] - C.every[0]);
+    const keys = C.keys.filter((k) => this.scene.textures.exists(k));
+    if (keys.length === 0) return;
+    const key = keys[Math.floor(Math.random() * keys.length)];
+    const a = ART.get(key) as { frames?: number; fps?: number } | undefined;
+    const fromLeft = Math.random() < 0.5;
+    const x = fromLeft ? vx0 - 120 : vx0 + cam.width + 120;
+    const y = vy0 + 80 + Math.random() * (cam.height - 160);
+    const im = this.scene.add.image(Math.round(x / 2) * 2, Math.round(y / 2) * 2, key, 0).setScale(2).setScrollFactor(p).setDepth(FORGE.sea.depth + 0.15).setFlipX(Math.random() < 0.5);
+    this.floats.push({ im, vx: fromLeft ? C.speed : -C.speed, fps: a?.fps ?? 2, frames: a?.frames ?? 1 });
+  }
+
   destroy(): void {
+    for (const c of this.floats) c.im.destroy();
     this.scene.events.off(Phaser.Scenes.Events.PRE_RENDER, this.place, this);
     this.shader.destroy();
     this.image.destroy();

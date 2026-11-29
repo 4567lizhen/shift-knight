@@ -117,6 +117,14 @@ export const FORGE = {
       breaks: { scale: 1.6, speed: 3.5, turnDeg: 30, below: 0.36, darkAbove: 0.62 },
     },
     crust: { every: 260, jitter: 0.8, seed: 23 },
+    /**
+     * 铁水海里偶尔漂过的尸体（2026-11-29 Jacky：「下方的铁水海应该偶尔会飘过去一些我们现在这些怪物的尸体」；图是美术会话的 forge_px_float_*，各 2 帧）：
+     * 平均 every 秒（随机）一具，从画面一边慢慢漂到另一边（speed 像素 / 秒，横穿约 40 秒），同时最多 max 具；和铁水同一个视差、在暗壳上面
+     */
+    corpses: {
+      every: [15, 35] as [number, number], speed: 34, max: 2,
+      keys: ['forge_px_float_iron_half', 'forge_px_float_iron_fist', 'forge_px_float_welder', 'forge_px_float_roller', 'forge_px_float_ramcart', 'forge_px_float_mk2_leg', 'forge_px_float_mk2_plate'],
+    },
     outsideLight: { main: 0xb4845e, ground: 0xffffff },
     lit: { side: 20, north: 52, south: 80 },
     edgeLight: { every: 300, out: 70, outN: 90, radius: 330, color: 0x9a2a14, k: 0.55, flicker: 0.1 },
@@ -208,7 +216,8 @@ export const FORGE = {
    * 血、体型在 FORGE_ENEMIES.forge_fab。打坏 / 所在工段沉下去：炸开，原地淌一摊半径 puddleR 的铁水烧 puddleSec 秒。
    * 离骑士不到 awayFromKnight 的位子不升（别在脚底下冒出来）；铁人从井口正面往前 exitDy 的地方走出来
    */
-  fab: { firstSec: 15, every: 35, max: 3, buildFirst: 5, buildEvery: 14, ownMax: 3, puddleR: 80, puddleSec: 4, awayFromKnight: 300, exitDy: 40 },
+  // 正式图（美术会话）：开门那段第 releaseFrame 帧铁人走出来、开完停 openHold 秒；炸开那段播完停 burstHold 秒再沉回井里
+  fab: { firstSec: 15, every: 35, max: 3, buildFirst: 5, buildEvery: 14, ownMax: 3, puddleR: 80, puddleSec: 4, awayFromKnight: 300, exitDy: 40, releaseFrame: 6, openHold: 0.3, burstHold: 1.0 },
   /**
    * 蒸汽陷阱（2026-11-29 Jacky 定，数「可以，按这组数做」；画面 src/game/forgeTraps.ts，血在 FORGE_ENEMIES.steam_trap）：
    * 圆池浇满后 firstSec 秒开始，同时最多 max 台；在离骑士 ring 的一圈里挑空地升起来（离边 / 圆池 / 水渠 / 拉杆 / 制造仓的位子 / 别的陷阱至少 clear）。
@@ -217,7 +226,8 @@ export const FORGE = {
    */
   trap: {
     firstSec: 20, max: 2, waitSec: 1.5, windupSec: 1.5, sprayDur: 1.2, holdSec: 2, again: [6, 12] as [number, number], ring: [300, 800] as [number, number],
-    nozzleY: 70, spray: { radius: 110, amount: 10, speed: 260 }, puff: { amount: 0.6, speed: 90 },
+    // nozzleY：喷嘴那一圈在脚底往上多高（正式图 74×63，喷嘴在最上面十来行）；sprayFrom：喷那段第几帧开始放雾
+    nozzleY: 112, sprayFrom: 2, spray: { radius: 110, amount: 10, speed: 260 }, puff: { amount: 0.6, speed: 90 },
     clear: { edge: 40, pool: 180, trough: 110, lever: 170, fab: 230, trap: 320 },
   },
   /** 圆池：骑士中心进到圆里（再往里 inset）每 tick 秒掉 dps × tick 血（只烫骑士，不烫怪——照第一关毒液）；圆池上不落铁柱、不摆物件。数是假设 */
@@ -261,7 +271,7 @@ export const FORGE = {
     warnSec: 0.9, openSec: 0.6, riseSec: 1.1, lowerSec: 0.9, closeSec: 0.6, demoHoldSec: 2.4, demoIdleSec: 1.6,
     open: [10, 6, 87, 59] as [number, number, number, number],
     light: { radius: 170, color: 0xc8481a, k: 0.45 },
-    loads: { forge_px_pillar: { top: 49 }, enemy_forge_fab: { top: 24 }, enemy_steam_trap: { top: 20 } } as Record<string, { top: number }>,
+    loads: { forge_px_pillar: { top: 49 }, enemy_forge_fab: { top: 22 }, enemy_forge_fab_burst: { top: 22 }, enemy_steam_trap: { top: 20 }, forge_px_trap: { top: 22 }, forge_px_trap_broken: { top: 22 } } as Record<string, { top: number }>,
   },
   /** 能打碎的物件：会沉的工段里不摆（沉下去会悬在坑上），只摆在中厅，所以数量乘 propsMul（不然挤满中厅） */
   propsMul: 0.35,

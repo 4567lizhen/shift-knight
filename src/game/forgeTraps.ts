@@ -2,15 +2,19 @@ import Phaser from 'phaser';
 import { FORGE } from '../data/forge';
 import { PIXEL } from '../data/pixel';
 import type { FloorSocket } from '../rules/forgeSocket';
-import { ART } from './assets';
+import { ART, displayScale, originOf } from './assets';
 import type { ForgeFabs } from './forgeFabs';
 import type { ForgeLevel } from './forgeLevel';
 import type { ForgeSockets } from './forgeSockets';
 import { snap } from './lighting';
 import type { Enemy, GameScene } from './scenes/GameScene';
 
-/** 蒸汽陷阱的图（正式图等美术会话；没有就用这里画的占位，编号一样，到了直接换） */
+/**
+ * 蒸汽陷阱的图：正式图（美术会话 2026-11-29）forge_px_trap（站着）/ _charge（蓄压，循环）/ _spray（喷，播一遍）/ _broken（打坏），同画布、锚点底边中点。
+ * 怪的图按规矩是 enemy_steam_trap：没有正式图时就是这里画的占位，有正式图时刷出来马上换成 forge_px_trap 那一套
+ */
 const TRAP_TEX = 'enemy_steam_trap';
+const ART_TEX = 'forge_px_trap';
 
 interface Trap {
   x: number;
@@ -41,6 +45,17 @@ export class ForgeTraps {
     private readonly fabs: ForgeFabs,
   ) {
     if (f.pool) this.makePlaceholder();
+  }
+
+  /** 井口里升起来 / 沉下去时那张图：有正式图用正式图 */
+  private get loadKey(): string {
+    return this.g.textures.exists(ART_TEX) ? ART_TEX : TRAP_TEX;
+  }
+
+  /** 一段逐帧的帧数、每秒几帧（manifest 里写的） */
+  private sheet(id: string): { n: number; fps: number } {
+    const a = ART.get(id) as { frames?: number; fps?: number } | undefined;
+    return { n: a?.frames ?? 1, fps: a?.fps ?? 10 };
   }
 
   /** 占位（美术像素 64×56）：矮胖的铸铁锅，顶上一圈朝外的喷嘴，正面一个压力表，1 格黑边 */
@@ -144,7 +159,7 @@ export class ForgeTraps {
       const x = Math.round((g.kx + Math.cos(a) * d) / M) * M;
       const y = Math.round((g.ky + Math.sin(a) * d) / M) * M;
       if (!this.spotOk(x, y)) continue;
-      const socket = this.sockets.add(x, y, TRAP_TEX);
+      const socket = this.sockets.add(x, y, this.loadKey);
       if (!socket || !socket.raise()) return false;
       this.traps.push({ x, y, socket, state: 'rising', t: 0, e: null });
       if (g.nearCamera(x, y)) g.sfxOr('sfx_forge_trap_rise', 'sfx_forge_floor_warn', { volume: 0.5 });
@@ -175,7 +190,9 @@ export class ForgeTraps {
       return;
     }
     const e = this.g.spawnEnemy('steam_trap', false, snap(p.x), snap(p.y));
-    if (!ART.get(TRAP_TEX)) {
+    e.sprite.anims.stop();
+    if (this.g.textures.exists(ART_TEX)) this.dress(e, ART_TEX, 0);
+    else {
       e.baseScale = PIXEL.scale;
       e.sprite.setScale(PIXEL.scale).setOrigin(0.5, 1);
     }
@@ -183,6 +200,34 @@ export class ForgeTraps {
     q.state = 'up';
     q.t = FORGE.trap.waitSec;
     this.sockets.hideLoad(q.socket, true);
+  }
+
+  /** 换成正式图的某一段某一帧（锚点、放大按 manifest） */
+  private dress(e: Enemy, key: string, frame: number): void {
+    if (!this.g.textures.exists(key)) return;
+    if (e.sprite.texture.key !== key) e.sprite.setTexture(key, frame).setOrigin(...originOf(key));
+    else e.sprite.setFrame(frame);
+    e.baseTex = key;
+    e.baseScale = displayScale(this.g, key);
+    e.sprite.setScale(e.baseScale);
+  }
+
+  /** 每帧（GameScene 画完怪以后）：按在干什么换帧（站着 / 蓄压循环 / 喷那段），不跟着骑士左右翻 */
+  render(): void {
+    if (!this.g.textures.exists(ART_TEX)) return;
+    const T = FORGE.trap;
+    for (const q of this.traps) {
+      const e = q.e;
+      if (!e || !e.active) continue;
+      if (q.state === 'windup') {
+        const C = this.sheet('forge_px_trap_charge');
+        this.dress(e, 'forge_px_trap_charge', Math.floor((T.windupSec - q.t) * C.fps) % C.n);
+      } else if (q.state === 'spray') {
+        const S = this.sheet('forge_px_trap_spray');
+        this.dress(e, 'forge_px_trap_spray', Math.min(S.n - 1, Math.floor((T.sprayDur - q.t) * S.fps)));
+      } else this.dress(e, ART_TEX, 0);
+      e.sprite.setFlipX(false);
+    }
   }
 
   /** 立着：等 → 憋气（抖、冒小股气）→ 喷 → 喷完停一会儿 → 缩回去 */
@@ -200,8 +245,10 @@ export class ForgeTraps {
       jx = (Math.floor(this.t * 30) % 2 === 0 ? 1 : -1) * Math.round(1 + k) * PIXEL.scale;
       if (fog && Math.floor(this.t * 6) !== Math.floor((this.t - dt) * 6)) fog.emit(e.x + (this.g.rng.next() - 0.5) * 60, e.y - T.nozzleY, 20, T.puff.amount, T.puff.speed);
     } else if (q.state === 'spray') {
-      // 喷：一圈往四周喷浓雾，喷的时候锅身往下一顿
-      if (fog) fog.emit(e.x, e.y - T.nozzleY, T.spray.radius, T.spray.amount * dt, T.spray.speed);
+      // 喷：从喷嘴那一圈往四周喷浓雾（正式图喷那段第 sprayFrom 帧起），喷的时候锅身往下一顿
+      const S = this.sheet('forge_px_trap_spray');
+      const started = !this.g.textures.exists(ART_TEX) || (T.sprayDur - q.t) * S.fps >= T.sprayFrom;
+      if (fog && started) fog.emit(e.x, e.y - T.nozzleY, T.spray.radius, T.spray.amount * dt, T.spray.speed);
     }
     if (p) {
       e.x = snap(p.x) + jx;
@@ -229,6 +276,7 @@ export class ForgeTraps {
       e.active = false;
       e.sprite.setVisible(false).setActive(false);
       q.e = null;
+      this.sockets.setLoad(q.socket, this.loadKey, 0);
       this.sockets.hideLoad(q.socket, false);
       q.state = 'closing';
       if (!q.socket.lower()) this.sockets.hideLoad(q.socket, true);
@@ -254,7 +302,14 @@ export class ForgeTraps {
     if (fog) fog.emit(e.x, e.y - FORGE.trap.nozzleY, 30, FORGE.trap.puff.amount * 3, FORGE.trap.puff.speed);
     this.g.feel.burst(e.x, e.y - 30, 12, [0xd6d8d2, 0x8c94a2, 0x3c4150]);
     if (this.g.nearCamera(e.x, e.y)) this.g.sfxOr('sfx_forge_trap_break', 'sfx_forge_steam_hiss', { volume: 0.7 });
-    this.close(q);
+    // 有打坏的图：喷嘴歪断的那台跟着沉回井里；没有就直接合上
+    if (this.g.textures.exists('forge_px_trap_broken')) {
+      q.e = null;
+      q.state = 'closing';
+      this.sockets.setLoad(q.socket, 'forge_px_trap_broken', 0);
+      this.sockets.hideLoad(q.socket, false);
+      if (!q.socket.lower()) this.close(q);
+    } else this.close(q);
     return true;
   }
 

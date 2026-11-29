@@ -4,7 +4,7 @@ import { FORGE_ENEMY_MOVES } from '../data/forgeEnemies';
 import { PIXEL } from '../data/pixel';
 import { FabBuild, FabSchedule } from '../rules/forgeFabs';
 import type { FloorSocket } from '../rules/forgeSocket';
-import { ART } from './assets';
+import { ART, displayScale, originOf } from './assets';
 import type { ForgeLevel } from './forgeLevel';
 import type { ForgeSockets } from './forgeSockets';
 import type { ForgeEnemies } from './levels/forgeEnemies';
@@ -26,6 +26,11 @@ interface Spot {
   own: Enemy[];
   /** 刚放了一个铁人出来：门口亮一下（秒） */
   flash: number;
+  /** 正在开门放铁人：开了多久（秒；-1 = 没在开）；这一回的铁人放出来了没有 */
+  openT: number;
+  released: boolean;
+  /** 打坏了：炸开那段播了多久（秒；-1 = 没炸）；炸完停在最后一帧一会儿，再沉回井里 */
+  burstT: number;
 }
 
 /**
@@ -45,7 +50,7 @@ export class ForgeFabs {
     private readonly sockets: ForgeSockets,
     private readonly mechs: ForgeEnemies,
   ) {
-    this.spots = (f.layout.fabSpots ?? []).map(([x, y]) => ({ x: x + f.cx, y: y + f.cy, socket: null, state: 'idle' as const, fab: null, build: null, own: [], flash: 0 }));
+    this.spots = (f.layout.fabSpots ?? []).map(([x, y]) => ({ x: x + f.cx, y: y + f.cy, socket: null, state: 'idle' as const, fab: null, build: null, own: [], flash: 0, openT: -1, released: false, burstT: -1 }));
     if (this.spots.length > 0) this.makePlaceholders();
   }
 
@@ -135,7 +140,8 @@ export class ForgeFabs {
       s.flash = Math.max(0, s.flash - dt);
       s.own = s.own.filter((e) => e.active && e.kind === 'iron_man');
       if (!s.socket) continue;
-      if (s.state === 'rising' && s.socket.phase === 'up') this.stand(s);
+      if (s.burstT >= 0) this.bursting(s, dt);
+      else if (s.state === 'rising' && s.socket.phase === 'up') this.stand(s);
       else if (s.state === 'up' && s.fab) this.work(s, dt);
       else if (s.state === 'closing' && s.socket.phase === 'closed') s.state = 'idle';
     }
@@ -154,6 +160,7 @@ export class ForgeFabs {
     const s = free[Math.floor(this.g.rng.next() * free.length)];
     if (!s.socket) s.socket = this.sockets.add(s.x, s.y, FAB_TEX);
     if (!s.socket) return;
+    this.sockets.setLoad(s.socket, FAB_TEX, 0);
     this.sockets.hideLoad(s.socket, false);
     if (!s.socket.raise()) return;
     s.state = 'rising';
@@ -171,9 +178,11 @@ export class ForgeFabs {
     }
     const e = this.g.spawnEnemy('forge_fab', false, snap(p.x), snap(p.y));
     this.fit(e, FAB_TEX);
+    e.sprite.anims.stop();
     s.fab = e;
     s.state = 'up';
     s.build = new FabBuild(FORGE.fab);
+    s.openT = -1;
     this.sockets.hideLoad(sock, true);
   }
 
@@ -184,32 +193,106 @@ export class ForgeFabs {
     e.sprite.setScale(PIXEL.scale).setOrigin(0.5, 1);
   }
 
+  /** 井口里那张图的脚底（图底边）到怪的脚底（锚点）差多少：正式图的锚点不在最底下一行，换成怪的时候往上挪这么多，不跳 */
+  private footLift(key: string): number {
+    const a = ART.get(key) as { frameHeight?: number; height?: number } | undefined;
+    if (!a) return 0;
+    const h = a.frameHeight ?? a.height ?? 0;
+    return Math.round((1 - originOf(key)[1]) * h) * PIXEL.scale;
+  }
+
   /** 立着：钉在原地（不吃击退、不被推）；到点放一个铁人出来 */
   private work(s: Spot, dt: number): void {
     const e = s.fab!;
     const p = this.sockets.standPoint(s.socket!);
     if (p) {
       e.x = snap(p.x);
-      e.y = snap(p.y);
+      e.y = snap(p.y) - this.footLift(FAB_TEX);
     }
     e.kvx = e.kvy = 0;
     e.shove = null;
+    // 开门放铁人：门开到 FORGE.fab.releaseFrame 那一帧时铁人走出来，门开完停一会儿再回去接着造
+    if (s.openT >= 0) {
+      s.openT += dt;
+      const O = this.sheet('enemy_forge_fab_open');
+      if (!s.released && s.openT * O.fps >= FORGE.fab.releaseFrame) this.release(s, e);
+      if (s.openT >= O.n / O.fps + FORGE.fab.openHold) s.openT = -1;
+      return;
+    }
     if (!s.build!.update(dt, s.own.length)) return;
+    s.released = false;
+    if (this.g.textures.exists('enemy_forge_fab_open')) {
+      s.openT = 0;
+      if (this.g.nearCamera(e.x, e.y)) this.g.sfxOr('sfx_forge_fab_open', 'sfx_forge_lever', { volume: 0.6 });
+    } else this.release(s, e);
+  }
+
+  /** 铁人从门口走出来（门洞比铁人窄一点：闪一下、冒一股火星遮一下） */
+  private release(s: Spot, e: Enemy): void {
+    s.released = true;
     const m = this.g.spawnEnemy('iron_man', false, e.x, e.y + FORGE.fab.exitDy);
     this.fit(m, IRON_TEX);
     s.own.push(m);
     s.flash = 0.4;
-    this.g.feel.burst(e.x, e.y + FORGE.fab.exitDy - 20, 10, [0xffd27a, 0xf08a2a, 0xc8481a]);
-    if (this.g.nearCamera(e.x, e.y)) this.g.sfxOr('sfx_forge_fab_open', 'sfx_forge_lever', { volume: 0.6 });
+    this.g.feel.burst(e.x, e.y + FORGE.fab.exitDy - 20, 12, [0xffd27a, 0xf08a2a, 0xc8481a]);
+    if (!this.g.textures.exists('enemy_forge_fab_open') && this.g.nearCamera(e.x, e.y)) this.g.sfxOr('sfx_forge_fab_open', 'sfx_forge_lever', { volume: 0.6 });
   }
 
-  /** 收回去：井口里也不画东西了，盖板合上 */
-  private close(s: Spot): void {
+  /** 一段逐帧的帧数、每秒几帧（manifest 里写的） */
+  private sheet(id: string): { n: number; fps: number } {
+    const a = ART.get(id) as { frames?: number; fps?: number } | undefined;
+    return { n: a?.frames ?? 1, fps: a?.fps ?? 10 };
+  }
+
+  /** 炸开那段：在井口里播完（停在最后一帧一会儿），再沉回井里 */
+  private bursting(s: Spot, dt: number): void {
+    s.burstT += dt;
+    const B = this.sheet('enemy_forge_fab_burst');
+    if (s.socket) this.sockets.setLoad(s.socket, 'enemy_forge_fab_burst', Math.min(B.n - 1, Math.floor(s.burstT * B.fps)));
+    if (s.burstT < B.n / B.fps + FORGE.fab.burstHold) return;
+    s.burstT = -1;
+    this.close(s, true);
+  }
+
+  /**
+   * 每帧（GameScene 画完怪以后）：制造仓按现在在干什么换帧——开门（开门那段）> 挨打的几档裂纹（按血量）> 工作（门缝一明一暗）；
+   * 不跟着骑士左右翻（机器朝镜头）
+   */
+  render(): void {
+    for (const s of this.spots) {
+      const e = s.fab;
+      if (!e || !e.active || s.state !== 'up') continue;
+      let key = FAB_TEX;
+      let f = 0;
+      const frac = e.hp / Math.max(1, e.maxHp);
+      const crack = frac < 0.25 ? 'enemy_forge_fab_crack3' : frac < 0.5 ? 'enemy_forge_fab_crack2' : frac < 0.75 ? 'enemy_forge_fab_crack1' : '';
+      if (s.openT >= 0 && this.g.textures.exists('enemy_forge_fab_open')) {
+        const O = this.sheet('enemy_forge_fab_open');
+        key = 'enemy_forge_fab_open';
+        f = Math.min(O.n - 1, Math.floor(s.openT * O.fps));
+      } else if (crack && this.g.textures.exists(crack)) key = crack;
+      else if (this.g.textures.exists('enemy_forge_fab_work')) {
+        const W = this.sheet('enemy_forge_fab_work');
+        key = 'enemy_forge_fab_work';
+        f = Math.floor((this.t + s.x * 0.01) * W.fps) % W.n;
+      }
+      if (e.sprite.texture.key !== key || String(e.sprite.frame.name) !== String(f)) {
+        e.sprite.setTexture(key, f);
+        if (ART.get(key)) e.sprite.setOrigin(...originOf(key));
+      }
+      e.baseTex = key;
+      e.sprite.setFlipX(false);
+      if (ART.get(key)) e.baseScale = displayScale(this.g, key);
+    }
+  }
+
+  /** 收回去：井口里也不画东西了（keep = 井口里那张图留着跟着沉下去，炸剩的废铁），盖板合上 */
+  private close(s: Spot, keep = false): void {
     s.fab = null;
     s.build = null;
     s.state = 'closing';
     if (!s.socket) return;
-    this.sockets.hideLoad(s.socket, true);
+    this.sockets.hideLoad(s.socket, !keep);
     if (!s.socket.lower()) s.state = s.socket.phase === 'closed' ? 'idle' : 'closing';
   }
 
@@ -225,7 +308,15 @@ export class ForgeFabs {
       this.g.feel.bigTrauma(0.35);
       this.g.sfxOr('sfx_forge_fab_break', 'sfx_barrel_explode', { volume: 0.9 });
     }
-    this.close(s);
+    // 炸开那段在井口里播（正式图有的话），播完再沉回去；没图直接收
+    if (s.socket && this.g.textures.exists('enemy_forge_fab_burst')) {
+      s.fab = null;
+      s.build = null;
+      s.state = 'closing';
+      s.burstT = 0;
+      this.sockets.setLoad(s.socket, 'enemy_forge_fab_burst', 0);
+      this.sockets.hideLoad(s.socket, false);
+    } else this.close(s);
     return true;
   }
 

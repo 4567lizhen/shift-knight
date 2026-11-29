@@ -143,6 +143,8 @@ export class ForgeMap implements Level {
     this.f.render();
     this.pillarView.render(this.pillars.pillars, this.g.kx, this.g.ky);
     this.sockets.render();
+    this.fabs.render();
+    this.traps.render();
     this.warn.update(dt, this.warnAreas());
     this.mk2?.render();
   }

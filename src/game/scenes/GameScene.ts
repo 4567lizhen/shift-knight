@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { BREAK, MISSILE, MODS, gearSpec, ARENA, BOSS, CHARGER, ELITE, ENEMIES, HEAT, OVERHEAT, PLAYER, RANGED, SERPENT, SHIFT, SHOVE, SPAWN, WORLD, POTION, type AttackSpec, type EnemyId, type EnemySpec } from '../../data/balance';
+import { BREAK, MISSILE, MODS, gearSpec, ARENA, BOSS, CHARGER, ELITE, ENEMIES, HEAT, OVERHEAT, PLAYER, RANGED, SERPENT, SHELL_FLIGHT, MORTAR_SHELL, SHIFT, SHOVE, SPAWN, WORLD, POTION, type AttackSpec, type EnemyId, type EnemySpec } from '../../data/balance';
 import { COLORS, ENEMY_TEXTURE } from '../../data/placeholders';
 import { type ArenaShape } from '../../rules/arenaShape';
 import { Drivetrain } from '../../rules/drivetrain';
@@ -38,6 +38,8 @@ import { feetY } from '../frameFeet';
 import { setCursorMode } from '../cursor';
 import { TurnTracker, type TurnSnapshot } from '../../rules/turning';
 import { BreakProps, type Prop } from '../breakProps';
+import { MortarShells } from '../mortarShells';
+import { shellAt } from '../../rules/mortarShell';
 import { RasterFx } from '../rasterFx';
 import { DeathFx } from '../deathFx';
 import { launchFor, ringArrival, shoveAt, shoveFor, staggerDelay, type Shove } from '../../rules/deaths';
@@ -168,6 +170,9 @@ interface Hazard {
   from?: string;
   ox?: number;
   oy?: number;
+  /** 看得见的迫击炮弹（MORTAR_SHELL）：炮口离地多高、弧顶多高 */
+  lift?: number;
+  arc?: number;
   tick?: number;
   x: number;
   y: number;
@@ -460,7 +465,10 @@ export class GameScene extends Phaser.Scene {
   private missileJetT = 0;
   private breakProps!: BreakProps;
   /** 爆炸的闪光：亮一下就灭 */
-  private blastLights: { x: number; y: number; t: number }[] = [];
+  /** 爆炸的闪光；life / r / color / k 不写 = 油桶爆炸那一种（BREAK.explosion） */
+  private blastLights: { x: number; y: number; t: number; life?: number; r?: number; color?: number; k?: number }[] = [];
+  /** 看得见的迫击炮弹和落地爆炸图 */
+  private shells!: MortarShells;
   private pickupSmall: string[] = [];
   private pickupSeq = 0;
   private slashSeed = 0;
@@ -2575,7 +2583,14 @@ export class GameScene extends Phaser.Scene {
           if (e.fireT <= ENEMY_ACTIONS.fireLeadSec && e.fireT + dt > ENEMY_ACTIONS.fireLeadSec && d < 700) this.enemyAction(e, ENEMY_ACTIONS.fire);
           if (e.fireT <= 0 && d < 700) {
             e.fireT = RANGED.fireEverySec;
-            this.hazards.push({ kind: 'shell', x: kx, y: ky, r: RANGED.blastRadius, t: RANGED.telegraphSec, life: RANGED.telegraphSec, damage: RANGED.blastDamage, from: e.kind });
+            // 有炮弹图的（MORTAR_SHELL）从炮口打出去：图朝右，骑士在左边时整只翻过来，炮口也跟着到左边
+            const look = MORTAR_SHELL[e.kind];
+            const mz = !look ? [0, 0] : !e.elite ? look.muzzle : (look.eliteMuzzle ?? [look.muzzle[0] * ELITE.scale, look.muzzle[1] * ELITE.scale]);
+            const mx = mz[0] * (this.kx < e.x ? -1 : 1);
+            this.hazards.push({
+              kind: 'shell', x: kx, y: ky, r: RANGED.blastRadius, t: RANGED.telegraphSec, life: RANGED.telegraphSec, damage: RANGED.blastDamage, from: e.kind,
+              ...(look ? { ox: e.x + mx, oy: e.y, lift: -mz[1], arc: SHELL_FLIGHT.arc } : {}),
+            });
             this.audio.sfx('sfx_mortar_fire');
             if (e.actionT <= 0) this.enemyAction(e, ENEMY_ACTIONS.fire);
           }
@@ -3130,7 +3145,13 @@ export class GameScene extends Phaser.Scene {
       h.t -= dt;
       if (h.kind === 'shell' && h.t <= 0) {
         if (Math.hypot(this.kx - h.x, this.ky - h.y) < h.r + PLAYER.radius) this.damageKnight(h.damage);
-        this.addFx({ kind: 'ring', x: h.x, y: h.y, r: h.r, life: 0.25, color: COLORS.danger });
+        // 有爆炸图的播图 + 一下毒绿的光；没有的照旧闪一圈洋红
+        if (this.shells.land(h.x, h.y, h.from)) {
+          const BL = SHELL_FLIGHT.blastLight;
+          this.blastLights.push({ x: h.x, y: h.y, t: BL.sec, life: BL.sec, r: BL.radius, color: COLORS.toxic, k: BL.intensity });
+        } else {
+          this.addFx({ kind: 'ring', x: h.x, y: h.y, r: h.r, life: 0.25, color: COLORS.danger });
+        }
         this.audio.sfx('sfx_mortar_land');
         this.level.onShellLanded?.(h.x, h.y, h.from);
       } else if (h.kind === 'spit' && h.t <= 0) {
@@ -3728,12 +3749,20 @@ export class GameScene extends Phaser.Scene {
 
     // 地面预警（洋红 = 危险）；2026-11-24 整体调淡（FEEL.telegraph）
     const TG = FEEL.telegraph.alphaMul;
+    this.shells.begin();
     for (const h of this.hazards) {
       if (h.kind === 'shell') {
         const p = 1 - h.t / h.life;
         // A3：虚线圈 + 里面一圈细实线随时间长大
         this.dashedCircle(gg, h.x, h.y, h.r, COLORS.danger, (0.55 + 0.45 * p) * TG);
         gg.lineStyle(2, COLORS.danger, 0.7 * TG).strokeCircle(h.x, h.y, Math.max(2, h.r * p));
+        // 看得见的炮弹（MORTAR_SHELL）：图由 MortarShells 摆，这里在地上画它的影子（越高越小）
+        const at = h.ox !== undefined ? this.shells.place(h, { x: h.x, y: h.y, ox: h.ox, oy: h.oy ?? h.y, lift: h.lift ?? 0, arc: h.arc ?? 0, t: h.t, life: h.life, from: h.from }) : null;
+        if (at) {
+          const SS = SHELL_FLIGHT.shadow;
+          const m = 1 - (1 - SS.minMul) * Math.min(1, at.h / SS.fadeH);
+          gg.fillStyle(0x000000, SS.alpha).fillEllipse(snap(at.gx), snap(at.gy), snap(SS.w * m), snap(SS.h * m));
+        }
       } else if (h.kind === 'spit') {
         // 巨蛇的酸团：落点预警（敌人攻击用洋红）+ 一团绿酸沿抛物线飞过去
         const p = 1 - h.t / h.life;
@@ -3755,6 +3784,7 @@ export class GameScene extends Phaser.Scene {
       }
       // 烧地的火由 rasterFx 画（addBurn）
     }
+    this.shells.end();
     for (const e of this.active) {
       if (!e.active) continue;
       if (e.kind === 'iron_boar' && e.state === 'aim' && e.sprite.visible) {
@@ -3918,6 +3948,7 @@ export class GameScene extends Phaser.Scene {
   private scatterProps(): void {
     this.propLights = [];
     this.breakProps = new BreakProps(this, this.level.fixedLights?.() ?? []);
+    this.shells = new MortarShells(this);
     this.blastLights = [];
     this.pickupSmall = PICKUPS.small.filter((id) => this.textures.exists(id));
     // 碎裂动画的图（<物件编号>_break）编号也是 prop_px_ 开头，不是拿来摆的
@@ -4195,12 +4226,20 @@ export class GameScene extends Phaser.Scene {
         this.blastLights.splice(i, 1);
         continue;
       }
-      const k = b.t / EX.lightSec;
-      L.add(b.x, b.y, EX.radius * (1.2 + 0.6 * k), COLORS.heat1, k);
+      const k = b.t / (b.life ?? EX.lightSec);
+      L.add(b.x, b.y, (b.r ?? EX.radius) * (1.2 + 0.6 * k), b.color ?? COLORS.heat1, k * (b.k ?? 1));
     }
     for (const h of this.hazards) {
-      if (h.kind === 'shell') L.add(h.x, h.y, h.r * LIGHTING.shell.radiusMul, COLORS.danger, LIGHTING.shell.intensity * FEEL.telegraph.lightMul * (1 - h.t / h.life));
-      else L.add(h.x, h.y, h.r * LIGHTING.burn.radiusMul, COLORS.heat1, LIGHTING.burn.intensity);
+      if (h.kind === 'shell') {
+        L.add(h.x, h.y, h.r * LIGHTING.shell.radiusMul, COLORS.danger, LIGHTING.shell.intensity * FEEL.telegraph.lightMul * (1 - h.t / h.life));
+        // 飞着的炮弹身上一盏小绿灯（打在它正下方的地上）
+        if (h.ox !== undefined && this.shells.look(h.from)) {
+          const at = shellAt({ x: h.x, y: h.y, ox: h.ox, oy: h.oy ?? h.y, lift: h.lift ?? 0, arc: h.arc ?? 0 }, 1 - h.t / h.life);
+          const SL = SHELL_FLIGHT.light;
+          const up = Math.min(1, at.h / SHELL_FLIGHT.shadow.fadeH);
+          L.add(at.gx, at.gy, SL.radius, COLORS.toxic, SL.intensity * (1 - (1 - SL.highMul) * up));
+        }
+      } else L.add(h.x, h.y, h.r * LIGHTING.burn.radiusMul, COLORS.heat1, LIGHTING.burn.intensity);
     }
     if (this.overheatFlashT > 0) {
       this.overheatFlashT -= realDt;

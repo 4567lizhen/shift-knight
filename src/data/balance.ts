@@ -455,6 +455,35 @@ export const CHARGER = { triggerRange: 380, aimSec: 0.6, chargeSpeed: 420, charg
 export const RANGED = { keepDistance: 320, fireEverySec: 3, telegraphSec: 1.0, blastRadius: 60, blastDamage: 12 };
 
 /**
+ * 一种怪的炮弹长什么样：飞行图、它的发光层、落地爆炸图；muzzle = 炮口离怪锚点多远（屏幕像素，朝右为 +）；
+ * eliteMuzzle = 精英的（精英是另画的大图，炮管位置不是普通的等比放大；不写就用 muzzle × ELITE.scale）
+ */
+export interface ShellLook {
+  shellId: string;
+  glowId: string;
+  blastId: string;
+  muzzle: readonly [number, number];
+  eliteMuzzle?: readonly [number, number];
+}
+
+/**
+ * 看得见的迫击炮弹（2026-11-29 Jacky：甲虫「没有发射的炮弹……让玩家能看到这个炮弹，然后以及这个炮弹落在地上爆炸的这么一个动画」）。
+ * 表里有的怪打出的炮弹，从炮口沿抛物线飞到预警圈中心（飞 RANGED.telegraphSec 秒），落地播爆炸图；表里没有的（炉渣炮）照旧只有预警圈。
+ * 甲虫的 muzzle 是在游戏里从开炮图第 7 帧（炮口冒绿光那一帧，正是出膛的时刻）量的，放在炮口外一点、火光正中；精英的同样从它开炮图第 7 帧量。
+ * arc：弧顶比直线高多少；shadow：地上一块影子（w、h 是贴地时的宽高，越高越小，离地 fadeH 时小到 minMul）；
+ * light：飞着的炮弹往正下方的地上打一点绿光（越高越暗，离地 fadeH 时只剩 highMul）；blastLight：落地那一下的绿光（sec 秒内衰减）。数是假设
+ */
+export const MORTAR_SHELL: Partial<Record<string, ShellLook>> = {
+  mortar_beetle: { shellId: 'fx_px_mortar_shell', glowId: 'fx_px_mortar_shell_glow', blastId: 'fx_px_mortar_blast', muzzle: [20, -86], eliteMuzzle: [22, -132] },
+};
+export const SHELL_FLIGHT = {
+  arc: 200,
+  shadow: { w: 34, h: 12, alpha: 0.55, minMul: 0.6, fadeH: 300 },
+  light: { radius: 60, intensity: 0.45, highMul: 0.3 },
+  blastLight: { radius: 110, intensity: 0.9, sec: 0.35 },
+};
+
+/**
  * scale：判定半径的倍数；没有原生大图时也是把普通图放大的倍数（2 × 1.5 = 3，2026-11-23 从 1.6 改成 1.5，否则像素忽大忽小，但和别的怪像素不一样大）。
  * texSuffix：精英怪原生大图 = 普通图编号 + 这个后缀（动作、发光照旧接在后面，如 enemy_iron_boar_elite_charge_glow），
  * 有就按普通倍率原样显示（完美像素），判定半径照旧 × scale。2026-11-24 Jacky：「精英怪的大图可以开始做了」「精英怪不放特殊提示」（脚下黄圈已删）。

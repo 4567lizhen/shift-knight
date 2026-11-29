@@ -20,6 +20,8 @@ export interface WarnArea {
   id: object;
   k: number;
   area: { x0: number; y0: number; x1: number; y1: number };
+  /** 圆的区域（铁人砸地）：有这个就画圆，不画 area 那个框 */
+  circle?: { x: number; y: number; r: number };
   /** [x, y] = 危险的地方（图标飘在它上方 FORGE.warn.icon.lift）；[x, y, 0] = 图标中心就放在这一点（只露出一条边时补的那个） */
   icons: readonly (readonly [number, number, number?])[];
 }
@@ -177,6 +179,15 @@ export class ForgeWarnings {
       const { x0, y0, x1, y1 } = a.area;
       const hz = A.pulseHz[0] + (A.pulseHz[1] - A.pulseHz[0]) * a.k;
       const on = Math.sin(this.t * hz * Math.PI * 2) > 0;
+      if (a.circle) {
+        // 圆：一层一明一暗的洋红 + 黑边洋红实线圈（跟着抖）
+        const { x, y, r } = a.circle;
+        const j = (step % 2 === 0 ? 1 : -1) * Math.round(A.jitter * (0.5 + a.k)) * s;
+        g.fillStyle(COLORS.danger, on ? A.fill[1] : A.fill[0]).fillCircle(snap(x), snap(y), r);
+        g.lineStyle(A.border + 2 * s, 0x000000, 1).strokeCircle(snap(x) + j, snap(y), r);
+        g.lineStyle(A.border, COLORS.danger, 1).strokeCircle(snap(x) + j, snap(y), r);
+        continue;
+      }
       g.fillStyle(COLORS.danger, on ? A.fill[1] : A.fill[0]).fillRect(snap(x0), snap(y0), snap(x1 - x0), snap(y1 - y0));
       // 框跟着抖（整格）
       const j = (step % 2 === 0 ? 1 : -1) * Math.round(A.jitter * (0.5 + a.k)) * s;

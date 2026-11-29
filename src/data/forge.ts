@@ -30,6 +30,8 @@ export interface ForgeLayout {
   troughSources: readonly (readonly [number, number])[];
   /** 中间的圆形铁水池：圆心、半径（世界像素，相对场地中心）。只有它烫骑士 */
   pool?: { x: number; y: number; r: number };
+  /** 制造仓的位子（井口中心，相对场地中心）：支渠的尽头接在井口正面底下 */
+  fabSpots?: readonly (readonly [number, number])[];
 }
 
 /**
@@ -86,6 +88,8 @@ export const FORGE_LAYOUTS: Record<'A' | 'B' | 'C', ForgeLayout> = {
       { x0: 0, y0: 2432, x1: 576, y1: 2432 }, { x0: 0, y0: 3008, x1: -576, y1: 3008 },
     ],
     troughSources: [[0, -256], [256, 0], [-256, 0], [0, 256]],
+    // 支渠尽头那一格的正上方（井口 192×128 的底边压在渠上）
+    fabSpots: [[-576, -2320], [576, -2896], [2240, -464], [3008, -464], [-2240, -464], [-3008, -464], [576, 2352], [-576, 2928]],
   },
   C: {
     rects: [R('n', -3000, -2200, 3000, -600), R('s', -3000, 600, 3000, 2200), R('w', -3000, -600, -1000, 600), R('e', 1000, -600, 3000, 600)],
@@ -217,6 +221,13 @@ export const FORGE = {
     waitSec: 0.6, lowerSec: 2.2, tiltSec: 1.15, pourSec: 4.5, untiltSec: 1.0, raiseSec: 2.0,
     cameraLift: 300, hang: 110, fromAbove: 760, bucketW: 160, bucketH: 128,
   },
+  /**
+   * 制造仓（2026-11-29 Jacky 定，数「可以，按这组数做」；规则 src/rules/forgeFabs.ts，画面 src/game/forgeFabs.ts）：圆池浇满后 firstSec 秒升第一个，
+   * 场上不到 max 个时每 every 秒补一个（BOSS 来了不升）；升起来 buildFirst 秒后造第一个铁人、之后每 buildEvery 秒一个，自己造的同时最多 ownMax 个活着。
+   * 血、体型在 FORGE_ENEMIES.forge_fab。打坏 / 所在工段沉下去：炸开，原地淌一摊半径 puddleR 的铁水烧 puddleSec 秒。
+   * 离骑士不到 awayFromKnight 的位子不升（别在脚底下冒出来）；铁人从井口正面往前 exitDy 的地方走出来
+   */
+  fab: { firstSec: 15, every: 35, max: 3, buildFirst: 5, buildEvery: 14, ownMax: 3, puddleR: 80, puddleSec: 4, awayFromKnight: 300, exitDy: 40 },
   /** 圆池：骑士中心进到圆里（再往里 inset）每 tick 秒掉 dps × tick 血（只烫骑士，不烫怪——照第一关毒液）；圆池上不落铁柱、不摆物件。数是假设 */
   pool: { dps: 16, tick: 0.5, inset: 12, glow: { radius: 420, k: 0.55 } },
   /**
@@ -263,7 +274,7 @@ export const FORGE = {
     warnSec: 0.9, openSec: 0.6, riseSec: 1.1, lowerSec: 0.9, closeSec: 0.6, demoHoldSec: 2.4, demoIdleSec: 1.6,
     open: [10, 6, 87, 59] as [number, number, number, number],
     light: { radius: 170, color: 0xc8481a, k: 0.45 },
-    loads: { forge_px_pillar: { top: 49 } } as Record<string, { top: number }>,
+    loads: { forge_px_pillar: { top: 49 }, enemy_forge_fab: { top: 24 } } as Record<string, { top: number }>,
   },
   /** 能打碎的物件：会沉的工段里不摆（沉下去会悬在坑上），只摆在中厅，所以数量乘 propsMul（不然挤满中厅） */
   propsMul: 0.35,

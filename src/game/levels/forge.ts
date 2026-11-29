@@ -15,7 +15,7 @@ import type { Rng } from '../../rules/rng';
 import { snap, type Lighting } from '../lighting';
 import type { AddLight, Level } from './level';
 import type { BloodKind } from '../../data/feel';
-import { FORGE_ENEMIES } from '../../data/forgeEnemies';
+import { FORGE_ENEMIES, FORGE_ENEMY_MOVES } from '../../data/forgeEnemies';
 import { ForgeEnemies } from './forgeEnemies';
 import { Mk2Boss } from './mk2';
 import type { Enemy } from '../scenes/GameScene';
@@ -23,6 +23,7 @@ import { PillarDropper, type Pillar } from '../../rules/forgePillars';
 import { PillarView } from '../forgePillars';
 import { ForgeSockets } from '../forgeSockets';
 import { ForgeWarnings, type WarnArea } from '../forgeWarn';
+import { ForgeFabs } from '../forgeFabs';
 import type { FloorSocket } from '../../rules/forgeSocket';
 import type { FixedLight } from '../../rules/groundMarks';
 import type { Clamped } from '../../rules/arenaShape';
@@ -52,6 +53,8 @@ export class ForgeMap implements Level {
   readonly sockets: ForgeSockets;
   /** 落铁柱、地板要沉时的感叹号和整块区域的框（2026-11-29 Jacky） */
   private readonly warn: ForgeWarnings;
+  /** 制造仓：从地下井口升起来、造铁人、能打坏（2026-11-29 Jacky 定的新设计） */
+  readonly fabs: ForgeFabs;
   /** 网址带 ?socket：开局位置旁边摆一个井口，自己一遍遍升起、收回（给 Jacky 看样子用，正常游戏里没有） */
   private socketDemo: { s: FloorSocket; t: number } | null = null;
 
@@ -82,6 +85,7 @@ export class ForgeMap implements Level {
     this.startY = this.f.startY;
     this.startHeading = this.f.pool ? Math.PI : undefined;
     this.mechs = new ForgeEnemies(g);
+    this.fabs = new ForgeFabs(g, this.f, this.sockets, this.mechs);
   }
 
   build(): void {
@@ -106,6 +110,7 @@ export class ForgeMap implements Level {
   update(dt: number, realDt: number): void {
     this.updateForge(dt);
     this.updateSockets(dt);
+    this.fabs.update(dt);
     this.mechs.update(dt, realDt);
     this.mk2?.update(dt, realDt);
   }
@@ -145,6 +150,11 @@ export class ForgeMap implements Level {
       if (p.phase !== 'warn') continue;
       out.push({ id: p, k: p.k, area: { x0: p.x - half, y0: p.y - half, x1: p.x + half, y1: p.y + half }, icons: [[p.x, p.y]] });
     }
+    // 铁人憋着要双拳砸地：砸地的那一圈 + 头上一个感叹号
+    const R = FORGE_ENEMY_MOVES.iron.slamR;
+    for (const { e, k } of this.mechs.ironSlams()) {
+      out.push({ id: e, k, area: { x0: e.x - R, y0: e.y - R, x1: e.x + R, y1: e.y + R }, circle: { x: e.x, y: e.y, r: R }, icons: [[e.x, e.y - 40]] });
+    }
     const F = this.f;
     const E = FORGE.warn.zoneEvery;
     for (const z of F.shape.zones) {
@@ -180,6 +190,7 @@ export class ForgeMap implements Level {
   lights(add: AddLight): void {
     this.f.lights((x, y, r, c, k) => add(x, y, r, c, k));
     this.sockets.lights((x, y, r, c, k) => add(x, y, r, c, k));
+    this.fabs.lights(add);
     this.mechs.lights(add);
     this.mk2?.lights(add);
   }
@@ -215,6 +226,7 @@ export class ForgeMap implements Level {
 
   /** 无人机掉回抓走的零件、锅炉被打死原地泄压；照常掉零件 */
   onEnemyKilled(e: Enemy): boolean {
+    this.fabs.killed(e);
     this.mechs.killed(e);
     return false;
   }
@@ -358,6 +370,7 @@ export class ForgeMap implements Level {
       const py = y + dy * e;
       if (!F.shape.inside(px, py)) return false;
       if (F.nearPool(px, py, 0)) return false;
+      if (this.fabs.near(px, py, 120)) return false;
       const z = F.shape.zoneAt(px, py);
       if (z && F.floors.phase(z.id) !== 'up') return false;
     }

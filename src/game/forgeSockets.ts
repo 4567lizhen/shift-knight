@@ -17,6 +17,8 @@ interface View {
   /** 机关图的高、顶面高（美术像素） */
   h: number;
   top: number;
+  /** 升到头以后换成别的东西站在那（制造仓：换成能挨打的怪）：这张图不画 */
+  hidden: boolean;
 }
 
 /**
@@ -40,8 +42,31 @@ export class ForgeSockets {
     const base = this.scene.add.sprite(snap(x), snap(y), SOCKET_ID, 0).setScale(PIXEL.scale).setDepth(-7.9);
     const src = tex.get(loadKey).getSourceImage();
     const load = this.scene.add.image(0, 0, loadKey).setOrigin(0.5, 1).setScale(PIXEL.scale).setVisible(false);
-    this.views.push({ s, base, load, h: src.height as number, top: FORGE.socket.loads[loadKey]?.top ?? Math.round((src.height as number) / 3) });
+    this.views.push({ s, base, load, h: src.height as number, top: FORGE.socket.loads[loadKey]?.top ?? Math.round((src.height as number) / 3), hidden: false });
     return s;
+  }
+
+  /** 井口里升起来的那张图先不画（升到头换成怪站在那；打坏了收回去时也不画） */
+  hideLoad(s: FloorSocket, hide: boolean): void {
+    const v = this.views.find((q) => q.s === s);
+    if (v) v.hidden = hide;
+  }
+
+  /** 机关升到头时脚底站在哪（世界坐标）：井口中线、前沿往上一格 */
+  standPoint(s: FloorSocket): { x: number; y: number } | null {
+    const v = this.views.find((q) => q.s === s);
+    if (!v) return null;
+    const lip = this.lip(v);
+    return { x: lip.x, y: lip.y - PIXEL.scale };
+  }
+
+  /** 拿掉一个井口（地板那一格恢复原样） */
+  remove(s: FloorSocket): void {
+    const i = this.views.findIndex((q) => q.s === s);
+    if (i < 0) return;
+    this.views[i].base.destroy();
+    this.views[i].load.destroy();
+    this.views.splice(i, 1);
   }
 
   get sockets(): readonly FloorSocket[] {
@@ -77,7 +102,7 @@ export class ForgeSockets {
       const n = Math.max(1, (ART.get(SOCKET_ID) as { frames?: number } | undefined)?.frames ?? v.base.texture.frameTotal - 1);
       v.base.setFrame(Math.min(n - 1, Math.round(v.s.open * (n - 1))));
       const p = v.s.phase;
-      const out = p === 'rising' || p === 'up' || p === 'lowering';
+      const out = (p === 'rising' || p === 'up' || p === 'lowering') && !v.hidden;
       v.load.setVisible(out);
       if (!out) continue;
       // 藏在地板下面多少（美术像素）：升到头是 0；顶面和井口齐平时是 front；在井底时整个顶面都在前沿以下，一点都看不到

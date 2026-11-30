@@ -208,8 +208,12 @@ export const FORGE = {
     outsideLight: { main: 0xb4845e, ground: 0xffffff },
     lit: { side: 20, north: 52, south: 80 },
     edgeLight: { every: 300, out: 70, outN: 90, radius: 330, color: 0x9a2a14, k: 0.55, flicker: 0.1 },
-    // pierClear：水渠从南边流出平台的地方左右这么远不放墩子
-    edge: { faceH: 80, railDrop: 4, railDropN: 6, railH: 50, railW: 20, pierEvery: 260, pierDrop: 160, postDrop: 8, pierClear: 70 },
+    // pierClear：水渠从南边流出平台的地方左右这么远不放墩子。
+    // 出水口（2026-11-30 Jacky：「那个地方不应该有栅栏，应该有一个铁水的出口」）：南北两边护栏在渠中线左右 mouthHalf 处断开，
+    // 断口两头各立一根端头柱（forge_px_post，柱子宽 32，中间净空 2 × 44 − 32 = 56，渠里铁水宽 20、北边翻边那一卷宽 42）；
+    // 东西两边的护栏条在渠中线上下 mouthHalfV 处断开，正好断在护栏条自己的柱子上（每 66 一根，断口净空 54），不另立柱子——
+    // 立着的柱子在渠南边会挡住往外流的铁水
+    edge: { faceH: 80, railDrop: 4, railDropN: 6, railH: 50, railW: 20, pierEvery: 260, pierDrop: 160, postDrop: 8, pierClear: 70, mouthHalf: 44, mouthHalfV: 27 },
   },
   /**
    * 危险提示（2026-11-29 Jacky：落铁柱、地板往下沉「一定一定要给会被影响到区域一个很明显的……粉色感叹号的一个提示，并且高频的震动」，

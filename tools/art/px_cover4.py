@@ -202,6 +202,111 @@ def fonts(src='flame_9891'):
     print('→', p.relative_to(ROOT), out.size)
 
 
+FINAL = ('MTCORSVA.TTF', 'Shift')      # 2026-11-30 Jacky 挑「4 手写斜体」（Monotype Corsiva）
+
+
+def final(src='flame_9892'):
+    """定稿：火苗往上接完的那张 + 手写斜体 SHIFT → px4/final.png（157×125）+ 交图 628×500（旧 K1 改名留着）+ 新旧对照图"""
+    sys.path.insert(0, str(Path(__file__).parent))
+    import px_scene_summary as SUM
+    im, gh = engrave(Image.open(OUT / f'{src}.png').convert('RGBA'), *FINAL)
+    im.save(OUT / 'final.png')
+    big = im.convert('RGB').resize((W * 4, H * 4), Image.NEAREST)
+    dst = REVIEW / 'itch封面_定稿_628x500.png'
+    old = REVIEW / 'itch封面_K1_旧_628x500.png'
+    if dst.exists() and not old.exists():
+        dst.rename(old)
+    big.save(dst)
+    S = SUM.Sheet()
+    S.text('itch 封面定稿（K1 改一版）：SHIFT 换手写斜体、黄球去掉、整团火重画', SUM.F_TITLE, SUM.INK, dy=10)
+    S.text('左：原来的 K1　右：新的（火从没加火的剑身开始整团一次画完，上下没有接缝）。上面是交图大小 628×500，下面是 itch 列表里的大小 315×250', SUM.F_S, SUM.DIM)
+    S.gap(8)
+    y = S.y
+    for k, (lab, img) in enumerate((('原来的 K1', Image.open(old).convert('RGB')), ('新的', big))):
+        x = SUM.PAD + k * (628 + 40)
+        S.items.append(('t', x, y, lab, SUM.F_H, SUM.GOLD if k else SUM.DIM))
+        S.items.append(('i', x, y + 56, img))
+        S.items.append(('i', x, y + 56 + 500 + 12, img.resize((315, 250), Image.LANCZOS)))
+    S.y = y + 56 + 500 + 12 + 250 + 20
+    out = S.render()
+    out.save(REVIEW / '封面_定稿_新旧对照.png', optimize=True)
+    print('定稿', gh, '格高 →', dst.relative_to(ROOT), big.size, '；对照 →', (REVIEW / '封面_定稿_新旧对照.png').relative_to(ROOT))
+
+
+# ───────────────────────── 整团火重画（2026-11-30 Jacky） ─────────────────────────
+# 「你实在不行你就重新画一下，你不要画一个新的火焰加上去，永远不要这样，就根本不适配啊」：flame_9892 是在 K1 的火上面往上接一截，
+# 上下两截画法对不上、中间一道缝。改成从没加火的剑身（px3/_engraved.png）开始，整团火一次画完；掩码上下留足地方，火苗自己收尖。
+FIRE_DESC = ('pixel art: the long ornate steampunk sword blade is wrapped in one big roaring fire: bright orange and yellow flames with '
+             'white-hot cores spiral around the blade from the hilt to the tip and rise above it as tall flickering tongues that taper '
+             'into sharp curling points, with pure black background above the flame tips, a few small embers floating up; the glowing '
+             'engraved letters on the blade stay clearly visible; pure black background')
+FIRE_BOX = (82, 12, W, 93)      # x0, y0, x1, y1（不含）：剑身上下都留足，火不碰掩码的边
+
+
+def prep2():
+    """没加火的剑身：px3/_engraved.png（K1 刻好字、没加火那张）→ 去热量灯、抹掉原来的 SHIFT、刻手写斜体 Shift → px4/_nofire.png"""
+    OUT.mkdir(parents=True, exist_ok=True)
+    a = np.asarray(Image.open(C.OUT / '_engraved.png').convert('RGBA')).copy()
+    pre = np.asarray(Image.open(C.OUT / f'{C.LONG}.png').convert('RGBA'))
+    letters = np.load(C.OUT / '_letters.npy')
+    xx = np.mgrid[0:H, 0:W][1]
+    shift = letters & (xx < 82)
+    a[shift] = pre[shift]
+    old, new = _layers(16), _layers(None)
+    bb = old.getbbox()
+    old, new = np.asarray(old.crop(bb)), np.asarray(new.crop(bb))
+    diff = (np.abs(old.astype(int) - new.astype(int)).sum(-1) > 0)
+    ax, ay = C.AT2
+    h, w = diff.shape
+    reg = a[ay:ay + h, ax:ax + w]
+    same = (np.abs(reg.astype(int) - np.where(old[..., 3:] > 0, old, 0).astype(int))[..., :3].sum(-1) <= 6)
+    hit = diff & same
+    nn = new.copy()
+    nn[nn[..., 3] == 0] = (0, 0, 0, 255)
+    reg[hit] = nn[hit]
+    a[ay:ay + h, ax:ax + w] = reg
+    im, gh = engrave(Image.fromarray(a), *FINAL)
+    im.save(OUT / '_nofire.png')
+    np.save(OUT / '_knight.npy', letters & (xx >= 82))
+    print('去热量灯', int(hit.sum()), '格；Shift', gh, '格高 → px4/_nofire.png')
+
+
+def fire(*seeds):
+    import px_mach_rig as R
+    c = Image.open(OUT / '_nofire.png').convert('RGBA')
+    knight = np.load(OUT / '_knight.npy')
+    halo = knight.copy()
+    for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+        halo |= np.roll(np.roll(knight, dy, 0), dx, 1)
+    x0, y0, x1, y1 = FIRE_BOX
+    m = np.zeros((H, W), bool)
+    m[y0:y1, x0:x1] = True
+    m &= ~halo
+    mk = Image.fromarray(np.where(m, 255, 0).astype(np.uint8)).convert('RGB')
+    mk.save(OUT / '_mask_fire.png')
+    for seed in seeds or ('9901',):
+        body = {'description': FIRE_DESC, 'seed': int(seed), 'crop_to_mask': True, 'no_background': False,
+                'inpainting_image': {'image': C.b64(c), 'size': {'width': W, 'height': H}},
+                'mask_image': {'image': C.b64(mk), 'size': {'width': W, 'height': H}}}
+        before = P.generations_left()
+        r = P.call('POST', '/inpaint-v3', body, timeout=300)
+        res = R.wait(r['background_job_id']) if 'background_job_id' in r else {'last_response': r, 'status': 'completed'}
+        lr = res.get('last_response') or {}
+        imgs = lr.get('images') or ([lr['image']] if lr.get('image') else [])
+        P.log_usage('/inpaint-v3', {'seed': int(seed)}, {'images': len(imgs)}, 'itch 封面整团火重画（不在旧火上接）')
+        for img in imgs[:1]:
+            data = img.get('base64') if isinstance(img, dict) else img
+            o = np.asarray(Image.open(io.BytesIO(base64.b64decode(data))).convert('RGBA')).copy()
+            a = np.asarray(c).copy()
+            a[m] = o[m]
+            Image.fromarray(a).save(OUT / f'fire_{seed}.png')
+            # 查火有没有碰到掩码的上沿（碰到 = 又被切平）
+            bright = a[..., :3].astype(int).sum(-1) > 150
+            tops = [int(np.nonzero(bright[:, x])[0].min()) for x in range(x0, x1) if bright[:, x].any()]
+            flat = sum(1 for tt in tops if tt <= y0 + 1)
+            print('整团火', seed, '；火顶最高到第', min(tops) if tops else '-', '行，碰到掩码上沿的列', flat, '；余额', before, '→', P.generations_left(), flush=True)
+
+
 if __name__ == '__main__':
     sys.stdout.reconfigure(encoding='utf-8')
     cmd, *args = sys.argv[1:]

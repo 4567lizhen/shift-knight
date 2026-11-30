@@ -1082,8 +1082,11 @@ export class GameScene extends Phaser.Scene {
     const SR = KNIGHT_DIRS.poses.skateRate;
     if (!this.knightClip) {
       const gi = Math.max(0, this.drive.gear - 1);
-      const MR = KNIGHT_DIRS.poses.move.rate;
-      this.knight.anims.timeScale = this.knightPose === KNIGHT_DIRS.poses.move.prefix ? MR[Math.min(MR.length - 1, gi)]
+      const P = KNIGHT_DIRS.poses;
+      const MR = P.move.rate;
+      // 新滑行和它的缓转 / 急转都按档位放快（停住那段头发飘得跟滑行一样快）；旧姿势（?oldknight）的转弯照原速
+      const newTurn = !OLD_KNIGHT && (this.knightPose === P.bank.l || this.knightPose === P.bank.r || this.knightPose === P.drift.l || this.knightPose === P.drift.r);
+      this.knight.anims.timeScale = this.knightPose === P.move.prefix || newTurn ? MR[Math.min(MR.length - 1, gi)]
         : this.knightPose === KNIGHT_DIRS.poses.skate ? SR[Math.min(SR.length - 1, gi)] : 1;
     }
     this.turnEffects(dt);
@@ -1143,6 +1146,22 @@ export class GameScene extends Phaser.Scene {
     return ok;
   }
 
+  /**
+   * 清掉骑士排着的动画（起势后面 chain 的循环）。chain 排的第一段在 nextAnim，后面的才在 nextAnimsQueue，两个都要清：
+   * stop() 会把排着的那段马上播起来；起势被打断换成另一套时，旧的那段还排在前面，会顶掉新排的循环
+   * （2026-11-30 实测：缓转收尾那一下冒出了急转循环的第 5 帧）
+   */
+  private clearKnightChain(): void {
+    this.knight.anims.nextAnim = null;
+    this.knight.anims.nextAnimsQueue.length = 0;
+  }
+
+  /** 停骑士的动画，不放出排着的那段 */
+  private stopKnightAnim(): void {
+    this.clearKnightChain();
+    this.knight.anims.stop();
+  }
+
   private faceKnight(): void {
     if (this.knightFacing === null) {
       this.knight.setFlipX(Math.cos(this.heading) < 0);
@@ -1167,14 +1186,15 @@ export class GameScene extends Phaser.Scene {
     }
     // 零档停稳：刹停的静止姿势（KNIGHT_DIRS.poses.stop），不播滑行循环（2026-11-26 Jacky：停着时不要「原地踏步」）
     const ST = KNIGHT_DIRS.poses.stop;
-    // 正式那套停稳时用站姿图（poses.move.stand）；旧姿势（?oldknight）用刹停过渡里的那一帧
+    // 正式那套停稳时用站姿图（poses.move.stand）；旧姿势（?oldknight）用刹停过渡里的那一帧。
+    // 用新滑行时一律是站姿图：停稳那一刻姿势还是缓转 / 急转（转弯刚结束）也不落到旧的刹停图上
     const MV = KNIGHT_DIRS.poses.move;
-    const single = pose === MV.prefix;
+    const single = !OLD_KNIGHT && this.poseReady(MV.prefix);
     const stopPrefix = single ? MV.stand : ST.prefix;
     if (this.zeroStopped() && this.textures.exists(stopPrefix + dirName)) {
       const tex = stopPrefix + dirName;
       if (this.knightTex !== tex || this.knightPhase !== 'stop') {
-        this.knight.anims.stop();
+        this.stopKnightAnim();
         this.knight.setTexture(tex, single ? 0 : ST.frame).setOrigin(...originOf(tex));
         this.knightTex = tex;
         this.knightPhase = 'stop';
@@ -1204,13 +1224,13 @@ export class GameScene extends Phaser.Scene {
     this.knightDirLen = dirName.length;
     const key = `${tex}:loop`;
     if (pose === null && this.knightStill()) {
-      this.knight.anims.stop();
+      this.stopKnightAnim();
       this.knight.setTexture(tex, KNIGHT_DIRS.glideStill.frame);
     } else if (phase === 'out') {
-      this.knight.anims.stop();
+      this.stopKnightAnim();
       this.knight.setTexture(tex, 0);
     } else if (this.anims.exists(key)) {
-      this.knight.anims.nextAnimsQueue.length = 0;
+      this.clearKnightChain();
       const intro = `${tex}:intro`;
       if (!sameFamily && this.anims.exists(intro)) {
         // 刚进入这套动作：先播一遍过渡帧（比如甩尾的「起甩」），再接循环
@@ -1224,7 +1244,7 @@ export class GameScene extends Phaser.Scene {
         this.knight.play({ key, startFrame: sameFamily && cur && inLoop ? (cur.index - 1) % total : 0 });
       }
     } else {
-      this.knight.anims.stop();
+      this.stopKnightAnim();
       this.knight.setTexture(tex, 0);
     }
     this.knight.setOrigin(...originOf(tex));

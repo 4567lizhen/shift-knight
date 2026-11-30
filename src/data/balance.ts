@@ -183,8 +183,11 @@ export const MODS = {
 };
 
 export const SHIFT = {
-  /** 长按多久算升档 s（假设） */
-  holdThresholdSec: 0.25,
+  /**
+   * 长按多久算升档 s（假设）。2026-11-30 Jacky：「升档按住 Shift 的时间要增长一点」→ 0.25 改 0.35，
+   * 按住这段时间方向圈在蓄力抖动（UI.steerRing.shift.charge）。菜单里的长按确认也用这个数
+   */
+  holdThresholdSec: 0.35,
   /** 升档瞬间速度加成 */
   upshiftBoost: 0.3,
   upshiftBoostSec: 0.2,

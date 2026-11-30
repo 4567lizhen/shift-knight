@@ -335,6 +335,79 @@ export const FEEL = {
    */
   /** 导弹冲刺路上的样子（玩法数值在 balance.ts 的 MISSILE）：每 jetEverySec 秒往身后喷一股火（长、宽是美术像素）、崩几颗火星。假设 */
   missileFx: { jetEverySec: 0.05, jetLen: 46, jetWidth: 14, sparks: 2 },
+  /**
+   * 零档射击每一发的像素特效（2026-11-30 Jacky：「子弹打到这个人身上的时候，它这个特效还是不够。再加一点子弹射击的这个特效」）。
+   * 原来只有：一道突刺光 + 命中火花 + 枪口两颗火星 + 怪闪白、被击退。现在加：
+   * - impact：命中点一团小火球（和过热爆炸同一种画法，半径 r 个美术像素）：第 1 帧白色实心，再长成火、变冷、碎掉；
+   * - ring：命中点一圈小冲击环，晚 1 帧出，扩到 r；
+   * - muzzle：枪口一团更小的火（枪口火光），2 帧亮；
+   * - spall：命中点往回（朝骑士那边）崩几颗火星，spallDeg 度的扇形里（金属怪多 metalExtra 颗）。
+   * 每秒最多 50 发，都是很小的格子图，开销小。设置里关了闪烁就不画白色实心那一帧。数都是假设
+   * （第一版命中火球 5、环 9、枪口 3.5 格，实测在怪身上只有一小点，调大到 7 / 13 / 5）
+   */
+  shotFx: {
+    impact: {
+      r: 7,
+      look: {
+        frames: [
+          { hold: 2, kind: 'flash' as const, grow: 1, rise: 0, cool: 0, erode: 0 },
+          { hold: 2, kind: 'fire' as const, grow: 0.8, rise: 0, cool: -0.3, erode: 0 },
+          { hold: 2, kind: 'fire' as const, grow: 1, rise: 0.04, cool: -0.05, erode: 0.08 },
+          { hold: 2, kind: 'fire' as const, grow: 1, rise: 0.1, cool: 0.25, erode: 0.3 },
+          { hold: 3, kind: 'fire' as const, grow: 0.92, rise: 0.16, cool: 0.5, erode: 0.55 },
+        ],
+        bands: [0.16, 0.3, 0.44, 0.58, 0.7, 0.86, 1.0] as readonly number[],
+        puffs: 4,
+        spread: 0.42,
+        puffR: [0.3, 0.5] as [number, number],
+        core: 0.62,
+        jag: 0.2,
+        flashR: 0.8,
+        coreMix: 0.6,
+        coreReach: 0.85,
+      },
+    },
+    ring: {
+      r: 13,
+      delay: 1,
+      look: {
+        frames: [
+          { hold: 1, r: 0.45, w: 0.3, cool: -0.3, erode: 0 },
+          { hold: 2, r: 0.72, w: 0.2, cool: 0, erode: 0.05 },
+          { hold: 2, r: 1, w: 0.13, cool: 0.3, erode: 0.45 },
+        ],
+        bands: [0.22, 0.45, 0.68, 0.9] as readonly number[],
+        arcs: 5,
+        jag: 0.05,
+      },
+    },
+    muzzle: {
+      r: 5,
+      /** 枪口离骑士（脚底往上 FEEL.slash.liftPx）多远，屏幕像素 */
+      fwd: 14,
+      look: {
+        frames: [
+          { hold: 2, kind: 'flash' as const, grow: 1, rise: 0, cool: 0, erode: 0 },
+          { hold: 2, kind: 'fire' as const, grow: 1, rise: 0, cool: -0.1, erode: 0.1 },
+          { hold: 2, kind: 'fire' as const, grow: 0.9, rise: 0.08, cool: 0.35, erode: 0.5 },
+        ],
+        bands: [0.16, 0.3, 0.44, 0.58, 0.7, 0.86, 1.0] as readonly number[],
+        puffs: 3,
+        spread: 0.4,
+        puffR: [0.3, 0.5] as [number, number],
+        core: 0.65,
+        jag: 0.2,
+        flashR: 0.85,
+        coreMix: 0.6,
+        coreReach: 0.85,
+      },
+    },
+    spall: 3,
+    metalExtra: 2,
+    spallDeg: 50,
+    /** 色板和过热爆炸一样：5 级火（白 → 暗红）+ 2 级烟 + 深色 */
+    tones: [0xffffff, 0xffe6a0, 0xffb040, 0xf0601e, 0xa82814, 0x4a3a34, 0x2c2220, 0x140a08] as readonly number[],
+  },
   overheatFx: {
     /** 往四面八方崩的火星颗数 */
     sparks: 40,

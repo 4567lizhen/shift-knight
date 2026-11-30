@@ -49,7 +49,8 @@ import { keepOffWall, shouldFlipOrbit, wallAllowance } from '../../rules/wallKee
 import { RasterFx } from '../rasterFx';
 import { DeathFx } from '../deathFx';
 import { launchFor, ringArrival, shoveAt, shoveFor, staggerDelay, type Shove } from '../../rules/deaths';
-import { blastRuns, emberPoints, emberRuns, groundFireRuns, ringRuns } from '../../rules/burstRaster';
+import { blastRuns, emberPoints, emberRuns, groundFireRuns, ringRuns, type BlastLook } from '../../rules/burstRaster';
+import { ringSpring } from '../../rules/ringSpring';
 import { craterGlowRuns, craterRuns, dustRuns } from '../../rules/groundMarks';
 import { steamRuns } from '../../rules/steamPuff';
 import { SkateTrailFx } from '../skateTrailFx';
@@ -518,6 +519,14 @@ export class GameScene extends Phaser.Scene {
   private ringR = 0;
   private ringBurst: { r: number; t: number } | null = null;
   private needleAt: { x: number; y: number; k: number } | null = null;
+  /**
+   * 换挡时圈的动作（UI.steerRing.shift）：弹簧（哪种、从多大开始、过了多久）、圈外扩 / 内收的冲击波、
+   * 蓄力抖动这一下挪到哪、上一帧画出来多大（下一次换挡从这个大小弹）
+   */
+  private ringShift: { kind: 'up' | 'down'; from: number; t: number } | null = null;
+  private ringWaves: { kind: 'up' | 'down'; from: number; to: number; t: number }[] = [];
+  private ringShake = { x: 0, y: 0, t: 0 };
+  private ringShown = 0;
   /** 现在用的是哪种鼠标（game = 藏起来，menu = 像素指针） */
   private cursorMode: 'game' | 'menu' | null = null;
   /** 会发光的场景道具（世界坐标） */
@@ -627,6 +636,9 @@ export class GameScene extends Phaser.Scene {
     this.bulletTime = false;
     this.zeroCharging = false;
     this.tracers = [];
+    this.ringShift = null;
+    this.ringWaves = [];
+    this.ringShown = 0;
     this.chain = null;
     this.chainCd = 0;
     this.chainBlinkT = 0;
@@ -923,6 +935,7 @@ export class GameScene extends Phaser.Scene {
         this.events.emit('gaugedeny');
         this.sfxOr('sfx_zero_denied', 'sfx_heat_warning', { volume: 0.8 });
       } else if (this.drive.shiftDown()) {
+        this.ringKick('down');
         if (this.drive.gear === 0) {
           this.sfxOr('sfx_gear_zero', 'sfx_downshift');
           // 进 0 档急冷（热量在 drivetrain 里降）：冷却音 + 背包喷一大团蒸汽
@@ -1428,6 +1441,7 @@ export class GameScene extends Phaser.Scene {
     const shifted = this.drive.shiftUp();
     if (first) this.startChain(first);
     if (!shifted) return;
+    this.ringKick('up');
     // 四个角的 HUD 一起闪一道光（HudScene 的 HudPulse）
     this.events.emit('hudpulse', 'up', this.drive.gear);
     this.boostT = SHIFT.upshiftBoostSec;
@@ -1459,6 +1473,7 @@ export class GameScene extends Phaser.Scene {
   /** 发射导弹冲刺（MISSILE）：升档的特效全上、最高档那一圈也出，然后冲 MISSILE.sec 秒 */
   private launchMissile(): void {
     if (!this.drive.launch()) return;
+    this.ringKick('up');
     this.missileT = MISSILE.sec;
     this.missileJetT = 0;
     this.attackT = Math.max(this.attackT, MISSILE.sec);
@@ -2026,6 +2041,7 @@ export class GameScene extends Phaser.Scene {
     this.slashAt(mx, my, dir, Math.hypot(hx - mx, hy - my) + 10, 0, Z.beamWidth, true, 3);
     this.feel.hitSparks(hx, hy, dir, true);
     this.feel.embers(mx + Math.cos(dir) * 14, my + Math.sin(dir) * 14, dir, 2);
+    this.shotFx(mx, my, hx, hy, dir, this.hitMaterial(e) === 'metal');
     // 子弹从脚边的雾里穿过去，带起一道风
     this.atmosphere.fluid?.shot(this.kx, this.ky, e.x, e.y);
     // 打 BOSS（巨蛇、MK II 的部位、机械狂人都是 kind 'boss'）伤害减半（Z.bossDamageMul）
@@ -2034,6 +2050,24 @@ export class GameScene extends Phaser.Scene {
     this.drive.heat = Math.min(HEAT.max, this.drive.heat + Z.heatPerShot);
     this.zeroShotSfx(0.55);
     this.events.emit('strike', 'thrust');
+  }
+
+  /** 零档一发的像素特效（FEEL.shotFx）：枪口一团火光；命中点一团小火球、晚 1 帧一圈小冲击环；命中点往回崩几颗火星（金属怪多几颗） */
+  private shotFx(mx: number, my: number, hx: number, hy: number, dir: number, metal: boolean): void {
+    const F = FEEL.shotFx;
+    // 设置里关了闪烁：不画第 1 帧的白色实心
+    const skip = settings().flashes ? 0 : 1;
+    const blast = (x: number, y: number, r: number, look: BlastLook): void => {
+      const spec = { r, seed: ++this.fxSeed };
+      this.rasterFx.add({ x, y, layer: 'fx', holds: look.frames.slice(skip), tones: F.tones, build: (f) => blastRuns(spec, f + skip, look) });
+    };
+    blast(mx + Math.cos(dir) * F.muzzle.fwd, my + Math.sin(dir) * F.muzzle.fwd, F.muzzle.r, F.muzzle.look);
+    blast(hx, hy, F.impact.r, F.impact.look);
+    const seed = ++this.fxSeed;
+    this.rasterFx.add({ x: hx, y: hy, layer: 'fx', holds: F.ring.look.frames, tones: F.tones, delay: F.ring.delay, build: (f) => ringRuns({ r: F.ring.r, seed }, f, F.ring.look) });
+    const back = dir + Math.PI;
+    const n = F.spall + (metal ? F.metalExtra : 0);
+    for (let i = 0; i < n; i++) this.feel.embers(hx, hy, back + (Math.random() * 2 - 1) * F.spallDeg * DEG, 1);
   }
 
   /**
@@ -4128,6 +4162,30 @@ export class GameScene extends Phaser.Scene {
     return gearSpec(Math.max(1, this.drive.gear)).attack.radius * this.stats.rangeMul;
   }
 
+  /** 现在长按 Shift 真能升档吗（方向圈的蓄力抖动只在能升的时候出）：没锁档、没到顶、不在冲刺里，或者能放导弹冲刺 */
+  private canUpshiftNow(): boolean {
+    if (this.ended || this.winning || this.dying || this.chain || this.missileT > 0) return false;
+    return this.drive.canShiftUp() || (this.stats.rocketLv >= 1 && this.drive.canLaunch());
+  }
+
+  /**
+   * 换挡那一下（UI.steerRing.shift）：圈从现在画出来的大小弹到 / 缩到新一档的普攻距离，外加一圈冲击波；
+   * 升档时圈上再往外崩一圈火星
+   */
+  private ringKick(kind: 'up' | 'down'): void {
+    const from = this.ringShown > 0 ? this.ringShown : this.ringR;
+    const to = this.ringTarget();
+    this.ringShift = { kind, from, t: 0 };
+    this.ringWaves.push({ kind, from, to, t: 0 });
+    if (kind !== 'up') return;
+    const n = UI.steerRing.shift.up.sparks;
+    const cy = this.ky + UI.steerRing.offsetY;
+    for (let i = 0; i < n; i++) {
+      const a = ((i + Math.random() * 0.5) / n) * Math.PI * 2;
+      this.feel.embers(this.kx + Math.cos(a) * to, cy + Math.sin(a) * to, a, 1);
+    }
+  }
+
   /** 爆炸那一下：圈撑到爆炸范围，再快速收回普攻距离（UI.steerRing.burstSec） */
   private ringBurstAt(radius: number): void {
     this.ringBurst = { r: radius, t: 0 };
@@ -4147,19 +4205,66 @@ export class GameScene extends Phaser.Scene {
     const target = this.ringTarget();
     this.ringR = this.ringR <= 0 ? target : this.ringR + (target - this.ringR) * (1 - Math.exp(-R.ease * dt));
     let rad = this.ringR;
+    // 换挡（UI.steerRing.shift）：升档从按住时的大小弹开、冲过头再回来，开头变白；降档猛地缩回去、缩过头，颜色一下变淡再慢慢回来
+    const SH = R.shift;
+    let flash = 0;
+    let dimK = 0;
+    let tickOut = 0;
+    if (this.ringShift) {
+      const RS = this.ringShift;
+      const o = RS.kind === 'up' ? SH.up : SH.down;
+      RS.t += dt;
+      const k = RS.t / o.sec;
+      if (k >= 1) this.ringShift = null;
+      else {
+        rad = ringSpring(k, RS.from, target, o);
+        this.ringR = target;
+        if (RS.kind === 'up') {
+          flash = Math.max(0, 1 - RS.t / SH.up.flashSec) ** 2;
+          tickOut = SH.up.tickKick * (1 - k) ** 2;
+        } else dimK = (1 - k) ** 1.5;
+      }
+    }
+    // 按住 Shift 蓄力（这一下真能升档才算）：圈往里收紧、发亮、越到最后抖得越凶
+    const cp = this.controls.pendingTap() && this.canUpshiftNow() ? this.controls.holdProgress() ** SH.charge.curve : 0;
+    rad *= 1 - SH.charge.squeeze * cp;
     if (this.ringBurst) {
       this.ringBurst.t += dt;
       const k = this.ringBurst.t / R.burstSec;
       if (k >= 1) this.ringBurst = null;
-      else rad = this.ringBurst.r + (this.ringR - this.ringBurst.r) * (1 - (1 - k) ** 3);
+      else rad = this.ringBurst.r + (rad - this.ringBurst.r) * (1 - (1 - k) ** 3);
     }
-    const cx = snap(this.kx);
-    const cy = snap(this.ky + R.offsetY);
+    this.ringShown = rad;
+    let cx = snap(this.kx);
+    let cy = snap(this.ky + R.offsetY);
+    if (cp > 0) {
+      this.ringShake.t -= dt;
+      if (this.ringShake.t <= 0) {
+        this.ringShake.t = 1 / SH.charge.hz;
+        const amp = SH.charge.shakePx * s * cp;
+        this.ringShake.x = (Math.random() * 2 - 1) * amp;
+        this.ringShake.y = (Math.random() * 2 - 1) * amp;
+      }
+      cx = snap(cx + this.ringShake.x);
+      cy = snap(cy + this.ringShake.y);
+    }
     const want = this.controls.targetAngle(this.kx, this.ky);
     const ang = want ?? this.heading;
     const Z = MODS.zero;
     const zeroOn = this.drive.gear === 0 && (this.zeroCharging || (this.zeroFireT >= 0 && this.zeroFireT < Z.fireSec));
-    const baseA = zeroOn ? R.zeroAlpha : R.ringAlpha;
+    const restA = zeroOn ? R.zeroAlpha : R.ringAlpha;
+    // 蓄力：颜色往发光色靠、透明度升上去；升档开头变白；降档颜色往暗色靠、整圈变淡
+    const tone = (c: number): number => {
+      let out = c;
+      if (cp > 0) out = mixColor(out, R.glowColor, SH.charge.glow * cp);
+      if (flash > 0) out = mixColor(out, 0xffffff, flash);
+      if (dimK > 0) out = mixColor(out, SH.down.dimColor, SH.down.dim * dimK);
+      return out;
+    };
+    // 降档：发光那一段、刻度、光晕变淡；圈本身换成看得见的淡灰色（不然看不见它在缩）
+    const fade = 1 - (1 - SH.down.glowFade) * dimK;
+    const liveA = Math.min(1, restA + (SH.charge.alpha - restA) * cp + (1 - restA) * flash);
+    const baseA = liveA + (SH.down.alpha - liveA) * dimK;
     // 圈：一格一格画；离表针 glowDeg 度以内渐变成发光色、越近越亮，haloDeg 以内里外各多一圈淡光
     const n = Math.max(48, Math.ceil((Math.PI * 2 * rad) / s));
     for (let i = 0; i < n; i++) {
@@ -4171,15 +4276,40 @@ export class GameScene extends Phaser.Scene {
       const y = snap(cy + v * rad);
       if (off < R.glowDeg) {
         const k = (1 - off / R.glowDeg) ** 1.5;
-        g.fillStyle(mixColor(R.ringColor, R.glowColor, k), baseA + (R.glowAlpha - baseA) * k).fillRect(x, y, s, s);
+        g.fillStyle(tone(mixColor(R.ringColor, R.glowColor, k)), baseA + (R.glowAlpha * fade - baseA) * k).fillRect(x, y, s, s);
         if (off < R.haloDeg) {
-          const h = R.haloAlpha * (1 - off / R.haloDeg);
-          g.fillStyle(R.glowColor, h);
+          const h = R.haloAlpha * (1 - off / R.haloDeg) * fade;
+          g.fillStyle(tone(R.glowColor), h);
           g.fillRect(snap(cx + u * (rad - s)), snap(cy + v * (rad - s)), s, s);
           g.fillRect(snap(cx + u * (rad + s)), snap(cy + v * (rad + s)), s, s);
         }
       } else {
-        g.fillStyle(R.ringColor, baseA).fillRect(x, y, s, s);
+        g.fillStyle(tone(R.ringColor), baseA).fillRect(x, y, s, s);
+      }
+      // 升档刚弹开那一下圈加粗一圈（白）
+      if (flash > 0.25) g.fillStyle(0xffffff, flash).fillRect(snap(cx + u * (rad - s)), snap(cy + v * (rad - s)), s, s);
+    }
+    // 换挡的冲击波：升档从新的大小往外扩、白 → 发光色、淡掉；降档从原来的大小往里收、暗色
+    for (let i = this.ringWaves.length - 1; i >= 0; i--) {
+      const w = this.ringWaves[i];
+      w.t += dt;
+      const up = w.kind === 'up';
+      const k = w.t / (up ? SH.up.waveSec : SH.down.waveSec);
+      if (k >= 1) {
+        this.ringWaves.splice(i, 1);
+        continue;
+      }
+      const e = 1 - (1 - k) ** 3;
+      const wr = up ? w.to * (1 + (SH.up.waveMul - 1) * e) : w.from + (w.to * 0.85 - w.from) * e;
+      const wa = (up ? SH.up.waveAlpha : SH.down.waveAlpha) * (1 - k) ** 2;
+      const wc = up ? mixColor(0xffffff, R.glowColor, k) : SH.down.dimColor;
+      const wn = Math.max(48, Math.ceil((Math.PI * 2 * wr) / s));
+      g.fillStyle(wc, wa);
+      for (let j = 0; j < wn; j++) {
+        // 扩到后半段碎成虚线
+        if (k > 0.5 && j % 2) continue;
+        const a = (j / wn) * Math.PI * 2;
+        g.fillRect(snap(cx + Math.cos(a) * wr), snap(cy + Math.sin(a) * wr), s, s);
       }
     }
     for (let a = 0; a < 360; a += R.tickDeg) {
@@ -4188,9 +4318,9 @@ export class GameScene extends Phaser.Scene {
       const lit = off <= R.litDeg;
       const u = Math.cos(t);
       const v = Math.sin(t);
-      const r0 = rad - R.tickLen * s;
-      const r1 = rad + R.tickLen * s;
-      g.lineStyle(s, lit ? R.litColor : R.ringColor, lit ? R.litAlpha * (1 - off / (R.litDeg * 1.5)) : R.tickAlpha);
+      const r0 = rad - R.tickLen * s + tickOut * s;
+      const r1 = rad + R.tickLen * s + tickOut * s;
+      g.lineStyle(s, tone(lit ? R.litColor : R.ringColor), (lit ? R.litAlpha * (1 - off / (R.litDeg * 1.5)) : Math.max(R.tickAlpha, baseA)) * fade);
       g.lineBetween(snap(cx + u * r0), snap(cy + v * r0), snap(cx + u * r1), snap(cy + v * r1));
     }
     // 表针：根部在圈上，往外伸；外层黄铜、里面橙热芯一呼一吸、尖上最亮；外面一圈光晕；根部一颗铆钉
@@ -4210,12 +4340,14 @@ export class GameScene extends Phaser.Scene {
         bx + u * len, by + v * len,
       );
     };
-    tri(L + 2 * s, W + 2 * s, 2 * s, R.glowColor, R.needleHaloAlpha * (0.6 + 0.4 * pulse));
-    tri(L, W, s, R.needleEdge);
-    tri(L - 2 * s, W - s, 0, mixColor(R.needleCore, R.needleTip, pulse * 0.6));
-    tri(L - 2 * s, W - 2 * s, -L * 0.45, R.needleTip);
-    g.fillStyle(R.needleEdge, 1).fillCircle(snap(bx), snap(by), s * 1.6);
-    g.fillStyle(R.rivet, 1).fillRect(snap(bx) - s / 2, snap(by) - s / 2, s, s);
+    // 降档那一下表针也跟着暗一点
+    const na = 1 - (1 - SH.down.needleDim) * dimK;
+    tri(L + 2 * s, W + 2 * s, 2 * s, tone(R.glowColor), R.needleHaloAlpha * (0.6 + 0.4 * pulse) * na);
+    tri(L, W, s, R.needleEdge, na);
+    tri(L - 2 * s, W - s, 0, mixColor(R.needleCore, R.needleTip, pulse * 0.6), na);
+    tri(L - 2 * s, W - 2 * s, -L * 0.45, R.needleTip, na);
+    g.fillStyle(R.needleEdge, na).fillCircle(snap(bx), snap(by), s * 1.6);
+    g.fillStyle(R.rivet, na).fillRect(snap(bx) - s / 2, snap(by) - s / 2, s, s);
     this.needleAt = { x: bx + u * L * 0.6, y: by + v * L * 0.6, k: 0.8 + 0.2 * pulse };
   }
 

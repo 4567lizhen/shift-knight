@@ -115,6 +115,23 @@ export const UI = {
     pulseHz: 2.2,
     needleHaloAlpha: 0.45,
     light: { radius: 70, intensity: 0.7, color: 0xffa040 },
+    /**
+     * 换挡时圈的动作（2026-11-30 Jacky：「按住 Shift 的时候这个圈就已经开始震动……每次升档圈都会升大，震动完之后会有一个弹开升大的感觉，
+     * 一定要把这个动感给做出来。降档的时候圈突然颜色一淡，然后往回一缩，代表攻击距离也收缩了」）。圈的大小本来就是这一档的普攻距离。数都是假设
+     * - charge：按住 Shift、还没到升档时长（而且这一下真能升档）：圈抖 shakePx 个美术像素，抖幅 = 按住进度的 curve 次方（越到最后抖得越凶），
+     *   每秒换 hz 次位置；圈往里收 squeeze（占半径，像弹簧压紧）；颜色往发光色靠 glow、透明度升到 alpha
+     * - up：升档那一下从按住时的大小弹到新一档的大小（rules/ringSpring.ts）：settle 越大越快到位，冲过头 kick（占新半径），
+     *   来回 freq 个半波、damp 越大晃得越短，sec 秒收住；开头 flashSec 秒圈变白、加粗一圈；
+     *   同时一圈冲击波从新半径往外扩到 waveMul 倍、waveSec 秒淡掉；刻度往外弹 tickKick 格；圈上往外崩 sparks 颗火星
+     * - down：降档那一下圈褪成发灰的淡色（颜色往 dimColor 靠 dim；圈的透明度变成 alpha，看得见它在缩），发光那一段、刻度的透明度 × glowFade，
+     *   表针透明度 × needleDim，sec 秒里慢慢回到黄铜色；半径猛地缩回去、缩过头 kick（负数 = 往里）再回到新一档的普攻距离；
+     *   一圈收缩波从原来的大小往里收（waveSec 秒，透明度 waveAlpha）。2026-11-30 第一版 dimColor 用深色、透明度 × 0.35，圈直接看不见了、缩的动作也没了
+     */
+    shift: {
+      charge: { shakePx: 3, curve: 1.6, hz: 30, squeeze: 0.08, glow: 0.75, alpha: 0.85 },
+      up: { sec: 0.55, settle: 9, kick: 0.2, freq: 3, damp: 4.5, flashSec: 0.14, waveMul: 1.7, waveSec: 0.32, waveAlpha: 0.9, tickKick: 4, sparks: 12 },
+      down: { sec: 0.5, settle: 14, kick: -0.08, freq: 2, damp: 6, dim: 0.9, dimColor: 0xa29c94, alpha: 0.6, glowFade: 0.5, needleDim: 0.55, waveSec: 0.26, waveAlpha: 0.75 },
+    },
   },
   /**
    * 菜单里的鼠标指针（样图 C 的指针，docs/调研/鼠标样图/样图C.png）。2026-11-26：我手画了两版，Jacky：「用 pixel lab 吧，你以后再也不许自己画了」

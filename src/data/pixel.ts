@@ -639,3 +639,27 @@ export const ENEMY_GLOW = {
   /** 光照图（LIGHTING.depth）之上、暗角之下 */
   depthAboveLighting: 0.2,
 } as const;
+
+/**
+ * 巨蛇吐的毒液池（2026-11-30 Jacky：「它的毒液池最好能融入环境，然后它的毒液最好能释放出绿色的这个雾气，就是毒气」；
+ * 画法 src/game/levels/venomPools.ts，由第一关 dungeon.ts 接手）。和地上原本的毒池是同一种液体，所以一个样、一个规矩：
+ * 同样冒泡（ACID_LOOK.bubble*）、同样发一盏绿光（ACID_LOOK.light）、踩进去同样溅水、冒烟、掉血不断连击（ACID.dps；Jacky 11-27：地上的毒液不断连击）。
+ * puddleId：一摊的样子，每帧一种形状（美术会话出，没到之前画椭圆占位）；scarId：同形状的腐蚀焦痕，比毒池大一圈，落地就在底下、毒池干了以后留 scarHoldSec 秒再淡掉。
+ * drySec：最后几秒从边上一格格干掉（分 drySteps 张）；scarFadeSec / scarSteps 同样。
+ * gas：毒气（FOG_FLUID.gas）——落地一下冒一团（burst，往外推 burstSpeed），活着时每秒冒 rate（半径 r × rMul），每个泡破了再冒一小团（bubble）；
+ * levelBubble = 地上原本的毒池每个泡冒多少（同一种液体，也冒，少一点）。数是假设，没试玩
+ */
+export const VENOM_POOL = {
+  puddleId: 'fx_px_acid_puddle',
+  scarId: 'fx_px_acid_scar',
+  drySec: 0.8,
+  drySteps: 5,
+  scarHoldSec: 5,
+  scarFadeSec: 1.5,
+  scarSteps: 5,
+  /** 干掉时边上参差多少（0~1）。0.45 时干到一半散成满地绿点（11-30 游戏里看过），0.15 是从边上往里收、边是毛的 */
+  erodeNoise: 0.15,
+  gas: { burst: 1.4, burstSpeed: 120, rate: 0.9, rMul: 0.75, bubble: 0.35, bubbleR: 18, levelBubble: 0.22, pustule: 1.8, pustuleSpeed: 160, pustuleRMul: 0.6 },
+  /** 巨蛇身上鼓包爆开（SERPENT.pustule）：一股酸喷起来四散落下的图；没到之前照旧一圈绿环 */
+  sprayId: 'fx_px_acid_spray',
+} as const;

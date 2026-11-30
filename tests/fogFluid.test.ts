@@ -294,3 +294,102 @@ describe('贴地流体雾（2026-11-28）', () => {
     expect(out[10 * 4]).toBe(255);
   });
 });
+
+describe('毒气（流体雾里另一份浓淡，2026-11-30）', () => {
+  const still = { ...CFG, regen: 0, wind: [] as const };
+  const sumX = (f: FogFluid): number => {
+    let s = 0;
+    for (let i = 0; i < f.g.length; i++) s += f.g[i] * (i % f.w);
+    return s / Math.max(1e-9, f.gasTotal());
+  };
+
+  it('不扩散、不变淡时毒气守恒：被推着走只是挪地方，一点不多不少', () => {
+    const f = new FogFluid(60, 40, { ...still, gas: { decay: 0, spread: 0 } });
+    f.base.fill(0.5);
+    f.reset();
+    f.addGas(30, 20, 4, 1);
+    const g0 = f.gasTotal();
+    for (let n = 0; n < 60; n++) {
+      f.push(30, 20, 6, 8, 3, 0.5);
+      f.step(dt);
+    }
+    expect(f.gasTotal()).toBeCloseTo(g0, 3);
+  });
+
+  it('跟着气流走：往右推，毒气的重心往右挪', () => {
+    const f = new FogFluid(60, 40, { ...still, gas: { decay: 0, spread: 0 } });
+    f.addGas(20, 20, 3, 1);
+    const x0 = sumX(f);
+    for (let n = 0; n < 30; n++) {
+      f.push(20, 20, 8, 12, 0, 0.6);
+      f.step(dt);
+    }
+    expect(sumX(f)).toBeGreaterThan(x0 + 2);
+  });
+
+  it('往四周铺开：最浓的一格变淡、旁边变浓，总量不变', () => {
+    const f = new FogFluid(40, 40, { ...still, gas: { decay: 0, spread: 2 } });
+    f.addGas(20, 20, 1.5, 1);
+    const peak0 = Math.max(...f.g);
+    const g0 = f.gasTotal();
+    const far0 = f.g[20 * 40 + 25];
+    for (let n = 0; n < 60; n++) f.step(dt);
+    expect(Math.max(...f.g)).toBeLessThan(peak0 * 0.5);
+    expect(f.g[20 * 40 + 25]).toBeGreaterThan(far0);
+    expect(f.gasTotal()).toBeCloseTo(g0, 3);
+  });
+
+  it('每秒按 decay 淡掉；淡到看不出来就整份清零，打包时第三个字节回到 0', () => {
+    const f = new FogFluid(40, 30, { ...still, gas: { decay: 0.5, spread: 0 } });
+    f.addGas(20, 15, 3, 1);
+    const g0 = f.gasTotal();
+    for (let n = 0; n < 60; n++) f.step(dt);
+    expect(f.gasTotal()).toBeCloseTo(g0 * Math.exp(-0.5), 2);
+    for (let n = 0; n < 60 * 30; n++) f.step(dt);
+    expect(f.gasTotal()).toBe(0);
+    const out = new Uint8Array(40 * 30 * 4);
+    f.pack(out, 2, 1);
+    for (let i = 2; i < out.length; i += 4) expect(out[i]).toBe(0);
+  });
+
+  it('毒气不动雾：同样折腾，加不加毒气，雾的浓淡一模一样', () => {
+    const run = (gas: boolean): Float32Array => {
+      const f = new FogFluid(48, 40, { ...CFG, gas: { decay: 0.3, spread: 0.6 } });
+      f.base.fill(0.6);
+      f.reset();
+      for (let n = 0; n < 120; n++) {
+        if (gas) f.addGas(24, 20, 4, 0.05);
+        f.shove(10 + n * 0.2, 20, 4, 1, 0, 30, 0.5, 0.8);
+        f.step(dt, { ox: 0, oy: 0, t: n * dt });
+      }
+      return f.d;
+    };
+    const a = run(false);
+    const b = run(true);
+    for (let i = 0; i < a.length; i++) expect(b[i]).toBe(a[i]);
+  });
+
+  it('往上升：没有风也会往 −y 飘，重心往上挪，总量不变', () => {
+    const f = new FogFluid(40, 40, { ...still, gas: { decay: 0, spread: 0, rise: 2 } });
+    f.addGas(20, 25, 2, 1);
+    const sumY = (): number => {
+      let q = 0;
+      for (let i = 0; i < f.g.length; i++) q += f.g[i] * Math.floor(i / f.w);
+      return q / f.gasTotal();
+    };
+    const y0 = sumY();
+    const g0 = f.gasTotal();
+    for (let n = 0; n < 60; n++) f.step(dt);
+    expect(sumY()).toBeLessThan(y0 - 1.5);
+    expect(f.gasTotal()).toBeCloseTo(g0, 3);
+  });
+
+  it('挪窗口时毒气跟着世界走，新露出来的边没有毒气', () => {
+    const f = new FogFluid(40, 30, { ...still, gas: { decay: 0, spread: 0 } });
+    f.addGas(20, 15, 2, 1);
+    const at = f.g[15 * 40 + 20];
+    f.shift(3, 0);
+    expect(f.g[15 * 40 + 17]).toBeCloseTo(at, 6);
+    for (let y = 0; y < 30; y++) expect(f.g[y * 40 + 39]).toBe(0);
+  });
+});

@@ -103,6 +103,11 @@ export interface Level {
   knightSink?(): { drop: number; under: number } | null;
   /** 一颗迫击炮弹落地（from = 打它的那只怪的编号）：炉渣炮的弹落地留铁水 */
   onShellLanded?(x: number, y: number, from: string | undefined): void;
+  /**
+   * 巨蛇吐的毒液落地，留一摊半径 r、sec 秒的毒液（2026-11-30）。这一关自己有同一种液体（第一关的毒池）就自己接手——
+   * 样子、冒泡、绿光、毒气、踩进去掉血都照这一关的毒池来——返回 true；不接（返回 false 或没有这个钩子）就由 GameScene 照旧画一摊占位、按酸滩掉血
+   */
+  venomSplat?(x: number, y: number, r: number, sec: number): boolean;
   /** 这一点是液体吗（毒液、积水……）：血溅上去不留迹（2026-11-28 Jacky：「让溅在毒液上的血液的那一部分消失」）。不写 = 没有液体 */
   liquidAt?(x: number, y: number): boolean;
   /** 这一关的怪流什么（锻造室全是机械 → 黑油）；返回 undefined / 不写 = 按 BLOOD.kinds，都没有就是红血 */

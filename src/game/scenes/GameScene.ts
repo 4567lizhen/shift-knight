@@ -27,7 +27,7 @@ import { SpatialGrid } from '../../rules/spatialGrid';
 import { SpawnDirector, type SpawnCurve } from '../../rules/spawn';
 import { baseStats, type PlayerStats } from '../../rules/stats';
 import { UPGRADES, UpgradeBook, picksForLevel, statsFor, type UpgradeChoice } from '../../rules/upgrades';
-import { BLOOD, FEEL, type BloodKind } from '../../data/feel';
+import { BLOOD, BOSS_CAM, FEEL, type BloodKind } from '../../data/feel';
 import { BloodFx } from '../bloodFx';
 import { BOSS_POINTER, type SteerColorKey, UI } from '../../data/hud';
 import { potionChance } from '../../rules/potion';
@@ -36,7 +36,7 @@ import { NORMAL_LIGHT } from '../../data/normalLight';
 import { setNormalLights, useNormalLight } from '../normalLight';
 import { hitPush } from '../../rules/feel';
 import { ENEMY_ACTIONS, ENEMY_DEATH, ENEMY_SHADOW, KNIGHT_DIRS, ORB_SPRITE, PICKUPS } from '../../data/sprites';
-import { ATMOSPHERE, DEPTH, ENEMY_GLOW, LIGHTING, PIXEL, PROPS } from '../../data/pixel';
+import { ATMOSPHERE, DEPTH, ENEMY_GLOW, LIGHTING, PIXEL, PROPS, VENOM_POOL } from '../../data/pixel';
 import { Lighting, OLD_LIGHT, snap, ysort } from '../lighting';
 import { CastShadows, type Caster } from '../castShadows';
 import { bootPoints } from '../knightBoots';
@@ -595,6 +595,8 @@ export class GameScene extends Phaser.Scene {
     this.leaving = false;
     this.away = false;
     this.parked = false;
+    this.bossCam = null;
+    this.bossCamWanted = false;
     this.score = new ScoreKeeper(SCORE);
     this.killKinds = {};
     this.endlessAt = 0;
@@ -836,6 +838,7 @@ export class GameScene extends Phaser.Scene {
     this.holdWhiteLeft = FEEL.juice.killHold.maxPerFrame;
     this.duckT = Math.max(0, this.duckT - realDt);
     if (this.intro) this.updateIntro(dt);
+    this.updateBossCam(dt);
     if (this.stage && !this.clearing && !this.dying && this.stage.t1 !== null && this.elapsed >= this.stage.t1) this.stageClear();
     if (this.clearing) this.updateClearing(dt);
 
@@ -869,7 +872,9 @@ export class GameScene extends Phaser.Scene {
     this.trailFx.draw(this.elapsed, this.drive.gear);
     this.updateBody(dt);
     this.feel.motion(dt, this.knight, this.drive.gear, this.heading, this.heatColor());
-    this.feel.camera(realDt, this.kx, this.ky, this.heading, this.drive.gear, this.cameraLift());
+    const bc = this.bossCamPos();
+    if (bc) this.feel.camera(realDt, bc.x, bc.y, this.heading, 1, 0);
+    else this.feel.camera(realDt, this.kx, this.ky, this.heading, this.drive.gear, this.cameraLift());
     this.blowFog(dt);
     this.atmosphere.update(dt);
     this.feel.drawMarks(realDt);
@@ -948,6 +953,11 @@ export class GameScene extends Phaser.Scene {
   // ———————————————————————————— 骑士 ————————————————————————————
 
   private updateKnight(dt: number): void {
+    // BOSS 出场镜头：骑士停在原地（停车的站姿），档位、热量、连锁、零档都冻住
+    if (this.bossCam) {
+      this.placeKnight(dt);
+      return;
+    }
     for (const cmd of this.controls.pollShift()) {
       if (cmd === 'up') {
         // 长按 Shift 在任何档位都是升档（零档射击改成停稳自动开火，不再占用长按；2026-11-26 Jacky）
@@ -1951,8 +1961,17 @@ export class GameScene extends Phaser.Scene {
 
   /** 正在黑屏切到下一层（这段时间不刷怪） */
   private leaving = false;
-  /** 骑士被定在原地（教学关走进出口圈以后）：不再往前跑，换成停稳的姿势 */
+  /** 骑士被定在原地（教学关走进出口圈以后、BOSS 出场镜头）：不再往前跑，换成停稳的姿势 */
   parked = false;
+  /** BOSS 出场镜头（BOSS_CAM）：t 开始了几秒；holdT 出场演完又看了几秒；outT 往回移了几秒（null = 还没往回）；fx, fy = 镜头盯的地方（平滑过） */
+  private bossCam: { t: number; holdT: number; outT: number | null; fx: number; fy: number; inSec: number; outSec: number } | null = null;
+  /** BOSS 到点了、出场镜头还没开始（正在连锁斩击、火箭冲刺，等这一招放完） */
+  private bossCamWanted = false;
+
+  /** 正在放 BOSS 出场镜头（这段时间骑士不挨打；关卡里直接扣血的机关看这个） */
+  get cutscene(): boolean {
+    return this.bossCam !== null;
+  }
 
   /**
    * 打完一层（或村庄教学关）直接进下一层（2026-11-27 Jacky：「我们这个游戏取消地图」）：停掉循环音和音乐、黑一下屏，
@@ -2616,7 +2635,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   damageKnight(amount: number): void {
-    if (this.iframes > 0 || this.missileT > 0 || this.ended || this.dying || this.winning || DEBUG.god) return;
+    if (this.iframes > 0 || this.missileT > 0 || this.ended || this.dying || this.winning || this.bossCam || DEBUG.god) return;
     this.hp -= amount;
     this.events.emit('hudpulse', 'hurt', 0);
     // 挨打：连击清零（2026-11-25 Jacky：「玩家受到伤害之后连击数清零」；过热炸到自己不算）
@@ -3456,10 +3475,15 @@ export class GameScene extends Phaser.Scene {
         // 巨蛇的酸团落地：炸开，留一滩酸
         const P = SERPENT.spit;
         if (Math.hypot(this.kx - h.x, this.ky - h.y) < h.r + PLAYER.radius) this.damageKnight(h.damage);
-        this.addFx({ kind: 'ring', x: h.x, y: h.y, r: h.r, life: 0.25, color: COLORS.toxic });
-        this.feel.burst(h.x, h.y, 10, [COLORS.toxic, 0x3a8a1a, 0xc8ff9a]);
+        // 有溅开的图就播图（MORTAR_SHELL.serpent），没有照旧闪一圈绿
+        const splashed = this.playOnce(MORTAR_SHELL.serpent?.blastId ?? '', h.x, h.y);
+        if (!splashed) this.addFx({ kind: 'ring', x: h.x, y: h.y, r: h.r, life: 0.25, color: COLORS.toxic });
+        this.feel.burst(h.x, h.y, splashed ? 5 : 10, [COLORS.toxic, 0x3a8a1a, 0xc8ff9a]);
         this.sfxOr('sfx_serpent_splat', 'sfx_mortar_land', { volume: 0.8 });
-        this.hazards.push({ kind: 'puddle', x: h.x, y: h.y, r: P.puddleR, t: P.puddleSec, life: P.puddleSec, damage: P.puddleDps, tick: 0 });
+        // 留一摊毒液：这一关有同一种液体就交给这一关（第一关：和地上的毒池一个样、一个规矩，冒毒气）；不接就照旧画一摊占位
+        if (!this.level.venomSplat?.(h.x, h.y, P.puddleR, P.puddleSec)) {
+          this.hazards.push({ kind: 'puddle', x: h.x, y: h.y, r: P.puddleR, t: P.puddleSec, life: P.puddleSec, damage: P.puddleDps, tick: 0 });
+        }
       } else if (h.kind === 'puddle') {
         // 酸滩：站在里面每 0.5 秒掉一次血（damage 是每秒）
         h.tick = (h.tick ?? 0) - dt;
@@ -3763,6 +3787,7 @@ export class GameScene extends Phaser.Scene {
     }
     if (!this.bossSpawned && this.elapsed >= this.floorLen()) {
       this.bossSpawned = true;
+      this.bossCamWanted = true;
       this.announce('BOSS INCOMING!', COLORS.danger, 52);
       this.audio.sfx('sfx_boss_intro');
       this.audio.voice(VO.bossIncoming, VO_PRIORITY.high);
@@ -3985,6 +4010,36 @@ export class GameScene extends Phaser.Scene {
 
   // ———————————————————————————— 画面 ————————————————————————————
 
+  /**
+   * 在 (x, y) 播一遍一次性的特效图，播完自己收掉。图没加载 = 什么都不画、返回 false（调用的地方自己画占位）。
+   * 有发光层（编号 + '_glow'，同帧同锚点）的：本体按脚底 y 排前后、和场景一起被光照压暗，发光层画在光照图上面、每帧跟着本体换帧
+   * （巨蛇的酸液溅开、喷酸，美术会话 2026-11-30 照甲虫炮弹的规矩分的层）；没有发光层的整张画在光照图上面、自己发光（爆炸那种）
+   */
+  playOnce(tex: string, x: number, y: number): boolean {
+    if (!this.textures.exists(tex)) return false;
+    const glowId = `${tex}_glow`;
+    const hasGlow = this.textures.exists(glowId);
+    const sp = this.add.sprite(snap(x), snap(y), tex).setOrigin(...originOf(tex)).setScale(displayScale(this, tex))
+      .setDepth(hasGlow ? ysort(y) + 0.002 : LIGHTING.depth + 1.2);
+    const glow = hasGlow
+      ? this.add.sprite(snap(x), snap(y), glowId).setOrigin(...originOf(glowId)).setScale(displayScale(this, glowId)).setDepth(LIGHTING.depth + ENEMY_GLOW.depthAboveLighting)
+      : null;
+    if (this.anims.exists(`${tex}:loop`)) {
+      if (glow) sp.on(Phaser.Animations.Events.ANIMATION_UPDATE, () => glow.setFrame(sp.frame.name));
+      sp.once(Phaser.Animations.Events.ANIMATION_COMPLETE, () => {
+        sp.destroy();
+        glow?.destroy();
+      });
+      sp.play(`${tex}:loop`);
+    } else {
+      this.time.delayedCall(400, () => {
+        sp.destroy();
+        glow?.destroy();
+      });
+    }
+    return true;
+  }
+
   private addFx(f: Partial<Fx> & Pick<Fx, 'kind' | 'x' | 'y' | 'r' | 'life' | 'color'>): void {
     this.fx.push({ dir: 0, half: 0, t: f.life, len: 0, side: 1, tone: 0, width: 0, seed: 0, runsFrame: -1, runs: [], ...f });
   }
@@ -4069,11 +4124,19 @@ export class GameScene extends Phaser.Scene {
         gg.lineStyle(2, COLORS.danger, 0.7 * TG).strokeCircle(h.x, h.y, Math.max(2, h.r * p));
         const ox = h.ox ?? h.x;
         const oy = h.oy ?? h.y;
-        const gx = ox + (h.x - ox) * p;
-        const gy = oy + (h.y - oy) * p - 160 * 4 * p * (1 - p);
-        g.fillStyle(0x000000, 1).fillCircle(snap(gx), snap(gy), 11);
-        g.fillStyle(0x3a8a1a, 1).fillCircle(snap(gx), snap(gy), 9);
-        g.fillStyle(COLORS.toxic, 1).fillCircle(snap(gx - 2), snap(gy - 2), 5);
+        // 有酸团的图（MORTAR_SHELL.serpent）：图由 MortarShells 摆，这里在地上画它的影子；没有照旧画三个叠的绿圆
+        const at = this.shells.place(h, { x: h.x, y: h.y, ox, oy, lift: 0, arc: SERPENT.spit.arc, t: h.t, life: h.life, from: 'serpent' });
+        if (at) {
+          const SS = SHELL_FLIGHT.shadow;
+          const m = 1 - (1 - SS.minMul) * Math.min(1, at.h / SS.fadeH);
+          gg.fillStyle(0x000000, SS.alpha).fillEllipse(snap(at.gx), snap(at.gy), snap(SS.w * m), snap(SS.h * m));
+        } else {
+          const gx = ox + (h.x - ox) * p;
+          const gy = oy + (h.y - oy) * p - SERPENT.spit.arc * 4 * p * (1 - p);
+          g.fillStyle(0x000000, 1).fillCircle(snap(gx), snap(gy), 11);
+          g.fillStyle(0x3a8a1a, 1).fillCircle(snap(gx), snap(gy), 9);
+          g.fillStyle(COLORS.toxic, 1).fillCircle(snap(gx - 2), snap(gy - 2), 5);
+        }
       } else if (h.kind === 'puddle') {
         // 酸滩：快干的时候一格格变淡
         const a = Math.min(1, h.t / 0.8);
@@ -4771,6 +4834,94 @@ export class GameScene extends Phaser.Scene {
 
 
   /** 骑士靠近北墙时镜头往上抬多少（屏幕像素），让墙和墙后机械进画面（地牢的高墙、锻造室的北墙；由这一关定） */
+  // ———————————————————————————— BOSS 出场镜头 ————————————————————————————
+
+  /** 每帧：到点了就停住骑士、开始；跟着 BOSS；出场演完多看一会儿；移回骑士、交还操作 */
+  private updateBossCam(dt: number): void {
+    const C = BOSS_CAM;
+    if (this.bossCamWanted && !this.bossCam) {
+      if (this.chain || this.missileT > 0 || this.dying || this.ended) return;
+      this.bossCamWanted = false;
+      const f = this.bossFocus() ?? { x: this.kx, y: this.ky };
+      this.bossCam = { t: 0, holdT: 0, outT: null, fx: f.x, fy: f.y, inSec: this.bossPanSec(f.x, f.y), outSec: C.panMin };
+      this.parked = true;
+      this.controls.cancelHold();
+      this.controls.enabled = false;
+    }
+    const B = this.bossCam;
+    if (!B) return;
+    B.t += dt;
+    const f = this.bossFocus();
+    if (f) {
+      const k = 1 - Math.exp(-dt * C.follow);
+      B.fx += (f.x - B.fx) * k;
+      B.fy += (f.y - B.fy) * k;
+    }
+    if (B.outT === null) {
+      if (this.bossShown()) B.holdT += dt;
+      if (B.holdT >= C.hold || B.t >= C.maxSec || this.dying || this.ended) {
+        B.outT = 0;
+        B.outSec = this.bossPanSec(B.fx, B.fy);
+      }
+      return;
+    }
+    B.outT += dt;
+    if (B.outT >= B.outSec) {
+      this.bossCam = null;
+      this.parked = false;
+      if (!this.dying && !this.ended) this.controls.enabled = true;
+    }
+  }
+
+  /** 镜头从骑士移到 (x, y)（或移回来）要几秒：按距离，夹在 panMin ~ panMax */
+  private bossPanSec(x: number, y: number): number {
+    const C = BOSS_CAM;
+    return Phaser.Math.Clamp(Math.hypot(x - this.kx, y - this.ky) / C.panSpeed, C.panMin, C.panMax);
+  }
+
+  /** 镜头这一帧盯哪里：骑士和 BOSS 之间按进度平滑过去（两头慢、中间快）；不在出场镜头里 = null */
+  private bossCamPos(): { x: number; y: number } | null {
+    const B = this.bossCam;
+    if (!B) return null;
+    const ease = (v: number): number => {
+      const q = Math.max(0, Math.min(1, v));
+      return q * q * (3 - 2 * q);
+    };
+    const w = B.outT === null ? ease(B.t / B.inSec) : 1 - ease(B.outT / B.outSec);
+    return { x: this.kx + (B.fx - this.kx) * w, y: this.ky + (B.fy - this.ky) * w };
+  }
+
+  /**
+   * BOSS 在哪：巨蛇地面震的时候看洞口；钻出来以后看洞口和蛇头之间（离洞口最多 lead，洞口一直在画面里）；
+   * 别的 BOSS（第二关的步行机等，都是 kind 'boss' 的敌人）看最大的那一块
+   */
+  private bossFocus(): { x: number; y: number } | null {
+    const rb = this.serpentRumble;
+    if (rb) return { x: rb.x, y: rb.y };
+    const hole = this.burrow.hole;
+    const head = this.serpentHead;
+    if (this.serpent && hole && head) {
+      const dx = head.x - hole.x;
+      const dy = head.y - hole.y;
+      const d = Math.hypot(dx, dy);
+      const k = d > BOSS_CAM.lead ? BOSS_CAM.lead / d : 1;
+      return { x: hole.x + dx * k, y: hole.y + dy * k };
+    }
+    let best: Enemy | null = null;
+    for (const e of this.active) {
+      if (e.active && e.kind === 'boss' && (!best || e.r > best.r)) best = e;
+    }
+    return best ? { x: best.x, y: best.y } : null;
+  }
+
+  /** BOSS 的出场演完了没有：巨蛇 = 整条身子都出了洞；别的 BOSS = 没有一块还在出场（entering） */
+  private bossShown(): boolean {
+    if (this.serpentRumble) return false;
+    if (this.serpent) return this.serpentOut.length > 0 && this.serpentOut.every(Boolean);
+    for (const e of this.active) if (e.active && e.kind === 'boss' && e.entering) return false;
+    return true;
+  }
+
   private cameraLift(): number {
     return this.level.cameraLift();
   }
@@ -5033,8 +5184,13 @@ export class GameScene extends Phaser.Scene {
           const seg = this.serpentSegs[ev.seg];
           if (!seg?.active) break;
           if (Math.hypot(this.kx - ev.x, this.ky - ev.y) < P.pustule.radius + PLAYER.radius) this.damageKnight(P.pustule.damage);
-          this.addFx({ kind: 'ring', x: ev.x, y: ev.y, r: P.pustule.radius, life: 0.3, color: COLORS.toxic });
-          this.feel.burst(ev.x, ev.y, 14, [COLORS.toxic, 0xc8ff9a, 0x3a8a1a]);
+          // 有喷酸的图就播图（VENOM_POOL.sprayId），没有照旧一圈绿环；都冒一团毒气（往外推开）
+          // 喷酸的图锚点是落地那一圈的中心：鼓包那一节的球心往下一个 serpentLift 才是地面
+          const sprayed = this.playOnce(VENOM_POOL.sprayId, ev.x, ev.y + this.serpentLift);
+          if (!sprayed) this.addFx({ kind: 'ring', x: ev.x, y: ev.y, r: P.pustule.radius, life: 0.3, color: COLORS.toxic });
+          this.feel.burst(ev.x, ev.y, sprayed ? 6 : 14, [COLORS.toxic, 0xc8ff9a, 0x3a8a1a]);
+          const VG = VENOM_POOL.gas;
+          this.atmosphere.fluid?.gas(ev.x, ev.y + this.serpentLift, P.pustule.radius * VG.pustuleRMul, VG.pustule, VG.pustuleSpeed);
           break;
         }
         default:

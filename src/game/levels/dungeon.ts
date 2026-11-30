@@ -5,11 +5,12 @@ import { Corrosion, acidAt, acidSpans, maskAt, maskInset, maskSpans, poolsFromMa
 import { DEG, TAU, wrapAngle } from '../../rules/geometry';
 import { Rng } from '../../rules/rng';
 import { FEEL } from '../../data/feel';
-import { ACID_LOOK, BACK_WALL, LIQUID, REFLECT, WALL_FOOT, CEILING, DECALS, DEPTH, GROUND, HIGH_WALL, LIGHTING, MACHINERY, PIXEL, WALL, WALL_GEARS } from '../../data/pixel';
+import { ACID_LOOK, VENOM_POOL, BACK_WALL, LIQUID, REFLECT, WALL_FOOT, CEILING, DECALS, DEPTH, GROUND, HIGH_WALL, LIGHTING, MACHINERY, PIXEL, WALL, WALL_GEARS } from '../../data/pixel';
 import { snap, ysort } from '../lighting';
 import { Reflections } from '../reflections';
 import { LiquidIdle } from '../liquidIdle';
 import { DungeonFixtures } from './dungeonFixtures';
+import { VenomPools } from './venomPools';
 import { LightShafts } from '../lightShafts';
 import { DUNGEON_DRESS } from '../../data/dungeonDress';
 import type { FogWader } from '../fluidFog';
@@ -43,6 +44,8 @@ export class DungeonLevel implements Level {
   private corrosion!: Corrosion;
   private bubbles: { x: number; y: number; r: number; t: number }[] = [];
   private bubbleT: number[] = [];
+  /** 巨蛇吐的毒液池（同一种液体，venomPools.ts） */
+  private venom!: VenomPools;
   private fizzT = 0;
   private ripples: { x: number; y: number; t: number; color: number }[] = [];
   /** 天花板水管：挂在哪一点的上空、精灵、漏液点（屏幕像素偏移）、下次滴的倒计时 */
@@ -75,6 +78,7 @@ export class DungeonLevel implements Level {
   constructor(readonly g: GameScene) {}
 
   build(): void {
+    this.venom = new VenomPools(this.g);
     const g = this.g;
     this.acid = layoutAcid(new Rng(ACID.seed), {
       cx: WORLD.cx,
@@ -130,6 +134,7 @@ export class DungeonLevel implements Level {
   }
 
   update(dt: number): void {
+    this.venom.update(dt);
     this.updateAcid(dt);
     this.updateGears(dt);
     this.fixtures.update(dt);
@@ -171,6 +176,7 @@ export class DungeonLevel implements Level {
 
   drawGround(gg: Phaser.GameObjects.Graphics): void {
     this.drawAcidSurface(gg);
+    this.venom.drawGround(gg);
     // 腐蚀液冒泡：一圈慢慢胀大、变淡
     for (const b of this.bubbles) {
       const p = b.t / ACID_LOOK.bubbleLife;
@@ -190,6 +196,7 @@ export class DungeonLevel implements Level {
       if (p.reach < A.minReach) continue;
       add(p.x, p.y, p.reach * A.radiusMul, COLORS.toxic, A.intensity * (1 + A.flicker * Math.sin(this.g.elapsed * TAU * A.flickerHz + i * 1.7)));
     }
+    this.venom.lights(add, this.g.elapsed);
     for (const p of this.rimLights) add(p.x, p.y, LIGHTING.rim.radius, LIGHTING.rim.color, LIGHTING.rim.intensity);
     this.fixtures.lights(add, this.g.elapsed);
   }
@@ -305,8 +312,15 @@ export class DungeonLevel implements Level {
   }
   /** 这一点在毒液里吗（inset：擦边不算） */
   private inAcidAt(x: number, y: number, inset: number): boolean {
+    if (this.venom.inside(x, y, inset)) return true;
     if (this.acidMask) return maskInset(this.acidMask, x, y, inset);
     return acidAt(this.acid, x, y, inset) !== null;
+  }
+
+  /** 巨蛇吐的毒液落地：和地上的毒池同一种液体，这一关接手（venomPools.ts） */
+  venomSplat(x: number, y: number, r: number, sec: number): boolean {
+    this.venom.add(x, y, r, sec);
+    return true;
   }
   /** 这摊毒液第 y 行横跨哪几段（按图算的用图，椭圆的用椭圆） */
   private liquidSpans(p: AcidPool, y: number): [number, number][] {
@@ -342,7 +356,8 @@ export class DungeonLevel implements Level {
   /** 骑士站在腐蚀液里持续掉血（不吃无敌时间，也不给无敌时间）；怪不受影响。顺带冒泡 */
   private updateAcid(dt: number): void {
     const L = ACID_LOOK;
-    const inside = !this.g.winning && this.inAcidAt(this.g.kx, this.g.ky, ACID.edgeInset);
+    // BOSS 出场镜头那几秒骑士停着不挨打，站在毒液里也不烫
+    const inside = !this.g.winning && !this.g.cutscene && this.inAcidAt(this.g.kx, this.g.ky, ACID.edgeInset);
     const r = this.corrosion.update(dt, inside);
     if (r.entered) {
       this.g.feel.fizz(this.g.kx, this.g.ky, L.splash, 30);
@@ -402,6 +417,8 @@ export class DungeonLevel implements Level {
         const y = b.y + Math.sin(a) * b.ry * d;
         if (this.acidMask && !maskAt(this.acidMask, x, y)) continue;
         this.bubbles.push({ x, y, r: Phaser.Math.FloatBetween(...L.bubbleRadius), t: 0 });
+        // 泡破了冒一小团毒气（和巨蛇吐的毒液同一种液体，也冒，少一点：VENOM_POOL.gas.levelBubble）
+        this.g.atmosphere?.fluid?.gas(x, y, VENOM_POOL.gas.bubbleR, VENOM_POOL.gas.levelBubble);
         break;
       }
     }

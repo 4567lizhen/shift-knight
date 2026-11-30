@@ -45,6 +45,12 @@ export interface FogFluidCfg {
    * 风速 ≈ 幅度 × 波数（格 / 秒）。不给 = 没有
    */
   wind?: readonly (readonly [number, number, number, number, number])[];
+  /**
+   * 毒气（2026-11-30 Jacky：巨蛇的毒液池「最好能释放出绿色的这个雾气，就是毒气」）：和雾分开记的另一份浓淡 g，
+   * 跟着同一股气流走（骑士犁开、刀扇开、爆炸掀开都一样），没有原始浓淡、不回流；每秒按 decay 淡掉，按 spread 往四周铺开（扩散，格² / 秒）。
+   * rise：毒气往上升（俯视角里升起来 = 在画面上往上飘），额外往 −y 走多快（格 / 秒）。不给 = 没有毒气
+   */
+  gas?: { decay: number; spread: number; rise?: number };
 }
 
 /** 速度比这个还小（格 / 秒）的格子当它不动：一秒挪不到五十分之一格 */
@@ -59,6 +65,11 @@ export class FogFluid {
   d: Float32Array;
   /** 每格的雾里刚被推过的有多少（0 ~ d） */
   s: Float32Array;
+  /** 毒气浓淡（cfg.gas）：只有 addGas 喷出来的，没有原始浓淡 */
+  g: Float32Array;
+  private g0: Float32Array;
+  /** 窗口里还有没有毒气（没有就整段不算） */
+  private gasLive = false;
   readonly base: Float32Array;
   private u0: Float32Array;
   private v0: Float32Array;
@@ -94,6 +105,8 @@ export class FogFluid {
     this.d0 = new Float32Array(n);
     this.s = new Float32Array(n);
     this.s0 = new Float32Array(n);
+    this.g = new Float32Array(n);
+    this.g0 = new Float32Array(n);
     this.p = new Float32Array(n);
     this.div = new Float32Array(n);
     this.src = new Float32Array(n);
@@ -156,6 +169,8 @@ export class FogFluid {
   reset(): void {
     this.d.set(this.base);
     this.s.fill(0);
+    this.g.fill(0);
+    this.gasLive = false;
     this.u.fill(0);
     this.v.fill(0);
     this.pu.fill(0);
@@ -277,6 +292,13 @@ export class FogFluid {
     t = this.s;
     this.s = this.s0;
     this.s0 = t;
+    const gasOn = this.gasLive;
+    if (gasOn) {
+      t = this.g;
+      this.g = this.g0;
+      this.g0 = t;
+      this.g.fill(0);
+    }
     {
       const u = this.u;
       const v = this.v;
@@ -286,6 +308,8 @@ export class FogFluid {
       const d0 = this.d0;
       const s = this.s;
       const s0 = this.s0;
+      const g = this.g;
+      const g0 = this.g0;
       const M = C.mark;
       const mFrom2 = M ? M.from * M.from : Infinity;
       const mSpan = M ? 1 / Math.max(1e-6, M.full - M.from) : 0;
@@ -294,6 +318,7 @@ export class FogFluid {
       const wv = this.wv;
       const du = at?.drift?.[0] ?? 0;
       const dv = at?.drift?.[1] ?? 0;
+      const rise = C.gas?.rise ?? 0;
       const xHi = w - 1;
       const yHi = h - 1;
       d.fill(0);
@@ -302,22 +327,51 @@ export class FogFluid {
         let i = j * w;
         for (let x = 0; x < w; x++, i++) {
           const m = d0[i];
-          if (m <= 0) continue;
+          const gm = gasOn ? g0[i] : 0;
+          if (m <= 0 && gm <= 0) continue;
           // 这格被推得够快：记上「搅过」
-          let ms = s0[i];
-          const pp = pu[i] * pu[i] + pv[i] * pv[i];
-          if (pp > mFrom2) {
-            const k = (Math.sqrt(pp) - M!.from) * mSpan;
-            const want = k >= 1 ? m : m * k;
-            if (ms < want) ms = want;
+          let ms = 0;
+          if (m > 0) {
+            ms = s0[i];
+            const pp = pu[i] * pu[i] + pv[i] * pv[i];
+            if (pp > mFrom2) {
+              const k = (Math.sqrt(pp) - M!.from) * mSpan;
+              const want = k >= 1 ? m : m * k;
+              if (ms < want) ms = want;
+            }
+            if (ms > m) ms = m;
           }
-          if (ms > m) ms = m;
           let uu = u[i] + pu[i] + du;
           let vv = v[i] + pv[i] + dv;
           if (windy) {
             uu += wu[i];
             vv += wv[i];
           }
+          // 毒气多一份往上升（rise），单独算它落到哪四格
+          if (gm > 0) {
+            const gv = vv - rise;
+            if (uu < STILL && uu > -STILL && gv < STILL && gv > -STILL) g[i] += gm;
+            else {
+              let gx = x + dt * uu;
+              let gy = j + dt * gv;
+              if (gx < 0) gx = 0;
+              else if (gx > xHi) gx = xHi;
+              if (gy < 0) gy = 0;
+              else if (gy > yHi) gy = yHi;
+              let gx0 = gx | 0;
+              let gy0 = gy | 0;
+              if (gx0 > w - 2) gx0 = w - 2;
+              if (gy0 > h - 2) gy0 = h - 2;
+              const fx = gx - gx0;
+              const fy = gy - gy0;
+              const k = gy0 * w + gx0;
+              g[k] += gm * (1 - fx) * (1 - fy);
+              g[k + 1] += gm * fx * (1 - fy);
+              g[k + w] += gm * (1 - fx) * fy;
+              g[k + w + 1] += gm * fx * fy;
+            }
+          }
+          if (m <= 0) continue;
           if (uu < STILL && uu > -STILL && vv < STILL && vv > -STILL) {
             d[i] += m;
             s[i] += ms;
@@ -352,8 +406,9 @@ export class FogFluid {
           }
         }
       }
-      // ⑤ 回流
+      // ⑤ 回流（毒气不回流：它没有原始浓淡，只往四周铺开、慢慢淡掉）
       this.settle(dt);
+      if (gasOn) this.gasStep(dt);
       // 原地慢慢回到原始浓淡（兜底）；推每秒衰减
       const kr = 1 - Math.exp(-C.regen * dt);
       const pd = Math.exp(-(C.pushDecay ?? 0) * dt);
@@ -388,6 +443,50 @@ export class FogFluid {
         u[r + w - 1] = u[r + w - 2];
         v[r + w - 1] = v[r + w - 2];
       }
+    }
+  }
+
+  /**
+   * 毒气往四周铺开（显式扩散，每小步系数不过 0.2，不会算炸；雾量守恒）、每秒按 decay 淡掉；边上一圈清零（流出窗口的就没了）。
+   * 全窗口最浓的一格也淡到看不出来时整份清零、停算
+   */
+  private gasStep(dt: number): void {
+    const G = this.cfg.gas;
+    const w = this.w;
+    const h = this.h;
+    const g = this.g;
+    if (G && G.spread > 0) {
+      const k = G.spread * dt;
+      const n = Math.max(1, Math.ceil(k / 0.2));
+      const kk = k / n;
+      const t = this.tmp;
+      for (let s = 0; s < n; s++) {
+        t.set(g);
+        for (let j = 1; j < h - 1; j++) {
+          let i = j * w + 1;
+          for (let x = 1; x < w - 1; x++, i++) g[i] = t[i] + kk * (t[i - 1] + t[i + 1] + t[i - w] + t[i + w] - 4 * t[i]);
+        }
+      }
+    }
+    const dk = Math.exp(-(G?.decay ?? 0) * dt);
+    let hi = 0;
+    for (let i = 0; i < g.length; i++) {
+      const q = g[i] * dk;
+      g[i] = q;
+      if (q > hi) hi = q;
+    }
+    const last = (h - 1) * w;
+    for (let x = 0; x < w; x++) {
+      g[x] = 0;
+      g[last + x] = 0;
+    }
+    for (let j = 0; j < h; j++) {
+      g[j * w] = 0;
+      g[j * w + w - 1] = 0;
+    }
+    if (hi < 1e-4) {
+      g.fill(0);
+      this.gasLive = false;
     }
   }
 
@@ -509,6 +608,25 @@ export class FogFluid {
     }
   }
 
+  /** 喷毒气：圆形范围里每格多 amount 的毒气（中间最多、往外越来越少） */
+  addGas(cx: number, cy: number, r: number, amount: number): void {
+    if (amount <= 0) return;
+    const g = this.g;
+    this.splat(cx, cy, r, (i, f) => {
+      g[i] += amount * f;
+    });
+    this.gasLive = true;
+  }
+
+  /** 窗口里（不算边上一圈）一共有多少毒气 */
+  gasTotal(): number {
+    const w = this.w;
+    const h = this.h;
+    let s = 0;
+    for (let j = 1; j < h - 1; j++) for (let x = 1; x < w - 1; x++) s += this.g[j * w + x];
+    return s;
+  }
+
   /** 爆炸：这一片往外冒（rate 越大推得越猛，负数 = 往回吸），会自己很快停 */
   burst(cx: number, cy: number, r: number, rate: number): void {
     const s = this.src;
@@ -626,22 +744,27 @@ export class FogFluid {
     move(this.src, null);
     move(this.d, this.base);
     move(this.s, null);
+    if (this.gasLive) move(this.g, null);
   }
 
   /**
-   * 打包给画面用：每格 4 个字节 = 浓淡、其中刚被推过的有多少（都按 dMax 撑满 255；被挤堆起来的雾会比 1 浓）、0、255。
+   * 打包给画面用：每格 4 个字节 = 浓淡、其中刚被推过的有多少（都按 dMax 撑满 255；被挤堆起来的雾会比 1 浓）、毒气（按 gMax 撑满）、255。
    * out 的长度 = w × h × 4
    */
-  pack(out: Uint8Array, dMax: number): void {
+  pack(out: Uint8Array, dMax: number, gMax = dMax): void {
     const d = this.d;
     const s = this.s;
+    const gg = this.g;
+    const gasOn = this.gasLive;
     const kd = 255 / dMax;
+    const kg = 255 / gMax;
     for (let i = 0, o = 0; i < d.length; i++, o += 4) {
       const q = d[i] * kd;
       out[o] = q < 0 ? 0 : q > 255 ? 255 : q;
       const g = s[i] * kd;
       out[o + 1] = g < 0 ? 0 : g > 255 ? 255 : g;
-      out[o + 2] = 0;
+      const q2 = gasOn ? gg[i] * kg : 0;
+      out[o + 2] = q2 < 0 ? 0 : q2 > 255 ? 255 : q2;
       out[o + 3] = 255;
     }
   }

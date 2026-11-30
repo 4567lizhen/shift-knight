@@ -86,6 +86,8 @@ export class Mk2Boss {
   /** 阶段二 4 片护甲还在不在（叠图）、各自的图 */
   private plateOn: boolean[] = MK2.art.plateCenters.map(() => true);
   private plateImgs: (Phaser.GameObjects.Image | null)[] = MK2.art.plateCenters.map(() => null);
+  /** 碎了的护甲底下那个洞的发光（<图>_hole{k}_glow，画在光照上面）：不放进整张的 _glow，免得透过还在的护甲亮出来 */
+  private holeImgs: (Phaser.GameObjects.Image | null)[] = MK2.art.plateCenters.map(() => null);
   private curTex = '';
   /** 内核倒下的图还要播多久（播完淡掉） */
   private deathT = 0;
@@ -644,12 +646,16 @@ export class Mk2Boss {
     if (a.kind === 'dash') this.stepDash(a, dt);
     else if (a.kind === 'rocket' && a.t <= 0) {
       const n = this.plates <= P.plates / 2 ? P.rocket.countLate : P.rocket.count;
+      // 从背上烟囱顶飞出来（开火那段图在那里喷火）
+      const [rfx, rfy] = MK2.art.rocketFrom;
+      const sx = this.x + rfx * (this.faceLeft ? -1 : 1);
+      const sy = this.y + MK2.art.cockpitFootY + rfy;
       for (let i = 0; i < n; i++) {
         const r = i === 0 ? 0 : g.rng.range(80, 220);
         const ang = g.rng.range(0, TAU);
         const c = this.walls.clamp(g.kx + Math.cos(ang) * r, g.ky + Math.sin(ang) * r, 20);
         const d = Math.hypot(c.x - this.x, c.y - this.y);
-        this.rockets.push({ sx: this.x, sy: this.y - 60, tx: c.x, ty: c.y, t: 0, dur: Math.max(0.6, d / P.rocket.speed) });
+        this.rockets.push({ sx, sy, tx: c.x, ty: c.y, t: 0, dur: Math.max(0.6, d / P.rocket.speed) });
       }
       g.sfxOr('sfx_mk2_rocket', 'sfx_mortar_fire');
       this.cd.rocket = P.rocket.cd;
@@ -1191,7 +1197,7 @@ export class Mk2Boss {
     }
     // 还没有倒下的动画：停在死的那一帧，跟着下面的透明度淡掉
     if (this.phase === 'dead' && !tex.endsWith('_death') && s.anims.isPlaying) s.anims.pause();
-    // 锚点在脚底：步行机两只靴子盖住脚的判定圈；驾驶舱、内核的腿落在判定圈中间
+    // 锚点在脚底：步行机两只靴子盖住脚的判定圈；驾驶舱、内核的判定圈盖住躯干 / 罐身的下半截，腿伸到圈外下面（MK2.art）
     const A = MK2.art;
     const footY = this.phase === 'crawler' ? A.cockpitFootY : this.phase === 'core' || this.phase === 'dead' ? A.coreFootY : A.walkerFootY;
     const flash = this.parts().some((e) => e.flashT > 0 && !e.invuln);
@@ -1226,6 +1232,19 @@ export class Mk2Boss {
         .setDepth(s.depth + 0.001 * (k + 1)).setVisible(true);
       if (flash) im.setTintFill(0xffffff);
       else im.clearTint();
+    }
+    // 碎了的那几片：底下的洞发绿光（和整张的发光层同一层、同一帧）
+    for (let k = 0; k < this.plateOn.length; k++) {
+      const hk = `${tex}_hole${k + 1}${ENEMY_GLOW.suffix}`;
+      const show = this.phase === 'crawler' && !this.plateOn[k] && g.textures.exists(hk);
+      let im = this.holeImgs[k];
+      if (!show) {
+        im?.setVisible(false);
+        continue;
+      }
+      if (!im) im = this.holeImgs[k] = g.add.image(0, 0, hk).setDepth(LIGHTING.depth + ENEMY_GLOW.depthAboveLighting);
+      if (im.texture.key !== hk || im.frame.name !== s.frame.name) im.setTexture(hk, s.frame.name);
+      im.setPosition(s.x, s.y).setOrigin(s.originX, s.originY).setScale(s.scaleX, s.scaleY).setFlipX(s.flipX).setAlpha(s.alpha).setVisible(!flash);
     }
     return true;
   }

@@ -30,8 +30,12 @@ export class Flames {
     this.behind = make();
   }
 
-  /** 每帧调用。x、y 是骑士脚底（世界坐标）。返回脚下火光的半径（0 = 不发光） */
-  update(dt: number, x: number, y: number, heading: number, gear: number, locked: boolean, hold = 0): number {
+  /**
+   * 每帧调用。x、y 是骑士脚底（世界坐标）。返回脚下火光的半径（0 = 不发光）。
+   * boots：两只靴底的世界坐标（有靴底数据时），火从这两点冒；不给就照原来，从脚底往后挪 back、左右分开 side
+   */
+  update(dt: number, x: number, y: number, heading: number, gear: number, locked: boolean, hold = 0,
+    boots: { lx: number; ly: number; rx: number; ry: number } | null = null): number {
     const F = FEEL.flame;
     const g = Math.max(1, Math.min(F.ratePerGear.length, gear));
     for (const em of [this.emitter, this.behind]) {
@@ -53,12 +57,17 @@ export class Flames {
       const by = Math.sin(back) * F.back + F.lift;
       const sx = Math.cos(heading + Math.PI / 2) * F.side;
       const sy = Math.sin(heading + Math.PI / 2) * F.side;
+      // 喷口：有靴底就在两只鞋跟上，没有就照原来的固定位置（side 1 = 右手边）
+      const nozzle = (side: number): [number, number] => boots
+        ? [(side > 0 ? boots.rx : boots.lx) + Math.cos(back) * F.bootBack, (side > 0 ? boots.ry : boots.ly) + Math.sin(back) * F.bootBack + F.bootLift]
+        : [x + bx + sx * side, y + by + sy * side];
       const speed = locked ? F.speedBase * 0.5 : (F.speedBase + F.speedPerGear * g) * boost;
       const life = F.lifeBaseMs + F.lifePerGearMs * g;
       const spread = F.spreadDeg * (Math.PI / 180);
       for (let i = 0; i < n; i++) {
         for (const side of [1, -1]) {
-          const p = out.emitParticleAt(x + bx + sx * side, y + by + sy * side, 1);
+          const [nx, ny] = nozzle(side);
+          const p = out.emitParticleAt(nx, ny, 1);
           if (!p) continue;
           const a = back + (Math.random() * 2 - 1) * spread;
           const v = speed * (0.6 + 0.4 * Math.random());

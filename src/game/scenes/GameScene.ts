@@ -39,6 +39,7 @@ import { ENEMY_ACTIONS, ENEMY_DEATH, ENEMY_SHADOW, KNIGHT_DIRS, ORB_SPRITE, PICK
 import { ATMOSPHERE, DEPTH, ENEMY_GLOW, LIGHTING, PIXEL, PROPS } from '../../data/pixel';
 import { Lighting, OLD_LIGHT, snap, ysort } from '../lighting';
 import { CastShadows, type Caster } from '../castShadows';
+import { KNIGHT_BOOTS } from '../../data/knightBoots';
 import { feetY } from '../frameFeet';
 import { setCursorMode } from '../cursor';
 import { TurnTracker, type TurnSnapshot } from '../../rules/turning';
@@ -173,6 +174,8 @@ const NO_TURN_POSE = new URLSearchParams(window.location.search).has('noturnpose
 const DIRS4 = new URLSearchParams(window.location.search).has('dirs4');
 /** 对比用（?oldshadow）：骑士脚下换回原来那个固定的黑椭圆，不投跟着动作变的剪影影子（LIGHTING.shadows.knight，2026-11-30） */
 const OLD_SHADOW = new URLSearchParams(window.location.search).has('oldshadow');
+/** 对比用（?oldboots）：脚下的火带、喷火照原来的固定位置冒，不跟着靴子（FEEL.flame.boot*，2026-11-30） */
+const OLD_BOOTS = new URLSearchParams(window.location.search).has('oldboots');
 /** 两个颜色按 k（0–1）混合 */
 function mixColor(a: number, b: number, k: number): number {
   const t = Math.max(0, Math.min(1, k));
@@ -530,6 +533,8 @@ export class GameScene extends Phaser.Scene {
   private ringShift: { kind: 'up' | 'down'; from: number; t: number } | null = null;
   private ringWaves: { kind: 'up' | 'down'; from: number; to: number; t: number }[] = [];
   private ringShake = { x: 0, y: 0, t: 0 };
+  /** 两只靴底相对骑士脚底在哪（平滑过；FEEL.flame.boot*）。这一帧没有靴底数据 = null，火照原来的固定位置 */
+  private bootOff: { lx: number; ly: number; rx: number; ry: number } | null = null;
   private ringShown = 0;
   /** 现在用的是哪种鼠标（game = 藏起来，menu = 像素指针） */
   private cursorMode: 'game' | 'menu' | null = null;
@@ -849,7 +854,8 @@ export class GameScene extends Phaser.Scene {
     const fell = this.deaths.update(dt, this.realDt, this.realDt * this.feel.slowFactor);
     this.playFallSfx(fell);
     for (const p of fell.dust) this.landDust(p.x, p.y, p.r, p.dir);
-    this.flameLight = this.flames.update(dt, this.knight.x, this.knight.y, this.heading, this.drive.gear, this.drive.locked || !!this.dying || (!!this.intro && !this.intro.dashed), this.dying || this.intro ? 0 : this.holdForFlames());
+    this.updateBoots(realDt);
+    this.flameLight = this.flames.update(dt, this.knight.x, this.knight.y, this.heading, this.drive.gear, this.drive.locked || !!this.dying || (!!this.intro && !this.intro.dashed), this.dying || this.intro ? 0 : this.holdForFlames(), this.bootOff && this.skatePos());
     this.trailFx.update(this.elapsed, this.skatePos(), this.drive.gear, !this.drive.locked && !this.dying && !(this.intro && !this.intro.dashed));
     this.trailFx.draw(this.elapsed, this.drive.gear);
     this.updateBody(dt);
@@ -1270,7 +1276,53 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** 两只滑轮现在在哪（世界坐标）：行进方向的左、右两侧，稍微靠后 */
+  /**
+   * 两只靴底这一帧在哪（2026-11-30 Jacky：「让骑士脚下的火花的痕迹从它的鞋上冒出，而不是在永远固定位置出现」）：
+   * 查 KNIGHT_BOOTS（每一帧图里两只靴底的位置，tools/art/px_knight_boots.py 估的），换成相对骑士脚底的偏移，往它平滑地靠。
+   * 左右按骑士自己的左右手分（火带两条线不会对调）；两只脚估到同一点上时左右各让开一点。没有这一帧的数据 = null
+   */
+  private updateBoots(realDt: number): void {
+    const sp = this.knight;
+    const b = OLD_BOOTS ? null : KNIGHT_BOOTS[sp.texture.key]?.[Number(sp.frame.name)];
+    if (!b) {
+      this.bootOff = null;
+      return;
+    }
+    const F = FEEL.flame;
+    const fw = sp.frame.width;
+    const fh = sp.frame.height;
+    const sx = Math.abs(sp.scaleX);
+    const sy = Math.abs(sp.scaleY);
+    const off = (x: number, y: number): [number, number] => [
+      sp.x - this.kx + ((sp.flipX ? fw - x : x) - sp.originX * fw) * sx,
+      sp.y - this.ky + (y - sp.originY * fh) * sy,
+    ];
+    let L = off(b[0], b[1]);
+    let R = off(b[2], b[3]);
+    const rx = -Math.sin(this.heading);
+    const ry = Math.cos(this.heading);
+    if (L[0] * rx + L[1] * ry > R[0] * rx + R[1] * ry) [L, R] = [R, L];
+    if (Math.hypot(L[0] - R[0], L[1] - R[1]) < F.bootSplit) {
+      L = [L[0] - rx * F.bootSplit, L[1] - ry * F.bootSplit];
+      R = [R[0] + rx * F.bootSplit, R[1] + ry * F.bootSplit];
+    }
+    const t = { lx: L[0], ly: L[1], rx: R[0], ry: R[1] };
+    const o = this.bootOff;
+    if (!o) {
+      this.bootOff = t;
+      return;
+    }
+    const k = 1 - Math.exp(-F.bootEase * realDt);
+    o.lx += (t.lx - o.lx) * k;
+    o.ly += (t.ly - o.ly) * k;
+    o.rx += (t.rx - o.rx) * k;
+    o.ry += (t.ry - o.ry) * k;
+  }
+
+  /** 两只滑轮（靴底）的世界坐标：有靴底数据就是它（updateBoots），没有就照原来的固定位置（脚底往后、左右分开） */
   private skatePos(): { lx: number; ly: number; rx: number; ry: number } {
+    const o = this.bootOff;
+    if (o) return { lx: this.kx + o.lx, ly: this.ky + o.ly, rx: this.kx + o.rx, ry: this.ky + o.ry };
     const K = FEEL.turn.skid;
     const fx = Math.cos(this.heading);
     const fy = Math.sin(this.heading);

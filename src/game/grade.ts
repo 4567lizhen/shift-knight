@@ -88,6 +88,8 @@ export class Grade {
   private readonly pipe: GradePipeline;
   private readonly mask: Phaser.GameObjects.RenderTexture;
   private readonly stamp: Phaser.GameObjects.Image;
+  /** 盖在角色上面的层（锻造室的蒸汽、进蒸汽后屏幕上那层）：它盖住的地方不算角色，照场景调满（不然盖在骑士身上那块调色不一样，发蓝） */
+  private readonly covers: Phaser.GameObjects.Image[] = [];
 
   /** 没有调色表的图、或者不是 WebGL：返回 null，画面照旧 */
   static create(scene: Phaser.Scene, opts: GradeOpts): Grade | null {
@@ -143,5 +145,18 @@ export class Grade {
       m.batchDraw(st, (a.x - cam.scrollX) / s, (a.y - cam.scrollY) / s);
     }
     m.endDraw();
+    // 盖在角色上面的层（显示时放大 2 倍、钉在屏幕上）：按它的不透明度把遮罩擦掉。用的是它上一帧画出来的样子（差一帧看不出来）
+    for (const img of this.covers) {
+      if (!img.visible || !img.active) continue;
+      const k = img.scaleX;
+      img.setScale(1);
+      m.erase(img, 0, 0);
+      img.setScale(k);
+    }
+  }
+
+  /** 登记一张盖在角色上面的层（显示用的图，钉在屏幕上、放大 PIXEL.scale 倍；美术像素大小和遮罩一样） */
+  cover(img: Phaser.GameObjects.Image): void {
+    if (!this.covers.includes(img)) this.covers.push(img);
   }
 }

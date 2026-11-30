@@ -323,6 +323,7 @@ export class ForgeMap implements Level {
     this.mechs.lights(add);
     this.mk2?.lights(add);
     this.erupt?.lights(add);
+    this.traps.lights(add);
   }
 
   drawGround(gg: Phaser.GameObjects.Graphics): void {

@@ -5,6 +5,9 @@
 import type { Rect } from '../rules/arenaShape';
 import type { HammerCfg, HammerDef, TroughSeg } from '../rules/forge';
 import type { FloorCfg, Lever } from '../rules/forgeFloor';
+import type { SteamCloudCfg } from '../rules/steamCloud';
+import type { FogLook } from './fog';
+import { LIGHTING } from './pixel';
 
 type ZoneRect = Rect & { id: string };
 const R = (id: string, x0: number, y0: number, x1: number, y1: number): ZoneRect => ({ id, x0, y0, x1, y1 });
@@ -362,8 +365,70 @@ export const FORGE = {
   trap: {
     firstSec: 20, max: 2, waitSec: 1.5, windupSec: 1.5, sprayDur: 1.2, holdSec: 2, again: [6, 12] as [number, number], ring: [300, 800] as [number, number],
     // nozzleY：喷嘴那一圈在脚底往上多高（正式图 74×63，喷嘴在最上面十来行）；sprayFrom：喷那段第几帧开始放雾
-    nozzleY: 112, sprayFrom: 2, spray: { radius: 110, amount: 10, speed: 260 }, puff: { amount: 0.6, speed: 90 },
+    // 2026-11-30 蒸汽三倍大以后：喷那一下（spray）只管看得见的「往外冲」那股气，蒸汽团本身见 cloud
+    nozzleY: 112, sprayFrom: 2, spray: { radius: 220, amount: 1.5, speed: 300 }, puff: { amount: 0.6, speed: 90 },
+    // 锅膛里的火光（2026-11-30 蒸汽能把机关整个盖住以后加的：不然玩家在蒸汽里找不到它，「摧毁其中的蒸汽装置」做不到）：
+    // 机关立着时在锅身中间（脚底往上 y）亮一盏暖光，憋气时更亮、跳得快；蒸汽在灯下更亮，隔着蒸汽看得到一团亮处就是机关
+    light: { y: 56, radius: 260, color: 0xff8a3c, k: 0.5, windupK: 0.85, flicker: 0.12 },
+    // 光只照亮蒸汽还不够显眼（和骑士自己那盏灯分不出来），再画一团橙色的光晕（美术像素半径 r，三档网点，加法叠），
+    // 画在蒸汽和进蒸汽后屏幕那层的上面（灯光穿得透雾：骑士在蒸汽里也找得到机关）。
+    // 机关周围 sample 像素以内的蒸汽浓到 full 时最亮（没有蒸汽就不画），憋气时亮到 windupAlpha
+    halo: { r: 44, color: 0xff9a4a, alpha: 0.75, windupAlpha: 1, sample: 70, full: 0.8 },
     clear: { edge: 40, pool: 180, trough: 110, lever: 170, fab: 230, trap: 320 },
+    /**
+     * 喷出来的那团蒸汽（2026-11-30 Jacky：「蒸汽陷阱的蒸汽扩大到三倍，然后蒸汽浓度进一步提升」；规则 src/rules/steamCloud.ts）。
+     * 改之前实测（?level=2&seed=1，喷完 1 秒）：浓度过 0.4 的地方最远离喷嘴 250 像素，喷完 7 秒左右淡到看不清。
+     * radius 750 = 250 的三倍（按半径）；peak = 中间多浓（平常的雾最浓 0.7）。机关立着时一直在，自己缩回去以后 fadeSec 秒散完（和原来差不多），
+     * 被打坏 brokenFadeSec 秒散完。边按噪声起伏 lumps 倍（噪声一格 noisePx 像素，最大的起伏约 32 格）。
+     * relax：雾往这团蒸汽靠多快（长、被推开后补回来）；散的时候换成 fadeRelax（快一点跟上，不然打坏以后还要多等一秒多才散）。数都是假设
+     */
+    cloud: {
+      radius: 750, peak: 1.3, growSec: 2.5, fadeSec: 7, brokenFadeSec: 1.5, linger: 1.5,
+      edge: 0.4, lumps: 0.45, inner: 0.2, noisePx: 16, noiseDrift: 1.5, relax: 1.2, fadeRelax: 3.5,
+    } satisfies SteamCloudCfg,
+  },
+  /**
+   * 蒸汽的样子（2026-11-30 Jacky：「蒸汽的高度的话，需要漫过所有的敌人和主角本身，而且当玩家的角色进入到烟雾范围之内之后，
+   * 要给玩家的屏幕上加一层被烟雾遮盖的效果……目的就是要为了遮挡玩家的视线，让玩家远离这个区域，或者是摧毁其中的蒸汽装置」）。
+   * look：这一关的流体雾整套换掉（src/data/levels.ts 的 fogLook）——画在所有角色上面，按谁在前谁在后盖（occlude：人背后的蒸汽不盖他）；
+   *   depth 在光照图和怪的发光层上面（第一版画在光照图下面，骑士那盏灯一乘，蒸汽成了一团发黄的光球）：明暗、灯色都由雾自己的着色器读光照图算（lit）；
+   *   地上的蒸汽往上盖 rise.height 个美术像素（120 = 240 屏幕像素：最高的制造仓 196、骑士 102，再留出骑士跑过推开的那一圈），越往上越淡到 rise.top；
+   *   比第一关的雾浓得多（alphas、封顶 maxAlpha 0.88：最浓的地方还隐约看得到骑士的影子），暗处也不怎么变淡（darkMul）；灯下偏白（color）、暗处灰（dark），灯色染一点（glowTint）。
+   *   颜色都是调色之前的：第二关的调色表（forge_lut）很暖，中灰 0x808080 调完是 #ac936f（沙色），所以这里挑偏蓝的，调完才是偏暖的白灰
+   *   （0xa0b4d8 → #c9c5bc、0x687484 → #7f7c71；遮盖三档调完是 #afaa9e / #c9c5bc / #ded8ca，2026-11-30 按调色表算的）。
+   * veil：骑士进了蒸汽，整个屏幕盖一层蒸汽（调研见 docs/调研/锻造室-蒸汽遮挡视线.md；画面 src/game/forgeSteamVeil.ts）：
+   *   骑士脚边 sample 像素以内雾的平均浓淡从 enter[0] 到 enter[1]，遮盖从 0 到满；进去每秒 rateIn、出来每秒 rateOut 往目标靠。
+   *   满的时候：离骑士 clear 像素以内只盖 near，到 far 像素盖到 alpha（再往外不变），屏幕四边再加 edge；
+   *   没满的时候不是整屏一起变淡（第一版那样，淡到一半满屏都是稀稀拉拉的网点），而是看得见的那一圈从屏幕外缩进来 / 退出去（像视野变小、变大）；
+   *   三档颜色（薄到厚）colors，档和档之间 4×4 网点；纹路钉在世界上、按 drift（美术像素 / 秒）慢慢飘。
+   *   depth：光照和暗角上面、靴子火和方向圈下面（玩家还能看到自己在哪、往哪跑）。数都是假设
+   */
+  steam: {
+    look: {
+      color: 0xa0b4d8,
+      levels: [0.25, 0.45, 0.7, 0.95] as [number, number, number, number],
+      alphas: [0.22, 0.5, 0.74, 0.86] as [number, number, number, number],
+      dither: 0.75,
+      detail: {
+        seed: 5, size: 128, octaves: [[4, 0.4], [8, 0.33], [16, 0.27]] as readonly (readonly [number, number])[],
+        base: 0.45, amount: 1.1, drift1: [3.2, -4.1] as [number, number], drift2: [-1.9, -3.4] as [number, number], scale2: 0.71,
+      },
+      dMax: 2,
+      markBoost: 1,
+      thick: { knee: 1.0, room: 0.5, maxAlpha: 0.88, grain: 0.15, grainFrom: 0.6, grainFull: 1.4 },
+      top: { level: 1.1, alpha: 0.88, gate: 1.0 },
+      depth: LIGHTING.depth + 0.25,
+      lit: { ambient: 0x8c8ea0, darkMul: 1.0, litMul: 0.15, glowTint: 0.12, dark: 0x687484, flipY: false },
+      rise: { height: 120, steps: 16, top: 0.45 },
+      occlude: true,
+    } satisfies FogLook,
+    veil: {
+      sample: 80, enter: [0.25, 0.75] as [number, number], rateIn: 3, rateOut: 1.6,
+      clear: 70, near: 0.2, far: 280, alpha: 0.9, edge: 0.06,
+      colors: [0x8c9cb8, 0xa0b4d8, 0xb0c4e8] as [number, number, number],
+      drift: [6, -9] as [number, number],
+      depth: LIGHTING.depth + 0.8,
+    },
   },
   /** 圆池：骑士中心进到圆里（再往里 inset）每 tick 秒掉 dps × tick 血（只烫骑士，不烫怪——照第一关毒液）；圆池上不落铁柱、不摆物件。数是假设 */
   // enemyOverlap：怪的身子最多压到圆池铁水边上几成（怪不踩铁水，被打进去的推回池边）

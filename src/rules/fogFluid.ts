@@ -484,6 +484,31 @@ export class FogFluid {
     });
   }
 
+  /**
+   * 这一片（圆心 (cx, cy)、半径 r 格）的浓淡往原始浓淡靠 k（0~1，这一步靠多少；圈边 soft 格以内越往外越松）。
+   * 锻造室的蒸汽团用：原始浓淡里有这团蒸汽，雾就长到它那么浓；蒸汽散了（原始浓淡回到 0），雾跟着淡掉
+   */
+  relax(cx: number, cy: number, r: number, k: number, soft = 2): void {
+    const w = this.w;
+    const d = this.d;
+    const s = this.s;
+    const base = this.base;
+    const x0 = Math.max(1, Math.floor(cx - r));
+    const x1 = Math.min(w - 2, Math.ceil(cx + r));
+    const y0 = Math.max(1, Math.floor(cy - r));
+    const y1 = Math.min(this.h - 2, Math.ceil(cy + r));
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
+        const q = Math.hypot(x - cx, y - cy);
+        if (q >= r) continue;
+        const f = q > r - soft ? (r - q) / soft : 1;
+        const i = y * w + x;
+        d[i] += (base[i] - d[i]) * k * f;
+        if (s[i] > d[i]) s[i] = d[i];
+      }
+    }
+  }
+
   /** 爆炸：这一片往外冒（rate 越大推得越猛，负数 = 往回吸），会自己很快停 */
   burst(cx: number, cy: number, r: number, rate: number): void {
     const s = this.src;
@@ -660,6 +685,22 @@ export function makeFogNoise(size: number, rng: Rng, octaves: FogOctaves = [[4, 
   const k = hi > lo ? 1 / (hi - lo) : 0;
   for (let i = 0; i < out.length; i++) out[i] = (out[i] - lo) * k;
   return out;
+}
+
+/** 可平铺噪声（makeFogNoise 出的，size 是 2 的整数次幂）在 (x, y) 处的值（格为单位，双线性） */
+export function sampleFogNoise(noise: Float32Array, size: number, x: number, y: number): number {
+  const mask = size - 1;
+  const x0 = Math.floor(x);
+  const y0 = Math.floor(y);
+  const fx = x - x0;
+  const fy = y - y0;
+  const r0 = (y0 & mask) * size;
+  const r1 = ((y0 + 1) & mask) * size;
+  const c0 = x0 & mask;
+  const c1 = (x0 + 1) & mask;
+  const a = noise[r0 + c0] + (noise[r0 + c1] - noise[r0 + c0]) * fx;
+  const b = noise[r1 + c0] + (noise[r1 + c1] - noise[r1 + c0]) * fx;
+  return a + (b - a) * fy;
 }
 
 /**

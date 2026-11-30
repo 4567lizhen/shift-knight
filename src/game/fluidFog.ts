@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { FOG_FLUID } from '../data/fog';
+import { FOG_FLUID, type FogLook } from '../data/fog';
 import { PIXEL } from '../data/pixel';
 import { FogFluid, fillFogBase, makeFogNoise } from '../rules/fogFluid';
 import { Rng } from '../rules/rng';
@@ -51,6 +51,9 @@ uniform vec2 uScreen;
 uniform vec4 uLit;
 uniform vec3 uDark;
 uniform float uLightFlip;
+uniform vec3 uRise;
+uniform sampler2D uOcc;
+uniform float uOccOn;
 
 float bayer2(vec2 a) { a = floor(a); return fract(a.x / 2.0 + a.y * a.y * 0.75); }
 float bayer4(vec2 a) { return bayer2(0.5 * a) * 0.25 + bayer2(a); }
@@ -59,9 +62,29 @@ float band(float d, float lo, float hi, float th) { return step(hi - (hi - lo) *
 void main() {
   vec2 px = floor(gl_FragCoord.xy);
   if (uClip.z > 0.0 && distance(px + 0.5, uClip.xy) > uClip.z) { gl_FragColor = vec4(0.0); return; }
-  vec4 t = texture2D(uFog, (px + 0.5 + uOrigin) / (uCell * uGrid));
+  vec2 suv = (px + 0.5) / uScreen;
+  if (uLightFlip > 0.5) suv.y = 1.0 - suv.y;
+  // 有高度的雾（锻造室的蒸汽，uRise = 柱高（美术像素）、往下看几步、柱顶浓淡）：这个像素被它下面 0～柱高那一段地上的雾盖住，
+  // 往上越来越淡。uOcc = 站着的东西脚底在第几行（雾画在角色上面时用）：一个人背后（脚底往北）地上的雾不盖他，脚底往南的才盖
+  float feet = -1.0e5;
+  if (uOccOn > 0.5) {
+    vec4 o = texture2D(uOcc, suv);
+    if (o.a > 0.5) feet = floor(o.r * 255.0 + 0.5) + floor(o.g * 255.0 + 0.5) * 256.0 - 256.0;
+  }
   // 浓淡（被挤到一起会比 1 浓）+ 刚被推过的那部分再加厚 uMark 倍（挥刀、跑过的痕迹）
-  float dens = (t.r + t.g * uMark) * uDMax;
+  // 往下看的那一段从脚底（站着的东西身上）或这个像素自己开始，均匀分 uRise.y 步——第一版从像素往下固定步长看、身上的跳过，
+  // 骑士身上跟着步长出一道道横纹（脚边的雾被他推开时最明显）
+  float dens = 0.0;
+  float g0 = max(px.y, feet - 1.0);
+  float g1 = px.y + uRise.x;
+  for (int i = 0; i <= RISE_MAX; i++) {
+    float fi = float(i);
+    if (fi > uRise.y || g1 < g0) break;
+    float gy = g0 + (g1 - g0) * fi / max(uRise.y, 1.0);
+    float k = (gy - px.y) / max(uRise.x, 1.0);
+    vec4 t = texture2D(uFog, (vec2(px.x, gy) + 0.5 + uOrigin) / (uCell * uGrid));
+    dens = max(dens, (t.r + t.g * uMark) * uDMax * (1.0 - (1.0 - uRise.z) * k * k));
+  }
   // 厚雾压一下：knee 以下照旧，往上越涨越慢（最多 knee + room），再浓也会被细纹切成几档
   float dc = dens <= uThick.x ? dens : uThick.x + uThick.y * (1.0 - exp(-(dens - uThick.x) / uThick.y));
   vec2 wp = px + uWorld;
@@ -82,8 +105,6 @@ void main() {
   if (a <= 0.0) { gl_FragColor = vec4(0.0); return; }
   // 被光照亮（Jacky：「能不能让这个雾和环境当中的光源产生反应」）：读同一个像素的主光照图和光晕图。
   // lit = 这里的光比环境光亮多少（0 = 只有环境光，1 = 灯下最亮）；灯下的雾更浓、更亮、染上灯的颜色，暗处的雾淡、发暗蓝
-  vec2 suv = (px + 0.5) / uScreen;
-  if (uLightFlip > 0.5) suv.y = 1.0 - suv.y;
   vec3 lm = texture2D(uLight, suv).rgb;
   vec3 lg = texture2D(uGlow, suv).rgb;
   float lit = clamp((dot(lm, vec3(0.299, 0.587, 0.114)) - uLit.x) / (1.0 - uLit.x), 0.0, 1.0);
@@ -106,6 +127,15 @@ const mod = (v: number, m: number): number => ((v % m) + m) % m;
  * （所以会被灯照亮、被环境光压暗）。每个站着的东西最下面那一截再盖一层同一张雾（没过小腿）。
  * 人、怪、刀、子弹、爆炸通过 mover / gust / shot / blast 往里加风。位置都是世界坐标（屏幕像素）。
  */
+/**
+ * 关卡往雾里加的源（锻造室的蒸汽团，2026-11-30）：每帧把自己加进原始浓淡（stamp），这一片的雾往原始浓淡靠（relax，每秒多少）。
+ * 窗口左上角那一格在世界上是第 (ox, oy) 格，一格 cellPx 世界像素
+ */
+export interface FogSource {
+  stamp(base: Float32Array, w: number, h: number, ox: number, oy: number, cellPx: number): void;
+  relax?: { x: number; y: number; r: number; rate: number } | null;
+}
+
 export class FluidFog {
   private readonly sim: FogFluid;
   private readonly noise: Float32Array;
@@ -121,6 +151,17 @@ export class FluidFog {
   private readonly inv: Phaser.GameObjects.RenderTexture;
   private readonly legs: Phaser.GameObjects.RenderTexture;
   private readonly stamp: Phaser.GameObjects.Image;
+  /** 站着的东西脚底在第几行（look.occlude 时建，代替没过小腿那层） */
+  private readonly occ: Phaser.GameObjects.RenderTexture | null = null;
+  /** 这一关的样子（FOG_FLUID.look，关卡可以整项换掉，见 src/data/levels.ts 的 fogLook） */
+  private readonly look: FogLook;
+  /** 雾画在角色上面时（look.occlude）显示用的那张图：统一调色要知道它盖住了哪些角色（Grade.cover） */
+  get coverImage(): Phaser.GameObjects.Image | null {
+    return this.occ ? this.image : null;
+  }
+
+  /** 关卡往雾里加的源（世界坐标；关卡自己维护这个数组） */
+  readonly sources: FogSource[] = [];
   private readonly rng = new Rng(FOG_FLUID.base.seed * 7 + 1);
   private readonly prev = new WeakMap<object, { x: number; y: number }>();
   /** 过一会儿才生效的回吸（爆炸以后空气往回吸一下） */
@@ -140,10 +181,12 @@ export class FluidFog {
     private readonly clip: { cx: number; cy: number; r: number } | null,
     lighting: Lighting | null = null,
     baseAmount?: number,
+    look?: Partial<FogLook>,
   ) {
     this.baseAmount = baseAmount ?? FOG_FLUID.base.amount;
     const F = FOG_FLUID;
-    const L = F.look;
+    const L: FogLook = { ...F.look, ...look };
+    this.look = L;
     const s = PIXEL.scale;
     const { width, height } = scene.scale;
     const aw = even(width / s);
@@ -180,7 +223,8 @@ export class FluidFog {
       const q = Phaser.Display.Color.IntegerToColor(v);
       return (0.299 * q.red + 0.587 * q.green + 0.114 * q.blue) / 255;
     };
-    const base = new Phaser.Display.BaseShader(key, FRAG, undefined, {
+    const frag = FRAG.replace(/RISE_MAX/g, String(Math.max(1, Math.ceil(L.rise.steps))));
+    const base = new Phaser.Display.BaseShader(key, frag, undefined, {
       uFog: { type: 'sampler2D', value: null },
       uDetail: { type: 'sampler2D', value: null },
       uOrigin: { type: '2f', value: { x: 0, y: 0 } },
@@ -207,6 +251,9 @@ export class FluidFog {
       uLit: { type: '4f', value: { x: lum(LT.ambient), y: LT.darkMul, z: LT.litMul, w: LT.glowTint } },
       uDark: { type: '3f', value: { x: dark.red / 255, y: dark.green / 255, z: dark.blue / 255 } },
       uLightFlip: { type: '1f', value: LT.flipY ? 1 : 0 },
+      uRise: { type: '3f', value: { x: L.rise.height, y: L.rise.steps, z: L.rise.top } },
+      uOcc: { type: 'sampler2D', value: null },
+      uOccOn: { type: '1f', value: 0 },
     });
     // 着色器画进自己的贴图（美术分辨率），再用一张图放大 2 倍显示（和别的像素图层一样）
     this.shader = scene.add.shader(base, 0, 0, aw, ah).setDepth(L.depth - 0.0005);
@@ -224,6 +271,12 @@ export class FluidFog {
     this.inv = scene.make.renderTexture({ width: aw, height: ah }, false).setOrigin(0);
     this.legs = scene.add.renderTexture(0, 0, aw, ah).setOrigin(0).setScrollFactor(0).setScale(s).setDepth(F.legs.depth);
     this.stamp = scene.make.image({ key: '__WHITE' }, false);
+    if (L.occlude) {
+      this.occ = scene.make.renderTexture({ width: aw, height: ah }, false).setOrigin(0);
+      this.shader.uniforms.uOcc.value = this.occ.frame.source.glTexture;
+      this.shader.uniforms.uOccOn.value = 1;
+      this.legs.setVisible(false);
+    } else this.shader.uniforms.uOcc.value = this.detailTex;
     scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.destroy());
   }
 
@@ -237,6 +290,7 @@ export class FluidFog {
     this.renderer.deleteTexture(this.detailTex);
     this.inv.destroy();
     this.stamp.destroy();
+    this.occ?.destroy();
   }
 
   /**
@@ -245,7 +299,7 @@ export class FluidFog {
    */
   densityMap(): { tex: Phaser.Renderer.WebGL.Wrappers.WebGLTextureWrapper; originArtX: number; originArtY: number; cellArt: number; gw: number; gh: number; dMax: number } {
     const F = FOG_FLUID;
-    return { tex: this.tex, originArtX: this.ox * F.cellArt, originArtY: this.oy * F.cellArt, cellArt: F.cellArt, gw: this.gw, gh: this.gh, dMax: F.look.dMax };
+    return { tex: this.tex, originArtX: this.ox * F.cellArt, originArtY: this.oy * F.cellArt, cellArt: F.cellArt, gw: this.gw, gh: this.gh, dMax: this.look.dMax };
   }
 
   private cx(wx: number): number {
@@ -258,6 +312,25 @@ export class FluidFog {
 
   private inWindow(cx: number, cy: number, pad: number): boolean {
     return cx > -pad && cy > -pad && cx < this.gw + pad && cy < this.gh + pad;
+  }
+
+  /** (x, y) 周围 r 以内（世界像素）雾的平均浓淡（窗口外的格子不算；一格都不在窗口里 = 0） */
+  densityNear(x: number, y: number, r: number): number {
+    const c = this.cellPx;
+    const cx = this.cx(x);
+    const cy = this.cy(y);
+    const rr = r / c;
+    const sim = this.sim;
+    let sum = 0;
+    let n = 0;
+    for (let gy = Math.max(0, Math.floor(cy - rr)); gy <= Math.min(this.gh - 1, Math.ceil(cy + rr)); gy++) {
+      for (let gx = Math.max(0, Math.floor(cx - rr)); gx <= Math.min(this.gw - 1, Math.ceil(cx + rr)); gx++) {
+        if ((gx + 0.5 - cx) ** 2 + (gy + 0.5 - cy) ** 2 > rr * rr) continue;
+        sum += sim.d[gy * this.gw + gx];
+        n++;
+      }
+    }
+    return n > 0 ? sum / n : 0;
   }
 
   /**
@@ -380,6 +453,7 @@ export class FluidFog {
     // 原始浓淡跟着世界走、慢慢飘；窗口跟着镜头按整格挪
     const B = F.base;
     fillFogBase(this.sim, this.noise, B.size, ox + this.t * B.driftX, oy + this.t * B.driftY, B.lo, B.hi, this.baseAmount);
+    for (const src of this.sources) src.stamp(this.sim.base, this.gw, this.gh, ox, oy, c);
     if (!this.started) {
       this.started = true;
       this.sim.reset();
@@ -397,12 +471,18 @@ export class FluidFog {
     }
     // 雾自己的气流按世界上的格子算（镜头动的时候气流不跟着跑）
     if (step > 0) this.sim.step(step, { ox, oy, t: this.t, drift: [-B.driftX, -B.driftY] });
-    this.sim.pack(this.bytes, F.look.dMax);
+    if (step > 0) {
+      for (const src of this.sources) {
+        const R = src.relax;
+        if (R) this.sim.relax(this.cx(R.x), this.cy(R.y), R.r / c, 1 - Math.exp(-R.rate * step));
+      }
+    }
+    this.sim.pack(this.bytes, this.look.dMax);
     const gl = this.renderer.gl;
     this.tex.update(this.bytes, this.gw, this.gh, false, gl.CLAMP_TO_EDGE, gl.CLAMP_TO_EDGE, gl.LINEAR, gl.LINEAR, gl.RGBA);
     // 着色器这一帧要用的数：屏幕左上角在网格里 / 世界上的位置（都取过模，数不会越来越大）
     const U = this.shader.uniforms;
-    const D = F.look.detail;
+    const D = this.look.detail;
     const ax = Math.floor(cam.scrollX / s);
     const ay = Math.floor(cam.scrollY / s);
     U.uOrigin.value.x = ax - ox * F.cellArt;
@@ -430,6 +510,10 @@ export class FluidFog {
    * 再把雾画一份、拿它去擦，剩下的就是小腿上的雾
    */
   wade(casters: readonly FogWader[]): void {
+    if (this.occ) {
+      this.occlude(casters);
+      return;
+    }
     const K = FOG_FLUID.legs;
     const s = PIXEL.scale;
     const cam = this.scene.cameras.main;
@@ -481,5 +565,44 @@ export class FluidFog {
     legs.beginDraw();
     legs.batchDraw(inv, 0, 0);
     legs.endDraw(true);
+  }
+
+  /**
+   * 雾画在角色上面的关（look.occlude，锻造室的蒸汽）：每个站着的东西的剪影画进 occ，颜色记它的脚底在屏幕第几行（美术像素，+256 免得负数；
+   * R = 低 8 位、G = 高 8 位），从后往前画（前面的盖住后面的）。着色器拿这张图判断：这个像素上的东西背后的雾不盖它
+   */
+  private occlude(casters: readonly FogWader[]): void {
+    const occ = this.occ!;
+    const s = PIXEL.scale;
+    const cam = this.scene.cameras.main;
+    const view = cam.worldView;
+    const stamp = this.stamp;
+    const list = casters
+      .filter((c) => c.sprite.visible && c.sprite.active)
+      .map((c) => ({ c, fy: c.y ?? c.sprite.y }))
+      .filter(({ c, fy }) => {
+        const fx = c.x ?? c.sprite.x;
+        return fx > view.x - 300 && fx < view.right + 300 && fy > view.y - 40 && fy < view.bottom + 400;
+      })
+      .sort((a, b) => a.fy - b.fy);
+    occ.clear();
+    if (list.length === 0) return;
+    occ.beginDraw();
+    for (const { c, fy } of list) {
+      const sp = c.sprite;
+      const fr = sp.frame;
+      const sx = Math.abs(sp.scaleX) / s;
+      const sy = Math.abs(sp.scaleY) / s;
+      if (sy <= 0) continue;
+      const row = Math.max(0, Math.min(65535, Math.round((fy - cam.scrollY) / s) + 256));
+      const px = Math.round((sp.x - cam.scrollX) / s);
+      const py = Math.round((sp.y - cam.scrollY) / s);
+      stamp.setTexture(sp.texture.key, fr.name).setOrigin(sp.originX, sp.originY).setFlipX(sp.flipX).setScale(sx, sy).setRotation(sp.rotation)
+        .setTintFill(((row & 255) << 16) | ((row >> 8) << 8)).setAlpha(1);
+      stamp.setCrop();
+      occ.batchDraw(stamp, px, py);
+    }
+    occ.endDraw();
+    stamp.setRotation(0);
   }
 }

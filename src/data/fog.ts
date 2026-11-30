@@ -1,6 +1,28 @@
 import type { FogFluidCfg } from '../rules/fogFluid';
 import { DEPTH } from './pixel';
 
+/** 流体雾的样子（FOG_FLUID.look 的形状；关卡可以整项换掉，见 src/data/levels.ts 的 fogLook） */
+export interface FogLook {
+  color: number;
+  levels: readonly [number, number, number, number];
+  alphas: readonly [number, number, number, number];
+  dither: number;
+  detail: {
+    seed: number; size: number; octaves: readonly (readonly [number, number])[]; base: number; amount: number;
+    drift1: readonly [number, number]; drift2: readonly [number, number]; scale2: number;
+  };
+  dMax: number;
+  markBoost: number;
+  thick: { knee: number; room: number; maxAlpha: number; grain: number; grainFrom: number; grainFull: number };
+  top: { level: number; alpha: number; gate: number };
+  depth: number;
+  lit: { ambient: number; darkMul: number; litMul: number; glowTint: number; dark: number; flipY: boolean };
+  /** 雾有多高：地上的雾往上盖 height 个美术像素（往下看 steps 步），柱顶浓淡 × top。height 0 = 贴地（第一关） */
+  rise: { height: number; steps: number; top: number };
+  /** 雾画在角色上面、按谁在前谁在后盖（锻造室的蒸汽）；false = 画在角色下面，只没过小腿（第一关） */
+  occlude: boolean;
+}
+
 /**
  * 贴地的流体雾（2026-11-28 Jacky：「就那种在地上没有人高，然后默默的没过小腿的位置，然后淡淡的飘荡，人走过去或者怪走过去会吹开这个烟雾。
  * 就包括主角的斩击啊，或者说射击，或者说一系列技能或爆炸，能影响到这个烟雾的效果」「稍微有那种流体模仿的那种感觉」）。
@@ -100,7 +122,9 @@ export const FOG_FLUID = {
      * 灯下 0xb4c2cc → 0x8e9aa6，暗处 0x5a6878 → 0x3c4652，灯色 glowTint 0.6 → 0.45
      */
     lit: { ambient: 0x8c8ea0, darkMul: 0.45, litMul: 1.25, glowTint: 0.45, dark: 0x3c4652, flipY: false },
-  },
+    rise: { height: 0, steps: 0, top: 1 },
+    occlude: false,
+  } satisfies FogLook,
   /**
    * 没过小腿（Jacky：「这个雾只存在于这个角色和敌人，或者说一些场景环境物的一定的这个像素之下，在这个像素高度之上，它就不会遮挡」）：
    * 雾画在地面上、所有角色下面；每个站着的东西只有最下面 kneeArt 个美术像素那一截再盖一层雾（和地上的雾同一张图，所以浓淡、网点都接得上），

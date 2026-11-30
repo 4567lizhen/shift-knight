@@ -108,6 +108,12 @@ export const MK2 = {
     coreFootY: 100,
     /** 驾驶舱火箭弹从哪飞出来：背上两根烟囱的顶（世界像素，相对锚点，朝右时；朝左 x 取反），开火那段图在这里喷火 */
     rocketFrom: [-12, -226] as [number, number],
+    /**
+     * 反应罐（三阶段激光从它身上射出去，2026-11-30 按 mk2_core 第 0 帧量的；世界像素，相对激光原点 = 身子中心往上 30）：
+     * 罐身半宽 rx，在激光那个高度的一圈截面压扁成 ry（45° 俯角）；罐身在屏幕上从 top 到 bottom。
+     * 往画面上方（sinBack 以下）射的光束从罐子背面出来，被罐身挡住，出了罐身的轮廓才看得到
+     */
+    jar: { rx: 46, ry: 23, top: -92, bottom: 88, sinBack: -0.15 },
     /** 整舱导弹从哪升空：左肩发射筒口（相对步行机锚点，朝右时；朝左 x 取反；发射那段图第 0–4 帧筒口往外喷火，2026-11-30 按图量的） */
     missileFrom: [-70, -296] as [number, number],
     /**
@@ -175,6 +181,15 @@ export const MK2 = {
       fps: 12,
       /** 找光束到头（出场地）的地方时一步走多远 */
       step: 12,
+      /**
+       * 激光的样子（2026-11-30 Jacky：「十字图层……在这个 boss 的中间发射出去，一点也不自然」，看了方案回「可以，这么改」）：
+       * spin / burst：开火后 extendSec 从罐子边上的出口伸到头，头 widenSec 是细的（thin 格）再满宽（full 格），最后 endSec 一档档收细（规则 beamShape）。
+       * 伤害跟着伸到哪算。light：沿光束每隔 every 一盏绿光（半径 r、亮度 k，跟着粗细变），到头的地方一盏更亮的，出口一盏；
+       * 预警时反应罐的光从 1.1 慢慢加到 1.1 + chargeK、出口的枪口光慢慢亮起来
+       */
+      spin: { extendSec: 0.12, widenSec: 0.1, endSec: 0.15, thin: 4, full: 8 },
+      burst: { extendSec: 0.07, widenSec: 0.06, endSec: 0.1, thin: 4, full: 8 },
+      light: { every: 260, r: 200, k: 0.55, endR: 170, endK: 0.95, muzzleR: 130, muzzleK: 0.85, chargeK: 0.7 },
     },
   },
 } as const;

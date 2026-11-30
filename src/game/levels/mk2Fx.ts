@@ -32,7 +32,7 @@ export class Mk2Fx {
    * 摆一个跟着东西走的（key = 那个东西本身，比如一颗子弹）：frame = 指定第几帧（火箭按方向挑帧），null = 自己放循环动画。
    * depth 不给 = 在空中（所有角色上面、光照下面）；glowDepth 不给 = 发光层在光照上面
    */
-  place(key: object, id: string, x: number, y: number, frame: number | null = null, depth: number = DEPTH.actors + 0.999, glowDepth = LIGHTING.depth + ENEMY_GLOW.depthAboveLighting): boolean {
+  place(key: object, id: string, x: number, y: number, frame: number | null = null, depth: number = DEPTH.actors + 0.999, glowDepth = LIGHTING.depth + ENEMY_GLOW.depthAboveLighting, alpha = 1): boolean {
     if (!this.has(id)) return false;
     let v = this.live.get(key);
     if (!v) {
@@ -45,8 +45,8 @@ export class Mk2Fx {
     if (frame !== null) v.body.setFrame(frame);
     const sx = snap(x);
     const sy = snap(y);
-    v.body.setPosition(sx, sy);
-    if (v.glow) v.glow.setPosition(sx, sy).setFrame(v.body.frame.name);
+    v.body.setPosition(sx, sy).setAlpha(alpha);
+    if (v.glow) v.glow.setPosition(sx, sy).setFrame(v.body.frame.name).setAlpha(alpha);
     this.seen.add(key);
     return true;
   }

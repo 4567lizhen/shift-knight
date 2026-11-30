@@ -9,7 +9,7 @@ import { MUSIC_FADE } from '../../data/audio';
 import { RectShape } from '../../rules/arenaShape';
 import { ringRuns } from '../../rules/burstRaster';
 import {
-  RamTracker, beamAngles, beamHits, detourAroundCircle, fanAngles, inSector, missileDropsNear, pickCore, pickCrawler, pickWalker, platesLeft,
+  RamTracker, beamAngles, beamHits, beamShape, detourAroundCircle, fanAngles, inSector, missileDropsNear, pickCore, pickCrawler, pickWalker, platesLeft,
   pushOutOfCircle, turnToward, type CoreMove, type Mk2Phase,
 } from '../../rules/mk2';
 import { ART, AUDIO, displayScale, originOf } from '../assets';
@@ -84,8 +84,8 @@ export class Mk2Boss {
   private rockets: Rocket[] = [];
   private volleys: Volley[] = [];
   private launches: Launch[] = [];
-  /** 激光枪口、每道光束末端那一摊的图要一个固定的 key（Mk2Fx.place 按 key 认） */
-  private readonly muzzleKey = {};
+  /** 激光每道光束的枪口、末端那一摊的图要一个固定的 key（Mk2Fx.place 按 key 认） */
+  private readonly muzzleKeys = Array.from({ length: 16 }, () => ({}));
   private readonly beamEndKeys = Array.from({ length: 16 }, () => ({}));
   /** 弹药和爆炸的正式图（MK2.fx；没有图就画原来的占位） */
   private readonly fx: Mk2Fx;
@@ -842,7 +842,9 @@ export class Mk2Boss {
     }
     a.angles = a.angles!.map((x) => x + a.spin! * P.speed * dt);
     a.shotT! -= dt;
-    if (a.shotT! <= 0 && a.angles.some((ang) => beamHits(this.x, this.y - 30, ang, P.len, P.width, this.g.kx, this.g.ky, PLAYER.radius))) {
+    // 伤害跟着光束伸到哪算（从罐子边上的出口起）
+    const sh = this.beamNow(a);
+    if (a.shotT! <= 0 && sh.cells > 0 && a.angles.some((ang) => this.beamHit(ang, sh.ext, P.width))) {
       a.shotT = P.tick;
       this.g.damageKnight(P.damage);
     }
@@ -858,7 +860,8 @@ export class Mk2Boss {
       this.g.sfxOr('sfx_mk2_laser_burst', 'sfx_zero_shot');
     }
     if (a.step === 1) {
-      if (!a.hitDone && a.angles!.some((ang) => beamHits(this.x, this.y - 30, ang, MK2.p3.spin.len, MK2.p3.spin.width, this.g.kx, this.g.ky, PLAYER.radius))) {
+      const sh = this.beamNow(a);
+      if (!a.hitDone && sh.cells > 0 && a.angles!.some((ang) => this.beamHit(ang, sh.ext, MK2.p3.spin.width))) {
         a.hitDone = true;
         this.g.damageKnight(P.damage);
       }
@@ -1137,7 +1140,11 @@ export class Mk2Boss {
     }
     if ((a?.kind === 'spin' || a?.kind === 'burst') && a.step === 0) {
       gg.lineStyle(2, HURT, pulse * TG);
-      for (const ang of a.angles!) gg.lineBetween(this.x, this.y - 30, this.x + Math.cos(ang) * MK2.p3.spin.len, this.y - 30 + Math.sin(ang) * MK2.p3.spin.len);
+      // 预警细线：从光束真正出来的地方画到场地边上（和开火时的光束一样长）
+      for (const ang of a.angles!) {
+        const b = this.beamGeo(ang);
+        gg.lineBetween(b.vx, b.vy, b.ex, b.ey);
+      }
       if (a.kind === 'spin') {
         // 转向箭头：内核旁边一小段弧 + 箭头
         const r = 90;
@@ -1202,31 +1209,82 @@ export class Mk2Boss {
       }
     }
     const a = this.act;
-    if ((a?.kind === 'spin' && a.step === 1) || (a?.kind === 'burst' && a.step === 1)) {
+    if ((a?.kind === 'spin' || a?.kind === 'burst') && a.step === 0) {
+      // 蓄力：前面那几道的出口，枪口光慢慢亮起来
+      const k = 1 - Math.max(0, a.t) / (a.kind === 'spin' ? MK2.p3.spin.warn : MK2.p3.burst.warn);
+      a.angles!.forEach((ang, i) => {
+        const b = this.beamGeo(ang);
+        if (b.front && this.muzzleKeys[i]) fx.place(this.muzzleKeys[i], X.laserMuzzle, b.sx, b.sy, null, FX_LAYER + 0.5, FX_LAYER + 0.501, Math.min(1, 0.15 + k));
+      });
+    }
+    if ((a?.kind === 'spin' || a?.kind === 'burst') && a.step === 1) {
       const P = MK2.p3.spin;
-      const ox = this.x;
-      const oy = this.y - 30;
-      // 有末端的图就把光束画到场地边上为止（末端那一摊落在平台上）；没有图照旧画满 len
-      const clip = fx.has(X.laserEnd);
+      const sh = this.beamNow(a);
       const B = X.beam;
       const row = B.rows[B.order[Math.floor(this.g.elapsed * B.fps) % B.order.length]];
+      const art = fx.has(X.laserMuzzle);
       a.angles!.forEach((ang, i) => {
-        const end = clip ? this.beamEnd(ox, oy, ang, P.len) : { x: ox + Math.cos(ang) * P.len, y: oy + Math.sin(ang) * P.len };
-        if (fx.has(X.laserMuzzle)) {
-          // 横截面对称：从外到里一层层画（每层两边各一格，1 格 = 2 世界像素），画在像素层里落在格子上
-          const n = row.length;
-          for (let k = 0; k < n / 2; k++) g.lineStyle((n - 2 * k) * 2, row[k], 1).lineBetween(ox, oy, end.x, end.y);
-        } else {
-          g.lineStyle(P.width + 8, COLORS.toxic, 0.35).lineBetween(ox, oy, end.x, end.y);
-          g.lineStyle(P.width, 0x9cff7a, 1).lineBetween(ox, oy, end.x, end.y);
-          g.lineStyle(4, 0xffffff, 1).lineBetween(ox, oy, end.x, end.y);
+        if (sh.cells <= 0) return;
+        const b = this.beamGeo(ang);
+        // 伸到哪：从出口 (sx, sy) 起 ext × 全长；罐子背面出来的那几道，在罐身轮廓里那一截被挡住（从 vx, vy 画起）
+        const reach = b.len * sh.ext;
+        const tx = b.sx + Math.cos(ang) * reach;
+        const ty = b.sy + Math.sin(ang) * reach;
+        const hidden = Math.hypot(b.vx - b.sx, b.vy - b.sy);
+        if (reach > hidden) {
+          if (art) drawBeam(g, b.vx, b.vy, tx, ty, row, sh.cells);
+          else {
+            g.lineStyle(P.width + 8, COLORS.toxic, 0.35).lineBetween(b.vx, b.vy, tx, ty);
+            g.lineStyle(P.width, 0x9cff7a, 1).lineBetween(b.vx, b.vy, tx, ty);
+            g.lineStyle(4, 0xffffff, 1).lineBetween(b.vx, b.vy, tx, ty);
+          }
         }
-        if (clip && this.beamEndKeys[i]) fx.place(this.beamEndKeys[i], X.laserEnd, end.x, end.y, null, DEPTH.actors - 0.004);
+        // 出口的枪口光（前面那几道）、伸到头以后末端那一摊
+        if (b.front && this.muzzleKeys[i]) fx.place(this.muzzleKeys[i], X.laserMuzzle, b.sx, b.sy, null, FX_LAYER + 0.5, FX_LAYER + 0.501);
+        if (sh.ext >= 1 && this.beamEndKeys[i]) fx.place(this.beamEndKeys[i], X.laserEnd, b.ex, b.ey, null, DEPTH.actors - 0.004);
       });
-      // 枪口盖在光束出手那一头上面（光束画在特效层，深度 FX_LAYER）
-      fx.place(this.muzzleKey, X.laserMuzzle, ox, oy, null, FX_LAYER + 0.5, FX_LAYER + 0.501);
     }
     fx.end();
+  }
+
+  /**
+   * 一道激光的位置（MK2.art.jar）：出口 (sx, sy) 在反应罐那一圈截面上对着它方向的那一点；front = 出口在罐子前面（看得到，放枪口光）；
+   * 往画面上方射的从罐子背面出来，被罐身挡住，(vx, vy) = 出了罐身轮廓、开始看得到的地方；(ex, ey) = 到场地边上（或 len）为止，len = 出口到那里多长
+   */
+  private beamGeo(ang: number): { sx: number; sy: number; vx: number; vy: number; ex: number; ey: number; len: number; front: boolean } {
+    const J = MK2.art.jar;
+    const ox = this.x;
+    const oy = this.y - 30;
+    const c = Math.cos(ang);
+    const s = Math.sin(ang);
+    const sx = ox + c * J.rx;
+    const sy = oy + s * J.ry;
+    const front = s >= J.sinBack;
+    let vx = sx;
+    let vy = sy;
+    if (!front) {
+      // 从罐子背面出来：沿着光束走，走出罐身在屏幕上的那一块（左右 ±rx、上沿 top）才看得到
+      let d = 0;
+      while (d < 400 && Math.abs(sx + c * d - ox) < J.rx && sy + s * d - oy > J.top) d += 4;
+      vx = sx + c * d;
+      vy = sy + s * d;
+    }
+    const e = this.beamEnd(sx, sy, ang, MK2.p3.spin.len);
+    return { sx, sy, vx, vy, ex: e.x, ey: e.y, len: Math.hypot(e.x - sx, e.y - sy), front };
+  }
+
+  /** 这一刻光束伸出去多少（0~1）、多粗（格；0 = 没有）——转圈激光、八向爆射各按各的节奏（MK2.fx.beam.spin / burst） */
+  private beamNow(a: Act): { ext: number; cells: number } {
+    if (a.step !== 1) return { ext: 0, cells: 0 };
+    const spin = a.kind === 'spin';
+    const total = spin ? MK2.p3.spin.sec : MK2.p3.burst.flash;
+    return beamShape(total - a.t, a.t, spin ? MK2.fx.beam.spin : MK2.fx.beam.burst);
+  }
+
+  /** 这道光束（伸出去 ext 那么长）打不打得到骑士 */
+  private beamHit(ang: number, ext: number, width: number): boolean {
+    const b = this.beamGeo(ang);
+    return beamHits(b.sx, b.sy, ang, b.len * ext, width, this.g.kx, this.g.ky, PLAYER.radius);
   }
 
   /** 光束从 (x, y) 朝 ang 射出去，到场地边上（或 len）为止的那一点 */
@@ -1489,17 +1547,48 @@ export class Mk2Boss {
   /** 炉心窗、激光、爆炸的光 */
   lights(add: AddLight): void {
     if (this.phase === 'dead') return;
-    if (this.phase === 'core') add(this.x, this.y - 30, 520, COLORS.toxic, 1.1);
+    const BL = MK2.fx.beam.light;
+    const ca = this.act;
+    // 激光蓄力：反应罐越来越亮
+    const charge = (ca?.kind === 'spin' || ca?.kind === 'burst') && ca.step === 0 ? 1 - Math.max(0, ca.t) / (ca.kind === 'spin' ? MK2.p3.spin.warn : MK2.p3.burst.warn) : 0;
+    if (this.phase === 'core') add(this.x, this.y - 30, 520, COLORS.toxic, 1.1 + BL.chargeK * charge);
     else if (this.phase === 'crawler') add(this.x, this.y - 40, 300, COLORS.toxic, 0.8);
     else add(this.x, this.y - 200, 320, COLORS.toxic, 0.8);
     const a = this.act;
     if ((a?.kind === 'spin' || a?.kind === 'burst') && a.step === 1) {
-      for (const ang of a.angles!) {
-        for (const k of [0.25, 0.5, 0.75]) add(this.x + Math.cos(ang) * MK2.p3.spin.len * k * 0.6, this.y - 30 + Math.sin(ang) * MK2.p3.spin.len * k * 0.6, 200, COLORS.toxic, 0.6);
+      // 沿光束一串绿光（照亮地面和边上的东西）、出口一盏、伸到头以后末端一盏最亮；都跟着光束粗细变
+      const sh = this.beamNow(a);
+      const kw = sh.cells / MK2.fx.beam.spin.full;
+      if (kw > 0) {
+        for (const ang of a.angles!) {
+          const b = this.beamGeo(ang);
+          const reach = b.len * sh.ext;
+          const c = Math.cos(ang);
+          const s = Math.sin(ang);
+          if (b.front) add(b.sx, b.sy, BL.muzzleR, COLORS.toxic, BL.muzzleK * kw);
+          for (let d = BL.every * 0.5; d < reach; d += BL.every) add(b.sx + c * d, b.sy + s * d, BL.r, COLORS.toxic, BL.k * kw);
+          if (sh.ext >= 1) add(b.ex, b.ey, BL.endR, COLORS.toxic, BL.endK * kw);
+        }
       }
     }
     for (const f of this.flashes) add(f.x, f.y, f.r, f.color, Math.min(1, f.t * 4));
   }
+}
+
+/**
+ * 一道像素激光：横截面 row（左右对称，两边一格黑边）按 cells 格宽画（满宽 = row 的格数；细的时候只留中间几格、外面照样一格黑边），
+ * 1 格 = 2 世界像素，画在特效层（按美术像素出图，落在格子上）
+ */
+function drawBeam(g: Phaser.GameObjects.Graphics, x0: number, y0: number, x1: number, y1: number, row: readonly number[], cells: number): void {
+  const n = row.length;
+  const w = Math.max(2, Math.min(n, cells));
+  // 最外一层黑边，里面从外到里按 row 靠中间的那几格
+  const inner = row.slice(n / 2 - (w / 2 - 1), n / 2);
+  g.lineStyle(w * 2, row[0], 1).lineBetween(x0, y0, x1, y1);
+  inner.forEach((col, k) => {
+    const ww = (w - 2 - 2 * k) * 2;
+    if (ww > 0) g.lineStyle(ww, col, 1).lineBetween(x0, y0, x1, y1);
+  });
 }
 
 function mix(a: number, b: number, k: number): number {

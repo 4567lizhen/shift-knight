@@ -52,6 +52,7 @@ import { DeathFx } from '../deathFx';
 import { launchFor, ringArrival, shoveAt, shoveFor, staggerDelay, type Shove } from '../../rules/deaths';
 import { blastRuns, emberPoints, emberRuns, groundFireRuns, ringRuns, type BlastLook } from '../../rules/burstRaster';
 import { ringSpring } from '../../rules/ringSpring';
+import { leanStep, leanTarget } from '../../rules/lean';
 import { craterGlowRuns, craterRuns, dustRuns } from '../../rules/groundMarks';
 import { steamRuns } from '../../rules/steamPuff';
 import { SkateTrailFx } from '../skateTrailFx';
@@ -176,6 +177,8 @@ const DIRS4 = new URLSearchParams(window.location.search).has('dirs4');
 const OLD_SHADOW = new URLSearchParams(window.location.search).has('oldshadow');
 /** 对比用（?oldboots）：脚下的火带、喷火照原来的固定位置冒，不跟着靴子（FEEL.flame.boot*，2026-11-30） */
 const OLD_BOOTS = new URLSearchParams(window.location.search).has('oldboots');
+/** 对比用（?nolean）：骑士贴图不跟着跑的方向和转弯倾斜（FEEL.lean，2026-11-30） */
+const NO_LEAN = new URLSearchParams(window.location.search).has('nolean');
 /** 两个颜色按 k（0–1）混合 */
 function mixColor(a: number, b: number, k: number): number {
   const t = Math.max(0, Math.min(1, k));
@@ -535,6 +538,9 @@ export class GameScene extends Phaser.Scene {
   private ringShake = { x: 0, y: 0, t: 0 };
   /** 两只靴底相对骑士脚底在哪（平滑过；FEEL.flame.boot*）。这一帧没有靴底数据 = null，火照原来的固定位置 */
   private bootOff: { lx: number; ly: number; rx: number; ry: number } | null = null;
+  /** 贴图倾斜（FEEL.lean）：现在的角度和角速度（弹簧）、上一帧的朝向（算转向角速度） */
+  private lean = { a: 0, v: 0 };
+  private leanPrevHeading = 0;
   private ringShown = 0;
   /** 现在用的是哪种鼠标（game = 藏起来，menu = 像素指针） */
   private cursorMode: 'game' | 'menu' | null = null;
@@ -1083,6 +1089,8 @@ export class GameScene extends Phaser.Scene {
       this.knight.setCrop(0, 0, fr.width, Math.max(1, Math.round(fr.height * (1 - sink.under))));
     } else if (this.knight.isCropped) this.knight.setCrop();
     this.knight.setPosition(snap(this.kx) + ox, snap(this.ky) + bob + oy).setDepth(ysort(this.ky));
+    // 贴图跟着跑的方向和转弯倾斜（FEEL.lean，rules/lean.ts）：以脚底为轴转，只改画面
+    this.knight.setRotation(this.leanAngle(dt));
     this.flamesBehind.setDepth(this.knight.depth - 2e-4);
     this.underLayer.setDepth(this.knight.depth - 3e-4);
     // 开场在播起身图时不换图
@@ -1276,6 +1284,25 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** 两只滑轮现在在哪（世界坐标）：行进方向的左、右两侧，稍微靠后 */
+  /**
+   * 骑士贴图这一帧倾多少（FEEL.lean）：往前倾按跑的方向和档位，转弯往弯心倒按转向角速度，弹簧跟过去（转完弯会晃一下回正）。
+   * 开场、连锁斩击、灰盒、?nolean 时不倾
+   */
+  private leanAngle(dt: number): number {
+    const C = FEEL.lean;
+    const dh = wrapAngle(this.heading - this.leanPrevHeading);
+    this.leanPrevHeading = this.heading;
+    if (NO_LEAN || !C.enabled || this.intro || this.chain || this.knightFacing === null) {
+      this.lean.a = 0;
+      this.lean.v = 0;
+      return 0;
+    }
+    const rate = dt > 1e-4 ? dh / dt : 0;
+    const speedK = this.zeroStopped() ? 0 : Math.max(0, this.drive.gear) / Math.max(1, this.stats.maxGear);
+    leanStep(this.lean, leanTarget(this.heading, rate, speedK, C), dt, C);
+    return this.lean.a;
+  }
+
   /**
    * 两只靴底这一帧在哪（2026-11-30 Jacky：「让骑士脚下的火花的痕迹从它的鞋上冒出，而不是在永远固定位置出现」）：
    * 查 KNIGHT_BOOTS（每一帧图里两只靴底的位置，tools/art/px_knight_boots.py 估的），换成相对骑士脚底的偏移，往它平滑地靠。
@@ -2521,6 +2548,10 @@ export class GameScene extends Phaser.Scene {
       this.dying = null;
       this.knight.setData('deathOy', (oy - 0.5) * this.knight.displayHeight);
     }
+    // 倒下时贴图回正（FEEL.lean 的倾斜只在跑的时候有）
+    this.knight.setRotation(0);
+    this.lean.a = 0;
+    this.lean.v = 0;
     this.dying = {
       t: 0, x0: this.kx, y0: this.ky, dir: this.heading, art, spin: Math.cos(this.heading) >= 0 ? 1 : -1, breathed: false,
       oy: art ? 0 : (this.knight.getData('deathOy') as number) ?? 0,

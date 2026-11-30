@@ -208,8 +208,12 @@ export const FORGE = {
     outsideLight: { main: 0xb4845e, ground: 0xffffff },
     lit: { side: 20, north: 52, south: 80 },
     edgeLight: { every: 300, out: 70, outN: 90, radius: 330, color: 0x9a2a14, k: 0.55, flicker: 0.1 },
-    // pierClear：水渠从南边流出平台的地方左右这么远不放墩子
-    edge: { faceH: 80, railDrop: 4, railDropN: 6, railH: 50, railW: 20, pierEvery: 260, pierDrop: 160, postDrop: 8, pierClear: 70 },
+    // pierClear：水渠从南边流出平台的地方左右这么远不放墩子。
+    // 出水口（2026-11-30 Jacky：「那个地方不应该有栅栏，应该有一个铁水的出口」）：南北两边护栏在渠中线左右 mouthHalf 处断开，
+    // 断口两头各立一根端头柱（forge_px_post，柱子宽 32，中间净空 2 × 44 − 32 = 56，渠里铁水宽 20、北边翻边那一卷宽 42）；
+    // 东西两边的护栏条在渠中线上下 mouthHalfV 处断开，正好断在护栏条自己的柱子上（每 66 一根，断口净空 54），不另立柱子——
+    // 立着的柱子在渠南边会挡住往外流的铁水
+    edge: { faceH: 80, railDrop: 4, railDropN: 6, railH: 50, railW: 20, pierEvery: 260, pierDrop: 160, postDrop: 8, pierClear: 70, mouthHalf: 44, mouthHalfV: 27 },
   },
   /**
    * 危险提示（2026-11-29 Jacky：落铁柱、地板往下沉「一定一定要给会被影响到区域一个很明显的……粉色感叹号的一个提示，并且高频的震动」，
@@ -321,7 +325,16 @@ export const FORGE = {
     ] as [number, number][],
     seed: 7,
   },
-  molten: { cell: 64, flowSpeed: 110, lightEvery: 3, lightRadius: 220, lightK: 0.45, warm: { radius: 900, k: 0.22, every: 1100 }, surfaceDepth: 4.9905 },
+  molten: {
+    cell: 64, flowSpeed: 110, lightEvery: 3, lightRadius: 220, lightK: 0.45, warm: { radius: 900, k: 0.22, every: 1100 }, surfaceDepth: 4.9905,
+    /**
+     * 往前流的样子（2026-11-30 Jacky：「一个细的水先流过去，然后后面的水再蔓延上」，src/rules/forgeStream.ts）：最前面半宽 thin 的一股细流
+     * （渠里铁水半宽 10），头往后 lead 那么长都是细流（最前 nose 是圆头），再往后到 taper 慢慢变宽到满渠；变宽那段两边起伏最多 wobble
+     * （一个包 wobScale 长、每秒往前爬 wobDrift 个包），细流中线左右晃最多 meander。瀑布照同样的规矩（翻过边沿时先一股细的，按瀑布流得快的倍数往下走）。
+     * hot：头那里多大一片（美术像素）最亮（和工段沉下去时漫进来的那条前沿一样亮）。世界像素，数是假设
+     */
+    stream: { thin: 4, lead: 48, taper: 110, nose: 6, wobble: 2, meander: 2, wobScale: 14, wobDrift: 1.2, hot: 9 },
+  },
   /**
    * 开局浇铁水（2026-11-29 Jacky 定；规则 src/rules/forgePour.ts）：骑士站起来以后先静 waitSec → 桶降 lowerSec → 倾斜 tiltSec → 浇 pourSec（圆池一点点满）
    * → 回正 untiltSec（这时骑士能动了）→ 吊上去 raiseSec。浇的时候镜头往上抬 cameraLift，圆池和桶都在画面里。

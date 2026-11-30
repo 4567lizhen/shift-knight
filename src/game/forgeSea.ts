@@ -38,6 +38,7 @@ uniform float uChurn;
 uniform vec4 uHeave;
 uniform vec4 uRip;
 uniform vec4 uImp[8];
+uniform vec4 uHead[8];
 uniform vec4 uFloodR[4];
 uniform float uFloodF[4];
 uniform vec4 uLake;
@@ -229,6 +230,13 @@ void main() {
   }
   // 漫过来的铁水最前面那一圈最亮
   if (floodEdge) heat = max(heat, 0.93);
+  // 水渠、瀑布往前流的头：最前面最亮，往后一小截慢慢回到平常（和漫过来的那圈前沿一样亮）
+  for (int i = 0; i < 8; i++) {
+    vec4 h = uHead[i];
+    if (h.w < 0.5) continue;
+    float d = distance(p, h.xy);
+    if (d < HHOT) heat = max(heat, 0.95 - 0.22 * d / HHOT);
+  }
   // 平台边的铁水落进湖里的地方：落点那一小片被冲得翻亮，一圈圈涟漪往外荡
   for (int i = 0; i < 8; i++) {
     vec4 c = uImp[i];
@@ -359,6 +367,7 @@ export class ForgeSea {
   private readonly bufL = new Float32Array(FORGE.melt.bubbles.max);
   private readonly floodR = new Float32Array(16);
   private readonly imp = new Float32Array(32);
+  private readonly head = new Float32Array(32);
   /** 这一帧铁水落进湖的地方（世界坐标），冒泡用 */
   private impacts: { x: number; y: number }[] = [];
   private impAcc = 0;
@@ -441,6 +450,7 @@ export class ForgeSea {
       .replace(/RLIFE/g, M.erupt.ripple.life.toFixed(3))
       .replace(/RSPEED/g, M.erupt.ripple.speed.toFixed(2))
       .replace(/FJAG/g, FORGE.sinkLook.jag.toFixed(2))
+      .replace(/HHOT/g, FORGE.molten.stream.hot.toFixed(2))
       .replace(/FALLMUL/g, FORGE.pourArt.fall.speed.toFixed(2))
       .replace(/IFLAT/g, FORGE.pourImpact.flat.toFixed(2))
       .replace(/IREACH/g, FORGE.pourImpact.reach.toFixed(2))
@@ -474,6 +484,8 @@ export class ForgeSea {
       // 沉下去的工段（这一层的美术像素：左上右下）、铁水从四边漫进来多深（0 = 没有）；漫到的地方按铁水湖画（流向、快慢、多烫）
       // 平台边铁水落进湖的地方（这一层的美术像素：x、y、错开的相位、有没有）
       uImp: { type: '4fv', value: this.imp },
+      // 水渠、瀑布往前流的头（这一层的美术像素：x、y、—、有没有）
+      uHead: { type: '4fv', value: this.head },
       uFloodR: { type: '4fv', value: this.floodR },
       uFloodF: { type: '1fv', value: this.floodF },
       uLake: { type: '4f', value: { x: lx / ll, y: ly / ll, z: ll, w: M.temp.lake } },
@@ -535,6 +547,21 @@ export class ForgeSea {
       this.imp[i * 4 + 1] = (q.y - cam.scrollY * (1 - this.par)) / s;
       this.imp[i * 4 + 2] = (q.seed * 0.618) % 1;
       this.imp[i * 4 + 3] = 1;
+    });
+  }
+
+  /** 这一帧往前流的头（世界坐标）：最多 8 个，挑离镜头中心最近的 */
+  setHeads(pts: { x: number; y: number }[]): void {
+    const cam = this.scene.cameras.main;
+    const s = PIXEL.scale;
+    const cx = cam.scrollX + cam.width / 2;
+    const cy = cam.scrollY + cam.height / 2;
+    const near = pts.length > 8 ? [...pts].sort((a, b) => Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy)).slice(0, 8) : pts;
+    this.head.fill(0);
+    near.forEach((q, i) => {
+      this.head[i * 4] = (q.x - cam.scrollX * (1 - this.par)) / s;
+      this.head[i * 4 + 1] = (q.y - cam.scrollY * (1 - this.par)) / s;
+      this.head[i * 4 + 3] = 1;
     });
   }
 

@@ -36,7 +36,7 @@ import { NORMAL_LIGHT } from '../../data/normalLight';
 import { setNormalLights, useNormalLight } from '../normalLight';
 import { hitPush } from '../../rules/feel';
 import { ENEMY_ACTIONS, ENEMY_DEATH, ENEMY_SHADOW, KNIGHT_DIRS, ORB_SPRITE, PICKUPS } from '../../data/sprites';
-import { ATMOSPHERE, DEPTH, ENEMY_GLOW, LIGHTING, PIXEL, PROPS } from '../../data/pixel';
+import { ATMOSPHERE, DEPTH, ENEMY_GLOW, LIGHTING, PIXEL, PROPS, VENOM_POOL } from '../../data/pixel';
 import { Lighting, OLD_LIGHT, snap, ysort } from '../lighting';
 import { CastShadows, type Caster } from '../castShadows';
 import { bootPoints } from '../knightBoots';
@@ -3448,10 +3448,15 @@ export class GameScene extends Phaser.Scene {
         // 巨蛇的酸团落地：炸开，留一滩酸
         const P = SERPENT.spit;
         if (Math.hypot(this.kx - h.x, this.ky - h.y) < h.r + PLAYER.radius) this.damageKnight(h.damage);
-        this.addFx({ kind: 'ring', x: h.x, y: h.y, r: h.r, life: 0.25, color: COLORS.toxic });
-        this.feel.burst(h.x, h.y, 10, [COLORS.toxic, 0x3a8a1a, 0xc8ff9a]);
+        // 有溅开的图就播图（MORTAR_SHELL.serpent），没有照旧闪一圈绿
+        const splashed = this.playOnce(MORTAR_SHELL.serpent?.blastId ?? '', h.x, h.y);
+        if (!splashed) this.addFx({ kind: 'ring', x: h.x, y: h.y, r: h.r, life: 0.25, color: COLORS.toxic });
+        this.feel.burst(h.x, h.y, splashed ? 5 : 10, [COLORS.toxic, 0x3a8a1a, 0xc8ff9a]);
         this.sfxOr('sfx_serpent_splat', 'sfx_mortar_land', { volume: 0.8 });
-        this.hazards.push({ kind: 'puddle', x: h.x, y: h.y, r: P.puddleR, t: P.puddleSec, life: P.puddleSec, damage: P.puddleDps, tick: 0 });
+        // 留一摊毒液：这一关有同一种液体就交给这一关（第一关：和地上的毒池一个样、一个规矩，冒毒气）；不接就照旧画一摊占位
+        if (!this.level.venomSplat?.(h.x, h.y, P.puddleR, P.puddleSec)) {
+          this.hazards.push({ kind: 'puddle', x: h.x, y: h.y, r: P.puddleR, t: P.puddleSec, life: P.puddleSec, damage: P.puddleDps, tick: 0 });
+        }
       } else if (h.kind === 'puddle') {
         // 酸滩：站在里面每 0.5 秒掉一次血（damage 是每秒）
         h.tick = (h.tick ?? 0) - dt;
@@ -3977,6 +3982,36 @@ export class GameScene extends Phaser.Scene {
 
   // ———————————————————————————— 画面 ————————————————————————————
 
+  /**
+   * 在 (x, y) 播一遍一次性的特效图，播完自己收掉。图没加载 = 什么都不画、返回 false（调用的地方自己画占位）。
+   * 有发光层（编号 + '_glow'，同帧同锚点）的：本体按脚底 y 排前后、和场景一起被光照压暗，发光层画在光照图上面、每帧跟着本体换帧
+   * （巨蛇的酸液溅开、喷酸，美术会话 2026-11-30 照甲虫炮弹的规矩分的层）；没有发光层的整张画在光照图上面、自己发光（爆炸那种）
+   */
+  playOnce(tex: string, x: number, y: number): boolean {
+    if (!this.textures.exists(tex)) return false;
+    const glowId = `${tex}_glow`;
+    const hasGlow = this.textures.exists(glowId);
+    const sp = this.add.sprite(snap(x), snap(y), tex).setOrigin(...originOf(tex)).setScale(displayScale(this, tex))
+      .setDepth(hasGlow ? ysort(y) + 0.002 : LIGHTING.depth + 1.2);
+    const glow = hasGlow
+      ? this.add.sprite(snap(x), snap(y), glowId).setOrigin(...originOf(glowId)).setScale(displayScale(this, glowId)).setDepth(LIGHTING.depth + ENEMY_GLOW.depthAboveLighting)
+      : null;
+    if (this.anims.exists(`${tex}:loop`)) {
+      if (glow) sp.on(Phaser.Animations.Events.ANIMATION_UPDATE, () => glow.setFrame(sp.frame.name));
+      sp.once(Phaser.Animations.Events.ANIMATION_COMPLETE, () => {
+        sp.destroy();
+        glow?.destroy();
+      });
+      sp.play(`${tex}:loop`);
+    } else {
+      this.time.delayedCall(400, () => {
+        sp.destroy();
+        glow?.destroy();
+      });
+    }
+    return true;
+  }
+
   private addFx(f: Partial<Fx> & Pick<Fx, 'kind' | 'x' | 'y' | 'r' | 'life' | 'color'>): void {
     this.fx.push({ dir: 0, half: 0, t: f.life, len: 0, side: 1, tone: 0, width: 0, seed: 0, runsFrame: -1, runs: [], ...f });
   }
@@ -4061,11 +4096,19 @@ export class GameScene extends Phaser.Scene {
         gg.lineStyle(2, COLORS.danger, 0.7 * TG).strokeCircle(h.x, h.y, Math.max(2, h.r * p));
         const ox = h.ox ?? h.x;
         const oy = h.oy ?? h.y;
-        const gx = ox + (h.x - ox) * p;
-        const gy = oy + (h.y - oy) * p - 160 * 4 * p * (1 - p);
-        g.fillStyle(0x000000, 1).fillCircle(snap(gx), snap(gy), 11);
-        g.fillStyle(0x3a8a1a, 1).fillCircle(snap(gx), snap(gy), 9);
-        g.fillStyle(COLORS.toxic, 1).fillCircle(snap(gx - 2), snap(gy - 2), 5);
+        // 有酸团的图（MORTAR_SHELL.serpent）：图由 MortarShells 摆，这里在地上画它的影子；没有照旧画三个叠的绿圆
+        const at = this.shells.place(h, { x: h.x, y: h.y, ox, oy, lift: 0, arc: SERPENT.spit.arc, t: h.t, life: h.life, from: 'serpent' });
+        if (at) {
+          const SS = SHELL_FLIGHT.shadow;
+          const m = 1 - (1 - SS.minMul) * Math.min(1, at.h / SS.fadeH);
+          gg.fillStyle(0x000000, SS.alpha).fillEllipse(snap(at.gx), snap(at.gy), snap(SS.w * m), snap(SS.h * m));
+        } else {
+          const gx = ox + (h.x - ox) * p;
+          const gy = oy + (h.y - oy) * p - SERPENT.spit.arc * 4 * p * (1 - p);
+          g.fillStyle(0x000000, 1).fillCircle(snap(gx), snap(gy), 11);
+          g.fillStyle(0x3a8a1a, 1).fillCircle(snap(gx), snap(gy), 9);
+          g.fillStyle(COLORS.toxic, 1).fillCircle(snap(gx - 2), snap(gy - 2), 5);
+        }
       } else if (h.kind === 'puddle') {
         // 酸滩：快干的时候一格格变淡
         const a = Math.min(1, h.t / 0.8);
@@ -5025,8 +5068,13 @@ export class GameScene extends Phaser.Scene {
           const seg = this.serpentSegs[ev.seg];
           if (!seg?.active) break;
           if (Math.hypot(this.kx - ev.x, this.ky - ev.y) < P.pustule.radius + PLAYER.radius) this.damageKnight(P.pustule.damage);
-          this.addFx({ kind: 'ring', x: ev.x, y: ev.y, r: P.pustule.radius, life: 0.3, color: COLORS.toxic });
-          this.feel.burst(ev.x, ev.y, 14, [COLORS.toxic, 0xc8ff9a, 0x3a8a1a]);
+          // 有喷酸的图就播图（VENOM_POOL.sprayId），没有照旧一圈绿环；都冒一团毒气（往外推开）
+          // 喷酸的图锚点是落地那一圈的中心：鼓包那一节的球心往下一个 serpentLift 才是地面
+          const sprayed = this.playOnce(VENOM_POOL.sprayId, ev.x, ev.y + this.serpentLift);
+          if (!sprayed) this.addFx({ kind: 'ring', x: ev.x, y: ev.y, r: P.pustule.radius, life: 0.3, color: COLORS.toxic });
+          this.feel.burst(ev.x, ev.y, sprayed ? 6 : 14, [COLORS.toxic, 0xc8ff9a, 0x3a8a1a]);
+          const VG = VENOM_POOL.gas;
+          this.atmosphere.fluid?.gas(ev.x, ev.y + this.serpentLift, P.pustule.radius * VG.pustuleRMul, VG.pustule, VG.pustuleSpeed);
           break;
         }
         default:

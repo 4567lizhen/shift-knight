@@ -39,6 +39,11 @@ export const FOG_FLUID = {
      * 画面把搅过的那部分加厚 look.markBoost 倍。怪走路推得慢（最多 4.4 格 / 秒），不记；骑士 1 档就有 13.8 格 / 秒
      */
     mark: { from: 4.5, full: 9, decay: 0.7 },
+    /**
+     * 毒气每秒淡掉多少（0.45 ≈ 1.5 秒淡一半）、往四周铺开多快（格² / 秒）、往上升多快（格 / 秒；一格 12 屏幕像素，画面上往上飘 = 升起来）。
+     * 见 FOG_FLUID.gas。数是假设
+     */
+    gas: { decay: 0.45, spread: 1.2, rise: 1.6 },
     wind: [
       [0.157, 0.06, 3.0, 0.11, 0],
       [-0.07, 0.17, 2.5, -0.08, 1.7],
@@ -100,6 +105,25 @@ export const FOG_FLUID = {
      * 灯下 0xb4c2cc → 0x8e9aa6，暗处 0x5a6878 → 0x3c4652，灯色 glowTint 0.6 → 0.45
      */
     lit: { ambient: 0x8c8ea0, darkMul: 0.45, litMul: 1.25, glowTint: 0.45, dark: 0x3c4652, flipY: false },
+  },
+  /**
+   * 毒气（2026-11-30 Jacky：巨蛇的毒液「最好能释放出绿色的这个雾气，就是毒气，增加视觉效果」）：流体雾里另一份浓淡（规则 FogFluid.addGas），
+   * 跟着同一股气流走——骑士开过去犁开、刀扇开、爆炸掀开，和灰雾一个规矩；只是好看，不伤人（伤害照旧只在毒池里）。
+   * 画法和雾一样（乘细纹、分四档、网点过渡、没过小腿），颜色单独一套：灯下 color、暗处 dark（色板 acid 那一条），
+   * 不透明度 ×（darkMul + litMul × √lit），selfLit = 暗处也留几成颜色（有点自己发亮），glowTint = 染多少灯色（比雾少：
+   * 第一版照雾的 0.45，骑士身上的橙光一照毒气发黄发白，不像毒气）；打包按 max 撑满。
+   * 谁在冒：巨蛇吐出的毒液池（GameScene）、第一关地上原本的毒池（dungeon.ts，同一种液体，冒得少一点）。数是假设，没试玩
+   */
+  gas: {
+    max: 2.5,
+    color: 0x5fd13a,
+    dark: 0x1f4a18,
+    levels: [0.12, 0.35, 0.7, 1.2] as [number, number, number, number],
+    alphas: [0.13, 0.24, 0.35, 0.46] as [number, number, number, number],
+    darkMul: 0.9,
+    litMul: 0.35,
+    selfLit: 0.35,
+    glowTint: 0.12,
   },
   /**
    * 没过小腿（Jacky：「这个雾只存在于这个角色和敌人，或者说一些场景环境物的一定的这个像素之下，在这个像素高度之上，它就不会遮挡」）：

@@ -73,3 +73,34 @@ export const FORGE_BESTIARY: Record<ForgeEnemyId, { name: string; blurb: string 
   forge_fab: { name: 'Fabricator', blurb: 'Rises from the floor and casts Iron Men. Break it before it fills the hall.' },
   steam_trap: { name: 'Steam Trap', blurb: 'Pops out of the floor, builds pressure and floods the hall with thick steam. Smash it to vent it early.' },
 };
+
+/**
+ * 铁人双拳砸地的画面（2026-11-30 Jacky：「最好就是给地面砸裂的那种感觉，然后有粒子特效，然后溅射而出，这样它把地给砸烂了」；
+ * 画法 src/game/levels/slamCrack.ts，图由美术会话用 PixelLab 出）。
+ * crackId：钢板上的裂纹，几帧从拳头往外裂开（只画缝、阴影、翘起来的边，缝之间透明，底下照样是这块钢板）；
+ * glowId：同画布的发光层，缝里透出底下铁水的光（只用 molten 这四个颜色，从凉到热），画在光照图上面、暗处也亮。
+ * 冷却：离拳头 hotR（美术像素）以内是铁水渗上来的那一滩（= 伤人的那一摊，FORGE_ENEMY_MOVES.iron.puddleR），一直热到 puddleSec；
+ * 越往外的细缝越早开始凉（最外圈一砸完就开始），每 coolStepSec 秒降一档颜色，降到最凉那档以下就没了；按 frameDt 一张预先算好。
+ * 铁水凉完以后裂纹留 scarSec 秒，再 scarFadeSec 秒从边上一格格淡掉（scarSteps 张）。
+ * debris：崩出去的碎钢片、铆钉（debrisId 每帧一块），抛物线落地弹一下躺一会儿淡掉（规则和破土的碎块同一套，src/rules/burrow.ts）；
+ * soot：其中 dustFrac 的是一小串黑灰。light：缝里铁水往四周打的橙光（跟着热度变暗）；fog：把这关的蒸汽雾掀开多猛（0~1）。
+ * 图没到之前照旧画冲击环 + 一摊铁水椭圆。数是假设，没试玩
+ */
+export const SLAM_CRACK = {
+  crackId: 'forge_px_slam_crack',
+  glowId: 'forge_px_slam_crack_glow',
+  debrisId: 'fx_px_metal_debris',
+  molten: [0x7a1e08, 0xc8481a, 0xf08a2a, 0xffd27a] as readonly number[],
+  coolStepSec: 0.35,
+  frameDt: 0.15,
+  scarSec: 4,
+  scarFadeSec: 1.2,
+  scarSteps: 5,
+  erodeNoise: 0.45,
+  debris: { n: 26, speed: [140, 460] as [number, number], up: [280, 680] as [number, number], from: 0.45, dustFrac: 0.3 },
+  physics: { gravity: 1900, dustMaxFall: 480, bounce: 0.35, bounceMin: 150, slide: 0.4, rest: [1.2, 2.4] as [number, number], fadeSec: 0.5, max: 160 },
+  soot: { colors: [0x2b2d34, 0x3c4150, 0x5a6170] as readonly number[], trail: [2, 4] as [number, number], gap: 2 },
+  shadow: { from: 120, alpha: 0.35 },
+  light: { radius: 220, intensity: 1.1 },
+  fog: 0.8,
+} as const;

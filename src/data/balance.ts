@@ -455,7 +455,8 @@ export const SERPENT = {
   /** 洞口在骑士前方多远（屏幕像素）。地面震的那两秒洞口跟着骑士走，钻出来时一定在画面里（700 时实测破土在画面外，只看到一个角尖） */
   holeDy: 380,
   lunge: { everySec: 6, finalEverySec: 3, aimSec: 0.8, aimSpeedMul: 0.25, dashSpeed: 760, dashSec: 0.8, damage: 22 },
-  spit: { everySec: 7, aimSec: 0.5, count: 3, countP2: 5, spread: 140, flightSec: 1.0, radius: 60, damage: 12, puddleR: 52, puddleSec: 4, puddleDps: 10 },
+  /** arc：酸团飞的弧顶比直线高多少（屏幕像素） */
+  spit: { everySec: 7, aimSec: 0.5, count: 3, countP2: 5, spread: 140, flightSec: 1.0, radius: 60, damage: 12, puddleR: 52, puddleSec: 4, puddleDps: 10, arc: 160 },
   /**
    * 盘绕转完要松开（release）：蛇头背着骑士往外游到离他 dist（最多 maxSec 秒），回头以后至少 attackDelaySec 秒不扑咬、不吐酸。
    * 2026-11-29 Jacky：「巨蛇缠绕的问题就是在结束之后巨蛇没有给玩家让出一条冲出的道路」。数是假设
@@ -501,6 +502,11 @@ export interface ShellLook {
  */
 export const MORTAR_SHELL: Partial<Record<string, ShellLook>> = {
   mortar_beetle: { shellId: 'fx_px_mortar_shell', glowId: 'fx_px_mortar_shell_glow', blastId: 'fx_px_mortar_blast', muzzle: [20, -86], eliteMuzzle: [22, -132] },
+  /**
+   * 巨蛇吐的酸团（2026-11-30 Jacky：攻击特效「就是最普通、最简陋的那种圆形」，要用 PixelLab 重出）：飞的时候一团会晃、往下滴的酸，落地播溅开。
+   * 从蛇头位置（GameScene 的 spit 事件 from）出，不用 muzzle；图没到之前照旧画三个叠的绿圆
+   */
+  serpent: { shellId: 'fx_px_acid_glob', glowId: 'fx_px_acid_glob_glow', blastId: 'fx_px_acid_splash', muzzle: [0, 0] },
 };
 export const SHELL_FLIGHT = {
   arc: 200,

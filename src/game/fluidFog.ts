@@ -51,6 +51,12 @@ uniform vec2 uScreen;
 uniform vec4 uLit;
 uniform vec3 uDark;
 uniform float uLightFlip;
+uniform float uGasMax;
+uniform vec4 uGasLevels;
+uniform vec4 uGasAlphas;
+uniform vec3 uGasColor;
+uniform vec3 uGasDark;
+uniform vec4 uGasLit;
 
 float bayer2(vec2 a) { a = floor(a); return fract(a.x / 2.0 + a.y * a.y * 0.75); }
 float bayer4(vec2 a) { return bayer2(0.5 * a) * 0.25 + bayer2(a); }
@@ -79,7 +85,9 @@ void main() {
   // 第五档：只有被挤堆起来（网格上的浓度过了 uTop.z）的雾才到得了
   float top = band(d, uLevels.w, uTop.x, th) * step(uTop.z, dens);
   float a = n < 0.5 ? 0.0 : (n < 1.5 ? uAlphas.x : (n < 2.5 ? uAlphas.y : (n < 3.5 ? uAlphas.z : (top > 0.5 ? uTop.y : uAlphas.w))));
-  if (a <= 0.0) { gl_FragColor = vec4(0.0); return; }
+  // 毒气（第三个通道，FOG_FLUID.gas）：和雾一样乘细纹、分四档网点过渡，颜色单独一套
+  float gas = t.b * uGasMax;
+  if (a <= 0.0 && gas <= 0.0) { gl_FragColor = vec4(0.0); return; }
   // 被光照亮（Jacky：「能不能让这个雾和环境当中的光源产生反应」）：读同一个像素的主光照图和光晕图。
   // lit = 这里的光比环境光亮多少（0 = 只有环境光，1 = 灯下最亮）；灯下的雾更浓、更亮、染上灯的颜色，暗处的雾淡、发暗蓝
   vec2 suv = (px + 0.5) / uScreen;
@@ -88,11 +96,27 @@ void main() {
   vec3 lg = texture2D(uGlow, suv).rgb;
   float lit = clamp((dot(lm, vec3(0.299, 0.587, 0.114)) - uLit.x) / (1.0 - uLit.x), 0.0, 1.0);
   lit = sqrt(lit);
-  // 灯下加厚再封顶（厚雾始终透得出地面），颗粒放在封顶之后——不然灯下雾丝和缝隙都顶到同一个数，又成了平涂
-  a = min(a * (uLit.y + uLit.z * lit), uThick.z) * gm;
-  // 雾丝多接光、缝隙少接光
-  vec3 col = min(mix(uDark, uColor, clamp(lit * gm, 0.0, 1.0)) + lg * uLit.w * gm, vec3(1.0));
-  gl_FragColor = vec4(col * a, a);
+  vec4 o = vec4(0.0);
+  if (a > 0.0) {
+    // 灯下加厚再封顶（厚雾始终透得出地面），颗粒放在封顶之后——不然灯下雾丝和缝隙都顶到同一个数，又成了平涂
+    a = min(a * (uLit.y + uLit.z * lit), uThick.z) * gm;
+    // 雾丝多接光、缝隙少接光
+    vec3 col = min(mix(uDark, uColor, clamp(lit * gm, 0.0, 1.0)) + lg * uLit.w * gm, vec3(1.0));
+    o = vec4(col * a, a);
+  }
+  if (gas > 0.0) {
+    float gd = gas * (uDetailK.x + uDetailK.y * det);
+    float gn = band(gd, 0.0, uGasLevels.x, th) + band(gd, uGasLevels.x, uGasLevels.y, th) + band(gd, uGasLevels.y, uGasLevels.z, th) + band(gd, uGasLevels.z, uGasLevels.w, th);
+    float ga = gn < 0.5 ? 0.0 : (gn < 1.5 ? uGasAlphas.x : (gn < 2.5 ? uGasAlphas.y : (gn < 3.5 ? uGasAlphas.z : uGasAlphas.w)));
+    if (ga > 0.0) {
+      // 毒气也有颗粒（雾丝、缝隙），暗处淡一点、灯下（尤其毒池自己的绿光下）浓一点；uGasLit.z = 暗处也留几成颜色（毒气自己有点发亮）
+      float gg = 1.0 + 0.35 * (2.0 * g - 1.0);
+      ga = ga * (uGasLit.x + uGasLit.y * lit) * gg;
+      vec3 gc = min(mix(uGasDark, uGasColor, clamp(lit * gg + uGasLit.z, 0.0, 1.0)) + lg * uGasLit.w * gg, vec3(1.0));
+      o = vec4(gc * ga, ga) + o * (1.0 - ga);
+    }
+  }
+  gl_FragColor = o;
 }
 `;
 
@@ -176,6 +200,9 @@ export class FluidFog {
     const c = Phaser.Display.Color.IntegerToColor(L.color);
     const LT = L.lit;
     const dark = Phaser.Display.Color.IntegerToColor(LT.dark);
+    const GS = F.gas;
+    const gc = Phaser.Display.Color.IntegerToColor(GS.color);
+    const gdk = Phaser.Display.Color.IntegerToColor(GS.dark);
     const lum = (v: number): number => {
       const q = Phaser.Display.Color.IntegerToColor(v);
       return (0.299 * q.red + 0.587 * q.green + 0.114 * q.blue) / 255;
@@ -207,6 +234,12 @@ export class FluidFog {
       uLit: { type: '4f', value: { x: lum(LT.ambient), y: LT.darkMul, z: LT.litMul, w: LT.glowTint } },
       uDark: { type: '3f', value: { x: dark.red / 255, y: dark.green / 255, z: dark.blue / 255 } },
       uLightFlip: { type: '1f', value: LT.flipY ? 1 : 0 },
+      uGasMax: { type: '1f', value: GS.max },
+      uGasLevels: { type: '4f', value: { x: GS.levels[0], y: GS.levels[1], z: GS.levels[2], w: GS.levels[3] } },
+      uGasAlphas: { type: '4f', value: { x: GS.alphas[0], y: GS.alphas[1], z: GS.alphas[2], w: GS.alphas[3] } },
+      uGasColor: { type: '3f', value: { x: gc.red / 255, y: gc.green / 255, z: gc.blue / 255 } },
+      uGasDark: { type: '3f', value: { x: gdk.red / 255, y: gdk.green / 255, z: gdk.blue / 255 } },
+      uGasLit: { type: '4f', value: { x: GS.darkMul, y: GS.litMul, z: GS.selfLit, w: GS.glowTint } },
     });
     // 着色器画进自己的贴图（美术分辨率），再用一张图放大 2 倍显示（和别的像素图层一样）
     this.shader = scene.add.shader(base, 0, 0, aw, ah).setDepth(L.depth - 0.0005);
@@ -345,6 +378,19 @@ export class FluidFog {
     this.sim.pushOut(cx, cy, (r * 1.6) / c, speed / c, 0.6);
   }
 
+  /**
+   * 冒毒气（2026-11-30，巨蛇的毒液池、第一关地上的毒池）：半径 r（像素）里这一下添 amount 的毒气（每帧调就按这一帧的量给），
+   * speed > 0 时同时往外推一点（像 emit 那样冒出来）。毒气跟着雾的气流走，骑士、刀、爆炸照样搅得动它（FOG_FLUID.gas）
+   */
+  gas(x: number, y: number, r: number, amount: number, speed = 0): void {
+    const c = this.cellPx;
+    const cx = this.cx(x);
+    const cy = this.cy(y);
+    if (!this.inWindow(cx, cy, r / c)) return;
+    this.sim.addGas(cx, cy, r / c, amount);
+    if (speed > 0) this.sim.pushOut(cx, cy, (r * 1.4) / c, speed / c, 0.3);
+  }
+
   /** 爆炸：中间的雾被掀到圈外堆成一圈、往外推一圈（圈边有几股强弱不一的气流），过后雾往稀处流回来。strength 0~1 */
   blast(x: number, y: number, radius: number, strength: number): void {
     const B = FOG_FLUID.blast;
@@ -397,7 +443,7 @@ export class FluidFog {
     }
     // 雾自己的气流按世界上的格子算（镜头动的时候气流不跟着跑）
     if (step > 0) this.sim.step(step, { ox, oy, t: this.t, drift: [-B.driftX, -B.driftY] });
-    this.sim.pack(this.bytes, F.look.dMax);
+    this.sim.pack(this.bytes, F.look.dMax, F.gas.max);
     const gl = this.renderer.gl;
     this.tex.update(this.bytes, this.gw, this.gh, false, gl.CLAMP_TO_EDGE, gl.CLAMP_TO_EDGE, gl.LINEAR, gl.LINEAR, gl.RGBA);
     // 着色器这一帧要用的数：屏幕左上角在网格里 / 世界上的位置（都取过模，数不会越来越大）

@@ -11,6 +11,7 @@ import { ART } from '../assets';
 import { snap } from '../lighting';
 import { type Enemy, type GameScene, MAX_ENEMY_R } from '../scenes/GameScene';
 import type { AddLight } from './level';
+import { SlamCracks } from './slamCrack';
 
 const DEG = Math.PI / 180;
 const TAU = Math.PI * 2;
@@ -39,6 +40,8 @@ interface Puddle {
   t: number;
   life: number;
   tick: number;
+  /** 铁人砸裂的地上那一滩：铁水画在裂缝的发光层里（SlamCracks），这里不再画椭圆，只管烧人 */
+  hidden?: boolean;
 }
 
 /**
@@ -51,7 +54,12 @@ export class ForgeEnemies {
   private readonly puddles: Puddle[] = [];
   private readonly flashes: { x: number; y: number; t: number }[] = [];
 
-  constructor(private readonly g: GameScene) {}
+  /** 铁人砸地的裂纹、缝里的铁水、崩出去的碎片（slamCrack.ts） */
+  private readonly cracks: SlamCracks;
+
+  constructor(private readonly g: GameScene) {
+    this.cracks = new SlamCracks(g);
+  }
 
   /** 会飞的：不掉进沉下去的地板 */
   flying(e: Enemy): boolean {
@@ -77,8 +85,8 @@ export class ForgeEnemies {
   }
 
   /** 地上留一摊烧一会儿的铁水（炉渣弹、铁人砸地、制造仓炸开都用这个） */
-  addPuddle(x: number, y: number, r: number, sec: number): void {
-    this.puddles.push({ x, y, r, t: sec, life: sec, tick: 0 });
+  addPuddle(x: number, y: number, r: number, sec: number, hidden = false): void {
+    this.puddles.push({ x, y, r, t: sec, life: sec, tick: 0, hidden });
   }
 
   private mech(e: Enemy): Mech {
@@ -197,10 +205,14 @@ export class ForgeEnemies {
     const I = M.iron;
     const g = this.g;
     if (Math.hypot(g.kx - e.x, g.ky - e.y) < I.slamR + PLAYER.radius) g.damageKnight(I.slamDamage);
-    this.addPuddle(e.x, e.y, I.puddleR, I.puddleSec);
-    const ringSeed = ++g.fxSeed;
-    const RL = FEEL.overheatFx.ring;
-    g.rasterFx.add({ x: e.x, y: e.y, layer: 'fx', holds: RL.look.frames, tones: RL.tones, delay: 0, realtime: true, build: (f) => ringRuns({ r: I.slamR / PIXEL.scale, seed: ringSeed }, f, RL.look) });
+    // 有裂纹图：地板砸裂、缝里透出铁水、崩碎片（铁水那一滩由裂缝的发光层画）；没有图照旧冲击环 + 一摊铁水椭圆
+    const cracked = this.cracks.add(e.x, e.y);
+    this.addPuddle(e.x, e.y, I.puddleR, I.puddleSec, cracked);
+    if (!cracked) {
+      const ringSeed = ++g.fxSeed;
+      const RL = FEEL.overheatFx.ring;
+      g.rasterFx.add({ x: e.x, y: e.y, layer: 'fx', holds: RL.look.frames, tones: RL.tones, delay: 0, realtime: true, build: (f) => ringRuns({ r: I.slamR / PIXEL.scale, seed: ringSeed }, f, RL.look) });
+    }
     g.feel.burst(e.x, e.y, 16, [0xffd27a, 0xf08a2a, 0xc8481a]);
     this.flashes.push({ x: e.x, y: e.y, t: 0.25 });
     if (g.nearCamera(e.x, e.y)) {
@@ -255,6 +267,7 @@ export class ForgeEnemies {
 
   /** 每帧：铁水滩烧骑士、爆炸的光变暗 */
   update(dt: number, realDt: number): void {
+    this.cracks.update(dt);
     for (let i = this.puddles.length - 1; i >= 0; i--) {
       const p = this.puddles[i];
       p.t -= dt;
@@ -274,7 +287,9 @@ export class ForgeEnemies {
 
   /** 地面层：铁水滩、焊工的扇形预警、锅炉升压的圈（洋红 = 危险，淡一点，FEEL.telegraph） */
   drawGround(gg: Phaser.GameObjects.Graphics): void {
+    this.cracks.drawGround(gg);
     for (const p of this.puddles) {
+      if (p.hidden) continue;
       // 暗红底 + 中间一块亮的，快凉的时候变暗
       const a = Math.min(1, p.t / 0.8);
       gg.fillStyle(0x000000, 0.5 * a).fillEllipse(snap(p.x), snap(p.y), snap(p.r * 2 + 4), snap(p.r * 1.2 + 4));
@@ -321,6 +336,7 @@ export class ForgeEnemies {
 
   /** 锅炉爆炸那一下的光（和油桶一样亮一下就暗） */
   lights(add: AddLight): void {
+    this.cracks.lights(add);
     const sec = 0.25;
     for (const f of this.flashes) {
       const k = f.t / sec;

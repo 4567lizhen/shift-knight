@@ -57,6 +57,23 @@ const sweep = (dir: string, rel: string): void => {
 sweep(join(assets, 'audio'), 'audio');
 console.log(`[packAudio] 删掉单个声音文件 ${removed} 个`);
 
+// 比赛版用不到的美术：第三关（塔顶）锁着，它的图只登记、代码里没有地方用（2026-11-30 合进 MK II 的特效图以后整包 1008 个文件，
+// 超过 itch 的 1000 个上限）。只从打包产物里去掉——图和登记从 dist 删、仓库里不动，开发服务器照旧加载，做第三关时照常用
+const PACK_SKIP_ART = ['art/spire/'];
+{
+  const manPath = join(assets, 'manifest.art.json');
+  const man = JSON.parse(readFileSync(manPath, 'utf-8')) as { assets: { id: string; path?: string }[] };
+  const before = man.assets.length;
+  const drop = man.assets.filter((a) => a.path && PACK_SKIP_ART.some((pre) => a.path!.startsWith(pre)));
+  man.assets = man.assets.filter((a) => !drop.includes(a));
+  for (const pre of PACK_SKIP_ART) {
+    const dir = join(assets, pre);
+    if (existsSync(dir)) rmSync(dir, { recursive: true });
+  }
+  writeFileSync(manPath, JSON.stringify(man));
+  console.log(`[packAudio] 比赛版不打包的美术：${PACK_SKIP_ART.join(', ')}（登记 ${before} → ${man.assets.length} 条）`);
+}
+
 // 每个文件多大（开机加载画面按字节显示下载进度，src/game/loadingScreen.ts）：键 = 'assets/…'，和游戏里排队下载的地址一样
 const sizes: Record<string, number> = {};
 const measure = (dir: string, rel: string): void => {

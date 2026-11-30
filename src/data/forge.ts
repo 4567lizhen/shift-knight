@@ -325,7 +325,16 @@ export const FORGE = {
     ] as [number, number][],
     seed: 7,
   },
-  molten: { cell: 64, flowSpeed: 110, lightEvery: 3, lightRadius: 220, lightK: 0.45, warm: { radius: 900, k: 0.22, every: 1100 }, surfaceDepth: 4.9905 },
+  molten: {
+    cell: 64, flowSpeed: 110, lightEvery: 3, lightRadius: 220, lightK: 0.45, warm: { radius: 900, k: 0.22, every: 1100 }, surfaceDepth: 4.9905,
+    /**
+     * 往前流的样子（2026-11-30 Jacky：「一个细的水先流过去，然后后面的水再蔓延上」，src/rules/forgeStream.ts）：最前面半宽 thin 的一股细流
+     * （渠里铁水半宽 10），头往后 lead 那么长都是细流（最前 nose 是圆头），再往后到 taper 慢慢变宽到满渠；变宽那段两边起伏最多 wobble
+     * （一个包 wobScale 长、每秒往前爬 wobDrift 个包），细流中线左右晃最多 meander。瀑布照同样的规矩（翻过边沿时先一股细的，按瀑布流得快的倍数往下走）。
+     * hot：头那里多大一片（美术像素）最亮（和工段沉下去时漫进来的那条前沿一样亮）。世界像素，数是假设
+     */
+    stream: { thin: 4, lead: 48, taper: 110, nose: 6, wobble: 2, meander: 2, wobScale: 14, wobDrift: 1.2, hot: 9 },
+  },
   /**
    * 开局浇铁水（2026-11-29 Jacky 定；规则 src/rules/forgePour.ts）：骑士站起来以后先静 waitSec → 桶降 lowerSec → 倾斜 tiltSec → 浇 pourSec（圆池一点点满）
    * → 回正 untiltSec（这时骑士能动了）→ 吊上去 raiseSec。浇的时候镜头往上抬 cameraLift，圆池和桶都在画面里。

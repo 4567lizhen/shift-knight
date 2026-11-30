@@ -167,7 +167,7 @@ interface Fx {
 const PARTIAL_POSES = new URLSearchParams(window.location.search).has('partialposes');
 /** 对比用（?oldknight）：骑士用回 2026-11-29 之前那几套按档位、按转弯换的姿势（滑行 / 前探 / 冲刺 / 倾身 / 漂移） */
 const OLD_KNIGHT = new URLSearchParams(window.location.search).has('oldknight');
-/** 对比用（?noturnpose，要和 ?oldknight 一起用）：旧姿势转弯时不换倾身 / 漂移的图（2026-11-29 调研：5 档左右摆时每秒换 4.8 次姿势） */
+/** 对比用（?noturnpose）：转弯时不换倾身 / 甩尾的图，一直是滑行（2026-11-29 调研：旧姿势 5 档左右摆时每秒换 4.8 次姿势） */
 const NO_TURN_POSE = new URLSearchParams(window.location.search).has('noturnpose');
 /** 调试对比用（?dirs4）：骑士只用东、南、西、北四张朝向图，看四向和八向差多少。2026-11-25 Jacky 在考虑要不要改四向 */
 const DIRS4 = new URLSearchParams(window.location.search).has('dirs4');
@@ -1107,18 +1107,21 @@ export class GameScene extends Phaser.Scene {
    */
   private knightPosePrefix(dirName: string): string | null {
     const P = KNIGHT_DIRS.poses;
-    // 正式的移动循环：所有档位、直行和转弯都是它（KNIGHT_DIRS.poses.move）
-    if (!OLD_KNIGHT && this.poseReady(P.move.prefix)) return P.move.prefix;
     const list: string[] = [];
-    if (NO_TURN_POSE) {
-      // 不换转弯姿势：只按档位
-    } else if (this.turn.kind !== 'none') {
-      const side = this.turn.side > 0 ? 'r' : 'l';
-      if (this.sliding()) list.push(P.drift[side]);
-      list.push(P.bank[side]);
-    } else if (this.turn.recover > 0 && this.turn.recoverSide !== 0) {
-      // 甩尾刚结束：先退回倾身，再回正
-      list.push(P.bank[this.turn.recoverSide > 0 ? 'r' : 'l']);
+    if (!NO_TURN_POSE) {
+      if (this.turn.kind !== 'none') {
+        const side = this.turn.side > 0 ? 'r' : 'l';
+        if (this.sliding()) list.push(P.drift[side]);
+        list.push(P.bank[side]);
+      } else if (this.turn.recover > 0 && this.turn.recoverSide !== 0) {
+        // 甩尾刚结束：先退回倾身，再回正
+        list.push(P.bank[this.turn.recoverSide > 0 ? 'r' : 'l']);
+      }
+    }
+    // 正式的移动循环（KNIGHT_DIRS.poses.move）：直行和各档都是它；转弯时照样换缓转倾身 / 急转贴地滑铲
+    // （2026-11-30 Jacky：「急转慢转……人物在地上擦地、手撑地转向的这种动画也要同步进来，它是人物手感很重要的一个来源」，图照新滑行重出）
+    if (!OLD_KNIGHT && this.poseReady(P.move.prefix)) {
+      return list.find((pre) => this.poseReady(pre) && this.textures.exists(pre + dirName)) ?? P.move.prefix;
     }
     if (this.drive.gear >= P.dashFromGear) list.push(P.dash, P.sprint);
     else if (this.drive.gear >= P.sprintFromGear) list.push(P.sprint);

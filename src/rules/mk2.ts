@@ -15,6 +15,41 @@ export function segDist(ax: number, ay: number, bx: number, by: number, px: numb
   return Math.hypot(ax + vx * t - px, ay + vy * t - py);
 }
 
+/**
+ * 别进圆（MK II 绕开中厅的圆池）：点 (x, y) 离圆心不到 min，就沿着「圆心 → 点」推到正好 min 远（正好在圆心上就往 +y 推）。
+ * 走着走着被推回池边，就沿着池边滑过去
+ */
+export function pushOutOfCircle(x: number, y: number, cx: number, cy: number, min: number): { x: number; y: number; pushed: boolean } {
+  const dx = x - cx;
+  const dy = y - cy;
+  const d = Math.hypot(dx, dy);
+  if (d >= min) return { x, y, pushed: false };
+  if (d < 1e-6) return { x: cx, y: cy + min, pushed: true };
+  return { x: cx + (dx / d) * min, y: cy + (dy / d) * min, pushed: true };
+}
+
+/**
+ * 从 (x, y) 往 (tx, ty) 走，中间隔着一个圆（圆心 (cx, cy)，要离它 R 远）：直线碰不到圆就直接去目标；碰到了就先去圆边外一点——
+ * 圆心往「直线上离圆心最近的那点」那边推出 R × pad（直线正对着圆心就往前进方向的左手边绕）。每帧重算，看着就是贴着圆边绕过去
+ */
+export function detourAroundCircle(x: number, y: number, tx: number, ty: number, cx: number, cy: number, R: number, pad = 1.15): { x: number; y: number } {
+  if (segDist(x, y, tx, ty, cx, cy) >= R) return { x: tx, y: ty };
+  const vx = tx - x;
+  const vy = ty - y;
+  const len2 = vx * vx + vy * vy;
+  if (len2 < 1e-9) return { x: tx, y: ty };
+  const t = Math.max(0, Math.min(1, ((cx - x) * vx + (cy - y) * vy) / len2));
+  let nx = x + vx * t - cx;
+  let ny = y + vy * t - cy;
+  let n = Math.hypot(nx, ny);
+  if (n < 1e-6) {
+    nx = vy;
+    ny = -vx;
+    n = Math.hypot(nx, ny);
+  }
+  return { x: cx + (nx / n) * R * pad, y: cy + (ny / n) * R * pad };
+}
+
 /** 一道激光（从 (x, y) 朝 angle 射出 len 长、宽 width）碰没碰到半径 r 的骑士 */
 export function beamHits(x: number, y: number, angle: number, len: number, width: number, kx: number, ky: number, r: number): boolean {
   return segDist(x, y, x + Math.cos(angle) * len, y + Math.sin(angle) * len, kx, ky) <= width / 2 + r;

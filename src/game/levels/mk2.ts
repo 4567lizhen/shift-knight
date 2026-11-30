@@ -9,8 +9,8 @@ import { MUSIC_FADE } from '../../data/audio';
 import { RectShape } from '../../rules/arenaShape';
 import { ringRuns } from '../../rules/burstRaster';
 import {
-  RamTracker, beamAngles, beamHits, fanAngles, inSector, missileDrops, pickCore, pickCrawler, pickWalker, platesLeft, turnToward,
-  type CoreMove, type Mk2Phase,
+  RamTracker, beamAngles, beamHits, detourAroundCircle, fanAngles, inSector, missileDrops, pickCore, pickCrawler, pickWalker, platesLeft,
+  pushOutOfCircle, turnToward, type CoreMove, type Mk2Phase,
 } from '../../rules/mk2';
 import { AUDIO, displayScale, originOf } from '../assets';
 import type { ForgeLevel } from '../forgeLevel';
@@ -208,7 +208,38 @@ export class Mk2Boss {
     else if (this.phase === 'kneel') this.updateKneel(dt);
     else if (this.phase === 'crawler') this.updateCrawler(dt);
     else if (this.phase === 'core') this.updateCore(dt);
+    // 不管刚才怎么走的，碰到圆池就沿池边推开（步行机两只脚跟着身子走）
+    if (this.offPool() && (this.phase === 'walker' || this.phase === 'kneel')) this.placeFeet();
     this.syncParts();
+  }
+
+  /** 这一形态的脚底中心在身子中心往下多少、离池心至少多远（池半径 + MK2.pool 的 clear）；没有圆池 null */
+  private poolKeep(): { foot: number; min: number; cx: number; cy: number; r: number } | null {
+    const P = this.F.pool;
+    if (!P) return null;
+    const K = MK2.pool;
+    const k = this.phase === 'crawler' ? K.crawler : this.phase === 'core' || this.phase === 'dead' ? K.core : K.walker;
+    return { foot: k.foot, min: P.r + k.clear, cx: P.x, cy: P.y, r: P.r };
+  }
+
+  /** 脚底中心碰到圆池就沿池边推开；推了返回池边上被撞的那一点（冲刺撞池边冒火星用），没推 null */
+  private offPool(): { x: number; y: number } | null {
+    const k = this.poolKeep();
+    if (!k) return null;
+    const o = pushOutOfCircle(this.x, this.y + k.foot, k.cx, k.cy, k.min);
+    if (!o.pushed) return null;
+    this.x = o.x;
+    this.y = o.y - k.foot;
+    const d = Math.hypot(o.x - k.cx, o.y - k.cy) || 1;
+    return { x: k.cx + ((o.x - k.cx) / d) * k.r, y: k.cy + ((o.y - k.cy) / d) * k.r };
+  }
+
+  /** 往 (tx, ty)（身子中心）走：中间隔着圆池就先朝池边外一点走（每帧重算，贴着池边绕过去） */
+  private aroundPool(tx: number, ty: number): { x: number; y: number } {
+    const k = this.poolKeep();
+    if (!k) return { x: tx, y: ty };
+    const w = detourAroundCircle(this.x, this.y + k.foot, tx, ty + k.foot, k.cx, k.cy, k.min);
+    return { x: w.x, y: w.y - k.foot };
   }
 
   private updateIntro(dt: number): void {
@@ -273,7 +304,9 @@ export class Mk2Boss {
   /** 往 (tx, ty) 走一步（转身慢，绕墙走流场），夹在场地里 */
   private walkToward(tx: number, ty: number, speed: number, turn: number, dt: number, r: number): void {
     const st = Math.hypot(tx - this.g.kx, ty - this.g.ky) < 1 ? this.F.steer(this.x, this.y) : null;
-    const want = st && !st.direct ? Math.atan2(st.y - this.y, st.x - this.x) : Math.atan2(ty - this.y, tx - this.x);
+    // 流场的下一步是按小怪的个子绕池子的，BOSS 大，再按它自己的个子绕一次
+    const w = st && !st.direct ? this.aroundPool(st.x, st.y) : this.aroundPool(tx, ty);
+    const want = Math.atan2(w.y - this.y, w.x - this.x);
     this.facing = turnToward(this.facing, want, turn * dt);
     this.x += Math.cos(this.facing) * speed * dt;
     this.y += Math.sin(this.facing) * speed * dt;
@@ -471,7 +504,7 @@ export class Mk2Boss {
     const zx = (z.x0 + z.x1) / 2;
     const zy = (z.y0 + z.y1) / 2;
     if (a.step === 0) {
-      // 走过去：先到中厅中间，再进工段
+      // 走过去：先到目标工段的口子（中厅边上），再进工段；中厅正中是圆池，绕着池边走
       const here = this.F.shape.zoneAt(this.x, this.y)?.id;
       const c = this.F.shape.zone('c')!;
       const ccx = (c.x0 + c.x1) / 2;
@@ -479,8 +512,8 @@ export class Mk2Boss {
       let tx = zx;
       let ty = zy;
       if (here !== a.zone && here !== 'c') {
-        tx = ccx;
-        ty = ccy;
+        tx = ccx + (zx - ccx) * 0.75;
+        ty = ccy + (zy - ccy) * 0.75;
       } else if (here === 'c') {
         // 工段口：中厅中心往工段中心方向，走到中厅边上
         tx = ccx + (zx - ccx) * 0.75;
@@ -490,7 +523,8 @@ export class Mk2Boss {
           ty = zy;
         }
       }
-      this.facing = turnToward(this.facing, Math.atan2(ty - this.y, tx - this.x), MK2.p1.turnRate * 3 * dt);
+      const wp = this.aroundPool(tx, ty);
+      this.facing = turnToward(this.facing, Math.atan2(wp.y - this.y, wp.x - this.x), MK2.p1.turnRate * 3 * dt);
       this.x += Math.cos(this.facing) * P.walk * dt;
       this.y += Math.sin(this.facing) * P.walk * dt;
       const cl = this.F.shape.clamp(this.x, this.y, MK2.p1.bodyR);
@@ -651,7 +685,10 @@ export class Mk2Boss {
         a.hitDone = true;
         g.damageKnight(P.damage);
       }
-      if (c.hit) this.ramWall(nx, ny, a);
+      // 撞到圆池边：停住、愣一下（和撞护栏一样，但不算撞工段）
+      const rim = this.offPool();
+      if (rim) this.crash(rim.x, rim.y, a);
+      else if (c.hit) this.ramWall(nx, ny, a);
       else if (a.t <= 0) {
         a.step = 2;
         a.t = 0.4;
@@ -662,16 +699,22 @@ export class Mk2Boss {
     }
   }
 
-  /** 撞墙：愣一下；撞的是工段的墙就记一下，同一个工段撞够次数就塌 */
-  private ramWall(nx: number, ny: number, a: Act): void {
+  /** 冲刺撞上东西：停住、愣 stun 秒，撞的地方冒火星、震屏、一圈冲击 */
+  private crash(x: number, y: number, a: Act): void {
     const g = this.g;
     a.step = 2;
     a.t = MK2.p2.dash.stun;
-    const z = this.F.shape.zoneAt(nx, ny) ?? this.F.shape.zoneAt(this.x, this.y);
-    g.feel.burst(nx, ny, 30, [0xffffff, 0xffd27a, 0x8a909a]);
+    g.feel.burst(x, y, 30, [0xffffff, 0xffd27a, 0x8a909a]);
     g.feel.bigTrauma(FEEL.trauma.eliteKill * 0.8);
     g.sfxOr('sfx_mk2_wall_crash', 'sfx_forge_ram_crash');
-    this.ring(nx, ny, 120);
+    this.ring(x, y, 120);
+  }
+
+  /** 撞墙（平台边）：愣一下；撞的是工段的边就记一下，同一个工段撞够次数就塌 */
+  private ramWall(nx: number, ny: number, a: Act): void {
+    const g = this.g;
+    const z = this.F.shape.zoneAt(nx, ny) ?? this.F.shape.zoneAt(this.x, this.y);
+    this.crash(nx, ny, a);
     if (z && SIDE_BAYS.includes(z.id) && !this.F.floors.collapsing(z.id)) {
       if (this.rams.hit(z.id)) this.collapse(z.id);
       else g.sfxOr('sfx_mk2_crack', 'sfx_forge_floor_warn', { volume: 0.8 });

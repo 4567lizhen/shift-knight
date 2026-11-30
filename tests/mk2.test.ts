@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  RamTracker, beamAngles, beamHits, fanAngles, inSector, missileDrops, pickCore, pickCrawler, pickWalker, platesLeft, segDist, turnToward,
+  RamTracker, beamAngles, beamHits, detourAroundCircle, fanAngles, inSector, missileDrops, pickCore, pickCrawler, pickWalker, platesLeft,
+  pushOutOfCircle, segDist, turnToward,
 } from '../src/rules/mk2';
 import { SinkingFloors } from '../src/rules/forgeFloor';
 import { Rng } from '../src/rules/rng';
@@ -132,5 +133,46 @@ describe('BOSS 战的地板', () => {
     f.collapse('n');
     f.update(10, 0);
     expect(f.phase('n')).toBe('sunk');
+  });
+});
+
+describe('MK II：绕开中厅的圆池', () => {
+  it('进了圆就沿着圆心到它的连线推回圆边，圆外不动', () => {
+    expect(pushOutOfCircle(150, 0, 0, 0, 100)).toEqual({ x: 150, y: 0, pushed: false });
+    const o = pushOutOfCircle(30, 40, 0, 0, 100);
+    expect(o.pushed).toBe(true);
+    expect(o.x).toBeCloseTo(60);
+    expect(o.y).toBeCloseTo(80);
+    expect(pushOutOfCircle(0, 0, 0, 0, 100)).toEqual({ x: 0, y: 100, pushed: true });
+  });
+
+  it('直线碰不到圆就直接去目标；碰到了先去圆边外一点，正对圆心往左手边绕', () => {
+    expect(detourAroundCircle(-300, 200, 300, 200, 0, 0, 100)).toEqual({ x: 300, y: 200 });
+    const w = detourAroundCircle(-300, 0, 300, 0, 0, 0, 100);
+    expect(w.x).toBeCloseTo(0);
+    expect(w.y).toBeCloseTo(-115);
+    const v = detourAroundCircle(-300, 50, 300, 50, 0, 0, 100);
+    expect(v.x).toBeCloseTo(0);
+    expect(v.y).toBeCloseTo(115);
+  });
+
+  it('一步步照着绕：从圆的一边走到正对面，一路都不进圆、最后走到', () => {
+    let x = -400;
+    let y = 0;
+    const tx = 400;
+    const ty = 0;
+    let minD = Infinity;
+    for (let i = 0; i < 2000 && Math.hypot(tx - x, ty - y) > 5; i++) {
+      const w = detourAroundCircle(x, y, tx, ty, 0, 0, 100);
+      const a = Math.atan2(w.y - y, w.x - x);
+      x += Math.cos(a) * 4;
+      y += Math.sin(a) * 4;
+      const o = pushOutOfCircle(x, y, 0, 0, 100);
+      x = o.x;
+      y = o.y;
+      minD = Math.min(minD, Math.hypot(x, y));
+    }
+    expect(Math.hypot(tx - x, ty - y)).toBeLessThan(6);
+    expect(minD).toBeGreaterThanOrEqual(100 - 1e-6);
   });
 });

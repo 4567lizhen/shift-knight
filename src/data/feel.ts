@@ -1012,7 +1012,7 @@ export const FEEL = {
  * 血画在光照下面（暗处就暗），任何时候不比怪亮（调研 04：装饰性粒子永远不许比怪亮）。颜色还是 FEEL.blood.colors（哥布林绿、其他暗红）。
  * 速度单位：世界像素 / 秒；格子：美术像素。数都是假设，等 Jacky 看。
  */
-export type BloodKind = 'red' | 'goblin' | 'oil';
+export type BloodKind = 'red' | 'goblin' | 'oil' | 'venom';
 
 export const BLOOD = {
   /**
@@ -1026,8 +1026,11 @@ export const BLOOD = {
     red: { base: 0x8f1c1c },
     goblin: { base: 0x6f9e2a, tones: [0xa6d04e, 0x6f9e2a, 0x4a6e1c, 0x3a5618] as [number, number, number, number] },
     oil: { base: 0x1d1b1f, tones: [0x6a7282, 0x1d1b1f, 0x141316, 0x1a1817] as [number, number, number, number] },
+    /** 毒绿（2026-11-30 Jacky：「巨蛇 Boss 的血液应该是绿色的」）：和它吐的毒液、地上的毒池同一组色（ACID_LOOK），干了也还是暗绿 */
+    venom: { base: 0x5fd13a, tones: [0xc8ff9e, 0x5fd13a, 0x2b5e22, 0x1f3a16] as [number, number, number, number] },
   } as Record<BloodKind, { base: number; tones?: [number, number, number, number] }>,
-  kinds: { goblin_wild: 'goblin', rivet_goblin: 'goblin' } as Record<string, BloodKind>,
+  /** 按怪的种类（巨蛇的部件按记分种类：serpent_seg 体节、serpent 蛇头） */
+  kinds: { goblin_wild: 'goblin', rivet_goblin: 'goblin', serpent_seg: 'venom', serpent: 'venom' } as Record<string, BloodKind>,
   /** 往下拉高度的重力、水平速度每秒的空气阻力 */
   gravity: 1100,
   drag: 1.6,

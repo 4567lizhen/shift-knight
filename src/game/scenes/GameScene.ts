@@ -1972,7 +1972,7 @@ export class GameScene extends Phaser.Scene {
   private clearingForBoss = false;
 
   /**
-   * BOSS 出场清场：场上除 BOSS 以外的怪全震死（从 (x, y) 往外倒），返回震死几只。巨蛇破土、MK II 进场都用它。
+   * BOSS 出场清场：场上除 BOSS 以外的怪全震死（从 (x, y) 往外倒），地上的经验零件全收掉（血瓶留着），返回震死几只。巨蛇破土、MK II 进场都用它。
    * 震死的不算进连杀数（2026-11-30 Jacky：「boss 出现的时候默认清杀所有小怪，但是不要把这个算到玩家的连杀数字上」），击杀数、图鉴、得分照算
    */
   bossClear(x: number, y: number): number {
@@ -1985,6 +1985,12 @@ export class GameScene extends Phaser.Scene {
       }
     } finally {
       this.clearingForBoss = false;
+    }
+    // 地上的经验零件全收掉（连刚震死的掉的），血瓶留着（2026-11-30 Jacky：「Boss 出场之后清理地面上的所有经验值，保留血瓶」）
+    for (const o of this.orbs) {
+      if (!o.active) continue;
+      o.active = false;
+      o.sprite.setVisible(false);
     }
     return n;
   }
@@ -3044,12 +3050,21 @@ export class GameScene extends Phaser.Scene {
 
   /** 这只怪流什么：先问关卡（锻造室全是机械 → 黑油），再按 BLOOD.kinds（哥布林 → 绿血），都没有就是红血 */
   private bloodKind(e: Enemy): BloodKind {
-    return this.level.bloodOf?.(e) ?? BLOOD.kinds[e.kind] ?? 'red';
+    return this.level.bloodOf?.(e) ?? (e.scoreKind ? BLOOD.kinds[e.scoreKind] : undefined) ?? BLOOD.kinds[e.kind] ?? 'red';
   }
 
-  /** 挨打的声音是肉还是铁：怪表写了按怪表，没写看血（黑油 = 铁） */
+  /** 挨打的声音是肉还是铁：巨蛇半血以上的体节是铁；怪表写了按怪表，没写看血（黑油 = 铁） */
   private hitMaterial(e: Enemy): 'flesh' | 'metal' {
+    if (this.serpentArmored(e)) return 'metal';
     return e.spec?.hitSound ?? (this.bloodKind(e) === 'oil' ? 'metal' : 'flesh');
+  }
+
+  /**
+   * 巨蛇的体节血量还在一半以上（SERPENT.segStates.half）：外壳还硬，挨打不喷血，冒火星、当一声（2026-11-30 Jacky：
+   * 「体节的前 50% 生命值不应该喷血，而是打铁的声音和特效」）；打到一半以下换半血图，才开始喷绿血
+   */
+  private serpentArmored(e: Enemy): boolean {
+    return e.scoreKind === 'serpent_seg' && e.hp > e.maxHp * SERPENT.segStates.half;
   }
 
   /** 命中一个敌人。返回是否打死。 */
@@ -3066,6 +3081,7 @@ export class GameScene extends Phaser.Scene {
       }
       return false;
     }
+    const armored = this.serpentArmored(e);
     e.hp -= dmg;
     e.flashT = FEEL.target.flash;
     e.squashT = FEEL.target.squashSec;
@@ -3084,7 +3100,15 @@ export class GameScene extends Phaser.Scene {
     }
     // 血（BLOOD，2026-11-28 重做）：顺着刀砍过去的方向喷一股；木头人还是崩草屑（老的小点）
     if (e.kind === 'dummy') this.feel.bleed(e.x, e.y - e.r * 0.5, dir, Phaser.Math.Between(...FEEL.blood.hit), this.bloodColor(e));
-    else this.blood.hit(e.x, e.y, e.r, dir, this.bloodKind(e), this.drive.gear >= BLOOD.heavyGear);
+    else if (armored) {
+      // 巨蛇半血以上的体节：打在硬壳上，迎着刀冒火星、当一声（和打不动的蛇头同一套），不喷血
+      this.feel.hitSparks(e.x - Math.cos(dir) * e.r * 0.6, e.y - e.r * 0.4 - Math.sin(dir) * e.r * 0.6, dir + Math.PI, false);
+      const now = this.time.now / 1000;
+      if (now - this.clangAt > 0.15) {
+        this.clangAt = now;
+        this.sfxOr('sfx_serpent_clang', 'sfx_prop_hit', { volume: 0.5 });
+      }
+    } else this.blood.hit(e.x, e.y, e.r, dir, this.bloodKind(e), this.drive.gear >= BLOOD.heavyGear);
     if (e.kind === 'dummy') {
       // 木头人：每下崩几根草和木屑，铁桶头「当」一声
       this.feel.burst(e.x, e.y - e.r, 5, [0xd8b45a, 0xe8c870, 0x8a5a30]);

@@ -6,7 +6,7 @@ import { BladeBlood } from '../rules/bladeBlood';
 import { bloodTones } from '../rules/blood';
 
 /** 剑上的血有哪几种（下标 = BladeBlood 里的 kind） */
-const KINDS: readonly BloodKind[] = ['red', 'goblin', 'oil'];
+const KINDS: readonly BloodKind[] = ['red', 'goblin', 'oil', 'venom'];
 
 /**
  * 档位表那把剑上的血（规则在 rules/bladeBlood.ts，数在 UI.gauge.blood）：盖在剑身那张图上面的一层格子，剑的图不动。

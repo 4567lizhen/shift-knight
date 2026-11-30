@@ -35,6 +35,17 @@
         "builds/release/dist"
       ],
       "port": 4175
+    },
+    {
+      "name": "shift-knight-itchlike",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "tools/itch-like-server.mjs",
+        "builds/release/dist",
+        "4176",
+        "3"
+      ],
+      "port": 4176
     }
   ]
 }

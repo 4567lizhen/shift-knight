@@ -6,6 +6,21 @@ import { LOADING } from '../../data/hud';
 import { RUN, newRun } from '../runState';
 import { initCursors, setCursorMode } from '../cursor';
 
+/**
+ * 服务器不给总大小的下载也记下已下了多少（2026-11-30 Jacky：「我的加载卡在这里好几秒没动」）。
+ * itch 把 24 MB 的声音包压缩着发（content-encoding: gzip），浏览器的下载进度就不知道总量（lengthComputable = false），
+ * Phaser 碰到这种直接不记，声音包从开始下到下完进度条一格不动，下完一下跳满。浏览器其实一直在报已收到多少（解压后的字节，
+ * 和 sizes.json 里记的大小同一个口径），总量用 sizes.json 的，所以这里照样把已收到多少记进 bytesLoaded。
+ * 必须在 load.start() 之前换：Phaser 开始下载时才把 onProgress 绑到 XHR 上
+ */
+function countUncomputable(f: Phaser.Loader.File): void {
+  const orig = f.onProgress.bind(f);
+  f.onProgress = (e: ProgressEvent): void => {
+    if (!e.lengthComputable && e.loaded > 0) f.bytesLoaded = e.loaded;
+    orig(e);
+  };
+}
+
 /** 先读 manifest，再按 manifest 加载素材，缺的画占位，然后开局。 */
 export class BootScene extends Phaser.Scene {
   /** 开机加载画面（LOADING）：manifest 读完、骑士那张图到了以后才有 */
@@ -69,6 +84,7 @@ export class BootScene extends Phaser.Scene {
     else n += queueAudio(this);
     // 记下这一轮要下载的文件（按字节算进度）
     this.tracked = [...(this.load.list as unknown as { entries: Phaser.Loader.File[] }).entries];
+    for (const f of this.tracked) countUncomputable(f);
     const audioThen = (): void => {
       // 下载完了：后面那段是把声音切开、解码，加载画面换成「PREPARING SOUND」
       this.tracked = [];

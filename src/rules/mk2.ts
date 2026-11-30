@@ -132,6 +132,35 @@ export function missileDrops(
   return out.sort((a, b) => a.t - b.t);
 }
 
+/**
+ * 整舱导弹落在骑士附近（2026-11-30 Jacky：「不应该让整个平台全部显示攻击范围，而是只显示它导弹落点的范围，不然的话，现在好像像平台要掉下去一样」）：
+ * 原来 count 发撒满整个工段（工段比一屏大得多，一屏只看得到五发左右，伤害按「人在工段里」算）；现在落在骑士周围 2·halfW × 2·halfH 的长方形里
+ * （整个挪进工段 rect、离边 pad，不够大就缩），网格铺匀再随机挪；前 aimed 发对准骑士现在的位置（± jitter，也在工段里）。spread 秒内依次落
+ */
+export function missileDropsNear(
+  rect: { x0: number; y0: number; x1: number; y1: number }, kx: number, ky: number, count: number, spread: number, rng: Rng,
+  area: { halfW: number; halfH: number; aimed: number; jitter: number }, pad = 60,
+): { x: number; y: number; t: number }[] {
+  const ix0 = rect.x0 + pad;
+  const iy0 = rect.y0 + pad;
+  const ix1 = rect.x1 - pad;
+  const iy1 = rect.y1 - pad;
+  const w = Math.min(area.halfW * 2, ix1 - ix0);
+  const h = Math.min(area.halfH * 2, iy1 - iy0);
+  const bx = Math.max(ix0, Math.min(ix1 - w, kx - w / 2));
+  const by = Math.max(iy0, Math.min(iy1 - h, ky - h / 2));
+  const aimed = Math.max(0, Math.min(count, area.aimed));
+  const out = missileDrops({ x0: bx, y0: by, x1: bx + w, y1: by + h }, count - aimed, spread, rng, 0);
+  for (let i = 0; i < aimed; i++) {
+    out.push({
+      x: Math.max(ix0, Math.min(ix1, kx + rng.range(-area.jitter, area.jitter))),
+      y: Math.max(iy0, Math.min(iy1, ky + rng.range(-area.jitter, area.jitter))),
+      t: rng.range(0, spread),
+    });
+  }
+  return out.sort((a, b) => a.t - b.t);
+}
+
 export type WalkerMove = 'missiles' | 'stomp' | 'sweep' | 'gun' | 'walk';
 
 /**

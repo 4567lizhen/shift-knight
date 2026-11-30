@@ -9,7 +9,7 @@ import { MUSIC_FADE } from '../../data/audio';
 import { RectShape } from '../../rules/arenaShape';
 import { ringRuns } from '../../rules/burstRaster';
 import {
-  RamTracker, beamAngles, beamHits, detourAroundCircle, fanAngles, inSector, missileDrops, pickCore, pickCrawler, pickWalker, platesLeft,
+  RamTracker, beamAngles, beamHits, detourAroundCircle, fanAngles, inSector, missileDropsNear, pickCore, pickCrawler, pickWalker, platesLeft,
   pushOutOfCircle, turnToward, type CoreMove, type Mk2Phase,
 } from '../../rules/mk2';
 import { AUDIO, displayScale, originOf } from '../assets';
@@ -27,7 +27,7 @@ const HURT = COLORS.danger;
 interface Bullet { x: number; y: number; vx: number; vy: number; r: number; damage: number; life: number }
 interface Rocket { sx: number; sy: number; tx: number; ty: number; t: number; dur: number }
 interface Drop { x: number; y: number; t: number }
-interface Volley { zone: { x0: number; y0: number; x1: number; y1: number }; warn: number; drops: Drop[]; t: number; hit: boolean; rained?: boolean }
+interface Volley { warn: number; drops: Drop[]; t: number; hit: boolean; rained?: boolean }
 
 /** 正在出的招：哪一招、这一段还剩几秒、招里的小阶段，和招自己要记的东西 */
 interface Act {
@@ -467,10 +467,10 @@ export class Mk2Boss {
     }
   }
 
-  /** 整舱导弹：骑士在的那个工段整块预警，之后一片落满（逼他转移） */
+  /** 整舱导弹：骑士在的那个工段里、他周围落一大片，每发的落点圈预警（逼他挪开、找空当） */
   private beginMissiles(zone: { id: string; x0: number; y0: number; x1: number; y1: number }): void {
     const P = MK2.p1.missiles;
-    this.volleys.push({ zone: { x0: zone.x0, y0: zone.y0, x1: zone.x1, y1: zone.y1 }, warn: P.warn, t: 0, hit: false, drops: missileDrops(zone, P.count, P.spread, this.g.rng) });
+    this.volleys.push({ warn: P.warn, t: 0, hit: false, drops: missileDropsNear(zone, this.g.kx, this.g.ky, P.count, P.spread, this.g.rng, P.area) });
     this.act = { kind: 'missiles', t: 0.8, step: 0 };
     this.cd.missiles = P.cd;
     this.g.sfxOr('sfx_mk2_missile_launch', 'sfx_boss_summon');
@@ -905,14 +905,13 @@ export class Mk2Boss {
       v.t += dt;
       if (v.t < v.warn) continue;
       const since = v.t - v.warn;
-      // 整舱覆盖：落弹这段时间骑士还在这个工段里就挨一下（只一下）
-      const z = v.zone;
-      if (!v.hit && g.kx > z.x0 && g.kx < z.x1 && g.ky > z.y0 && g.ky < z.y1) {
-        v.hit = true;
-        g.damageKnight(M.damage);
-      }
       while (v.drops.length > 0 && v.drops[0].t <= since) {
         const d = v.drops.shift()!;
+        // 被落点圈砸到才挨一下（一轮最多一下）
+        if (!v.hit && Math.hypot(g.kx - d.x, g.ky - d.y) < M.blastR + PLAYER.radius) {
+          v.hit = true;
+          g.damageKnight(M.damage);
+        }
         this.blast(d.x, d.y, M.blastR, 0, '');
         if (!v.rained) {
           // 落满整舱的声音只在第一发落地时放一次（一发一声会糊成一片）
@@ -1056,15 +1055,13 @@ export class Mk2Boss {
       gg.strokePath();
     }
     for (const v of this.volleys) {
-      // 整个工段：边框闪 + 一格格落点标记
-      // 整个工段一片洋红，越到落弹越亮越快；每个落点一个准星
-      const z = v.zone;
+      // 只画每发的落点圈（真实爆炸半径）+ 中间一个准星，越到落地越亮、闪得越快（2026-11-30：原来整个工段铺一层洋红，看着像工段要沉）
       const p = Math.min(1, v.t / v.warn);
       const k = 0.55 + 0.45 * Math.abs(Math.sin(v.t * (6 + 10 * p)));
-      gg.fillStyle(HURT, (0.1 + 0.16 * p) * k).fillRect(z.x0, z.y0, z.x1 - z.x0, z.y1 - z.y0);
-      gg.lineStyle(W + 4, HURT, k).strokeRect(z.x0 + 10, z.y0 + 10, z.x1 - z.x0 - 20, z.y1 - z.y0 - 20);
+      const R = MK2.p1.missiles.blastR;
       for (const d of v.drops) {
-        dashedCircle(gg, d.x, d.y, MK2.p1.missiles.blastR * 0.55, HURT, k * TG + 0.2);
+        gg.fillStyle(HURT, (0.04 + 0.12 * p) * k).fillCircle(snap(d.x), snap(d.y), R);
+        dashedCircle(gg, d.x, d.y, R, HURT, (0.35 + 0.65 * p) * k * TG + 0.15);
         gg.fillStyle(HURT, k).fillRect(snap(d.x) - 4, snap(d.y) - 14, 8, 28).fillRect(snap(d.x) - 14, snap(d.y) - 4, 28, 8);
       }
     }

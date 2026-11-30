@@ -1,11 +1,16 @@
 import Phaser from 'phaser';
 import { FORGE } from '../data/forge';
 import { PIXEL } from '../data/pixel';
+import { makeFogNoise } from '../rules/fogFluid';
 import type { FloorSocket } from '../rules/forgeSocket';
+import { Rng } from '../rules/rng';
+import { cloudDone, cloudReach, stampCloud, type SteamCloud } from '../rules/steamCloud';
 import { ART, displayScale, originOf } from './assets';
 import type { ForgeFabs } from './forgeFabs';
 import type { ForgeLevel } from './forgeLevel';
 import type { ForgeSockets } from './forgeSockets';
+import { ForgeSteamVeil } from './forgeSteamVeil';
+import type { FogSource } from './fluidFog';
 import { snap } from './lighting';
 import type { Enemy, GameScene } from './scenes/GameScene';
 
@@ -14,6 +19,8 @@ import type { Enemy, GameScene } from './scenes/GameScene';
  * 怪的图按规矩是 enemy_steam_trap：没有正式图时就是这里画的占位，有正式图时刷出来马上换成 forge_px_trap 那一套
  */
 const TRAP_TEX = 'enemy_steam_trap';
+/** 蒸汽里机关那团光晕的图（代码画的：白色、三档网点，画的时候染色） */
+const HALO_TEX = 'forge_trap_halo';
 const ART_TEX = 'forge_px_trap';
 
 interface Trap {
@@ -24,7 +31,12 @@ interface Trap {
   /** 这一段还剩多久（秒） */
   t: number;
   e: Enemy | null;
+  /** 它喷出来的那团蒸汽（喷了才有） */
+  cloud: SteamCloud | null;
 }
+
+/** 蒸汽团的噪声（边的起伏）：一张 128 格见方的可平铺噪声 */
+const CLOUD_NOISE = 128;
 
 /**
  * 第二关的蒸汽陷阱（2026-11-29 Jacky 定：「蒸汽机关全部重做，用从地面上升起来那种机关的形式」「地板突然打开，从中间升起蒸汽机关，
@@ -37,6 +49,13 @@ export class ForgeTraps {
   /** 离下一台还有多久 */
   private wait: number = FORGE.trap.firstSec;
   private t = 0;
+  /** 场上的蒸汽团（机关缩回去、打坏以后还在，散完才拿掉）和它们在流体雾里的源 */
+  private readonly clouds: { c: SteamCloud; src: FogSource }[] = [];
+  private readonly noise = makeFogNoise(CLOUD_NOISE, new Rng(4242));
+  /** 骑士进了蒸汽，屏幕上那层（有流体雾才建） */
+  private veil: ForgeSteamVeil | null = null;
+  /** 蒸汽里机关的光晕（每台一张，按需要建） */
+  private readonly halos: Phaser.GameObjects.Image[] = [];
 
   constructor(
     private readonly g: GameScene,
@@ -146,6 +165,68 @@ export class ForgeTraps {
       }
       this.work(q, dt);
     }
+    this.updateClouds(dt);
+  }
+
+  /** 喷：在机关脚下生一团蒸汽（钉在世界上，往外长） */
+  private startCloud(q: Trap, x: number, y: number): void {
+    const fog = this.g.atmosphere.fluid;
+    if (!fog || q.cloud) return;
+    const C = FORGE.trap.cloud;
+    const c: SteamCloud = { x, y, age: 0, fade: null, fadeDur: C.fadeSec, seed: this.g.rng.next() * CLOUD_NOISE };
+    const src: FogSource = {
+      stamp: (base, w, h, ox, oy, cellPx) => stampCloud(base, w, h, ox, oy, cellPx, c, C, this.noise, CLOUD_NOISE, this.t),
+      relax: { x, y, r: 0, rate: C.relax },
+    };
+    q.cloud = c;
+    this.clouds.push({ c, src });
+    fog.sources.push(src);
+  }
+
+  /** 这团蒸汽开始散（sec 秒散完；已经在散、剩下的比这短就不管） */
+  private fadeCloud(q: Trap, sec: number): void {
+    const c = q.cloud;
+    if (!c) return;
+    if (c.fade === null) {
+      c.fade = 0;
+      c.fadeDur = sec;
+    } else if (c.fadeDur - c.fade > sec) {
+      c.fadeDur = c.fade + sec;
+    }
+  }
+
+  /** 每帧：蒸汽团长大 / 散，散完从雾里拿掉；骑士在蒸汽里就给屏幕盖一层 */
+  private updateClouds(dt: number): void {
+    const C = FORGE.trap.cloud;
+    const fog = this.g.atmosphere.fluid;
+    for (let i = this.clouds.length - 1; i >= 0; i--) {
+      const { c, src } = this.clouds[i];
+      c.age += dt;
+      if (c.fade !== null) c.fade += dt;
+      if (src.relax) {
+        src.relax.r = cloudReach(c, C) + 24;
+        src.relax.rate = c.fade === null ? C.relax : C.fadeRelax;
+      }
+      if (cloudDone(c, C)) {
+        this.clouds.splice(i, 1);
+        if (fog) {
+          const k = fog.sources.indexOf(src);
+          if (k >= 0) fog.sources.splice(k, 1);
+        }
+        for (const q of this.traps) if (q.cloud === c) q.cloud = null;
+      }
+    }
+    if (!fog) return;
+    const g = this.g;
+    if (!this.veil && this.clouds.length > 0) {
+      this.veil = new ForgeSteamVeil(g);
+      g.gradeCover(this.veil.image);
+    }
+    if (!this.veil) return;
+    const V = FORGE.steam.veil;
+    const inside = g.intro || g.dying ? 0 : fog.densityNear(g.kx, g.ky, V.sample);
+    const k = Math.max(0, Math.min(1, (inside - V.enter[0]) / (V.enter[1] - V.enter[0])));
+    this.veil.update(dt, k * k * (3 - 2 * k), g.kx, g.ky - 40);
   }
 
   /** 在骑士附近挑一块空地升一台：地板好好的、不压水渠 / 圆池 / 拉杆 / 制造仓 / 别的陷阱，离骑士不太近 */
@@ -161,7 +242,7 @@ export class ForgeTraps {
       if (!this.spotOk(x, y)) continue;
       const socket = this.sockets.add(x, y, this.loadKey);
       if (!socket || !socket.raise()) return false;
-      this.traps.push({ x, y, socket, state: 'rising', t: 0, e: null });
+      this.traps.push({ x, y, socket, state: 'rising', t: 0, e: null, cloud: null });
       if (g.nearCamera(x, y)) g.sfxOr('sfx_forge_trap_rise', 'sfx_forge_floor_warn', { volume: 0.5 });
       return true;
     }
@@ -212,8 +293,64 @@ export class ForgeTraps {
     e.sprite.setScale(e.baseScale);
   }
 
+  /** 光晕的图：一圈圈往外淡的三档，档和档之间 4×4 网点（美术像素，半径 FORGE.trap.halo.r） */
+  private makeHalo(): void {
+    const tex = this.g.textures;
+    if (tex.exists(HALO_TEX)) return;
+    const R = FORGE.trap.halo.r;
+    const W = R * 2;
+    const c = tex.createCanvas(HALO_TEX, W, W);
+    if (!c) return;
+    const ctx = c.getContext();
+    const img = ctx.createImageData(W, W);
+    const bayer = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+    for (let y = 0; y < W; y++) {
+      for (let x = 0; x < W; x++) {
+        const d = Math.hypot(x + 0.5 - R, y + 0.5 - R) / R;
+        if (d >= 1) continue;
+        const v = (1 - d) * 3 + (bayer[(y % 4) * 4 + (x % 4)] / 16 - 0.5) * 0.9;
+        const band = Math.max(0, Math.min(3, Math.floor(v)));
+        if (band <= 0) continue;
+        const o = (y * W + x) * 4;
+        img.data[o] = img.data[o + 1] = img.data[o + 2] = 255;
+        img.data[o + 3] = [0, 90, 170, 255][band];
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    c.refresh();
+    c.setFilter(Phaser.Textures.FilterMode.NEAREST);
+  }
+
+  /** 蒸汽里的机关光晕：画在蒸汽和屏幕那层上面，机关周围蒸汽越浓越亮，憋气时最亮、跳得快 */
+  private renderHalos(): void {
+    const fog = this.g.atmosphere.fluid;
+    const H = FORGE.trap.halo;
+    const L = FORGE.trap.light;
+    let n = 0;
+    if (fog) {
+      for (const q of this.traps) {
+        const e = q.e;
+        if (!e || !e.active) continue;
+        const k = Math.min(1, fog.densityNear(e.x, e.y, H.sample) / H.full);
+        if (k <= 0.02) continue;
+        if (!this.g.textures.exists(HALO_TEX)) this.makeHalo();
+        let img = this.halos[n];
+        if (!img) {
+          img = this.g.add.image(0, 0, HALO_TEX).setScale(PIXEL.scale).setBlendMode(Phaser.BlendModes.ADD).setDepth(FORGE.steam.veil.depth + 0.01);
+          this.halos.push(img);
+        }
+        const windup = q.state === 'windup';
+        const fl = 1 - L.flicker + L.flicker * Math.sin(this.t * (windup ? 23 : 9) + q.x * 0.01);
+        img.setVisible(true).setPosition(snap(e.x), snap(e.y - L.y)).setTint(H.color).setAlpha(k * fl * (windup ? H.windupAlpha : H.alpha));
+        n++;
+      }
+    }
+    for (let i = n; i < this.halos.length; i++) this.halos[i].setVisible(false);
+  }
+
   /** 每帧（GameScene 画完怪以后）：按在干什么换帧（站着 / 蓄压循环 / 喷那段），不跟着骑士左右翻 */
   render(): void {
+    this.renderHalos();
     if (!this.g.textures.exists(ART_TEX)) return;
     const T = FORGE.trap;
     for (const q of this.traps) {
@@ -248,7 +385,11 @@ export class ForgeTraps {
       // 喷：从喷嘴那一圈往四周喷浓雾（正式图喷那段第 sprayFrom 帧起），喷的时候锅身往下一顿
       const S = this.sheet('forge_px_trap_spray');
       const started = !this.g.textures.exists(ART_TEX) || (T.sprayDur - q.t) * S.fps >= T.sprayFrom;
-      if (fog && started) fog.emit(e.x, e.y - T.nozzleY, T.spray.radius, T.spray.amount * dt, T.spray.speed);
+      if (fog && started) {
+        // 往外冲的那股气在地上、机关脚边（蒸汽有高度了，从地上往上盖到喷嘴那么高）；蒸汽团从这一刻开始长
+        fog.emit(e.x, e.y, T.spray.radius, T.spray.amount * dt, T.spray.speed);
+        this.startCloud(q, e.x, e.y);
+      }
     }
     if (p) {
       e.x = snap(p.x) + jx;
@@ -276,6 +417,7 @@ export class ForgeTraps {
       e.active = false;
       e.sprite.setVisible(false).setActive(false);
       q.e = null;
+      this.fadeCloud(q, FORGE.trap.cloud.fadeSec);
       this.sockets.setLoad(q.socket, this.loadKey, 0);
       this.sockets.hideLoad(q.socket, false);
       q.state = 'closing';
@@ -286,6 +428,7 @@ export class ForgeTraps {
   /** 收回去（地板要沉了、没法站）：井口里不画东西，盖板合上 */
   private close(q: Trap): void {
     q.e = null;
+    this.fadeCloud(q, FORGE.trap.cloud.fadeSec);
     q.state = 'closing';
     this.sockets.hideLoad(q.socket, true);
     if (!q.socket.lower() && q.socket.phase !== 'closed') {
@@ -298,6 +441,8 @@ export class ForgeTraps {
   killed(e: Enemy): boolean {
     const q = this.traps.find((t) => t.e === e);
     if (!q) return false;
+    // 打坏机关 = 解掉这团蒸汽：很快散掉
+    this.fadeCloud(q, FORGE.trap.cloud.brokenFadeSec);
     const fog = this.g.atmosphere.fluid;
     if (fog) fog.emit(e.x, e.y - FORGE.trap.nozzleY, 30, FORGE.trap.puff.amount * 3, FORGE.trap.puff.speed);
     this.g.feel.burst(e.x, e.y - 30, 12, [0xd6d8d2, 0x8c94a2, 0x3c4150]);
@@ -311,6 +456,18 @@ export class ForgeTraps {
       if (!q.socket.lower()) this.close(q);
     } else this.close(q);
     return true;
+  }
+
+  /** 立着的机关锅膛里的火光（FORGE.trap.light）：隔着蒸汽也看得到亮处在哪 */
+  lights(add: (x: number, y: number, r: number, color: number, k: number) => void): void {
+    const L = FORGE.trap.light;
+    for (const q of this.traps) {
+      const e = q.e;
+      if (!e || !e.active) continue;
+      const hot = q.state === 'windup' ? L.windupK : L.k;
+      const fl = 1 - L.flicker + L.flicker * Math.sin(this.t * (q.state === 'windup' ? 23 : 9) + q.x * 0.01);
+      add(e.x, e.y - L.y, L.radius, L.color, hot * fl);
+    }
   }
 
   /** 场上有陷阱的地方（铁柱别砸在上面） */

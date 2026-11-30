@@ -724,12 +724,15 @@ export class GameScene extends Phaser.Scene {
     this.atmosphere = new Atmosphere(this, this.lighting, {
       fog: this.levelDef.fog,
       fogAmount: this.levelDef.fogAmount,
+      fogLook: this.levelDef.fogLook,
       vignette: this.levelDef.vignette,
       clip: ab ? { cx: (ab.x0 + ab.x1) / 2, cy: (ab.y0 + ab.y1) / 2, r: (ab.x1 - ab.x0) / 2 } : null,
     });
     // 统一调色：场景吃满，骑士、怪、掉落物少吃（观察器里不调）
     const GD = this.levelDef.grade;
     this.grade = GD && !DEBUG.view ? Grade.create(this, { lut: GD.lut, actors: GD.actors }) : null;
+    const fogCover = this.atmosphere.fluid?.coverImage;
+    if (this.grade && fogCover) this.grade.cover(fogCover);
     this.flameLight = 0;
     this.overheatFlashT = 0;
     this.feel = new FeelDirector(this, this.kx, this.ky);
@@ -885,6 +888,11 @@ export class GameScene extends Phaser.Scene {
     this.gradeActors();
     this.music.apply({ gear: this.drive.gear, heatFrac: this.drive.heatFrac, locked: this.drive.locked, timeScale: this.feel.timeScale, ducked: false, punchDuck: this.duckT > 0 ? FEEL.juice.duck.mul : 1 });
     this.updateLoops();
+  }
+
+  /** 关卡自己盖在角色上面的层（锻造室进蒸汽后屏幕上那层）：统一调色在它盖住的地方不按角色调 */
+  gradeCover(img: Phaser.GameObjects.Image): void {
+    this.grade?.cover(img);
   }
 
   /** 统一调色的「哪里是角色」：骑士、怪、能量球和零件、血瓶（它们只吃一部分调色，跳得出来） */

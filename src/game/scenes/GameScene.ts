@@ -35,7 +35,7 @@ import { pickLights } from '../../rules/normalLight';
 import { NORMAL_LIGHT } from '../../data/normalLight';
 import { setNormalLights, useNormalLight } from '../normalLight';
 import { hitPush } from '../../rules/feel';
-import { ENEMY_ACTIONS, ENEMY_DEATH, ENEMY_SHADOW, KNIGHT_DIRS, KNIGHT_TRY, ORB_SPRITE, PICKUPS } from '../../data/sprites';
+import { ENEMY_ACTIONS, ENEMY_DEATH, ENEMY_SHADOW, KNIGHT_DIRS, ORB_SPRITE, PICKUPS } from '../../data/sprites';
 import { ATMOSPHERE, DEPTH, ENEMY_GLOW, LIGHTING, PIXEL, PROPS } from '../../data/pixel';
 import { Lighting, OLD_LIGHT, snap, ysort } from '../lighting';
 import { CastShadows, type Caster } from '../castShadows';
@@ -164,8 +164,6 @@ interface Fx {
 }
 
 const PARTIAL_POSES = new URLSearchParams(window.location.search).has('partialposes');
-/** 对比用（?knightset=<名字>）：骑士换成一套试用动作，所有档位、转弯都用这一套循环（KNIGHT_TRY，2026-11-29 调研） */
-const TRY_SET = KNIGHT_TRY.sets[new URLSearchParams(window.location.search).get('knightset') ?? ''];
 /** 对比用（?oldknight）：骑士用回 2026-11-29 之前那几套按档位、按转弯换的姿势（滑行 / 前探 / 冲刺 / 倾身 / 漂移） */
 const OLD_KNIGHT = new URLSearchParams(window.location.search).has('oldknight');
 /** 对比用（?noturnpose，要和 ?oldknight 一起用）：旧姿势转弯时不换倾身 / 漂移的图（2026-11-29 调研：5 档左右摆时每秒换 4.8 次姿势） */
@@ -1068,8 +1066,7 @@ export class GameScene extends Phaser.Scene {
     if (!this.knightClip) {
       const gi = Math.max(0, this.drive.gear - 1);
       const MR = KNIGHT_DIRS.poses.move.rate;
-      this.knight.anims.timeScale = TRY_SET && this.knightPose === KNIGHT_TRY.prefix ? TRY_SET.rate[Math.min(TRY_SET.rate.length - 1, gi)]
-        : this.knightPose === KNIGHT_DIRS.poses.move.prefix ? MR[Math.min(MR.length - 1, gi)]
+      this.knight.anims.timeScale = this.knightPose === KNIGHT_DIRS.poses.move.prefix ? MR[Math.min(MR.length - 1, gi)]
         : this.knightPose === KNIGHT_DIRS.poses.skate ? SR[Math.min(SR.length - 1, gi)] : 1;
     }
     this.turnEffects(dt);
@@ -1093,7 +1090,6 @@ export class GameScene extends Phaser.Scene {
    */
   private knightPosePrefix(dirName: string): string | null {
     const P = KNIGHT_DIRS.poses;
-    if (TRY_SET && this.poseReady(KNIGHT_TRY.prefix)) return KNIGHT_TRY.prefix;
     // 正式的移动循环：所有档位、直行和转弯都是它（KNIGHT_DIRS.poses.move）
     if (!OLD_KNIGHT && this.poseReady(P.move.prefix)) return P.move.prefix;
     const list: string[] = [];
@@ -1151,10 +1147,10 @@ export class GameScene extends Phaser.Scene {
     }
     // 零档停稳：刹停的静止姿势（KNIGHT_DIRS.poses.stop），不播滑行循环（2026-11-26 Jacky：停着时不要「原地踏步」）
     const ST = KNIGHT_DIRS.poses.stop;
-    // 正式那套停稳时用站姿图（poses.move.stand）；试用套（?knightset）用它自己的第 0 帧；旧姿势用刹停过渡里的那一帧
+    // 正式那套停稳时用站姿图（poses.move.stand）；旧姿势（?oldknight）用刹停过渡里的那一帧
     const MV = KNIGHT_DIRS.poses.move;
-    const single = pose === MV.prefix || pose === KNIGHT_TRY.prefix;
-    const stopPrefix = pose === MV.prefix ? MV.stand : pose === KNIGHT_TRY.prefix ? KNIGHT_TRY.prefix : ST.prefix;
+    const single = pose === MV.prefix;
+    const stopPrefix = single ? MV.stand : ST.prefix;
     if (this.zeroStopped() && this.textures.exists(stopPrefix + dirName)) {
       const tex = stopPrefix + dirName;
       if (this.knightTex !== tex || this.knightPhase !== 'stop') {

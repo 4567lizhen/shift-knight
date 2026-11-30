@@ -1,5 +1,4 @@
 import Phaser from 'phaser';
-import { KNIGHT_DIRS, KNIGHT_TRY } from '../data/sprites';
 import { NORMAL_MAP_DIR, NORMAL_MAPS } from '../data/normalMaps';
 import { PLACEHOLDERS, COLORS, type PlaceholderSpec } from '../data/placeholders';
 import { PACK_FORMATS, PACK_INDEX, audioLoads, pickFile, type AudioPack } from '../rules/audioFiles';
@@ -192,20 +191,6 @@ export function queueArt(scene: Phaser.Scene): number {
     }
     ART.set(a.id, a);
     n++;
-  }
-  // 骑士动作试用套（?knightset=<名字>，KNIGHT_TRY）：八个朝向各一张 68 格的精灵表，当成普通素材登记（锚点、大小和现在的骑士图一样）
-  const tryName = new URLSearchParams(window.location.search).get('knightset');
-  const trySet = tryName ? KNIGHT_TRY.sets[tryName] : undefined;
-  if (tryName && trySet) {
-    for (const d of KNIGHT_DIRS.names) {
-      const a: ArtEntry = {
-        id: `${KNIGHT_TRY.prefix}${d}`, type: 'spritesheet', path: `${KNIGHT_TRY.dir}${tryName}/knight_px_${tryName}_${d}.png`,
-        frameWidth: 68, frameHeight: 68, frames: trySet.frames, fps: trySet.fps, displayHeight: 136, origin: [0.5, 0.75], pixelArt: true, loop: true,
-      };
-      scene.load.spritesheet(a.id, `assets/${a.path}`, { frameWidth: 68, frameHeight: 68 });
-      ART.set(a.id, a);
-      n++;
-    }
   }
   return n;
 }

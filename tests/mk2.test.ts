@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  RamTracker, beamAngles, beamHits, detourAroundCircle, fanAngles, inSector, missileDrops, pickCore, pickCrawler, pickWalker, platesLeft,
+  RamTracker, beamAngles, beamHits, detourAroundCircle, fanAngles, inSector, missileDrops, missileDropsNear, pickCore, pickCrawler, pickWalker, platesLeft,
   pushOutOfCircle, segDist, turnToward,
 } from '../src/rules/mk2';
 import { SinkingFloors } from '../src/rules/forgeFloor';
@@ -74,6 +74,58 @@ describe('MK II：护甲、撞墙、导弹', () => {
     // 铺得开：左右两半都有
     expect(d.some((p) => p.x < 2400)).toBe(true);
     expect(d.some((p) => p.x > 2400)).toBe(true);
+  });
+});
+
+describe('MK II：整舱导弹落在骑士附近', () => {
+  const rect = { x0: 600, y0: 3100, x1: 2800, y1: 5100 };
+  const area = { halfW: 1000, halfH: 650, aimed: 2, jitter: 40 };
+
+  it('一发不少，都在骑士周围那块里、也都在工段里，按时间排好；前几发对准骑士', () => {
+    const kx = 2000;
+    const ky = 4300;
+    const d = missileDropsNear(rect, kx, ky, 24, 1, new Rng(3), area);
+    expect(d).toHaveLength(24);
+    for (const p of d) {
+      expect(p.x).toBeGreaterThanOrEqual(rect.x0 + 60);
+      expect(p.x).toBeLessThanOrEqual(rect.x1 - 60);
+      expect(p.y).toBeGreaterThanOrEqual(rect.y0 + 60);
+      expect(p.y).toBeLessThanOrEqual(rect.y1 - 60);
+      expect(Math.abs(p.x - kx)).toBeLessThanOrEqual(area.halfW * 2);
+      expect(Math.abs(p.y - ky)).toBeLessThanOrEqual(area.halfH * 2);
+      expect(p.t).toBeGreaterThanOrEqual(0);
+      expect(p.t).toBeLessThanOrEqual(1);
+    }
+    for (let i = 1; i < d.length; i++) expect(d[i].t).toBeGreaterThanOrEqual(d[i - 1].t);
+    expect(d.filter((p) => Math.hypot(p.x - kx, p.y - ky) <= area.jitter * Math.SQRT2).length).toBeGreaterThanOrEqual(area.aimed);
+  });
+
+  it('骑士贴着工段边：那块整个挪进工段，不压扁、不落到工段外', () => {
+    const d = missileDropsNear(rect, rect.x0 + 20, rect.y1 - 20, 24, 1, new Rng(5), area);
+    const xs = d.map((p) => p.x);
+    const ys = d.map((p) => p.y);
+    expect(Math.min(...xs)).toBeGreaterThanOrEqual(rect.x0 + 60);
+    expect(Math.max(...ys)).toBeLessThanOrEqual(rect.y1 - 60);
+    // 照样铺开一大片（不是全挤在角上）
+    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(area.halfW);
+    expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThan(area.halfH);
+  });
+
+  it('一屏（1280×720，骑士在正中）里有空当能躲：落点圈盖不满', () => {
+    const r = 120 + 22;
+    let covered = 0;
+    let n = 0;
+    for (let seed = 1; seed <= 10; seed++) {
+      const d = missileDropsNear(rect, 1700, 4100, 24, 1, new Rng(seed), area);
+      for (let x = 1700 - 640; x < 1700 + 640; x += 16) {
+        for (let y = 4100 - 360; y < 4100 + 360; y += 16) {
+          n++;
+          if (d.some((p) => Math.hypot(p.x - x, p.y - y) < r)) covered++;
+        }
+      }
+    }
+    expect(covered / n).toBeGreaterThan(0.4);
+    expect(covered / n).toBeLessThan(0.75);
   });
 });
 

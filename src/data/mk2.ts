@@ -29,9 +29,13 @@ export const MK2 = {
     sweep: { range: 240, warn: 0.7, radius: 220, halfDeg: 60, damage: 18, cd: 4 },
     /**
      * 整舱导弹（只在骑士进了工段才用；骑士在中厅时不放这一招——2026-11-28 Jacky：「只在工段里用」）：
-     * 那整个工段预警 warn 秒，然后 spread 秒内落 count 发（画面）；落弹那段时间骑士还在这个工段里就挨一下 damage（整舱覆盖，躲不开就得跑出去）
+     * 预警 warn 秒，然后 spread 秒内落 count 发，每发砸 blastR 那么大一圈；骑士被圈砸到挨 damage（一轮最多一下）。
+     * 2026-11-30 Jacky：「不应该让整个平台全部显示攻击范围，而是只显示它导弹落点的范围，不然的话，现在好像像平台要掉下去一样」（看了方案回「可以，这么改」）——
+     * 原来整个工段（2200 × 2000，比一屏大得多）铺一层洋红闪、人在工段里就扣血，导弹只是画面、撒满整个工段（一屏只看得到五发左右）；
+     * 现在只画每发的落点圈（真实半径），被圈砸到才扣血，落点在骑士周围 2·halfW × 2·halfH 里（挪进工段里），前 aimed 发对准骑士（± jitter）。
+     * 这么大的一块，一屏里大约六成被圈盖住（tests/mk2.test.ts 算的），有空当能躲。数是假设
      */
-    missiles: { warn: 2.5, count: 24, spread: 1.0, blastR: 120, damage: 15, cd: 10 },
+    missiles: { warn: 2.5, count: 24, spread: 1.0, blastR: 120, damage: 15, cd: 10, area: { halfW: 1000, halfH: 650, aimed: 2, jitter: 40 } },
     /**
      * 架枪扫射：大步走进一个工段（walk 速度，最多走 walkSec 秒）站定，机枪亮 windup 秒，然后 hold 秒里每秒 rate 发直线子弹；
      * 每 burstSec 秒换一次弹（停 reloadSec）。子弹被墙挡

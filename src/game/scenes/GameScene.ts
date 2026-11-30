@@ -35,7 +35,7 @@ import { pickLights } from '../../rules/normalLight';
 import { NORMAL_LIGHT } from '../../data/normalLight';
 import { setNormalLights, useNormalLight } from '../normalLight';
 import { hitPush } from '../../rules/feel';
-import { ENEMY_ACTIONS, ENEMY_DEATH, ENEMY_SHADOW, KNIGHT_DIRS, ORB_SPRITE, PICKUPS } from '../../data/sprites';
+import { ENEMY_ACTIONS, ENEMY_DEATH, ENEMY_SHADOW, KNIGHT_DIRS, KNIGHT_TRY, ORB_SPRITE, PICKUPS } from '../../data/sprites';
 import { ATMOSPHERE, DEPTH, ENEMY_GLOW, LIGHTING, PIXEL, PROPS } from '../../data/pixel';
 import { Lighting, OLD_LIGHT, snap, ysort } from '../lighting';
 import { CastShadows, type Caster } from '../castShadows';
@@ -164,6 +164,10 @@ interface Fx {
 }
 
 const PARTIAL_POSES = new URLSearchParams(window.location.search).has('partialposes');
+/** 对比用（?knightset=<名字>）：骑士换成一套试用动作，所有档位、转弯都用这一套循环（KNIGHT_TRY，2026-11-29 调研） */
+const TRY_SET = KNIGHT_TRY.sets[new URLSearchParams(window.location.search).get('knightset') ?? ''];
+/** 对比用（?noturnpose）：转弯时不换倾身 / 漂移的图，一直用这一档的直行姿势（2026-11-29 调研：5 档左右摆时每秒换 4.8 次姿势） */
+const NO_TURN_POSE = new URLSearchParams(window.location.search).has('noturnpose');
 /** 调试对比用（?dirs4）：骑士只用东、南、西、北四张朝向图，看四向和八向差多少。2026-11-25 Jacky 在考虑要不要改四向 */
 const DIRS4 = new URLSearchParams(window.location.search).has('dirs4');
 /** 两个颜色按 k（0–1）混合 */
@@ -1059,7 +1063,11 @@ export class GameScene extends Phaser.Scene {
     if (!this.intro?.art) this.faceKnight();
     // 滑行循环按档位放慢 / 加快（别的姿势照原速）
     const SR = KNIGHT_DIRS.poses.skateRate;
-    if (!this.knightClip) this.knight.anims.timeScale = this.knightPose === KNIGHT_DIRS.poses.skate ? SR[Math.max(0, Math.min(SR.length - 1, this.drive.gear - 1))] : 1;
+    if (!this.knightClip) {
+      const gi = Math.max(0, this.drive.gear - 1);
+      this.knight.anims.timeScale = TRY_SET && this.knightPose === KNIGHT_TRY.prefix ? TRY_SET.rate[Math.min(TRY_SET.rate.length - 1, gi)]
+        : this.knightPose === KNIGHT_DIRS.poses.skate ? SR[Math.min(SR.length - 1, gi)] : 1;
+    }
     this.turnEffects(dt);
     this.knight.setAlpha(this.iframes > 0 && Math.floor(this.iframes * 20) % 2 === 0 ? 0.45 : 1);
   }
@@ -1081,8 +1089,11 @@ export class GameScene extends Phaser.Scene {
    */
   private knightPosePrefix(dirName: string): string | null {
     const P = KNIGHT_DIRS.poses;
+    if (TRY_SET && this.poseReady(KNIGHT_TRY.prefix)) return KNIGHT_TRY.prefix;
     const list: string[] = [];
-    if (this.turn.kind !== 'none') {
+    if (NO_TURN_POSE) {
+      // 不换转弯姿势：只按档位
+    } else if (this.turn.kind !== 'none') {
       const side = this.turn.side > 0 ? 'r' : 'l';
       if (this.sliding()) list.push(P.drift[side]);
       list.push(P.bank[side]);
@@ -1134,11 +1145,13 @@ export class GameScene extends Phaser.Scene {
     }
     // 零档停稳：刹停的静止姿势（KNIGHT_DIRS.poses.stop），不播滑行循环（2026-11-26 Jacky：停着时不要「原地踏步」）
     const ST = KNIGHT_DIRS.poses.stop;
-    if (this.zeroStopped() && this.textures.exists(ST.prefix + dirName)) {
-      const tex = ST.prefix + dirName;
+    // 试用套（?knightset）：停稳时用这一套的第 0 帧，不用旧图的刹停姿势
+    const stopPrefix = pose === KNIGHT_TRY.prefix ? KNIGHT_TRY.prefix : ST.prefix;
+    if (this.zeroStopped() && this.textures.exists(stopPrefix + dirName)) {
+      const tex = stopPrefix + dirName;
       if (this.knightTex !== tex || this.knightPhase !== 'stop') {
         this.knight.anims.stop();
-        this.knight.setTexture(tex, ST.frame).setOrigin(...originOf(tex));
+        this.knight.setTexture(tex, pose === KNIGHT_TRY.prefix ? 0 : ST.frame).setOrigin(...originOf(tex));
         this.knightTex = tex;
         this.knightPhase = 'stop';
         this.knightDirLen = dirName.length;

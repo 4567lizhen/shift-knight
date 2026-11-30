@@ -64,6 +64,9 @@ void main () {
 }
 `;
 
+/** 对比用（?nlight=a / d / c）：亮度倍数的上下限换成 NORMAL_LIGHT.presets 里的那一档 */
+const PRESET = typeof window !== 'undefined' ? NORMAL_LIGHT.presets[new URLSearchParams(window.location.search).get('nlight') ?? ''] : undefined;
+
 /** 这一帧交给着色器的灯（世界坐标）；GameScene 每帧换 */
 let frameLights: ShadeLight[] = [];
 let strength: number = NORMAL_LIGHT.strength;
@@ -104,7 +107,7 @@ class NormalLightPipeline extends Phaser.Renderer.WebGL.Pipelines.LightPipeline 
     this.set1i('uCount', n);
     this.set1f('uAmb', N.ambient);
     this.set1f('uStrength', strength);
-    this.set2f('uClamp', N.lo, N.hi);
+    this.set2f('uClamp', PRESET ? PRESET[0] : N.lo, PRESET ? PRESET[1] : N.hi);
     this.set1f('uSnap', N.snapToArt ? PIXEL.scale * z : 1);
     this.set1f('uGamma', N.gamma);
     (this as unknown as { currentNormalMapRotation: number | null }).currentNormalMapRotation = null;

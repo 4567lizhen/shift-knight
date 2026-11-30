@@ -65,6 +65,22 @@ export const KNIGHT_DIRS = {
 } as const;
 
 /**
+ * 骑士动作试用套（网址 ?knightset=<名字>；2026-11-29 夜里的调研，结论在 docs/调研/骑士动作与打光/结论.md）。
+ * 图是 PixelLab 里存着的骑士角色用「一句话写成一段 3D 动作、八个朝向照同一段画」出的（tools/art/px_knight_char.py），
+ * 放在 public/assets/art/characters/px_try/<名字>/knight_px_<名字>_<朝向>.png。开了以后：所有档位、直行和转弯都用这一套循环
+ * （不再换前探 / 冲刺 / 倾身 / 漂移的图，也不播换挡过渡），档位越高播得越快（rate，1–5 档）。只是给 Jacky 对比用，默认不开。
+ * frames：一圈几帧；fps：1 倍速每秒几帧。数是假设
+ */
+export const KNIGHT_TRY = {
+  dir: 'art/characters/px_try/',
+  prefix: 'knight_try_',
+  sets: {
+    skate: { frames: 8, fps: 10, rate: [0.9, 1, 1.2, 1.45, 1.7] },
+    run: { frames: 8, fps: 12, rate: [0.8, 0.95, 1.15, 1.4, 1.65] },
+  } as Record<string, { frames: number; fps: number; rate: readonly number[] }>,
+} as const;
+
+/**
  * 怪脚下的接地影子（2026-11-26 Jacky：「所有敌人都应该加上地面的接触阴影」）：和骑士脚下同一种黑色半透明椭圆，画在地面层。
  * 宽 = 怪的半径 × widthMul × 2，高 = 宽 × hMul，往下挪 dy（屏幕像素，怪的锚点在脚底）。
  * 飞的怪（flying）离地，影子小一圈、淡一些。数都是假设。

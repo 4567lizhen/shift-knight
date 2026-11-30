@@ -356,7 +356,8 @@ export class DungeonLevel implements Level {
   /** 骑士站在腐蚀液里持续掉血（不吃无敌时间，也不给无敌时间）；怪不受影响。顺带冒泡 */
   private updateAcid(dt: number): void {
     const L = ACID_LOOK;
-    const inside = !this.g.winning && this.inAcidAt(this.g.kx, this.g.ky, ACID.edgeInset);
+    // BOSS 出场镜头那几秒骑士停着不挨打，站在毒液里也不烫
+    const inside = !this.g.winning && !this.g.cutscene && this.inAcidAt(this.g.kx, this.g.ky, ACID.edgeInset);
     const r = this.corrosion.update(dt, inside);
     if (r.entered) {
       this.g.feel.fizz(this.g.kx, this.g.ky, L.splash, 30);

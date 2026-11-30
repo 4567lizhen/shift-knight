@@ -1092,3 +1092,15 @@ export const RUMBLE = {
 } satisfies Record<string, { pri: number; pulses: readonly { at?: number; ms: number; strong: number; weak: number }[] }>;
 
 export type RumbleEvent = keyof typeof RUMBLE;
+
+/**
+ * BOSS 出场镜头（2026-11-30 Jacky：「所有的 BOSS 出场的时候，强制玩家现在的动作，让玩家停在原地，然后把玩家的镜头移动到 BOSS 身上」；
+ * 巨蛇跟多久他选了「看它整条钻出来」）。画法在 GameScene「BOSS 出场镜头」那一节。
+ * BOSS 一到点（BOSS INCOMING）骑士就停在原地换站姿：档位、热量都冻住，按 Shift 没反应，这段时间不挨打（地上的毒液也不烫）。
+ * 镜头移到 BOSS 身上（移多久按距离：距离 ÷ panSpeed，夹在 panMin ~ panMax 秒；第二关 BOSS 在三千多像素外，0.8 秒甩过去太快），跟着它：巨蛇先看地面震的洞口，钻出来以后看洞口和蛇头之间（离洞口最多 lead 像素，洞口一直在画面里），
+ * 整条身子都出了洞再看 hold 秒；第二关的步行机看它走进来（出场那段走完）再看 hold 秒。之后同样按距离移回骑士，交还操作。
+ * follow：镜头跟 BOSS 的快慢（越大跟得越紧）；maxSec：最长不超过这么久（防卡住）。
+ * 正在连锁斩击、火箭冲刺的时候 BOSS 到点，等这一招放完再开始。数是假设，没试玩
+ */
+export const BOSS_CAM = { panSpeed: 2400, panMin: 0.6, panMax: 1.4, hold: 0.6, follow: 5, lead: 300, maxSec: 12 };
+

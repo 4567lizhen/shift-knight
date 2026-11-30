@@ -171,6 +171,8 @@ const OLD_KNIGHT = new URLSearchParams(window.location.search).has('oldknight');
 const NO_TURN_POSE = new URLSearchParams(window.location.search).has('noturnpose');
 /** 调试对比用（?dirs4）：骑士只用东、南、西、北四张朝向图，看四向和八向差多少。2026-11-25 Jacky 在考虑要不要改四向 */
 const DIRS4 = new URLSearchParams(window.location.search).has('dirs4');
+/** 对比用（?oldshadow）：骑士脚下换回原来那个固定的黑椭圆，不投跟着动作变的剪影影子（LIGHTING.shadows.knight，2026-11-30） */
+const OLD_SHADOW = new URLSearchParams(window.location.search).has('oldshadow');
 /** 两个颜色按 k（0–1）混合 */
 function mixColor(a: number, b: number, k: number): number {
   const t = Math.max(0, Math.min(1, k));
@@ -699,7 +701,8 @@ export class GameScene extends Phaser.Scene {
     // 平滑灯（LIGHTING.knight.smooth）用一张平滑贴图转着画，不用先画像素朝向图
     if (!LIGHTING.knight.smooth) this.lighting?.prewarmDir([-1, 0, 1].map((k) => LIGHTING.knight.radius + k * KS));
     // 会动的影子：站立物体下面、地面那张光照图下面一点（影子也被地面光照压暗）
-    this.castShadows = this.lighting && !OLD_LIGHT ? new CastShadows(this, DEPTH.actors - 0.02) : null;
+    // 没开光照的关（村庄）也建：骑士的剪影影子照样要投（LIGHTING.shadows.knight）
+    this.castShadows = !OLD_LIGHT && (this.lighting || !OLD_SHADOW) ? new CastShadows(this, DEPTH.actors - 0.02) : null;
     this.flames = new Flames(this, LIGHTING.depth + 1);
     // 火带：地面光照图之上、所有角色之下
     this.trailFx = new SkateTrailFx(this, DEPTH.actors - 0.005);
@@ -4030,8 +4033,10 @@ export class GameScene extends Phaser.Scene {
     }
 
     // 脚下阴影 + 动力核心（颜色跟热量）
+    // 固定的椭圆影子只在没有正式图（灰盒）、关了剪影影子（?noshadows）或者对比开关 ?oldshadow 时画；
+    // 平时骑士投这一帧的剪影（knightCaster，2026-11-30 Jacky：「人物的动作幅度很大，现在的阴影很多时候起到了反作用」）
     const shadowY = this.knightFacing === null ? KNIGHT_DIRS.greyboxShadowOffsetY : KNIGHT_DIRS.shadowOffsetY;
-    gg.fillStyle(0x000000, ENEMY_SHADOW.alpha).fillEllipse(snap(this.kx), snap(this.ky + shadowY), 46, 16);
+    if (!this.knightCaster().base) gg.fillStyle(0x000000, ENEMY_SHADOW.alpha).fillEllipse(snap(this.kx), snap(this.ky + shadowY), 46, 16);
     const heat = this.drive.heatFrac;
     const core = heat < 0.5
       ? Phaser.Display.Color.Interpolate.ColorWithColor(Phaser.Display.Color.ValueToColor(COLORS.heat0), Phaser.Display.Color.ValueToColor(COLORS.heat1), 100, heat * 200)
@@ -4513,11 +4518,22 @@ export class GameScene extends Phaser.Scene {
    * 环境物（箱子、油桶……）不投（2026-11-28 Jacky：「去掉所有环境物的阴影……实时的光影全部都去掉，因为实在是太难看了，而且有特别多逻辑上的问题」）；
    * 它们脚下的接地影子（PROPS.grounding，drawGrounding）照留
    */
+  /**
+   * 骑士投影子用的（LIGHTING.shadows.knight）：base = 附近没有大灯时也一直投的那份，当成左上方来的光、影子往右下倒。
+   * 灰盒、关了剪影影子（?noshadows）、?oldshadow 时没有 base（画回椭圆）
+   */
+  private knightCaster(): Caster {
+    const K = LIGHTING.shadows.knight;
+    const on = !OLD_SHADOW && this.knightFacing !== null && !!this.castShadows?.enabled;
+    const base = on ? { ang: K.sunAng, len: K.sunLen, a: K.alpha } : undefined;
+    return { sprite: this.knight, x: this.kx, y: this.ky, base };
+  }
+
   private renderCastShadows(L: Lighting, dt: number): void {
     const CS = this.castShadows;
     const fluid = this.atmosphere.fluid;
     if (!(CS && CS.enabled) && !fluid) return;
-    const casters: Caster[] = [{ sprite: this.knight, x: this.kx, y: this.ky }];
+    const casters: Caster[] = [this.knightCaster()];
     // 按灯投剪影的：巨蛇不算（它整条合成一片影子，每节各挑各的灯投出来朝向不一样）
     const lit: Caster[] = [casters[0]];
     for (const e of this.active) {
@@ -4558,7 +4574,11 @@ export class GameScene extends Phaser.Scene {
   /** 这一帧的光源：骑士、热量、发光道具、出入口、地面预警、过热闪光 */
   private renderLights(realDt: number): void {
     const L = this.lighting;
-    if (!L) return;
+    if (!L) {
+      // 没开光照的关（村庄）：只投骑士的剪影影子（左上方的光）
+      if (this.castShadows?.enabled) this.castShadows.render([], [this.knightCaster()], realDt);
+      return;
+    }
     const K = LIGHTING.knight;
     const SB = FEEL.shiftBeat;
     this.shiftDipT = Math.max(0, this.shiftDipT - realDt);

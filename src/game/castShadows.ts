@@ -14,6 +14,11 @@ export interface Caster {
   /** 脚底（世界坐标）。不给就用 sprite 的位置（锚点在脚底的图） */
   x?: number;
   y?: number;
+  /**
+   * 一直有的影子（骑士：LIGHTING.shadows.knight）：附近没有大灯时就照这个方向（弧度）、长度、深浅投；
+   * 有大灯时方向和长度照灯，深浅至少 a
+   */
+  base?: { ang: number; len: number; a: number };
 }
 
 /**
@@ -53,7 +58,7 @@ export class CastShadows {
     const view = cam.worldView;
     const big = lights.filter((l) => !l.noShadow && l.r >= S.minRadius && l.a >= S.minIntensity);
     this.rt.clear();
-    if (big.length === 0) {
+    if (big.length === 0 && !casters.some((c) => c.base)) {
       this.state.clear();
       return;
     }
@@ -81,10 +86,11 @@ export class CastShadows {
         }
       }
       let st = this.state.get(sp);
-      if (best) {
-        const ang = Math.atan2(fy - best.y, fx - best.x);
-        const len = S.lenMin + (S.lenMax - S.lenMin) * Math.min(1, bd / best.r);
-        const a = Math.min(S.alpha, S.alpha * bk * S.strengthGain);
+      if (best || c.base) {
+        const ang = best ? Math.atan2(fy - best.y, fx - best.x) : c.base!.ang;
+        const len = best ? S.lenMin + (S.lenMax - S.lenMin) * Math.min(1, bd / best.r) : c.base!.len;
+        const lit = best ? Math.min(S.alpha, S.alpha * bk * S.strengthGain) : 0;
+        const a = Math.max(lit, c.base?.a ?? 0);
         if (!st) {
           st = { ang, len, a: 0, seen: 0 };
           this.state.set(sp, st);

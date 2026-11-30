@@ -9,6 +9,32 @@ import { erodeSteps, heatSteps } from '../pixelVariants';
 import type { GameScene } from '../scenes/GameScene';
 import type { AddLight } from './level';
 
+/**
+ * 一种砸裂的样子：裂纹图 crackId、发光层 glowId；中间 hotR（世界像素）以内一直热到砸下去 hold 秒才开始凉；
+ * 碎片从 debrisR 以内崩出来、把雾掀开 fog；缝里打光 light。默认是铁人砸地（SLAM_CRACK + FORGE_ENEMY_MOVES.iron）
+ */
+export interface CrackLook {
+  crackId: string;
+  glowId: string;
+  hotR: number;
+  hold: number;
+  debrisR: number;
+  blowR: number;
+  fog: number;
+  light: { radius: number; intensity: number };
+}
+
+const IRON_LOOK: CrackLook = {
+  crackId: SLAM_CRACK.crackId,
+  glowId: SLAM_CRACK.glowId,
+  hotR: M.iron.puddleR,
+  hold: M.iron.puddleSec,
+  debrisR: M.iron.slamR * 0.35,
+  blowR: M.iron.slamR,
+  fog: SLAM_CRACK.fog,
+  light: SLAM_CRACK.light,
+};
+
 interface Crack {
   x: number;
   y: number;
@@ -38,13 +64,13 @@ export class SlamCracks {
   private seed = 0;
   private readonly rand = Math.random;
 
-  constructor(private readonly g: GameScene) {
+  constructor(private readonly g: GameScene, private readonly look: CrackLook = IRON_LOOK) {
     // 开场先把最后一帧的冷却图、淡掉的图算好（第一次砸地时现算会卡一下）
     const S = SLAM_CRACK;
-    if (!g.textures.exists(S.crackId)) return;
-    const last = g.textures.get(S.crackId).frameTotal - 2;
+    if (!g.textures.exists(look.crackId)) return;
+    const last = g.textures.get(look.crackId).frameTotal - 2;
     this.heatFor(last);
-    erodeSteps(g, S.crackId, last, S.scarSteps, S.erodeNoise, 0);
+    erodeSteps(g, look.crackId, last, S.scarSteps, S.erodeNoise, 0);
   }
 
   /**
@@ -53,16 +79,17 @@ export class SlamCracks {
    */
   private heatFor(frame: number): { keys: string[]; dt: number } | null {
     const S = SLAM_CRACK;
+    const L = this.look;
     const g = this.g;
-    if (!g.textures.exists(S.glowId)) return null;
-    const anim = g.anims.get(`${S.crackId}:loop`);
+    if (!g.textures.exists(L.glowId)) return null;
+    const anim = g.anims.get(`${L.crackId}:loop`);
     const grow = anim ? anim.duration / 1000 : 0;
-    const [ox, oy] = originOf(S.glowId);
-    const gf = g.textures.getFrame(S.glowId, frame);
+    const [ox, oy] = originOf(L.glowId);
+    const gf = g.textures.getFrame(L.glowId, frame);
     if (!gf) return null;
-    return heatSteps(g, S.glowId, frame, S.molten, ox * gf.cutWidth, oy * gf.cutHeight, {
-      hotR: M.iron.puddleR / PIXEL.scale,
-      hold: Math.max(0, Math.round((M.iron.puddleSec - grow) / S.frameDt) * S.frameDt),
+    return heatSteps(g, L.glowId, frame, S.molten, ox * gf.cutWidth, oy * gf.cutHeight, {
+      hotR: L.hotR / PIXEL.scale,
+      hold: Math.max(0, Math.round((L.hold - grow) / S.frameDt) * S.frameDt),
       stepSec: S.coolStepSec,
       dt: S.frameDt,
     });
@@ -71,13 +98,14 @@ export class SlamCracks {
   /** 这里砸了一下：有裂纹图就裂开、冒光、崩碎片，返回 true；没有图返回 false */
   add(x: number, y: number): boolean {
     const S = SLAM_CRACK;
+    const L = this.look;
     const g = this.g;
-    if (!g.textures.exists(S.crackId)) return false;
+    if (!g.textures.exists(L.crackId)) return false;
     // 裂纹贴在地板上（地面图层之上、所有站着的东西之下，和地板一起被光照压暗）
-    const crack = g.add.sprite(snap(x), snap(y), S.crackId, 0).setOrigin(...originOf(S.crackId)).setScale(displayScale(g, S.crackId)).setDepth(-4.95);
-    if (g.anims.exists(`${S.crackId}:loop`)) crack.play(`${S.crackId}:loop`);
-    const glow = g.textures.exists(S.glowId)
-      ? g.add.sprite(snap(x), snap(y), S.glowId, 0).setOrigin(...originOf(S.glowId)).setScale(displayScale(g, S.glowId)).setDepth(LIGHTING.depth + ENEMY_GLOW.depthAboveLighting)
+    const crack = g.add.sprite(snap(x), snap(y), L.crackId, 0).setOrigin(...originOf(L.crackId)).setScale(displayScale(g, L.crackId)).setDepth(-4.95);
+    if (g.anims.exists(`${L.crackId}:loop`)) crack.play(`${L.crackId}:loop`);
+    const glow = g.textures.exists(L.glowId)
+      ? g.add.sprite(snap(x), snap(y), L.glowId, 0).setOrigin(...originOf(L.glowId)).setScale(displayScale(g, L.glowId)).setDepth(LIGHTING.depth + ENEMY_GLOW.depthAboveLighting)
       : null;
     this.cracks.push({ x, y, t: 0, crack, glow, heat: null, grown: null, coldAt: null, seed: ++this.seed });
     // 碎钢片、铆钉、黑灰往外崩
@@ -85,10 +113,10 @@ export class SlamCracks {
     const room = P.max - this.chunks.length;
     const frames = g.textures.exists(S.debrisId) ? Math.max(1, g.textures.get(S.debrisId).frameTotal - 1) : 1;
     if (room > 0) {
-      const r = M.iron.slamR * 0.35;
+      const r = L.debrisR;
       for (const c of erupt(this.rand, { x, y, rx: r, ry: r }, Math.min(S.debris.n, room), S.debris, frames)) this.chunks.push(c);
     }
-    g.atmosphere?.blow(x, y, M.iron.slamR, S.fog, 1);
+    g.atmosphere?.blow(x, y, L.blowR, L.fog, 1);
     return true;
   }
 
@@ -128,7 +156,7 @@ export class SlamCracks {
           continue;
         }
         if (fade > 0) {
-          const keys = erodeSteps(g, S.crackId, Number(c.crack.frame.name) || 0, S.scarSteps, S.erodeNoise, 0);
+          const keys = erodeSteps(g, this.look.crackId, Number(c.crack.frame.name) || 0, S.scarSteps, S.erodeNoise, 0);
           const s = Math.min(keys.length - 1, Math.floor((fade / S.scarFadeSec) * keys.length));
           if (s >= 0 && keys[s]) c.crack.setTexture(keys[s]);
         }
@@ -178,8 +206,8 @@ export class SlamCracks {
 
   /** 缝里的铁水往四周打橙光：砸下去最亮，跟着凉下去变暗，凉完没有 */
   lights(add: AddLight): void {
-    const L = SLAM_CRACK.light;
-    const total = M.iron.puddleSec + SLAM_CRACK.molten.length * SLAM_CRACK.coolStepSec;
+    const L = this.look.light;
+    const total = this.look.hold + SLAM_CRACK.molten.length * SLAM_CRACK.coolStepSec;
     for (const c of this.cracks) {
       if (c.coldAt !== null) continue;
       const k = Math.max(0, 1 - c.t / total);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  RamTracker, beamAngles, beamHits, detourAroundCircle, fanAngles, inSector, missileDrops, missileDropsNear, pickCore, pickCrawler, pickWalker, platesLeft,
+  RamTracker, beamAngles, beamHits, beamShape, detourAroundCircle, fanAngles, inSector, missileDrops, missileDropsNear, pickCore, pickCrawler, pickWalker, platesLeft,
   pushOutOfCircle, segDist, turnToward,
 } from '../src/rules/mk2';
 import { SinkingFloors } from '../src/rules/forgeFloor';
@@ -126,6 +126,28 @@ describe('MK II：整舱导弹落在骑士附近', () => {
     }
     expect(covered / n).toBeGreaterThan(0.4);
     expect(covered / n).toBeLessThan(0.75);
+  });
+});
+
+describe('MK II：激光伸出去、变粗、收细', () => {
+  const C = { extendSec: 0.12, widenSec: 0.1, endSec: 0.15, thin: 4, full: 8 };
+  it('开火那一刻从出口开始伸，extendSec 伸到头；先细后满宽', () => {
+    expect(beamShape(0, 5, C)).toEqual({ ext: 0, cells: 4 });
+    expect(beamShape(0.06, 5, C).ext).toBeCloseTo(0.5);
+    expect(beamShape(0.05, 5, C).cells).toBe(4);
+    expect(beamShape(0.2, 5, C)).toEqual({ ext: 1, cells: 8 });
+  });
+  it('最后 endSec 一档档变细（偶数格、最细 2 格），时间到了就没了', () => {
+    let last = 8;
+    for (let left = 0.15; left > 0.001; left -= 0.01) {
+      const c = beamShape(3, left, C).cells;
+      expect(c % 2).toBe(0);
+      expect(c).toBeGreaterThanOrEqual(2);
+      expect(c).toBeLessThanOrEqual(last);
+      last = c;
+    }
+    expect(last).toBe(2);
+    expect(beamShape(3, 0, C).cells).toBe(0);
   });
 });
 

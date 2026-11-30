@@ -109,6 +109,14 @@ export const MK2 = {
     /** 驾驶舱火箭弹从哪飞出来：背上两根烟囱的顶（世界像素，相对锚点，朝右时；朝左 x 取反），开火那段图在这里喷火 */
     rocketFrom: [-12, -226] as [number, number],
     /**
+     * 反应罐（三阶段激光从它身上射出去，2026-11-30 按 mk2_core 第 0 帧量的；世界像素，相对激光原点 = 身子中心往上 30）：
+     * 罐身半宽 rx，在激光那个高度的一圈截面压扁成 ry（45° 俯角）；罐身在屏幕上从 top 到 bottom。
+     * 往画面上方（sinBack 以下）射的光束从罐子背面出来，被罐身挡住，出了罐身的轮廓才看得到
+     */
+    jar: { rx: 46, ry: 23, top: -92, bottom: 88, sinBack: -0.15 },
+    /** 整舱导弹从哪升空：左肩发射筒口（相对步行机锚点，朝右时；朝左 x 取反；发射那段图第 0–4 帧筒口往外喷火，2026-11-30 按图量的） */
+    missileFrom: [-70, -296] as [number, number],
+    /**
      * 阶段二 4 片护甲叠图的中心（世界像素，相对驾驶舱图的锚点，朝右时；朝左 x 取反）：左肩甲、右肩甲、胸甲、背甲（叠图 plate1..4 的顺序）。
      * 美术会话 2026-11-30 在爬第 0 帧量的；挑「离骑士最近的那片先碎」、碎片从哪崩出来用
      */
@@ -144,4 +152,77 @@ export const MK2 = {
   },
   /** 骑士走到 BOSS 身后被挡住时，BOSS 半透明到多少 */
   behindAlpha: 0.45,
+  /**
+   * 弹药和爆炸的正式图（2026-11-30 美术会话第一批，交接「美术-2026-11-30-MKII弹药第一批-交接.md」；Jacky 定颜色「用铁水橙」、看样图「可以，出全套」）。
+   * 没有哪张图，那一样就照原来代码画的占位。
+   * launch：整舱导弹在这段时间（秒，从放招开始）里从发射筒口（art.missileFrom）一发发升空；升空每发从 upSpeed 起往上加速 upAccel（像素 / 秒²），
+   *   横着随机偏 upJitter 像素 / 秒，飞出镜头上沿再往上 upOff 就拿掉。
+   * fallSec / fallH：落地前多久出现、从落点正上方多高掉下来（导弹图锚点在弹头尖，落到落点正好扎地上）。
+   * smokeEvery / smokeBack：火箭每飞多少秒在尾巴后面（离火箭中心多远）放一朵煤烟
+   */
+  fx: {
+    missileUp: 'mk2_fx_missile_up', missileDown: 'mk2_fx_missile_down', missileBlast: 'mk2_fx_missile_blast',
+    bullet: 'mk2_fx_bullet', rocket: 'mk2_fx_rocket', rocketSmoke: 'mk2_fx_rocket_smoke', rocketBlast: 'mk2_fx_rocket_blast',
+    launch: [0.05, 0.7] as [number, number], upSpeed: 260, upAccel: 2600, upJitter: 150, upOff: 120,
+    fallSec: 0.6, fallH: 500,
+    smokeEvery: 0.045, smokeBack: 22,
+    /**
+     * 第二批小的三样（2026-11-30）：子弹打中骑士 / 墙时的火花；激光从反应罐中间出手的枪口、光束到头的那一摊（光束画到场地边上为止）。
+     * beam：光束本身按美术给的横截面一格格画（8 格 = 宽 16 世界像素，两边那格是黑边），三种配色按 order 轮着换、每秒 fps 次
+     */
+    hitSpark: 'mk2_fx_hit_spark', laserMuzzle: 'mk2_fx_laser_muzzle', laserEnd: 'mk2_fx_laser_end',
+    beam: {
+      rows: [
+        [0x000000, 0x3d8f2a, 0x7cff4f, 0xc8ff9e, 0xc8ff9e, 0x7cff4f, 0x3d8f2a, 0x000000],
+        [0x000000, 0x5fd13a, 0x7cff4f, 0xc8ff9e, 0xc8ff9e, 0x7cff4f, 0x5fd13a, 0x000000],
+        [0x000000, 0x2b5e22, 0x5fd13a, 0x7cff4f, 0x7cff4f, 0x5fd13a, 0x2b5e22, 0x000000],
+      ] as readonly (readonly number[])[],
+      order: [0, 1, 0, 2] as readonly number[],
+      fps: 12,
+      /** 找光束到头（出场地）的地方时一步走多远 */
+      step: 12,
+      /**
+       * 激光的样子（2026-11-30 Jacky：「十字图层……在这个 boss 的中间发射出去，一点也不自然」，看了方案回「可以，这么改」）：
+       * spin / burst：开火后 extendSec 从罐子边上的出口伸到头，头 widenSec 是细的（thin 格）再满宽（full 格），最后 endSec 一档档收细（规则 beamShape）。
+       * 伤害跟着伸到哪算。light：沿光束每隔 every 一盏绿光（半径 r、亮度 k，跟着粗细变），到头的地方一盏更亮的，出口一盏；
+       * 预警时反应罐的光从 1.1 慢慢加到 1.1 + chargeK、出口的枪口光慢慢亮起来
+       */
+      spin: { extendSec: 0.12, widenSec: 0.1, endSec: 0.15, thin: 4, full: 8 },
+      burst: { extendSec: 0.07, widenSec: 0.06, endSec: 0.1, thin: 4, full: 8 },
+      light: { every: 260, r: 200, k: 0.55, endR: 170, endK: 0.95, muzzleR: 130, muzzleK: 0.85, chargeK: 0.7 },
+    },
+    /**
+     * 第二批大的三样（2026-11-30，交接「美术-2026-11-30-MKII弹药第二批-交接.md」）：
+     * stomp：踩踏落地的裂纹（照铁人砸地那套逐色冷却，slamCrack.ts）+ 一圈灰尘（贴地，叠在裂纹上面）；脚印中间 hotR 以内热 hold 秒才开始凉；
+     * legBlast：跪下炸腿，两条腿各放一团大爆炸，第二团晚 legDelay 秒；
+     * pulseFlash：内核脉冲时反应罐中间的绿色爆闪。
+     * legRing / pulseRing：冲击圈用代码按像素画——半径从 0 长到 r（世界像素），rows 每一帧从里到外每格的颜色（头尾黑边），
+     *   跪下炸腿的圈 sec 秒播完；内核脉冲的圈跟着伤害的那一圈一起长（MK2.p3.pulse.sec）
+     */
+    stompCrack: 'mk2_fx_stomp_crack', stompDust: 'mk2_fx_stomp_dust', legBlast: 'mk2_fx_leg_blast', pulseFlash: 'mk2_fx_pulse_flash',
+    stomp: { hotR: 40, hold: 0.6, light: { radius: 260, intensity: 1.2 }, fog: 0.8 },
+    legDelay: 0.12,
+    legRing: {
+      r: 260, sec: 0.5,
+      rows: [
+        [0x000000, 0xc8481a, 0xf08a2a, 0xffd27a, 0xffd27a, 0xf08a2a, 0xc8481a, 0x000000],
+        [0x000000, 0xc8481a, 0xf08a2a, 0xffd27a, 0xf08a2a, 0xc8481a, 0x000000],
+        [0x000000, 0x7a1e08, 0xc8481a, 0xf08a2a, 0xc8481a, 0x000000],
+        [0x000000, 0x7a1e08, 0xc8481a, 0x7a1e08, 0x000000],
+        [0x000000, 0x7a1e08, 0x7a1e08, 0x000000],
+        [0x4a1206, 0x4a1206],
+      ] as readonly (readonly number[])[],
+    },
+    pulseRing: {
+      r: 300,
+      rows: [
+        [0x000000, 0x3d8f2a, 0x7cff4f, 0xc8ff9e, 0xc8ff9e, 0x7cff4f, 0x3d8f2a, 0x000000],
+        [0x000000, 0x3d8f2a, 0x7cff4f, 0xc8ff9e, 0x7cff4f, 0x3d8f2a, 0x000000],
+        [0x000000, 0x2b5e22, 0x5fd13a, 0x7cff4f, 0x5fd13a, 0x000000],
+        [0x000000, 0x2b5e22, 0x5fd13a, 0x2b5e22, 0x000000],
+        [0x000000, 0x1f3d1a, 0x3d8f2a, 0x000000],
+        [0x1f3d1a, 0x1f3d1a],
+      ] as readonly (readonly number[])[],
+    },
+  },
 } as const;

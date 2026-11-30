@@ -55,6 +55,21 @@ export function beamHits(x: number, y: number, angle: number, len: number, width
   return segDist(x, y, x + Math.cos(angle) * len, y + Math.sin(angle) * len, kx, ky) <= width / 2 + r;
 }
 
+/**
+ * 一道激光这一刻伸出去多少、多粗（2026-11-30 Jacky：三阶段激光「一点也不自然」，看了方案回「可以，这么改」）：
+ * 开火后 extendSec 秒从出口伸到头（ext 0 → 1）；头 widenSec 秒是细的（thin 格），之后满宽（full 格）；
+ * 最后 endSec 秒一档档变细（每档 2 格，最细 2 格），没了就是 0。elapsed = 开火了多久，left = 还剩多久（秒）。格数都是偶数（横截面左右对称）
+ */
+export function beamShape(
+  elapsed: number, left: number, c: { extendSec: number; widenSec: number; endSec: number; thin: number; full: number },
+): { ext: number; cells: number } {
+  if (left <= 0) return { ext: 1, cells: 0 };
+  const ext = c.extendSec > 0 ? Math.min(1, Math.max(0, elapsed) / c.extendSec) : 1;
+  let cells = elapsed < c.widenSec ? c.thin : c.full;
+  if (left < c.endSec) cells = Math.min(cells, Math.max(2, Math.ceil((c.full * left) / c.endSec / 2) * 2));
+  return { ext, cells };
+}
+
 /** n 道均匀分布的激光角度（从 base 起） */
 export function beamAngles(n: number, base: number): number[] {
   return Array.from({ length: n }, (_, i) => base + (i * Math.PI * 2) / n);

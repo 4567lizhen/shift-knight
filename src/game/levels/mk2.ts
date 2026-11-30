@@ -3,21 +3,23 @@ import { PLAYER } from '../../data/balance';
 import { FEEL } from '../../data/feel';
 import { MAP } from '../../data/map';
 import { MK2 } from '../../data/mk2';
-import { ENEMY_GLOW, LIGHTING, PIXEL } from '../../data/pixel';
+import { DEPTH, ENEMY_GLOW, LIGHTING, PIXEL } from '../../data/pixel';
 import { COLORS } from '../../data/placeholders';
 import { MUSIC_FADE } from '../../data/audio';
 import { RectShape } from '../../rules/arenaShape';
 import { ringRuns } from '../../rules/burstRaster';
 import {
-  RamTracker, beamAngles, beamHits, detourAroundCircle, fanAngles, inSector, missileDropsNear, pickCore, pickCrawler, pickWalker, platesLeft,
+  RamTracker, beamAngles, beamHits, beamShape, detourAroundCircle, fanAngles, inSector, missileDropsNear, pickCore, pickCrawler, pickWalker, platesLeft,
   pushOutOfCircle, turnToward, type CoreMove, type Mk2Phase,
 } from '../../rules/mk2';
-import { AUDIO, displayScale, originOf } from '../assets';
+import { ART, AUDIO, displayScale, originOf } from '../assets';
 import type { ForgeLevel } from '../forgeLevel';
 import { snap, ysort } from '../lighting';
 import type { Enemy, GameScene } from '../scenes/GameScene';
 import type { AddLight } from './level';
 import { Mk2Bar, type Mk2BarState } from './mk2Bar';
+import { Mk2Fx } from './mk2Fx';
+import { SlamCracks } from './slamCrack';
 
 const DEG = Math.PI / 180;
 const TAU = Math.PI * 2;
@@ -25,7 +27,13 @@ const SIDE_BAYS = ['n', 'e', 's', 'w'];
 const HURT = COLORS.danger;
 
 interface Bullet { x: number; y: number; vx: number; vy: number; r: number; damage: number; life: number }
-interface Rocket { sx: number; sy: number; tx: number; ty: number; t: number; dur: number }
+interface Rocket { sx: number; sy: number; tx: number; ty: number; t: number; dur: number; smoke: number }
+/** 在空中的东西画在这（所有角色上面、光照下面；和炮弹一样） */
+const DEPTH_AIR = DEPTH.actors + 0.999;
+/** 特效层（GameScene.fxG：子弹占位、激光光束画在这一层）的深度 */
+const FX_LAYER = 20;
+/** 整舱导弹升空的一发（画面）：at 秒后从 (x, y) 往上飞，横着偏 vx */
+interface Launch { x: number; y: number; vx: number; at: number; t: number }
 interface Drop { x: number; y: number; t: number }
 interface Volley { warn: number; drops: Drop[]; t: number; hit: boolean; rained?: boolean }
 
@@ -76,6 +84,16 @@ export class Mk2Boss {
   private bullets: Bullet[] = [];
   private rockets: Rocket[] = [];
   private volleys: Volley[] = [];
+  private launches: Launch[] = [];
+  /** 激光每道光束的枪口、末端那一摊的图要一个固定的 key（Mk2Fx.place 按 key 认） */
+  private readonly muzzleKeys = Array.from({ length: 16 }, () => ({}));
+  private readonly beamEndKeys = Array.from({ length: 16 }, () => ({}));
+  /** 弹药和爆炸的正式图（MK2.fx；没有图就画原来的占位） */
+  private readonly fx: Mk2Fx;
+  /** 踩踏落地的裂纹（和铁人砸地同一套，换成 MK II 自己的图） */
+  private readonly stompCracks: SlamCracks;
+  /** 代码画的冲击圈（跪下炸腿、内核脉冲）：圆心、过了多久、多久播完、长到多大、每帧配色 */
+  private shockRings: { x: number; y: number; t: number; sec: number; r: number; rows: readonly (readonly number[])[] }[] = [];
   private flashes: { x: number; y: number; r: number; t: number; color: number }[] = [];
   private readonly walls: RectShape;
   private readonly gfx: Phaser.GameObjects.Graphics;
@@ -98,6 +116,12 @@ export class Mk2Boss {
     // 子弹被墙挡：用「所有区域都开着」的场地判断，塌掉的工段上空照样能飞过
     this.walls = new RectShape(F.shape.zones.map((z) => ({ x0: z.x0, y0: z.y0, x1: z.x1, y1: z.y1, id: z.id })));
     this.gfx = g.add.graphics();
+    this.fx = new Mk2Fx(g);
+    const ST = MK2.fx.stomp;
+    this.stompCracks = new SlamCracks(g, {
+      crackId: MK2.fx.stompCrack, glowId: `${MK2.fx.stompCrack}_glow`, hotR: ST.hotR, hold: ST.hold,
+      debrisR: MK2.p1.stomp.radius * 0.35, blowR: MK2.p1.stomp.radius, fog: ST.fog, light: ST.light,
+    });
     this.hpMul = MAP.difficulty[1]?.bossHpMul ?? 1;
     this.total = (2 * MK2.p1.foot.hp + MK2.p2.plates * MK2.p2.plateHp + MK2.p3.hp) * this.hpMul;
   }
@@ -193,6 +217,12 @@ export class Mk2Boss {
     for (const k of Object.keys(this.cd)) this.cd[k] -= dt;
     this.updateLoops();
     this.updateShots(dt);
+    this.stompCracks.update(dt);
+    for (let i = this.shockRings.length - 1; i >= 0; i--) {
+      const r = this.shockRings[i];
+      r.t += dt;
+      if (r.t >= r.sec) this.shockRings.splice(i, 1);
+    }
     for (let i = this.flashes.length - 1; i >= 0; i--) {
       this.flashes[i].t -= realDt;
       if (this.flashes[i].t <= 0) this.flashes.splice(i, 1);
@@ -435,8 +465,12 @@ export class Mk2Boss {
       const a = dk > 1 ? Math.atan2(g.ky - y, g.kx - x) : g.heading + Math.PI;
       this.F.knock(Math.cos(a) * push, Math.sin(a) * push);
     }
-    this.ring(x, y, r);
-    g.landDust(x, y, r * 0.7, 0);
+    // 有裂纹图：地上裂开、缝里透铁水、崩碎片，再叠一圈灰尘（贴地）；没有图照旧冲击环 + 扬土
+    if (this.stompCracks.add(x, y)) this.fx.once(MK2.fx.stompDust, x, y, -4.94);
+    else {
+      this.ring(x, y, r);
+      g.landDust(x, y, r * 0.7, 0);
+    }
     if (g.nearCamera(x, y)) {
       g.feel.bigTrauma(FEEL.trauma.eliteKill * 0.7);
       g.sfxOr(sfx, 'sfx_mortar_land', { volume: 0.9 });
@@ -471,6 +505,15 @@ export class Mk2Boss {
   private beginMissiles(zone: { id: string; x0: number; y0: number; x1: number; y1: number }): void {
     const P = MK2.p1.missiles;
     this.volleys.push({ warn: P.warn, t: 0, hit: false, drops: missileDropsNear(zone, this.g.kx, this.g.ky, P.count, P.spread, this.g.rng, P.area) });
+    // 画面：一发发从左肩发射筒口升空（MK2.fx.launch 这段时间里发完）
+    const X = MK2.fx;
+    const [fx0, fy0] = MK2.art.missileFrom;
+    const ox = this.x + fx0 * (this.faceLeft ? -1 : 1);
+    const oy = this.y + MK2.art.walkerFootY + fy0;
+    for (let i = 0; i < P.count; i++) {
+      const at = X.launch[0] + ((X.launch[1] - X.launch[0]) * (i + this.g.rng.next() * 0.6)) / P.count;
+      this.launches.push({ x: ox + this.g.rng.range(-6, 6), y: oy, vx: this.g.rng.range(-X.upJitter, X.upJitter), at, t: 0 });
+    }
     this.act = { kind: 'missiles', t: 0.8, step: 0 };
     this.cd.missiles = P.cd;
     this.g.sfxOr('sfx_mk2_missile_launch', 'sfx_boss_summon');
@@ -592,8 +635,17 @@ export class Mk2Boss {
     const L = MK2.p1.legBlast;
     const g = this.g;
     if (Math.hypot(g.kx - this.x, g.ky - this.y) < L.radius + PLAYER.radius) g.damageKnight(L.damage);
-    this.ring(this.x, this.y, L.radius);
-    g.feel.burst(this.x, this.y, 80, [0xffffff, 0xffd27a, 0xf08a2a, 0x5a4a3a]);
+    const X = MK2.fx;
+    if (this.fx.has(X.legBlast)) {
+      // 两条腿各炸一团（第二团晚一点），外面一圈铁水色冲击圈长到伤害半径
+      const fp = this.footPos.map((p) => ({ x: p.x, y: p.y }));
+      this.fx.once(X.legBlast, fp[0].x, fp[0].y);
+      this.g.time.delayedCall(X.legDelay * 1000, () => this.fx.once(X.legBlast, fp[1].x, fp[1].y));
+      this.shockRings.push({ x: this.x, y: this.y, t: 0, sec: X.legRing.sec, r: L.radius, rows: X.legRing.rows });
+    } else {
+      this.ring(this.x, this.y, L.radius);
+      g.feel.burst(this.x, this.y, 80, [0xffffff, 0xffd27a, 0xf08a2a, 0x5a4a3a]);
+    }
     g.feel.bigTrauma(FEEL.trauma.bossDeath * 0.6);
     g.flash(140, 255, 220, 160);
     g.rumble.play('bossEmerge');
@@ -655,7 +707,7 @@ export class Mk2Boss {
         const ang = g.rng.range(0, TAU);
         const c = this.walls.clamp(g.kx + Math.cos(ang) * r, g.ky + Math.sin(ang) * r, 20);
         const d = Math.hypot(c.x - this.x, c.y - this.y);
-        this.rockets.push({ sx, sy, tx: c.x, ty: c.y, t: 0, dur: Math.max(0.6, d / P.rocket.speed) });
+        this.rockets.push({ sx, sy, tx: c.x, ty: c.y, t: 0, dur: Math.max(0.6, d / P.rocket.speed), smoke: 0 });
       }
       g.sfxOr('sfx_mk2_rocket', 'sfx_mortar_fire');
       this.cd.rocket = P.rocket.cd;
@@ -819,7 +871,9 @@ export class Mk2Boss {
     }
     a.angles = a.angles!.map((x) => x + a.spin! * P.speed * dt);
     a.shotT! -= dt;
-    if (a.shotT! <= 0 && a.angles.some((ang) => beamHits(this.x, this.y - 30, ang, P.len, P.width, this.g.kx, this.g.ky, PLAYER.radius))) {
+    // 伤害跟着光束伸到哪算（从罐子边上的出口起）
+    const sh = this.beamNow(a);
+    if (a.shotT! <= 0 && sh.cells > 0 && a.angles.some((ang) => this.beamHit(ang, sh.ext, P.width))) {
       a.shotT = P.tick;
       this.g.damageKnight(P.damage);
     }
@@ -835,7 +889,8 @@ export class Mk2Boss {
       this.g.sfxOr('sfx_mk2_laser_burst', 'sfx_zero_shot');
     }
     if (a.step === 1) {
-      if (!a.hitDone && a.angles!.some((ang) => beamHits(this.x, this.y - 30, ang, MK2.p3.spin.len, MK2.p3.spin.width, this.g.kx, this.g.ky, PLAYER.radius))) {
+      const sh = this.beamNow(a);
+      if (!a.hitDone && sh.cells > 0 && a.angles!.some((ang) => this.beamHit(ang, sh.ext, MK2.p3.spin.width))) {
         a.hitDone = true;
         this.g.damageKnight(P.damage);
       }
@@ -856,7 +911,10 @@ export class Mk2Boss {
     if (a.step === 0 && a.t <= 0) {
       a.step = 1;
       a.t = P.sec;
-      this.ring(this.x, this.y, P.radius);
+      const X = MK2.fx;
+      // 反应罐中间一下绿色爆闪，地上一圈绿圈跟着伤害的那一圈一起长；没有图照旧冲击环
+      if (this.fx.once(X.pulseFlash, this.x, this.y - 30, DEPTH_AIR)) this.shockRings.push({ x: this.x, y: this.y, t: 0, sec: P.sec, r: P.radius, rows: X.pulseRing.rows });
+      else this.ring(this.x, this.y, P.radius);
       this.flashes.push({ x: this.x, y: this.y, r: P.radius * 1.4, t: 0.3, color: COLORS.toxic });
     }
     if (a.step === 1) {
@@ -887,17 +945,32 @@ export class Mk2Boss {
         gone = true;
       }
       if (gone) {
-        if (this.walls.inside(b.x, b.y) || b.life > 0) g.feel.burst(b.x, b.y, 3, [0xffffff, 0xffd27a]);
+        if ((this.walls.inside(b.x, b.y) || b.life > 0) && !this.fx.once(MK2.fx.hitSpark, b.x, b.y, DEPTH_AIR)) g.feel.burst(b.x, b.y, 3, [0xffffff, 0xffd27a]);
         this.bullets.splice(i, 1);
       }
     }
     const R = MK2.p2.rocket;
+    const X = MK2.fx;
     for (let i = this.rockets.length - 1; i >= 0; i--) {
       const r = this.rockets[i];
       r.t += dt;
+      // 尾巴后面一朵朵煤烟（有图才放；逐帧散掉）
+      r.smoke += dt;
+      while (r.smoke >= X.smokeEvery && r.t < r.dur) {
+        r.smoke -= X.smokeEvery;
+        const p = this.rocketAt(r);
+        this.fx.once(X.rocketSmoke, p.x - Math.cos(p.ang) * X.smokeBack, p.y - Math.sin(p.ang) * X.smokeBack, DEPTH_AIR - 0.001);
+      }
       if (r.t < r.dur) continue;
-      this.blast(r.tx, r.ty, R.blastR, R.damage, 'sfx_mk2_rocket_hit');
+      this.blast(r.tx, r.ty, R.blastR, R.damage, 'sfx_mk2_rocket_hit', X.rocketBlast);
       this.rockets.splice(i, 1);
+    }
+    // 整舱导弹升空（画面）：越飞越快，飞出镜头上沿拿掉
+    const top = g.cameras.main.worldView.y - X.upOff;
+    for (let i = this.launches.length - 1; i >= 0; i--) {
+      const l = this.launches[i];
+      l.t += dt;
+      if (l.t > l.at + 3 || this.launchAt(l).y < top) this.launches.splice(i, 1);
     }
     const M = MK2.p1.missiles;
     for (let i = this.volleys.length - 1; i >= 0; i--) {
@@ -912,7 +985,7 @@ export class Mk2Boss {
           v.hit = true;
           g.damageKnight(M.damage);
         }
-        this.blast(d.x, d.y, M.blastR, 0, '');
+        this.blast(d.x, d.y, M.blastR, 0, '', MK2.fx.missileBlast);
         if (!v.rained) {
           // 落满整舱的声音只在第一发落地时放一次（一发一声会糊成一片）
           v.rained = true;
@@ -923,11 +996,30 @@ export class Mk2Boss {
     }
   }
 
-  private blast(x: number, y: number, r: number, damage: number, sfx: string): void {
+  /** 火箭这一刻在哪（沿弧线，拱高 220）、朝哪飞（弧线的切线方向，弧度） */
+  private rocketAt(r: Rocket): { x: number; y: number; ang: number } {
+    const k = Math.min(1, r.t / r.dur);
+    const H = 220;
+    const x = r.sx + (r.tx - r.sx) * k;
+    const y = r.sy + (r.ty - r.sy) * k - Math.sin(k * Math.PI) * H;
+    return { x, y, ang: Math.atan2(r.ty - r.sy - Math.cos(k * Math.PI) * Math.PI * H, r.tx - r.sx) };
+  }
+
+  /** 升空的那发导弹这一刻在哪（还没到发的时候就在筒口） */
+  private launchAt(l: Launch): { x: number; y: number } {
+    const X = MK2.fx;
+    const t = Math.max(0, l.t - l.at);
+    return { x: l.x + l.vx * t, y: l.y - (X.upSpeed * t + 0.5 * X.upAccel * t * t) };
+  }
+
+  /** 炸一下：art = 爆炸的正式图编号（有图就放图，不画代码那一圈和火星） */
+  private blast(x: number, y: number, r: number, damage: number, sfx: string, art = ''): void {
     const g = this.g;
     if (damage > 0 && Math.hypot(g.kx - x, g.ky - y) < r + PLAYER.radius) g.damageKnight(damage);
-    this.ring(x, y, r);
-    g.feel.burst(x, y, 12, [0xffffff, 0xffd27a, 0xf08a2a, 0x5a4a3a]);
+    if (!art || !this.fx.once(art, x, y)) {
+      this.ring(x, y, r);
+      g.feel.burst(x, y, 12, [0xffffff, 0xffd27a, 0xf08a2a, 0x5a4a3a]);
+    }
     this.flashes.push({ x, y, r: r * 1.5, t: 0.25, color: COLORS.heat1 });
     if (g.nearCamera(x, y)) {
       g.feel.trauma(0.12);
@@ -974,6 +1066,7 @@ export class Mk2Boss {
       this.bullets = [];
       this.rockets = [];
       this.volleys = [];
+      this.launches = [];
       g.sfxOr('sfx_mk2_core_explode', 'sfx_boss_down');
       return false;
     }
@@ -1038,6 +1131,7 @@ export class Mk2Boss {
 
   /** 地面层：所有预警（洋红）——踩踏圈、锤扫扇形、整舱导弹的工段、火箭落点、冲刺箭头、激光预警线、跪下炸腿的圈 */
   drawGround(gg: Phaser.GameObjects.Graphics): void {
+    this.stompCracks.drawGround(gg);
     const TG = FEEL.telegraph.alphaMul;
     const W = FEEL.telegraph.width;
     const a = this.act;
@@ -1079,7 +1173,11 @@ export class Mk2Boss {
     }
     if ((a?.kind === 'spin' || a?.kind === 'burst') && a.step === 0) {
       gg.lineStyle(2, HURT, pulse * TG);
-      for (const ang of a.angles!) gg.lineBetween(this.x, this.y - 30, this.x + Math.cos(ang) * MK2.p3.spin.len, this.y - 30 + Math.sin(ang) * MK2.p3.spin.len);
+      // 预警细线：从光束真正出来的地方画到场地边上（和开火时的光束一样长）
+      for (const ang of a.angles!) {
+        const b = this.beamGeo(ang);
+        gg.lineBetween(b.vx, b.vy, b.ex, b.ey);
+      }
       if (a.kind === 'spin') {
         // 转向箭头：内核旁边一小段弧 + 箭头
         const r = 90;
@@ -1101,43 +1199,147 @@ export class Mk2Boss {
 
   /** 特效层：子弹、火箭、激光（亮的在最上面） */
   drawFx(g: Phaser.GameObjects.Graphics): void {
+    const X = MK2.fx;
+    const fx = this.fx;
+    fx.begin();
     for (const b of this.bullets) {
+      if (fx.place(b, X.bullet, b.x, b.y)) continue;
       g.fillStyle(0x000000, 1).fillRect(snap(b.x) - 6, snap(b.y) - 6, 12, 12);
       g.fillStyle(0xffd27a, 1).fillRect(snap(b.x) - 4, snap(b.y) - 4, 8, 8);
       g.fillStyle(0xffffff, 1).fillRect(snap(b.x) - 2, snap(b.y) - 2, 4, 4);
     }
+    // 火箭：8 个方向 × 4 帧一行（东起顺时针，manifest 的 directions / framesPerDirection），按飞的方向挑
+    const RA = ART.get(X.rocket) as { fps?: number; directions?: number; framesPerDirection?: number } | undefined;
+    const dirs = RA?.directions ?? 8;
+    const per = RA?.framesPerDirection ?? 4;
+    const anim = Math.floor(this.g.elapsed * (RA?.fps ?? 12)) % per;
     for (const r of this.rockets) {
-      const k = r.t / r.dur;
-      const x = r.sx + (r.tx - r.sx) * k;
-      const y = r.sy + (r.ty - r.sy) * k - Math.sin(k * Math.PI) * 220;
-      g.fillStyle(0x000000, 1).fillRect(snap(x) - 8, snap(y) - 8, 16, 16);
-      g.fillStyle(0xc0481a, 1).fillRect(snap(x) - 6, snap(y) - 6, 12, 12);
-      g.fillStyle(0xffd27a, 1).fillRect(snap(x) - 2, snap(y) - 2, 4, 4);
+      const p = this.rocketAt(r);
+      const di = ((Math.round(p.ang / ((Math.PI * 2) / dirs)) % dirs) + dirs) % dirs;
+      if (fx.place(r, X.rocket, p.x, p.y, di * per + anim)) continue;
+      g.fillStyle(0x000000, 1).fillRect(snap(p.x) - 8, snap(p.y) - 8, 16, 16);
+      g.fillStyle(0xc0481a, 1).fillRect(snap(p.x) - 6, snap(p.y) - 6, 12, 12);
+      g.fillStyle(0xffd27a, 1).fillRect(snap(p.x) - 2, snap(p.y) - 2, 4, 4);
+    }
+    for (const l of this.launches) {
+      if (l.t < l.at) continue;
+      const p = this.launchAt(l);
+      fx.place(l, X.missileUp, p.x, p.y);
     }
     for (const v of this.volleys) {
-      if (v.t < v.warn - 0.6) continue;
-      // 快落的那几发：从天上掉下来
+      if (v.t < v.warn - X.fallSec) continue;
+      // 快落的那几发：从落点正上方掉下来（图的锚点在弹头尖，落到落点正好扎地上）
       const since = v.t - v.warn;
-      for (const d of v.drops.slice(0, 6)) {
-        const k = Math.max(0, Math.min(1, 1 - (d.t - since) / 0.6));
+      const art = fx.has(X.missileDown);
+      for (const d of art ? v.drops : v.drops.slice(0, 6)) {
+        const k = Math.max(0, Math.min(1, 1 - (d.t - since) / X.fallSec));
         if (k <= 0) continue;
-        const y = d.y - (1 - k) * 500;
+        const y = d.y - (1 - k) * X.fallH;
+        if (fx.place(d, X.missileDown, d.x, y)) continue;
         g.fillStyle(0x000000, 1).fillRect(snap(d.x) - 6, snap(y) - 14, 12, 28);
         g.fillStyle(0x8a909a, 1).fillRect(snap(d.x) - 4, snap(y) - 12, 8, 20);
         g.fillStyle(0xffd27a, 1).fillRect(snap(d.x) - 2, snap(y) - 16, 4, 6);
       }
     }
     const a = this.act;
-    if ((a?.kind === 'spin' && a.step === 1) || (a?.kind === 'burst' && a.step === 1)) {
+    if ((a?.kind === 'spin' || a?.kind === 'burst') && a.step === 0) {
+      // 蓄力：前面那几道的出口，枪口光慢慢亮起来
+      const k = 1 - Math.max(0, a.t) / (a.kind === 'spin' ? MK2.p3.spin.warn : MK2.p3.burst.warn);
+      a.angles!.forEach((ang, i) => {
+        const b = this.beamGeo(ang);
+        if (b.front && this.muzzleKeys[i]) fx.place(this.muzzleKeys[i], X.laserMuzzle, b.sx, b.sy, null, FX_LAYER + 0.5, FX_LAYER + 0.501, Math.min(1, 0.15 + k));
+      });
+    }
+    if ((a?.kind === 'spin' || a?.kind === 'burst') && a.step === 1) {
       const P = MK2.p3.spin;
-      for (const ang of a.angles!) {
-        const x1 = this.x + Math.cos(ang) * P.len;
-        const y1 = this.y - 30 + Math.sin(ang) * P.len;
-        g.lineStyle(P.width + 8, COLORS.toxic, 0.35).lineBetween(this.x, this.y - 30, x1, y1);
-        g.lineStyle(P.width, 0x9cff7a, 1).lineBetween(this.x, this.y - 30, x1, y1);
-        g.lineStyle(4, 0xffffff, 1).lineBetween(this.x, this.y - 30, x1, y1);
+      const sh = this.beamNow(a);
+      const B = X.beam;
+      const row = B.rows[B.order[Math.floor(this.g.elapsed * B.fps) % B.order.length]];
+      const art = fx.has(X.laserMuzzle);
+      a.angles!.forEach((ang, i) => {
+        if (sh.cells <= 0) return;
+        const b = this.beamGeo(ang);
+        // 伸到哪：从出口 (sx, sy) 起 ext × 全长；罐子背面出来的那几道，在罐身轮廓里那一截被挡住（从 vx, vy 画起）
+        const reach = b.len * sh.ext;
+        const tx = b.sx + Math.cos(ang) * reach;
+        const ty = b.sy + Math.sin(ang) * reach;
+        const hidden = Math.hypot(b.vx - b.sx, b.vy - b.sy);
+        if (reach > hidden) {
+          if (art) drawBeam(g, b.vx, b.vy, tx, ty, row, sh.cells);
+          else {
+            g.lineStyle(P.width + 8, COLORS.toxic, 0.35).lineBetween(b.vx, b.vy, tx, ty);
+            g.lineStyle(P.width, 0x9cff7a, 1).lineBetween(b.vx, b.vy, tx, ty);
+            g.lineStyle(4, 0xffffff, 1).lineBetween(b.vx, b.vy, tx, ty);
+          }
+        }
+        // 出口的枪口光（前面那几道）、伸到头以后末端那一摊
+        if (b.front && this.muzzleKeys[i]) fx.place(this.muzzleKeys[i], X.laserMuzzle, b.sx, b.sy, null, FX_LAYER + 0.5, FX_LAYER + 0.501);
+        if (sh.ext >= 1 && this.beamEndKeys[i]) fx.place(this.beamEndKeys[i], X.laserEnd, b.ex, b.ey, null, DEPTH.actors - 0.004);
+      });
+    }
+    // 冲击圈：一帧一档，半径从小长到满、从粗到细（每格 = 2 世界像素，从外往里一层层画，后画的盖住前面多出来的半格）
+    for (const r of this.shockRings) {
+      const n = r.rows.length;
+      const i = Math.min(n - 1, Math.floor((r.t / r.sec) * n));
+      const row = r.rows[i];
+      const R = (r.r * (i + 1)) / n;
+      const w = row.length;
+      for (let k = w - 1; k >= 0; k--) {
+        const rad = R - w + 1 + 2 * k;
+        if (rad > 1) g.lineStyle(3, row[k], 1).strokeCircle(snap(r.x), snap(r.y), rad);
       }
     }
+    fx.end();
+  }
+
+  /**
+   * 一道激光的位置（MK2.art.jar）：出口 (sx, sy) 在反应罐那一圈截面上对着它方向的那一点；front = 出口在罐子前面（看得到，放枪口光）；
+   * 往画面上方射的从罐子背面出来，被罐身挡住，(vx, vy) = 出了罐身轮廓、开始看得到的地方；(ex, ey) = 到场地边上（或 len）为止，len = 出口到那里多长
+   */
+  private beamGeo(ang: number): { sx: number; sy: number; vx: number; vy: number; ex: number; ey: number; len: number; front: boolean } {
+    const J = MK2.art.jar;
+    const ox = this.x;
+    const oy = this.y - 30;
+    const c = Math.cos(ang);
+    const s = Math.sin(ang);
+    const sx = ox + c * J.rx;
+    const sy = oy + s * J.ry;
+    const front = s >= J.sinBack;
+    let vx = sx;
+    let vy = sy;
+    if (!front) {
+      // 从罐子背面出来：沿着光束走，走出罐身在屏幕上的那一块（左右 ±rx、上沿 top）才看得到
+      let d = 0;
+      while (d < 400 && Math.abs(sx + c * d - ox) < J.rx && sy + s * d - oy > J.top) d += 4;
+      vx = sx + c * d;
+      vy = sy + s * d;
+    }
+    const e = this.beamEnd(sx, sy, ang, MK2.p3.spin.len);
+    return { sx, sy, vx, vy, ex: e.x, ey: e.y, len: Math.hypot(e.x - sx, e.y - sy), front };
+  }
+
+  /** 这一刻光束伸出去多少（0~1）、多粗（格；0 = 没有）——转圈激光、八向爆射各按各的节奏（MK2.fx.beam.spin / burst） */
+  private beamNow(a: Act): { ext: number; cells: number } {
+    if (a.step !== 1) return { ext: 0, cells: 0 };
+    const spin = a.kind === 'spin';
+    const total = spin ? MK2.p3.spin.sec : MK2.p3.burst.flash;
+    return beamShape(total - a.t, a.t, spin ? MK2.fx.beam.spin : MK2.fx.beam.burst);
+  }
+
+  /** 这道光束（伸出去 ext 那么长）打不打得到骑士 */
+  private beamHit(ang: number, ext: number, width: number): boolean {
+    const b = this.beamGeo(ang);
+    return beamHits(b.sx, b.sy, ang, b.len * ext, width, this.g.kx, this.g.ky, PLAYER.radius);
+  }
+
+  /** 光束从 (x, y) 朝 ang 射出去，到场地边上（或 len）为止的那一点 */
+  private beamEnd(x: number, y: number, ang: number, len: number): { x: number; y: number } {
+    const st = MK2.fx.beam.step;
+    const cx = Math.cos(ang);
+    const cy = Math.sin(ang);
+    let d = 0;
+    while (d + st <= len && this.walls.inside(x + cx * (d + st), y + cy * (d + st))) d += st;
+    return { x: x + cx * d, y: y + cy * d };
   }
 
   /** BOSS 本体（占位）：画在它自己的一层，深度跟着脚底的 y 走 */
@@ -1390,17 +1592,49 @@ export class Mk2Boss {
   /** 炉心窗、激光、爆炸的光 */
   lights(add: AddLight): void {
     if (this.phase === 'dead') return;
-    if (this.phase === 'core') add(this.x, this.y - 30, 520, COLORS.toxic, 1.1);
+    const BL = MK2.fx.beam.light;
+    const ca = this.act;
+    // 激光蓄力：反应罐越来越亮
+    const charge = (ca?.kind === 'spin' || ca?.kind === 'burst') && ca.step === 0 ? 1 - Math.max(0, ca.t) / (ca.kind === 'spin' ? MK2.p3.spin.warn : MK2.p3.burst.warn) : 0;
+    if (this.phase === 'core') add(this.x, this.y - 30, 520, COLORS.toxic, 1.1 + BL.chargeK * charge);
     else if (this.phase === 'crawler') add(this.x, this.y - 40, 300, COLORS.toxic, 0.8);
     else add(this.x, this.y - 200, 320, COLORS.toxic, 0.8);
     const a = this.act;
     if ((a?.kind === 'spin' || a?.kind === 'burst') && a.step === 1) {
-      for (const ang of a.angles!) {
-        for (const k of [0.25, 0.5, 0.75]) add(this.x + Math.cos(ang) * MK2.p3.spin.len * k * 0.6, this.y - 30 + Math.sin(ang) * MK2.p3.spin.len * k * 0.6, 200, COLORS.toxic, 0.6);
+      // 沿光束一串绿光（照亮地面和边上的东西）、出口一盏、伸到头以后末端一盏最亮；都跟着光束粗细变
+      const sh = this.beamNow(a);
+      const kw = sh.cells / MK2.fx.beam.spin.full;
+      if (kw > 0) {
+        for (const ang of a.angles!) {
+          const b = this.beamGeo(ang);
+          const reach = b.len * sh.ext;
+          const c = Math.cos(ang);
+          const s = Math.sin(ang);
+          if (b.front) add(b.sx, b.sy, BL.muzzleR, COLORS.toxic, BL.muzzleK * kw);
+          for (let d = BL.every * 0.5; d < reach; d += BL.every) add(b.sx + c * d, b.sy + s * d, BL.r, COLORS.toxic, BL.k * kw);
+          if (sh.ext >= 1) add(b.ex, b.ey, BL.endR, COLORS.toxic, BL.endK * kw);
+        }
       }
     }
     for (const f of this.flashes) add(f.x, f.y, f.r, f.color, Math.min(1, f.t * 4));
+    this.stompCracks.lights(add);
   }
+}
+
+/**
+ * 一道像素激光：横截面 row（左右对称，两边一格黑边）按 cells 格宽画（满宽 = row 的格数；细的时候只留中间几格、外面照样一格黑边），
+ * 1 格 = 2 世界像素，画在特效层（按美术像素出图，落在格子上）
+ */
+function drawBeam(g: Phaser.GameObjects.Graphics, x0: number, y0: number, x1: number, y1: number, row: readonly number[], cells: number): void {
+  const n = row.length;
+  const w = Math.max(2, Math.min(n, cells));
+  // 最外一层黑边，里面从外到里按 row 靠中间的那几格
+  const inner = row.slice(n / 2 - (w / 2 - 1), n / 2);
+  g.lineStyle(w * 2, row[0], 1).lineBetween(x0, y0, x1, y1);
+  inner.forEach((col, k) => {
+    const ww = (w - 2 - 2 * k) * 2;
+    if (ww > 0) g.lineStyle(ww, col, 1).lineBetween(x0, y0, x1, y1);
+  });
 }
 
 function mix(a: number, b: number, k: number): number {

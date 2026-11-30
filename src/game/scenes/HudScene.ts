@@ -194,11 +194,21 @@ export class HudScene extends Phaser.Scene {
       }
       this.togglePause();
     });
-    // 游戏进行中被浏览器强制解锁（Esc、切出窗口）：自动暂停，不然鼠标又能跑出画面、转向乱掉
-    pointerLock.onLost = () => {
+    // 游戏进行中被浏览器强制解锁（Esc、切出窗口），或者网页失去焦点（点到 itch 页面别处、切出窗口、按了 Windows 键）：
+    // 自动暂停、放出鼠标，不然鼠标又能跑出画面、转向乱掉，按键也进不来；点一下画面回来（2026-11-30 Jacky：误按 Tab 翻页后回不到游戏）
+    const autoPause = (): void => {
       if (!this.paused && !this.endShown && this.choices.length === 0 && !this.workbench && this.scene.isActive('game')) this.togglePause();
     };
-    this.events.once('shutdown', () => { pointerLock.onLost = null; });
+    pointerLock.onLost = autoPause;
+    const onBlur = (): void => {
+      pointerLock.lostAt = performance.now();
+      autoPause();
+    };
+    window.addEventListener('blur', onBlur);
+    this.events.once('shutdown', () => {
+      pointerLock.onLost = null;
+      window.removeEventListener('blur', onBlur);
+    });
     kb.on('keydown-P', () => this.togglePause());
     // 结算界面上正在打排行榜名字时，R / M 是字母，不是快捷键
     kb.on('keydown-R', () => { if (this.endScreen?.typing) return; if (this.endShown || this.paused) this.restart(); });

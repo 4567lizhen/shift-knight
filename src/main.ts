@@ -8,6 +8,7 @@ import { LevelSelectScene } from './game/scenes/LevelSelectScene';
 import { ComicScene } from './game/scenes/ComicScene';
 import { resetProgress } from './game/progress';
 import { PIXEL } from './data/pixel';
+import { installBrowserGuard } from './game/browserGuard';
 
 const WIDTH = 1280;
 const HEIGHT = 720;
@@ -25,6 +26,13 @@ const game = new Phaser.Game({
   render: { pixelArt: true, powerPreference: 'high-performance' },
   fps: { target: 60 },
   scene: [BootScene, MenuScene, LevelSelectScene, ComicScene, MapScene, GameScene, HudScene],
+});
+
+// 别让浏览器抢走游戏（误按 Tab、空格、滚轮翻页，右键菜单，误关网页）：src/game/browserGuard.ts。
+// 「游戏进行中」= 正在打一局、还没结算（这时候关网页、刷新先问一句）
+installBrowserGuard(game, () => {
+  const s = game.scene.getScene('game') as GameScene | null;
+  return !!s && s.sys.isActive() && !s.ended;
 });
 
 /**

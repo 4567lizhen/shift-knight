@@ -108,6 +108,8 @@ export const MK2 = {
     coreFootY: 100,
     /** 驾驶舱火箭弹从哪飞出来：背上两根烟囱的顶（世界像素，相对锚点，朝右时；朝左 x 取反），开火那段图在这里喷火 */
     rocketFrom: [-12, -226] as [number, number],
+    /** 整舱导弹从哪升空：左肩发射筒口（相对步行机锚点，朝右时；朝左 x 取反；发射那段图第 0–4 帧筒口往外喷火，2026-11-30 按图量的） */
+    missileFrom: [-70, -296] as [number, number],
     /**
      * 阶段二 4 片护甲叠图的中心（世界像素，相对驾驶舱图的锚点，朝右时；朝左 x 取反）：左肩甲、右肩甲、胸甲、背甲（叠图 plate1..4 的顺序）。
      * 美术会话 2026-11-30 在爬第 0 帧量的；挑「离骑士最近的那片先碎」、碎片从哪崩出来用
@@ -144,4 +146,19 @@ export const MK2 = {
   },
   /** 骑士走到 BOSS 身后被挡住时，BOSS 半透明到多少 */
   behindAlpha: 0.45,
+  /**
+   * 弹药和爆炸的正式图（2026-11-30 美术会话第一批，交接「美术-2026-11-30-MKII弹药第一批-交接.md」；Jacky 定颜色「用铁水橙」、看样图「可以，出全套」）。
+   * 没有哪张图，那一样就照原来代码画的占位。
+   * launch：整舱导弹在这段时间（秒，从放招开始）里从发射筒口（art.missileFrom）一发发升空；升空每发从 upSpeed 起往上加速 upAccel（像素 / 秒²），
+   *   横着随机偏 upJitter 像素 / 秒，飞出镜头上沿再往上 upOff 就拿掉。
+   * fallSec / fallH：落地前多久出现、从落点正上方多高掉下来（导弹图锚点在弹头尖，落到落点正好扎地上）。
+   * smokeEvery / smokeBack：火箭每飞多少秒在尾巴后面（离火箭中心多远）放一朵煤烟
+   */
+  fx: {
+    missileUp: 'mk2_fx_missile_up', missileDown: 'mk2_fx_missile_down', missileBlast: 'mk2_fx_missile_blast',
+    bullet: 'mk2_fx_bullet', rocket: 'mk2_fx_rocket', rocketSmoke: 'mk2_fx_rocket_smoke', rocketBlast: 'mk2_fx_rocket_blast',
+    launch: [0.05, 0.7] as [number, number], upSpeed: 260, upAccel: 2600, upJitter: 150, upOff: 120,
+    fallSec: 0.6, fallH: 500,
+    smokeEvery: 0.045, smokeBack: 22,
+  },
 } as const;

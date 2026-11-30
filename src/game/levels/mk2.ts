@@ -3,7 +3,7 @@ import { PLAYER } from '../../data/balance';
 import { FEEL } from '../../data/feel';
 import { MAP } from '../../data/map';
 import { MK2 } from '../../data/mk2';
-import { ENEMY_GLOW, LIGHTING, PIXEL } from '../../data/pixel';
+import { DEPTH, ENEMY_GLOW, LIGHTING, PIXEL } from '../../data/pixel';
 import { COLORS } from '../../data/placeholders';
 import { MUSIC_FADE } from '../../data/audio';
 import { RectShape } from '../../rules/arenaShape';
@@ -12,12 +12,13 @@ import {
   RamTracker, beamAngles, beamHits, detourAroundCircle, fanAngles, inSector, missileDropsNear, pickCore, pickCrawler, pickWalker, platesLeft,
   pushOutOfCircle, turnToward, type CoreMove, type Mk2Phase,
 } from '../../rules/mk2';
-import { AUDIO, displayScale, originOf } from '../assets';
+import { ART, AUDIO, displayScale, originOf } from '../assets';
 import type { ForgeLevel } from '../forgeLevel';
 import { snap, ysort } from '../lighting';
 import type { Enemy, GameScene } from '../scenes/GameScene';
 import type { AddLight } from './level';
 import { Mk2Bar, type Mk2BarState } from './mk2Bar';
+import { Mk2Fx } from './mk2Fx';
 
 const DEG = Math.PI / 180;
 const TAU = Math.PI * 2;
@@ -25,7 +26,11 @@ const SIDE_BAYS = ['n', 'e', 's', 'w'];
 const HURT = COLORS.danger;
 
 interface Bullet { x: number; y: number; vx: number; vy: number; r: number; damage: number; life: number }
-interface Rocket { sx: number; sy: number; tx: number; ty: number; t: number; dur: number }
+interface Rocket { sx: number; sy: number; tx: number; ty: number; t: number; dur: number; smoke: number }
+/** 在空中的东西画在这（所有角色上面、光照下面；和炮弹一样） */
+const DEPTH_AIR = DEPTH.actors + 0.999;
+/** 整舱导弹升空的一发（画面）：at 秒后从 (x, y) 往上飞，横着偏 vx */
+interface Launch { x: number; y: number; vx: number; at: number; t: number }
 interface Drop { x: number; y: number; t: number }
 interface Volley { warn: number; drops: Drop[]; t: number; hit: boolean; rained?: boolean }
 
@@ -76,6 +81,9 @@ export class Mk2Boss {
   private bullets: Bullet[] = [];
   private rockets: Rocket[] = [];
   private volleys: Volley[] = [];
+  private launches: Launch[] = [];
+  /** 弹药和爆炸的正式图（MK2.fx；没有图就画原来的占位） */
+  private readonly fx: Mk2Fx;
   private flashes: { x: number; y: number; r: number; t: number; color: number }[] = [];
   private readonly walls: RectShape;
   private readonly gfx: Phaser.GameObjects.Graphics;
@@ -98,6 +106,7 @@ export class Mk2Boss {
     // 子弹被墙挡：用「所有区域都开着」的场地判断，塌掉的工段上空照样能飞过
     this.walls = new RectShape(F.shape.zones.map((z) => ({ x0: z.x0, y0: z.y0, x1: z.x1, y1: z.y1, id: z.id })));
     this.gfx = g.add.graphics();
+    this.fx = new Mk2Fx(g);
     this.hpMul = MAP.difficulty[1]?.bossHpMul ?? 1;
     this.total = (2 * MK2.p1.foot.hp + MK2.p2.plates * MK2.p2.plateHp + MK2.p3.hp) * this.hpMul;
   }
@@ -471,6 +480,15 @@ export class Mk2Boss {
   private beginMissiles(zone: { id: string; x0: number; y0: number; x1: number; y1: number }): void {
     const P = MK2.p1.missiles;
     this.volleys.push({ warn: P.warn, t: 0, hit: false, drops: missileDropsNear(zone, this.g.kx, this.g.ky, P.count, P.spread, this.g.rng, P.area) });
+    // 画面：一发发从左肩发射筒口升空（MK2.fx.launch 这段时间里发完）
+    const X = MK2.fx;
+    const [fx0, fy0] = MK2.art.missileFrom;
+    const ox = this.x + fx0 * (this.faceLeft ? -1 : 1);
+    const oy = this.y + MK2.art.walkerFootY + fy0;
+    for (let i = 0; i < P.count; i++) {
+      const at = X.launch[0] + ((X.launch[1] - X.launch[0]) * (i + this.g.rng.next() * 0.6)) / P.count;
+      this.launches.push({ x: ox + this.g.rng.range(-6, 6), y: oy, vx: this.g.rng.range(-X.upJitter, X.upJitter), at, t: 0 });
+    }
     this.act = { kind: 'missiles', t: 0.8, step: 0 };
     this.cd.missiles = P.cd;
     this.g.sfxOr('sfx_mk2_missile_launch', 'sfx_boss_summon');
@@ -655,7 +673,7 @@ export class Mk2Boss {
         const ang = g.rng.range(0, TAU);
         const c = this.walls.clamp(g.kx + Math.cos(ang) * r, g.ky + Math.sin(ang) * r, 20);
         const d = Math.hypot(c.x - this.x, c.y - this.y);
-        this.rockets.push({ sx, sy, tx: c.x, ty: c.y, t: 0, dur: Math.max(0.6, d / P.rocket.speed) });
+        this.rockets.push({ sx, sy, tx: c.x, ty: c.y, t: 0, dur: Math.max(0.6, d / P.rocket.speed), smoke: 0 });
       }
       g.sfxOr('sfx_mk2_rocket', 'sfx_mortar_fire');
       this.cd.rocket = P.rocket.cd;
@@ -892,12 +910,27 @@ export class Mk2Boss {
       }
     }
     const R = MK2.p2.rocket;
+    const X = MK2.fx;
     for (let i = this.rockets.length - 1; i >= 0; i--) {
       const r = this.rockets[i];
       r.t += dt;
+      // 尾巴后面一朵朵煤烟（有图才放；逐帧散掉）
+      r.smoke += dt;
+      while (r.smoke >= X.smokeEvery && r.t < r.dur) {
+        r.smoke -= X.smokeEvery;
+        const p = this.rocketAt(r);
+        this.fx.once(X.rocketSmoke, p.x - Math.cos(p.ang) * X.smokeBack, p.y - Math.sin(p.ang) * X.smokeBack, DEPTH_AIR - 0.001);
+      }
       if (r.t < r.dur) continue;
-      this.blast(r.tx, r.ty, R.blastR, R.damage, 'sfx_mk2_rocket_hit');
+      this.blast(r.tx, r.ty, R.blastR, R.damage, 'sfx_mk2_rocket_hit', X.rocketBlast);
       this.rockets.splice(i, 1);
+    }
+    // 整舱导弹升空（画面）：越飞越快，飞出镜头上沿拿掉
+    const top = g.cameras.main.worldView.y - X.upOff;
+    for (let i = this.launches.length - 1; i >= 0; i--) {
+      const l = this.launches[i];
+      l.t += dt;
+      if (l.t > l.at + 3 || this.launchAt(l).y < top) this.launches.splice(i, 1);
     }
     const M = MK2.p1.missiles;
     for (let i = this.volleys.length - 1; i >= 0; i--) {
@@ -912,7 +945,7 @@ export class Mk2Boss {
           v.hit = true;
           g.damageKnight(M.damage);
         }
-        this.blast(d.x, d.y, M.blastR, 0, '');
+        this.blast(d.x, d.y, M.blastR, 0, '', MK2.fx.missileBlast);
         if (!v.rained) {
           // 落满整舱的声音只在第一发落地时放一次（一发一声会糊成一片）
           v.rained = true;
@@ -923,11 +956,30 @@ export class Mk2Boss {
     }
   }
 
-  private blast(x: number, y: number, r: number, damage: number, sfx: string): void {
+  /** 火箭这一刻在哪（沿弧线，拱高 220）、朝哪飞（弧线的切线方向，弧度） */
+  private rocketAt(r: Rocket): { x: number; y: number; ang: number } {
+    const k = Math.min(1, r.t / r.dur);
+    const H = 220;
+    const x = r.sx + (r.tx - r.sx) * k;
+    const y = r.sy + (r.ty - r.sy) * k - Math.sin(k * Math.PI) * H;
+    return { x, y, ang: Math.atan2(r.ty - r.sy - Math.cos(k * Math.PI) * Math.PI * H, r.tx - r.sx) };
+  }
+
+  /** 升空的那发导弹这一刻在哪（还没到发的时候就在筒口） */
+  private launchAt(l: Launch): { x: number; y: number } {
+    const X = MK2.fx;
+    const t = Math.max(0, l.t - l.at);
+    return { x: l.x + l.vx * t, y: l.y - (X.upSpeed * t + 0.5 * X.upAccel * t * t) };
+  }
+
+  /** 炸一下：art = 爆炸的正式图编号（有图就放图，不画代码那一圈和火星） */
+  private blast(x: number, y: number, r: number, damage: number, sfx: string, art = ''): void {
     const g = this.g;
     if (damage > 0 && Math.hypot(g.kx - x, g.ky - y) < r + PLAYER.radius) g.damageKnight(damage);
-    this.ring(x, y, r);
-    g.feel.burst(x, y, 12, [0xffffff, 0xffd27a, 0xf08a2a, 0x5a4a3a]);
+    if (!art || !this.fx.once(art, x, y)) {
+      this.ring(x, y, r);
+      g.feel.burst(x, y, 12, [0xffffff, 0xffd27a, 0xf08a2a, 0x5a4a3a]);
+    }
     this.flashes.push({ x, y, r: r * 1.5, t: 0.25, color: COLORS.heat1 });
     if (g.nearCamera(x, y)) {
       g.feel.trauma(0.12);
@@ -974,6 +1026,7 @@ export class Mk2Boss {
       this.bullets = [];
       this.rockets = [];
       this.volleys = [];
+      this.launches = [];
       g.sfxOr('sfx_mk2_core_explode', 'sfx_boss_down');
       return false;
     }
@@ -1101,32 +1154,49 @@ export class Mk2Boss {
 
   /** 特效层：子弹、火箭、激光（亮的在最上面） */
   drawFx(g: Phaser.GameObjects.Graphics): void {
+    const X = MK2.fx;
+    const fx = this.fx;
+    fx.begin();
     for (const b of this.bullets) {
+      if (fx.place(b, X.bullet, b.x, b.y)) continue;
       g.fillStyle(0x000000, 1).fillRect(snap(b.x) - 6, snap(b.y) - 6, 12, 12);
       g.fillStyle(0xffd27a, 1).fillRect(snap(b.x) - 4, snap(b.y) - 4, 8, 8);
       g.fillStyle(0xffffff, 1).fillRect(snap(b.x) - 2, snap(b.y) - 2, 4, 4);
     }
+    // 火箭：8 个方向 × 4 帧一行（东起顺时针，manifest 的 directions / framesPerDirection），按飞的方向挑
+    const RA = ART.get(X.rocket) as { fps?: number; directions?: number; framesPerDirection?: number } | undefined;
+    const dirs = RA?.directions ?? 8;
+    const per = RA?.framesPerDirection ?? 4;
+    const anim = Math.floor(this.g.elapsed * (RA?.fps ?? 12)) % per;
     for (const r of this.rockets) {
-      const k = r.t / r.dur;
-      const x = r.sx + (r.tx - r.sx) * k;
-      const y = r.sy + (r.ty - r.sy) * k - Math.sin(k * Math.PI) * 220;
-      g.fillStyle(0x000000, 1).fillRect(snap(x) - 8, snap(y) - 8, 16, 16);
-      g.fillStyle(0xc0481a, 1).fillRect(snap(x) - 6, snap(y) - 6, 12, 12);
-      g.fillStyle(0xffd27a, 1).fillRect(snap(x) - 2, snap(y) - 2, 4, 4);
+      const p = this.rocketAt(r);
+      const di = ((Math.round(p.ang / ((Math.PI * 2) / dirs)) % dirs) + dirs) % dirs;
+      if (fx.place(r, X.rocket, p.x, p.y, di * per + anim)) continue;
+      g.fillStyle(0x000000, 1).fillRect(snap(p.x) - 8, snap(p.y) - 8, 16, 16);
+      g.fillStyle(0xc0481a, 1).fillRect(snap(p.x) - 6, snap(p.y) - 6, 12, 12);
+      g.fillStyle(0xffd27a, 1).fillRect(snap(p.x) - 2, snap(p.y) - 2, 4, 4);
+    }
+    for (const l of this.launches) {
+      if (l.t < l.at) continue;
+      const p = this.launchAt(l);
+      fx.place(l, X.missileUp, p.x, p.y);
     }
     for (const v of this.volleys) {
-      if (v.t < v.warn - 0.6) continue;
-      // 快落的那几发：从天上掉下来
+      if (v.t < v.warn - X.fallSec) continue;
+      // 快落的那几发：从落点正上方掉下来（图的锚点在弹头尖，落到落点正好扎地上）
       const since = v.t - v.warn;
-      for (const d of v.drops.slice(0, 6)) {
-        const k = Math.max(0, Math.min(1, 1 - (d.t - since) / 0.6));
+      const art = fx.has(X.missileDown);
+      for (const d of art ? v.drops : v.drops.slice(0, 6)) {
+        const k = Math.max(0, Math.min(1, 1 - (d.t - since) / X.fallSec));
         if (k <= 0) continue;
-        const y = d.y - (1 - k) * 500;
+        const y = d.y - (1 - k) * X.fallH;
+        if (fx.place(d, X.missileDown, d.x, y)) continue;
         g.fillStyle(0x000000, 1).fillRect(snap(d.x) - 6, snap(y) - 14, 12, 28);
         g.fillStyle(0x8a909a, 1).fillRect(snap(d.x) - 4, snap(y) - 12, 8, 20);
         g.fillStyle(0xffd27a, 1).fillRect(snap(d.x) - 2, snap(y) - 16, 4, 6);
       }
     }
+    fx.end();
     const a = this.act;
     if ((a?.kind === 'spin' && a.step === 1) || (a?.kind === 'burst' && a.step === 1)) {
       const P = MK2.p3.spin;

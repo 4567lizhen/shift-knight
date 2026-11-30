@@ -127,13 +127,14 @@ export class UpgradeCard {
       parts.push(scene.add.image(wcx * s, iconCy * s, modIcon).setScale(k));
     } else {
       const g = C.glyphFrame[choice.id as keyof typeof C.glyphFrame];
-      if (choice.route === 'base' && g !== undefined && scene.textures.get(C.glyphId).has(String(g))) {
-        // 核心属性（伤害 / 范围 / 血量 / 拾取 / 回血 / 攻速）：只放这一条的徽章，放大到和改造卡图标一样大（2026-11-30 Jacky：
-        // 「升级选择界面这些东西的升级并不直观，不如直接把背包去掉，然后只展示他们这些升级对应的这个标识」；原来是背包剖面 + 右下角小徽章）。
+      if (g !== undefined && scene.textures.get(C.glyphId).has(String(g))) {
+        // 核心属性（伤害 / 范围 / 血量 / 拾取 / 回血 / 攻速）和变速箱 / 冷却 / 爆破三条路线：只放这一条的徽章，放大到和改造卡图标一样大
+        // （2026-11-30 Jacky：「升级选择界面这些东西的升级并不直观，不如直接把背包去掉，然后只展示他们这些升级对应的这个标识」，三条路线「也换成徽章」；
+        // 原来是背包剖面 + 右下角小徽章）。
         // 徽章自带 1 格纯黑描边，代码不再垫（2026-11-27 Jacky「icon 的描边太厚」）
         parts.push(scene.add.image(wcx * s, iconCy * s, C.glyphId, g).setScale(s * C.modIconScale));
       } else {
-        // 变速箱 / 冷却 / 爆破三条路线：背包剖面，按类别点亮那一块
+        // 徽章图里还没有这一帧（三条路线的图没到之前）：背包剖面，按类别点亮那一块
         const frame = C.backpackFrame[choice.route as keyof typeof C.backpackFrame] ?? 0;
         parts.push(scene.add.image(wcx * s, iconCy * s, C.backpackId, frame).setScale(s));
       }

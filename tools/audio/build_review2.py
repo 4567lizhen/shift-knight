@@ -47,6 +47,39 @@ def main() -> None:
     serpents = [x for x in (load("loop_boss_serpent.json"), load("loop_boss_serpent_b.json")) if x]
     mk2s = [x for x in (load("loop_boss_mk2.json"), load("loop_boss_mk2_p2.json"), load("loop_boss_mk2_p3.json")) if x]
     stingers = load("stingers.json") or []
+    # 第十七批（2026-11-30）：第二关战斗曲三个方向的小样
+    FORGE_DESC = {
+        "forge_e1": ("dubstep：半拍的鼓（军鼓在第 3 拍），贝斯一直在 F 上（提示词要它会吼、会变声），主奏在贝斯的空档里弯音、滑音（照提示词，没听过）。"
+                     "注意它和 MK II 阶段一都是半拍，BOSS 来时少了「掉到半拍」那一下对比。",
+                     "F（低音 40 小节都在 F 上，靠贝斯音色变来变去撑着）"),
+        "forge_e2": ("complextro / 电子浩室：轻的四拍底鼓 + 拍手，贝斯每拍换一种音色、切得很碎，主奏带滑音（这两样照提示词，没听过）。低频最多（150 Hz 以下 73%）。",
+                     "F（低音几乎一直在 F 上）"),
+        "forge_e3": ("旋律 dubstep / future bass：提示词要的是很大的弯音和弦、上下滑的主奏（没听过）；鼓最轻（量的：大鼓只在每小节第 1 拍），频段最匀（2–6 kHz 12%）。"
+                     "高潮也是半拍，和 MK II 阶段一一样。",
+                     "F 小调：低音每两小节换一次，F – 降 A – 降 E – 降 B"),
+        "forge_a_edm": ("（第二轮）管风琴还是主奏（飞快的琶音 + 往上冲的主旋律），底下换成现代 EDM：四拍底鼓、一呼一吸的超锯齿和弦、粗合成器贝斯，铁砧和低音铜管点缀。"
+                        "整个循环 32 小节都是全力，没有变小的地方。",
+                        "以 F 为中心（低音在 F、降 G、降 A、G 之间走，半音挤着走）。和 MK II 同一个主音"),
+        "forge_b_edm": ("（第二轮）手摇琴还是主奏，两把锤子砸铁砧叠在 EDM 鼓上，底下四拍底鼓、超锯齿和弦、合成器贝斯。"
+                        "<b>每 16 小节最后 2 小节会收一下</b>（小 4–10 dB，EDM 常见的「憋一下再砸进来」），循环里有两处。2–6 kHz 只占 4%（第一轮的 B 是 18%），手摇琴可能被 EDM 盖住了。",
+                        "D 小调附近（低音在 A、D、C 上）。手摇琴常见的定弦就是 D / G，两轮都被它拉到 D 上，写 F 小调没用"),
+        "forge_a": ("（第一轮）蒸汽管风琴弹飞快的琶音当主奏，重摇滚鼓，管风琴低音 + 合成器低音，铁砧和低音铜管点缀。对上「疯狂机械师」：乱、急。",
+                    "F 小调：低音在 F 和 C 之间走，带还原 E（和声小调的味道）。和 MK II 同调"),
+        "forge_b2": ("（第一轮）手摇琴（带摇把的中世纪乐器）拉主旋律，两把锤子轮流砸铁砧打拍子，低音弦乐走贝斯。对上「整座锻造厂在干活」。",
+                     "D 小调（要的是 F 小调，模型没听）。接 MK II 时往上抬一个小三度，是「更紧张」不是打架"),
+        "forge_c": ("（第一轮）军鼓 + 圆号小号主旋律，大号走低音。对上「制造仓一直往外放铁人」。<b>没过关，不能直接用</b>：试了三次（换了两次写法），"
+                    "三次都是节拍偏松（每拍偏离网格的 95% 分位 16–36 ms，A、B 是 2–8 ms）、低音 40 小节里几乎一直是同一个音。这里放的是三次里最好的第一次，只给你听个意思。",
+                    "G 上一个持续音，40 小节不动"),
+    }
+    forge = []
+    for nm in ("forge_e1", "forge_e2", "forge_e3", "forge_a_edm", "forge_b_edm", "forge_a", "forge_b2", "forge_c"):
+        pr, pk = load(f"prof_{nm}.json"), load(f"pick_{nm}.json")
+        if pr and pk:
+            fl = sorted(r["flatness"] for r in pr["per4"])
+            forge.append({"name": nm, "title": pk["title"], "desc": FORGE_DESC[nm][0], "key_note": FORGE_DESC[nm][1], "failed": nm == "forge_c", "round": 3 if nm.startswith("forge_e") else (2 if nm.endswith("_edm") else 1), "prof": {k: pr[k] for k in (
+                "bpm", "stable", "key", "key_r", "bands_pct", "bars")}, "flat_med": fl[len(fl) // 2],
+                "pick": pk["pick"], "beat": pk["beat"], "seam": pk["seam"], "lufs": pk["loudness"]["lufs"],
+                "credits": pk["credits"], "seam_at": pk["seam_preview"]["seam_at_s"] if "seam_at_s" in pk["seam_preview"] else 6.857})
     main_loop = load("loop.json", REVIEW / "data")
 
     led = [json.loads(x) for x in el.LEDGER.read_text(encoding="utf-8").splitlines() if x.strip()]
@@ -82,6 +115,13 @@ def main() -> None:
         w = P.WORK / "b2" / "music"
         embed["stems"][pre] = {k: small_ogg(w / f"{pre}_{k}_loop.wav", f"{pre}_{k}") for k in ("drums", "bass", "other")}
         tracks[pre] = {"title": sp["title"], "bpm": sp["bpm"], "bars": sp["bars"], "firstBeatMs": sp["beat"]["first_beat_ms"]}
+    # 第十七批：第二关锻造室的战斗曲（定稿 E2），进档位试听台
+    fl = load("loop_forge.json")
+    if fl:
+        w = P.WORK / "b2" / "music"
+        embed["stems"]["forge"] = {k: small_ogg(w / f"forge_{k}_loop.wav", f"forge_{k}") for k in ("drums", "bass", "other")}
+        tracks["forge"] = {"title": "第二关锻造室（E2 complextro）", "bpm": fl["bpm"], "bars": fl["bars"],
+                           "firstBeatMs": max(0, fl["beat"]["first_beat_ms"])}
     if menu:
         embed["loops"]["menu"] = small_ogg(P.WORK / "b2" / "music" / "menu_loop.wav", "menu", q=4)
     if village:
@@ -93,7 +133,7 @@ def main() -> None:
     (DATA / "embed.js").write_text("window.SK_EMBED = " + json.dumps(embed) + ";\n", encoding="utf-8")
 
     page = {"vo": vo, "sfx": sfx, "boss": boss, "boss_full": boss_full, "menu": menu, "village": village, "serpents": serpents,
-            "stingers": stingers, "mk2": mk2s,
+            "stingers": stingers, "mk2": mk2s, "forge": forge,
             "tracks": tracks, "cost": cost, "sfx_volume": D.SFX_VOLUME,
             "voice": D.VOICE["name"], "vo_model": D.VO_MODEL}
     html = TEMPLATE.replace("/*__DATA__*/", "window.SK = " + json.dumps(page, ensure_ascii=False) + ";")
@@ -167,6 +207,28 @@ TEMPLATE = r"""<!doctype html>
   <div class="card" style="margin-top:16px"><div id="cost"></div></div>
 
   <h2>一、音乐</h2>
+  <div class="card" id="forgeCard" style="margin-bottom:12px">
+    <h3>第二关战斗曲：你挑了 E2，已登记成 <code>music_forge</code> <span class="tag new">新</span></h3>
+    <div class="small"><b>E2 已经拆了分轨（鼓、贝斯、其余三条都有声音）、做成循环、登记进清单，上面的档位试听台里能切档位、过热听。</b>
+      下面三版是第三轮的小样（E2 的循环就是它卡片里那段）。</div>
+    <div class="small"><b>起伏是用分轨排的</b>（你说「用分轨把起伏排出来」）：1–12 小节高潮 → 13–16 落下来（底鼓拿掉、贝斯只留低的）→
+      17–20 底鼓回来 → 21–24 三条一起高通扫上去、越来越薄，第 24 小节最后一拍全静 → 25–32 高潮，贝斯整个砸回来。高潮和排之前一样响。</div>
+    <div class="row"><span class="lab">排过的</span><span class="small">游戏里现在放的（整段循环，会自己接回开头）</span></div>
+    <audio controls loop preload="none" id="forgeArr"></audio>
+    <div class="row"><span class="lab">那一段</span><span class="small">第 9–28 小节：高潮 → 落下来 → 冲上去 → 砸回来（20 小节，34 秒）</span></div>
+    <audio controls preload="none" id="forgeWave"></audio>
+    <div class="row"><span class="lab">排之前</span><span class="small">原样，对照用</span></div>
+    <audio controls loop preload="none" id="forgeFlat"></audio>
+    <div class="small">你说想要《孤胆车神：维加斯》原声那种感觉（有起伏、鼓不抢、大量滑音和变声贝斯），这一轮是三种 EDM：
+      E1 dubstep、E2 complextro、E3 旋律 dubstep / future bass。都没有人声、没有管风琴和手摇琴，第二关的味道放在金属、机器吼的音色和铁砧里。
+      都是 140 BPM、32 小节无缝循环、节拍很稳。<b>「有起伏」我没做出来</b>：每版都写了「铺垫 → 高潮 → 变奏 → 再铺垫」，又换了一种写法重出一次，
+      量下来 32 小节里每个频段每小节的电平都只差 2–3 dB，铺垫和高潮分不太开。滑音、变声贝斯有多少我量不出来，要你听。前两轮收在最下面。
+      都还没拆分轨，所以不在下面的档位试听台里——挑定的那一版再拆。音量都拉到同一个响度（−16 LUFS），和游戏里一样。</div>
+    <div class="row"><span class="lab">对照</span><span class="small">第一关现在的曲子 <code>music_main</code>（第二关现在也放它）</span></div>
+    <audio controls preload="none" id="forgeRef"></audio>
+    <div id="forgeCards"></div>
+    <details style="margin-top:10px"><summary>前两轮：加 EDM 的管风琴 / 手摇琴；第一轮的管风琴、手摇琴、进行曲（没过关）</summary><div id="forgeOld"></div></details>
+  </div>
   <div class="grid g2">
     <div class="card">
       <h3>档位试听台</h3>
@@ -484,6 +546,34 @@ TEMPLATE = r"""<!doctype html>
     setSrc($('audio', box), `b2/music/${pre}_loop_seam_preview`);
     $('#serpentCards').append(box);
   }
+  if ((SK.forge || []).length) {
+    setSrc($('#forgeRef'), 'music/loop/main_b_loop');
+    setSrc($('#forgeArr'), 'b2/music/forge_loop'); setSrc($('#forgeWave'), 'b2/music/forge_wave_preview'); setSrc($('#forgeFlat'), 'b2/music/forge_flat_loop');
+    for (const F of SK.forge) {
+      const box = el('div', {class: 'item'});
+      const p = F.prof, s = F.seam, b = p.bands_pct;
+      box.innerHTML = `<div class="what"><div><b>${F.title}</b> <code>${F.name}</code>${F.failed ? ' <span class="tag">没过关</span>' : ''}</div>
+        <div class="small">${F.desc}</div>
+        <div class="small">整段循环（32 小节，原曲第 ${F.pick.first_bar}–${F.pick.first_bar + 31} 小节，可以拖着听，会自己接回开头）</div>
+        <audio controls loop preload="none" data-k="loop"></audio>
+        <div class="small">接缝：最后 4 小节接回开头 4 小节，接缝在 ${f1(F.seam_at, 2)} 秒处</div>
+        <audio controls preload="none" data-k="seam"></audio>
+        <div class="small">接 BOSS：最后 8 小节 → MK II 出场（照代码：这首 0.4 秒淡出、MK II 阶段一从头起、叠登场音效），换曲在 13.71 秒处</div>
+        <audio controls preload="none" data-k="boss"></audio>
+        <table>
+          <tr><th>节拍</th><td class="num">${f1(F.beat.bpm, 2)} BPM · ${F.beat.stable ? '稳' : '检测不稳（见记录）'}（整首 ${f1(p.bpm, 2)}，${p.bars} 小节）</td></tr>
+          <tr><th>调</th><td class="num">${F.key_note}</td></tr>
+          <tr><th>像不像噪音</th><td class="num">频谱平坦度中位 ${f1(F.flat_med, 3)}（越大越像噪音；MK II 0.04–0.08，第一稿噪音墙 0.29）</td></tr>
+          <tr><th>频段</th><td class="num">150 Hz 以下 ${b[0]}% · 150–600 ${b[1]}% · 600–2k ${b[2]}% · 2–6k ${b[3]}% · 6k 以上 ${b[4]}%</td></tr>
+          <tr><th>接缝</th><td class="num">起音强度 ${f1(s.onset_at_seam)}（曲内小节线 ${f1(s.onset_at_inner_barlines.min)}–${f1(s.onset_at_inner_barlines.max)}）· 接缝前电平 ${f1(s.level_30ms_before_seam_db)} dB（其他 ${f1(s.level_30ms_before_inner_barlines_db.min)} 到 ${f1(s.level_30ms_before_inner_barlines_db.max)}）</td></tr>
+          <tr><th>响度</th><td class="num">${f1(F.lufs)} LUFS</td></tr>
+        </table></div>`;
+      setSrc($('[data-k=loop]', box), `b2/music/${F.name}_loop`);
+      setSrc($('[data-k=seam]', box), `b2/music/${F.name}_loop_seam_preview`);
+      setSrc($('[data-k=boss]', box), `b2/music/${F.name}_to_boss_preview`);
+      $(F.round === 3 ? '#forgeCards' : '#forgeOld').append(box);
+    }
+  } else $('#forgeCard').remove();
   if ((SK.mk2 || []).length) setSrc($('#mk2Phases'), 'b2/music/boss_mk2_phases_preview');
   for (const S of SK.mk2 || []) {
     const pre = Object.keys(S.files).find(k => !/_(drums|bass|other)$/.test(k));
@@ -768,6 +858,7 @@ TEMPLATE = r"""<!doctype html>
     <li>音效和音乐的音量平衡没在游戏里听过。</li>
     <li>循环音（引擎、冷却）游戏代码还没接；过热警报代码现在是一次性播放，所以我做成了一次性的。</li>
     <li>档位表的嘎哒声要一直当背景响：连着听 15 秒烦不烦、叠在音乐上（先点上面的主战斗曲再点嘎哒的按钮）抢不抢戏，要你听。点火声很低调，和升档声叠在一起还听不听得出来，也要你听。</li>
+    <li>第二关战斗曲（2026-11-30 第十七批）：都没人听过。我量了节拍、调、像不像噪音、接缝（见卡片最上面那张），第二关战斗曲你挑了 E2，已登记成 music_forge（档位试听台里能听分层）。起伏是我用分轨排的（落下来 4 小节、往回推 4 小节、冲上去 4 小节），排得顺不顺、落下来的时候会不会太空，要你听；分轨单听干不干净也要你听。挑定以后我再拆分轨、登记成 music_forge。</li>
     <li>命中音分材质（2026-11-29 第十六批）：砍肉、砍铁两组都没人听过。我量了长度（140–150 ms）、起音、频段、响度（两组都对齐旧命中声的平均），肉和铁的频谱差（9–14 dB），和击杀确认音叠上来以后在 2–5 kHz 多出来多少（2.7–11.5 dB）。像不像「砍进肉」「砍在铁上」、连砍听不听得烦，要你听。上面的「模拟打斗」也改成了现在的代码：一刀只响一声命中，砍死叠确认音。</li>
     <li>第二关 BOSS MK II（2026-11-28 第十五批）：三段战斗曲和 24 个音效都没人听过。曲子的节拍、接缝、分轨我量过（见卡片）；阶段一和阶段二、三是分开生成的（一次生成里模型不肯换鼓型），换阶段时的衔接要你听。音效「连起来听」的先后和间隔照 sk-forge 会话的 mk2.ts，那边的代码还在写，没由游戏触发过。</li>
     <li>打击感第二轮（2026-11-28 第十四批）：击杀确认和低频冲击都没人听过。低频冲击的 40–60 Hz 那层笔记本喇叭放不出来，要戴耳机或者接音箱听；100–200 Hz 那层笔记本上应该听得到，要你确认。</li>

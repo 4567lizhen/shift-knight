@@ -61,7 +61,8 @@ const LEVEL_LOOK: Record<number, Pick<LevelDef, 'map' | 'music' | 'lit' | 'fog' 
   // 2026-11-28 Jacky 点头：第一关先换成贴地的流体雾（第三关暂时借地牢的场地，跟着一起）；锻造室有自己的蒸汽，先不动
   1: { map: 'dungeon', music: { id: 'music_main', single: false, ambience: null }, lit: true, fog: 'fluid', vignette: true, grade: { lut: 'dungeon_lut', actors: 0.35 } },
   // 2026-11-29 Jacky 定的新设计：雾只从地下升起来的蒸汽陷阱里喷出来（第一关那种流体雾，「一开始没有」）——平时没有雾
-  2: { map: 'forge', music: { id: 'music_main', single: false, ambience: null }, lit: true, fog: 'fluid', fogAmount: 0, vignette: true, enemies: FORGE_ENEMIES, grade: { lut: 'forge_lut', actors: 0.35 } },
+  // 2026-11-30：第二关有了自己的战斗曲 music_forge（Jacky 在音频会话三轮小样里挑的 E2，complextro，F 小调接 MK II），原来借第一关的 music_main
+  2: { map: 'forge', music: { id: 'music_forge', single: false, ambience: null }, lit: true, fog: 'fluid', fogAmount: 0, vignette: true, enemies: FORGE_ENEMIES, grade: { lut: 'forge_lut', actors: 0.35 } },
   // 第三关封着（sealed）：还没有自己的场地、曲子、调色，不再借地牢的。这几项只是占位，游戏里不会建这一关
   3: { map: null, music: { id: '', single: true, ambience: null }, lit: false, fog: false, vignette: false },
 };

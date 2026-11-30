@@ -231,6 +231,25 @@ def build() -> list:
             e["volume"] = round(0.7 * 10 ** ((-16.0 - lufs) / 20), 2)
             e["note"] += f"成品只到 {lufs} LUFS（峰值先顶到上限），清单音量从 0.7 提到 {e['volume']} 补齐。"
         assets.append(e)
+    # 第十七批：第二关锻造室自己的战斗曲（Jacky 2026-11-30 三轮小样里挑的 E2）。结构和 music_main 一样，走分层引擎。
+    L = load(DATA2 / "loop_forge.json")
+    if L:
+        e = loop_entry("music_forge", "forge", L, True,
+                       "2026-11-30 新增（第十七批）：第二关锻造室的战斗曲。complextro / 电子浩室：轻的四拍底鼓 + 拍手，"
+                       "会变声、切得很碎的合成器贝斯，带滑音的主奏，金属和铁砧的音色；低音在 F 上（MK II 是 F 小调）。"
+                       "Jacky 在三轮小样里挑的 E2（原曲第 5–36 小节）。140 BPM、32 小节 = 54.857 秒，三条分轨都有声音"
+                       "（贝斯那一轨比整曲低 6 dB、98% 在 250 Hz 以下，是第一首贝斯能分出来的 BOSS 以外的新曲子），"
+                       "1 档 = 鼓 + 贝斯。接 MK II：照现在的代码 music.stop(0.4) 再 start('music_boss_mk2')。音量是假设（对齐别的曲子 −16 LUFS）。"
+                       "起伏是用分轨排的（Jacky 2026-11-30「用分轨把起伏排出来」，烧进三条分轨里）：1–12 小节高潮；13–16 落下来"
+                       "（底鼓拿掉、贝斯只留低的）；17–20 底鼓回来；21–24 三条一起高通扫上去、第 24 小节最后一拍全静；25–32 高潮。"
+                       "高潮和别的曲子一样响，落下来那几段小 5–8 dB，所以整首平均是 −16.5 LUFS。")
+        if L["files"]["forge_bass"]["level_vs_mix_db"] < -30:
+            e["stems"].pop("bass", None)
+        e["firstBeatMs"] = max(0, e["firstBeatMs"])  # 量出来 −1 ms：循环就从强拍起，是测量误差
+        lufs = L["files"]["forge"]["loudness"]["lufs"]
+        if lufs < -16.5:
+            e["volume"] = round(0.7 * 10 ** ((-16.0 - lufs) / 20), 2)
+        assets.append(e)
     village = load(DATA2 / "loop_village.json")
     if village:
         e = loop_entry("music_village", "village", village, False,

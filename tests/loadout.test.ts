@@ -51,3 +51,20 @@ describe('练武场改装台：任意调等级，从零重算属性（2026-11-28
     expect(s.slashLv).toBe(3);
   });
 });
+
+describe('攻速升级（2026-11-30 Jacky：每级 +15%）', () => {
+  it('普通升级里有攻速，5 级，每级攻速倍数 +0.15，满级 1.75 倍', () => {
+    const u = UPGRADES.find((x) => x.id === 'atkspeed');
+    expect(u?.route).toBe('base');
+    expect(u?.levels.length).toBe(5);
+    const b = new UpgradeBook();
+    const s = baseStats();
+    expect(s.attackSpeedMul).toBe(1);
+    b.take('atkspeed', s);
+    expect(s.attackSpeedMul).toBeCloseTo(1.15, 6);
+    for (let i = 0; i < 4; i++) b.take('atkspeed', s);
+    expect(s.attackSpeedMul).toBeCloseTo(1.75, 6);
+    expect(b.take('atkspeed', s)).toBe(false);
+    expect(statsFor(b).attackSpeedMul).toBeCloseTo(1.75, 6);
+  });
+});

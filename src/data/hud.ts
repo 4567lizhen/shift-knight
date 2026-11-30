@@ -515,8 +515,8 @@ export const UI = {
     descColor: 0xe8e2d6,
     /** 背包剖面图第几帧：0 全暗、1 变速箱齿轮（金）、2 冷却散热片（蓝）、3 爆破阀门烟囱（红）、4 核心（琥珀） */
     backpackFrame: { gearbox: 1, cooler: 2, blast: 3, base: 4 },
-    /** 核心属性的小徽章第几帧 */
-    glyphFrame: { damage: 0, range: 1, maxhp: 2, pickup: 3, regen: 4 },
+    /** 核心属性的小徽章第几帧（攻速 atkspeed 是 2026-11-30 加的第 6 帧，图里还没有这一帧时不画徽章） */
+    glyphFrame: { damage: 0, range: 1, maxhp: 2, pickup: 3, regen: 4, atkspeed: 5 },
     /** 类别色（宝石、等级灯、类别名） */
     color: { gearbox: 0xe8a93a, cooler: 0x5fb8ff, blast: 0xff4a1c, base: 0xffb347, mod: 0x7cff4f } as Record<string, number>,
     label: { gearbox: 'GEARBOX', cooler: 'COOLER', blast: 'BLAST', base: 'CORE', mod: 'MECH MOD' } as Record<string, string>,

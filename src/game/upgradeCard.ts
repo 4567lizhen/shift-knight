@@ -130,7 +130,7 @@ export class UpgradeCard {
       parts.push(scene.add.image(wcx * s, iconCy * s, C.backpackId, frame).setScale(s));
       // 核心属性：右下角叠一个小徽章（伤害 / 范围 / 血量 / 拾取 / 回血）
       const g = C.glyphFrame[choice.id as keyof typeof C.glyphFrame];
-      if (g !== undefined) {
+      if (g !== undefined && scene.textures.get(C.glyphId).has(String(g))) {
         const gx = wx + ww - C.glyphInset;
         const gy = wy + wh - C.glyphInset;
         // 徽章自带 1 格纯黑描边，代码不再垫（2026-11-27 Jacky「icon 的描边太厚」）

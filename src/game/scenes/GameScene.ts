@@ -3288,7 +3288,8 @@ export class GameScene extends Phaser.Scene {
     const dir = target ? Math.atan2(target.y - this.ky, target.x - this.kx) : Math.atan2(this.breakProps.midY(prop!) - this.ky, prop!.x - this.kx);
     this.strike(dir, atk, reach);
     for (let h = 1; h < atk.hits; h++) this.pendingHits.push({ t: 0.12 * h, dir, atk, reach });
-    this.attackT = atk.interval * attackIntervalMul(this.stats.slashLv, this.drive.heatFrac, this.drive.locked, MODS.slash.hotMul, MODS.slash.lockedMul);
+    // 攻速升级（attackSpeedMul）和过热斩击（越热出刀越快）叠在一起
+    this.attackT = (atk.interval * attackIntervalMul(this.stats.slashLv, this.drive.heatFrac, this.drive.locked, MODS.slash.hotMul, MODS.slash.lockedMul)) / this.stats.attackSpeedMul;
   }
 
   private strike(dir: number, atk: AttackSpec, reach: number): void {

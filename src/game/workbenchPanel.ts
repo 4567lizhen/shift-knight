@@ -17,7 +17,7 @@ export interface WorkbenchHooks {
 type Route = 'gearbox' | 'cooler' | 'blast';
 const ROUTE_FRAME: Record<Route, number> = { gearbox: 1, cooler: 2, blast: 3 };
 const MODS = ['rocket', 'zero', 'slash'] as const;
-const CORE = ['damage', 'range', 'maxhp', 'pickup', 'regen'] as const;
+const CORE = ['damage', 'range', 'maxhp', 'pickup', 'regen', 'atkspeed'] as const;
 
 /** 一组控件：等级灯一排 + 加减一对（美术像素坐标） */
 interface Group {
@@ -151,9 +151,12 @@ export class WorkbenchPanel {
     // ③ 核心属性：徽章 + 灯 + 加减
     CORE.forEach((id, i) => {
       const x = IX0 + LW + MW + 2;
-      const y = IY0 + 15 + i * W.coreRow;
-      if (scene.textures.exists(UI.card.glyphId)) {
-        const img = scene.add.image(x * s, y * s, UI.card.glyphId, UI.card.glyphFrame[id as keyof typeof UI.card.glyphFrame] ?? i).setOrigin(0).setScale(s);
+      // 一行多高：原来 5 条每行 coreRow；2026-11-30 加了攻速是 6 条，按条数压到放得进框里（不超过 coreRow）
+      const row = Math.min(W.coreRow, Math.floor((IY1 - IY0 - 15) / CORE.length));
+      const y = IY0 + 15 + i * row;
+      const gf = UI.card.glyphFrame[id as keyof typeof UI.card.glyphFrame] ?? i;
+      if (scene.textures.exists(UI.card.glyphId) && scene.textures.get(UI.card.glyphId).has(String(gf))) {
+        const img = scene.add.image(x * s, y * s, UI.card.glyphId, gf).setOrigin(0).setScale(s);
         this.coreIcons.set(id, img);
         parts.push(img);
       }

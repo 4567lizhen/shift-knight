@@ -74,6 +74,8 @@ export const UPGRADES: readonly UpgradeDef[] = [
   },
   { id: 'damage', route: 'base', levels: repeat(5, 'Sharpened Edge', 'Damage +12%', (s) => { s.damageMul += 0.12; }) },
   { id: 'range', route: 'base', levels: repeat(5, 'Long Reach', 'Attack range +10%', (s) => { s.rangeMul += 0.1; }) },
+  // 2026-11-30 Jacky：「给人物加一个技能升级选项，就是升那个攻速，然后每一级升百分之十五的攻速」。几级照伤害、范围给 5 级（假设）
+  { id: 'atkspeed', route: 'base', levels: repeat(5, 'Swift Blade', 'Attack speed +15%', (s) => { s.attackSpeedMul += 0.15; }) },
   { id: 'maxhp', route: 'base', levels: repeat(5, 'Reinforced Plate', 'Max HP +20 (and heal 20)', (s) => { s.maxHp += 20; }) },
   { id: 'pickup', route: 'base', levels: repeat(3, 'Energy Magnet', 'Pickup radius +30%', (s) => { s.pickupMul *= 1.3; }) },
   { id: 'regen', route: 'base', levels: repeat(3, 'Field Repairs', 'Regenerate 0.5 HP per second', (s) => { s.regenPerSec += 0.5; }) },

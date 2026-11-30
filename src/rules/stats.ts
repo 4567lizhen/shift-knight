@@ -4,6 +4,8 @@ import { BASE_MAX_GEAR, PLAYER, SHIFT } from '../data/balance';
 export interface PlayerStats {
   damageMul: number;
   rangeMul: number;
+  /** 攻速：自动出刀间隔 ÷ attackSpeedMul（2026-11-30 Jacky 加的升级，每级 +15%） */
+  attackSpeedMul: number;
   maxHp: number;
   /** 拾取范围 = 方向圈半径 × pickupMul（2026-11-27 起；原来是固定的 pickupRadius） */
   pickupMul: number;
@@ -28,6 +30,7 @@ export function baseStats(): PlayerStats {
   return {
     damageMul: 1,
     rangeMul: 1,
+    attackSpeedMul: 1,
     maxHp: PLAYER.maxHp,
     pickupMul: 1,
     regenPerSec: 0,

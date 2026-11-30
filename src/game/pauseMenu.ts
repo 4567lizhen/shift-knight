@@ -200,7 +200,7 @@ export class PauseMenu {
     const strip: { key: string; frame?: number; level: number; max: number; color: number; name: string }[] = [];
     UPGRADES.filter((u) => u.route === 'base').forEach((u) => {
       const f = UI.card.glyphFrame[u.id as keyof typeof UI.card.glyphFrame];
-      if (f !== undefined) strip.push({ key: UI.card.glyphId, frame: f, level: lv(u.id), max: u.levels.length, color: UI.card.color.base, name: u.levels[0].title });
+      if (f !== undefined && this.scene.textures.get(UI.card.glyphId).has(String(f))) strip.push({ key: UI.card.glyphId, frame: f, level: lv(u.id), max: u.levels.length, color: UI.card.color.base, name: u.levels[0].title });
     });
     UPGRADES.filter((u) => u.route === 'mod').forEach((u) => strip.push({
       key: `ui_mod_${u.id}_${Math.max(1, lv(u.id))}`, level: lv(u.id), max: u.levels.length, color: UI.card.color.mod,

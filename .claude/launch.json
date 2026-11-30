@@ -21,6 +21,20 @@
         "--strictPort"
       ],
       "port": 4174
+    },
+    {
+      "name": "shift-knight-release",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "vite",
+        "preview",
+        "--port",
+        "4175",
+        "--strictPort",
+        "--outDir",
+        "builds/release/dist"
+      ],
+      "port": 4175
     }
   ]
 }

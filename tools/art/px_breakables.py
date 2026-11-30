@@ -313,6 +313,55 @@ def build(manifest=False):
     return out
 
 
+
+# ───────────────────────── 第二关自己的四件（2026-11-29 Jacky：「换个样子，就是像一模一样特效」）─────────────────────────
+# 新图 → art/props/px/forge_<名>.png；碎裂照上面同一套（同一个 CFG，只换种子），编号 forge_prop_px_<名> / _break
+# （不用 prop_px_ 开头：那是第一关按前缀撒的，第二关的由锻造室关卡代码自己摆）。替换关系见 FORGE_OF
+FORGE_OF = {'cart': 'crate', 'crucible': 'barrel', 'flask': 'gearbox', 'tank': 'boiler'}
+FORGE_CN = {'cart': '独轮小推车（车斗里装着生铁锭），替第一关的木箱', 'crucible': '三条腿的小坩埚（里面一层铁水），替第一关的油桶',
+            'flask': '铸模砂箱（两层铁框夹着黑砂），替第一关的齿轮箱', 'tank': '横躺的压力罐（带压力表和阀门），替第一关的小锅炉罐'}
+FORGE_BREAK = {'cart': '小推车打碎：车斗散架、铁锭和木把手崩开。', 'crucible': '小坩埚炸裂（火球另放 vfx_px_explosion）：锅壁崩成几片飞远，残座一圈烧黑。',
+               'flask': '砂箱打碎：铁框裂开、肚子里弹出三个小齿轮（刚铸好的；灰色，和能捡的零件分得开）。',
+               'tank': '压力罐炸裂（火球另放 vfx_px_explosion）：铁皮崩成几片飞远，残座一圈烧黑。'}
+
+
+def forge_build(picks, manifest=False):
+    """picks = {名: 抠好的图（numpy RGBA，已过质检）}。存物件图、出碎裂动画、登记 manifest。"""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import px_village as V
+    out = {}
+    for name, a in picks.items():
+        key = f'forge_{name}'
+        Image.fromarray(a).save(PROPS / f'{key}.png')
+        CFG[key] = dict(CFG[FORGE_OF[name]], seed=CFG[FORGE_OF[name]]['seed'] + 20)
+        fr, geo = break_sheet(key)
+        Image.fromarray(np.concatenate(fr, axis=1)).save(PROPS / f'{key}_break.png')
+        out[name] = (a, fr, geo)
+    if manifest:
+        import px_export_showroom as EX
+        M = {e['id']: e for e in json.loads((ROOT / 'public' / 'assets' / 'manifest.art.json').read_text(encoding='utf-8'))['assets']}
+        ent = []
+        for name, (a, fr, (ox, oy, w, h)) in out.items():
+            old = M[f'prop_px_{FORGE_OF[name]}']
+            e = {'id': f'forge_prop_px_{name}', 'type': 'image', 'path': f'art/props/px/forge_{name}.png', 'width': int(w), 'height': int(h),
+                 'displayHeight': int(h) * 2, 'origin': [0.5, 1], 'pixelArt': True, 'status': 'sample', 'ground': V.ground_of(a),
+                 'replaces': old['id'],
+                 'note': f'第二关场景物件：{FORGE_CN[name]}。{w}×{h} 像素，锚点在底部中间。能打碎，挨几下、掉几个零件、炸不炸都照 {old["id"]}'
+                         f'（BREAKABLES），碎裂图 forge_prop_px_{name}_break。2026-11-29 Jacky：「换个样子，就是像一模一样特效」。'}
+            if name == 'crucible':
+                e['light'] = {'x': 0, 'y': -int(h * 0.7), 'radius': 70, 'color': '#FF8A3A'}
+                e['note'] += '带一盏小灯（锅里的铁水，打碎就灭；半径是假设）。'
+            ent.append(e)
+            ent.append({'id': f'forge_prop_px_{name}_break', 'type': 'spritesheet', 'path': f'art/props/px/forge_{name}_break.png', 'frameWidth': F,
+                        'frameHeight': F, 'frames': len(fr), 'fps': 15, 'loop': False, 'displayHeight': F * 2, 'origin': [0.5, 0.75],
+                        'pixelArt': True, 'status': 'sample',
+                        'note': FORGE_BREAK[name] + f' 和第一关 {old["id"]}_break 同一套做法：一次性 6 帧 15 fps，第 0 帧原物件发白 + 裂缝，1–4 帧碎片飞开、'
+                                f'越飞越碎，最后一帧 = 留在地上的残渣（停住，直到物件刷新）。原物件 {w}×{h}，底边中点 = 帧的 (32, 48)'
+                                + ('；宽度是奇数，物件中心在 x 32.5' if w % 2 else '') + '。做法见 tools/art/px_breakables.py forge_build'})
+        EX.upsert(ent)
+    return out
+
+
 if __name__ == '__main__':
     sys.stdout.reconfigure(encoding='utf-8')
     REVIEW.mkdir(parents=True, exist_ok=True)

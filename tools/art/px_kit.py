@@ -96,6 +96,39 @@ def contact(folder, z=4, cols=8, marks=None, name='_contact.png'):
                fill=(255, 225, 150) if ok in (None, True) else (255, 110, 100))
     sheet.save(Path(folder) / name)
 
+# 第二关自己的可打碎摆件（2026-11-29 Jacky：「把第二关的这些油桶啊、箱子……换个样子，就是像一模一样特效，但是换一个样子」；方案他回「可以，出图」）：
+# 木箱 → 独轮小推车（装生铁锭），油桶 → 三条腿的小坩埚（一层铁水），齿轮箱 → 铸模砂箱，小锅炉罐 → 横躺的压力罐。
+# 大小照第一关那几件（32 格以内），风格图用它替换的那一件（俯角、画法、描边照抄），碎裂动画照 px_breakables.py 的做法从新图切碎片
+_FP_TAIL = ', small simple chunky shape, 1-pixel black outline, no shadow, no floor'
+KITS['forge_props'] = {
+    'style': 'prop_px_crate',
+    'palette': ['#000000'] + B['ink'] + PAL.SPEC['enemy']['cold_steel'] + B['iron'] + B['rust'][:4] + B['leather'][:3] + B['brass'] if 'brass' in B else
+               ['#000000'] + B['ink'] + PAL.SPEC['enemy']['cold_steel'] + B['iron'] + B['rust'][:4] + B['leather'][:3],
+    'cats': {
+        'cart': dict(size=(32, 32), outline=True, style='prop_px_crate',
+                     desc='a small medieval one-wheeled iron handcart (a wheelbarrow) standing on a steel forge floor, ' + VIEW
+                          + 'one small iron-rimmed wheel at the front, two short wooden handles at the back, an open riveted iron tub loaded with '
+                            'a few rough dark iron ingots stacked inside, dark iron, a little rust and worn wood' + _FP_TAIL),
+        'crucible': dict(size=(32, 32), outline=True, style='prop_px_barrel',
+                         desc='a small medieval cast-iron crucible pot standing on three short legs on a steel forge floor, ' + VIEW
+                              + 'a round thick dark iron pot with two lifting lugs on its rim, its open top shows a layer of glowing orange molten iron '
+                                'inside, sooty dark iron body' + _FP_TAIL,
+                         palette_extra=['#5e200c', '#be481a', '#f8882c', '#ffd878']),
+        'flask': dict(size=(32, 32), outline=True, style='prop_px_gearbox',
+                      # 9961 出来全是深色铁箱子，和「箱子就不要是箱子」冲突 → 9962 起：浅灰砂面 + 浇口里一点铁水 + 两侧大铁夹子，不像箱子
+                      desc='a medieval sand casting mould on a steel forge floor, ' + VIEW
+                           + 'two thin iron frames stacked on top of each other with a visible gap line between them, held together by two big '
+                             'iron C-clamps on the sides, its flat open top is pale grey packed casting sand with one round pouring hole that has a '
+                             'little glowing orange molten iron in it, low and wide' + _FP_TAIL,
+                      palette_extra=['#8a857c', '#a9a49b', '#c9c4ba', '#be481a', '#f8882c', '#ffd878']),
+        'tank': dict(size=(32, 32), outline=True, style='prop_px_boiler',
+                     desc='a small riveted iron pressure tank lying on its side on a low iron cradle stand on a steel forge floor, ' + VIEW
+                          + 'a horizontal round-ended iron cylinder with rows of rivets, a small round brass pressure gauge on its side and a '
+                            'small brass valve wheel on top, dark iron with a few brass parts' + _FP_TAIL),
+    },
+}
+
+
 
 def gen(kit, cat, seed='1'):
     K = KITS[kit]
@@ -105,7 +138,7 @@ def gen(kit, cat, seed='1'):
     body = {'description': C['desc'], 'image_size': {'width': w, 'height': h}, 'seed': int(seed), 'no_background': True,
             'style_image': {'image': b64(st), 'size': {'width': st.width, 'height': st.height}},
             'style_options': {'color_palette': False, 'outline': bool(C['outline']), 'detail': False, 'shading': True},
-            'target_palette': {'colors': list(dict.fromkeys(C.get('palette', K['palette']))), 'name': 'Shift Knight ' + kit}}
+            'target_palette': {'colors': list(dict.fromkeys(C.get('palette', K['palette']) + C.get('palette_extra', []))), 'name': 'Shift Knight ' + kit}}
     before = P.generations_left()
     r = P.call('POST', '/generate-image-v2', body, timeout=300)
     jid = r.get('background_job_id')

@@ -239,10 +239,121 @@ def export(key, dry=False):
     return out, report
 
 
+# ───────────────────────── 铁人（第二关新怪，2026-11-29）─────────────────────────
+# 编号照锻造室关卡会话代码里的（d3f17f0）：enemy_iron_man（走）/ _punch / _slam / _death，各段同格子同锚点。
+# 先锁回铁人底图自己的颜色（倒下那段的裂缝出成刺眼的纯红，红 / 橙 / 白是骑士热量的颜色；锁回去就是底图上那种暗红），再贴游戏的敌人色板（毒绿眼睛才抠得出发光层）。
+IRON = {
+    'key': 'ironman', 'eid': 'enemy_iron_man', 'label': '铁人',
+    'segs': {
+        'walk': ('anim_ironman_base_mm_iwalk_9953_d0', list(range(1, 9)), 8, True),    # 9951–9953（mm、v3）走到中间身子都会侧过去一点再转回来；9953 mm 个子不缩，先用它
+        'punch': ('anim_ironman_base_mm_ipunch_9952_d0', list(range(0, 9)), 12, False),   # 出拳那两帧身子侧过去（压肩），收回后回原姿势
+        'slam': ('anim_ironman_base_mm_islam_9951_d0', list(range(0, 9)), 10, False),
+        'death': ('anim_ironman_base_mm_ideath_9951_d0', list(range(0, 9)), 12, False),
+    },
+    'desc': {'walk': '走（慢、沉，一步一顿），循环', 'punch': '出拳：拳头往后收、整个身子压上去往前打一拳、收回',
+             'slam': '双拳砸地：抬拳 → 砸下去 → 蹲着落地（最后一帧停在蹲姿；砸地的洋红预警圈、铁水溅一圈、小火坑由代码 / 特效做）',
+             'death': '倒下：眼睛灭、裂开、塌成一堆冷铁块，裂缝的暗红光灭掉；最后一帧是尸体'},
+}
+
+
+def _lock_to(im, base):
+    a = np.asarray(im.convert('RGBA')).copy()
+    a[..., 3] = np.where(a[..., 3] >= 128, 255, 0)
+    a[a[..., 3] == 0] = 0
+    pal = np.unique(base[base[..., 3] > 0][:, :3], axis=0).astype(int)
+    m = a[..., 3] > 0
+    px = a[m][:, :3].astype(int)
+    d = ((px[:, None, :] - pal[None, :, :]) ** 2).sum(-1)
+    a[..., :3][m] = pal[d.argmin(1)].astype(np.uint8)
+    return Image.fromarray(a, 'RGBA')
+
+
+def export_iron(dry=False):
+    import px_village as V
+    cfg = IRON
+    eid = cfg['eid']
+    base = np.asarray(Image.open(RIG / f"{cfg['key']}_base.png").convert('RGBA'))
+    anims = {}
+    for k, (folder, idx, fps, loop) in cfg['segs'].items():
+        fs = sorted((RIG / folder).glob('*.png'))
+        frames = []
+        for i in idx:
+            im = PAL.snap(_lock_to(Image.open(fs[i]), base), 'enemy')
+            a = np.asarray(im).copy()
+            lab, n = V._label8(a[..., 3] > 0)                  # 去掉 ≤3 格的散点（锁色以后剩下的小红点）
+            for j in range(1, n + 1):
+                if (lab == j).sum() <= 3:
+                    a[lab == j] = 0
+            frames.append(Image.fromarray(a, 'RGBA'))
+        anims[k] = frames
+    walk = anims['walk']
+    boxes = [bbox(f) for fr in anims.values() for f in fr]
+    ux0, uy0 = min(b[0] for b in boxes), min(b[1] for b in boxes)
+    ux1, uy1 = max(b[2] for b in boxes), max(b[3] for b in boxes)
+    wb = [bbox(f) for f in walk]
+    cx = round(sum((b[0] + b[2]) / 2 for b in wb) / len(wb))
+    feet = max(b[3] for b in wb)
+    half = max(cx - ux0, ux1 - cx) + 1
+    cell = (max(2 * half, uy1 - uy0 + 2) + 3) // 4 * 4
+    top = uy0 - 1
+    left = cx - cell // 2
+    base_y = feet - top
+    out, report = [], []
+    wh = max(bbox(f)[3] - bbox(f)[1] for f in walk)
+    for k, frames in anims.items():
+        sid = eid if k == 'walk' else f'{eid}_{k}'
+        frames, gl = glow_split(frames, k == 'death')
+        strip = Image.new('RGBA', (cell * len(frames), cell), (0, 0, 0, 0))
+        gstrip = Image.new('RGBA', strip.size, (0, 0, 0, 0)) if gl else None
+        for i, f in enumerate(frames):
+            c = f.crop((left, top, left + cell, top + cell))
+            assert (np.asarray(c)[..., 3] > 0).sum() == (np.asarray(f)[..., 3] > 0).sum(), f'{sid} 第 {i} 帧被格子切到了'
+            strip.paste(c, (i * cell, 0), c)
+            if gl:
+                gc = gl[i].crop((left, top, left + cell, top + cell))
+                gstrip.paste(gc, (i * cell, 0), gc)
+            r, _ = Q.check(c)
+            bad = {n: r[n] for n in ('small_holes', 'strays', 'parts') if r[n]}
+            if bad:
+                report.append((sid, i, bad))
+        _, _, fps, loop = cfg['segs'][k]
+        hs = [bbox(f)[3] - bbox(f)[1] for f in frames]
+        e = {'id': sid, 'type': 'spritesheet', 'path': f'art/enemies/px/{sid.replace("enemy_", "")}.png', 'frameWidth': cell,
+             'frameHeight': cell, 'frames': len(frames), 'fps': fps, 'loop': loop, 'displayHeight': cell * SCALE,
+             'origin': [0.5, round(base_y / cell, 4)], 'pixelArt': True, 'status': 'sample',
+             'note': f"{cfg['label']}（第二关制造仓造出来的精英，2026-11-29 Jacky 定：刚浇出来、还没凉透的铸铁人）：{cfg['desc'][k]}。"
+                     f'按骑士的俯角做（机位草图 → 出图 → 直接出动作，3/4 朝右前，往左时代码翻转），{len(frames)} 帧，身体 {min(hs)}–{max(hs)} 像素高'
+                     f'（走路最高 {wh}，骑士 44）。各段帧大小、锚点一样。做法见 tools/art/px_rig_gen.py、px_rig_export.py'}
+        if k == 'death':
+            e['hold'] = [2] + [1] * (len(frames) - 2) + [2]
+            e['land'] = land_of(frames)
+        if k == 'slam':
+            e['land'] = land_of(frames)
+        out.append((e, strip, gstrip))
+    print('铁人 格子', cell, '锚点', (0.5, round(base_y / cell, 4)), '坏帧', report or '无')
+    if not dry:
+        ART.mkdir(parents=True, exist_ok=True)
+        ents = []
+        for e, strip, gstrip in out:
+            strip.save(X.ROOT / 'public' / 'assets' / e['path'], optimize=True)
+            ents.append(e)
+            if gstrip is not None:
+                ge = {k2: v for k2, v in e.items() if k2 != 'note'}
+                ge.update({'id': e['id'] + '_glow', 'path': e['path'].replace('.png', '_glow.png'),
+                           'note': f"{e['id']} 的发光件（毒绿眼睛），和本体同帧同尺寸同锚点，叠在本体上、不受环境光压暗。"
+                                   + ('前两帧亮、第 3 帧灭、第 4 帧暗亮一下、之后灭。' if e['id'].endswith('_death') else '')})
+                gstrip.save(X.ROOT / 'public' / 'assets' / ge['path'], optimize=True)
+                ents.append(ge)
+        X.upsert(ents)
+    return out, report
+
+
 if __name__ == '__main__':
     sys.stdout.reconfigure(encoding='utf-8')
     a = sys.argv[1:]
-    if a and a[0] == 'goblins':
+    if a and a[0] == 'iron':
+        export_iron(dry='--dry' in a)
+    elif a and a[0] == 'goblins':
         for k in GOBLINS:
             if k in PICKS:
                 export(k, dry='--dry' in a)

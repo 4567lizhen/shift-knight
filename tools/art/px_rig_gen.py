@@ -80,6 +80,17 @@ JOBS.update({
                                'single color black outline')),
 })
 
+# 铁人（2026-11-29，Jacky 定第二关新怪：「要新做一种」「不要普通铁人」——只有制造仓造出来的这一种，算精英）：没有老图，
+# 造型全靠描述；材质参考给同一关的蒸汽陷阱（同一种铸铁），只管材质，不管形状
+_IRON = ('a hulking blocky humanoid golem enemy freshly cast from iron, walking to the right, seen from high above at the same camera angle as the '
+         'shape reference: the broad flat tops of its massive shoulders and the top of its small square head hunched low between them are clearly '
+         'visible from above, a raised casting seam ridge runs over the top of its head and along its shoulders and arms, thick dark iron bands '
+         'with rivets around its waist, elbows and knees, huge heavy blocky fists, thick short legs that look short because we look down on them, '
+         'rough pitted dark grey cast iron, a few thin dim dark red glowing cracks on its chest and arms, two small glowing toxic green eyes, '
+         'single color black outline')
+JOBS['ironman'] = dict(sketch=lambda: RIG.ironman_east(), design=None,
+                       material=ROOT / 'raw/art/pixellab/production/socket_machines/gen_trap_9901_0.png', desc=_IRON)
+
 
 def gen(name, seed='7701', size='64'):
     size = int(size)
@@ -90,9 +101,14 @@ def gen(name, seed='7701', size='64'):
         {'image': b64(sketch), 'size': {'width': size, 'height': size},
          'usage_description': 'the exact camera angle, silhouette, proportions and pose. The camera looks down at 45 degrees; the lighter areas '
                               'are surfaces that face up (tops of the helmet, the boiler lid, the shoulders, the feet) and must stay visible'},
-        {'image': b64(on_canvas(Image.open(j['design']).convert('RGBA'), size)), 'size': {'width': size, 'height': size},
-         'usage_description': 'design only: the materials, colors, parts and details of this robot (shown from the front). Ignore its camera angle'},
     ]
+    if j.get('design'):
+        refs.append({'image': b64(on_canvas(Image.open(j['design']).convert('RGBA'), size)), 'size': {'width': size, 'height': size},
+                     'usage_description': 'design only: the materials, colors, parts and details of this robot (shown from the front). Ignore its camera angle'})
+    elif j.get('material'):
+        refs.append({'image': b64(on_canvas(Image.open(j['material']).convert('RGBA'), size)), 'size': {'width': size, 'height': size},
+                     'usage_description': 'material only: the same rough dark cast iron and rendering as this machine from the same level. Ignore '
+                                          'what it is, its shape and its brass parts'})
     if j.get('side'):
         # 试过（7704）：再给一张老的侧面图管侧脸 → 出来是正侧面，但俯角也被拉回平视（看不到头顶、两脚一条线）。别用
         refs[1]['usage_description'] = refs[1]['usage_description'].replace('this robot', 'this character')
@@ -157,6 +173,38 @@ MOTION.update({
                 'with its knees bent, still{keep}'),
     'gdeath5': ('is defeated: its knees give way, it sinks to its knees and falls forward face first onto the ground with its bottom up, '
                 'and stays still{keep}'),
+})
+
+# 铁人（第二关，制造仓造出来的精英）：动作照 Jacky 定的——走得慢、出拳、双拳砸地（砸地的洋红预警圈、铁水溅一圈、小火坑由代码 / 特效做）、
+# 死了碎成冷铁块、裂缝的光灭掉。只写正面说法
+# MK II 二、三阶段（2026-11-29 锻造室提方向、Jacky「可以，按这个方向」）：步行机被一层层拆开。造型照步行机原图（缩小了当参考，不是交的图）
+_MK2_DESIGN = ROOT / 'raw/art/pixellab/production/_rig'
+JOBS['mk2_torso'] = dict(sketch=lambda: RIG.mk2_torso_east(), design=_MK2_DESIGN / 'mk2_walker_design160.png',
+                         desc=('the upper half of a giant steampunk walker robot boss whose legs were blown off: its round riveted rust-red barrel '
+                               'torso rests low near the ground and crawls on six short jointed mechanical spider legs that come out of its torn, '
+                               'smoking waist, seen from high above at the same camera angle as the shape reference: we see the round brass hatch on '
+                               'top of the torso, the tops of its two big rust-red shoulder pauldrons and two short iron chimneys on its back, it faces '
+                               'to the front-right, a big round glowing toxic green porthole window in a thick brass ring on its chest, brass bands and '
+                               'rivets, its arms are torn off and only broken stumps hang under the shoulder pauldrons, a few broken cables dangle from '
+                               'the torn waist, olive green joints, single color black outline'))
+JOBS['mk2_core'] = dict(sketch=lambda: RIG.mk2_core_east(), design=_MK2_DESIGN / 'mk2_walker_design120.png',
+                        desc=('the torn-out reactor core of a giant steampunk walker robot boss: a big upright glass canister full of glowing toxic '
+                              'green liquid with brass bands and a brass lid, wrapped in a broken red-hot glowing iron skeleton frame like bent broken '
+                              'ribs: some ribs grip the canister, some are bent outward, two are snapped short; it stands on three broken red-hot struts '
+                              'on a ring of broken dark iron, a couple of broken pipes trail on the ground, seen from high above at the same camera '
+                              'angle as the shape reference: the brass lid on top is clearly visible, single color black outline'))
+SUBJECT['ironman'] = 'a hulking blocky cast iron golem with huge fists, a small head with two glowing green eyes and a few dim dark red cracks'
+FACING['ironman'] = 'south-east'   # 9951 写 east：走路中间身子转成朝镜头、还缩小一圈 → 照哥布林的经验写实际朝向（3/4 朝右前）
+MOTION.update({
+    # 9951 / 9952：走到一半身子转成正侧面、变窄 → 9953 起写明一直朝第一帧的方向
+    'iwalk': ('walking with slow heavy stomping steps, always facing exactly the same three-quarter front-right direction as in the first '
+              'frame, its huge arms swinging, its massive body swaying a little, a smooth seamless walk loop'),
+    'ipunch': ('stops, pulls its near fist back, then throws one heavy straight punch forward to the right with its whole body leaning in, '
+               'and returns to the starting pose'),
+    'islam': ('raises both huge fists high above its head, then slams both fists down onto the ground in front of it with its whole body, '
+              'crouching low on the impact, then slowly straightens up back to the starting pose'),
+    'ideath': ('is defeated: its green eyes go dark, it cracks apart and collapses into a heap of big heavy cold iron chunks lying together '
+               'on the ground, the dim red glow in its cracks fades out and it stays still'),
 })
 
 

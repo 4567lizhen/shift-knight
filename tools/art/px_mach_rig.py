@@ -503,6 +503,81 @@ def export(*names):
     K.set_entries(entries)
 
 
+def inside():
+    """2026-11-29 Jacky：「不要把这些机械放到地图外面，先把这些机械放到地图里」。
+    美术这边能备的：给五台机器在 manifest 里补上落脚范围 ground（接地影子、以后要挡路也用得上）和灯 light（坩埚的铁水、锅炉塔的炉门），
+    再拼一张「墙外 / 墙内」的对照图。真正摆进场地要改 src/game/forgeLevel.ts 的 placeMachines，是主线的活。"""
+    import px_kit as K
+    import px_scene_summary as SUM
+    M = manifest()
+    entries = []
+    for n, j in JOBS.items():
+        e = dict(M[j['old']])
+        im = Image.open(ASSETS / e['path']).convert('RGBA')
+        w, h = e.get('frameWidth', im.width), e.get('frameHeight', im.height)
+        a = np.asarray(im.crop((0, 0, w, h)))
+        # 落脚范围：这几台是斜着站的，最底下几行只有靠前那只脚，所以按底部两成的左右范围量（px_village.ground_of 只看最底下 7 行，会偏到一只脚上）
+        m = a[..., 3] > 0
+        rows = np.where(m.any(1))[0]
+        yt, yb = int(rows[0]), int(rows[-1])
+        xs = np.where(m[int(yb - (yb - yt) * 0.2):yb + 1].any(0))[0]
+        rx = (int(xs.max()) + 1 - int(xs.min())) / 2
+        ry = min(round(rx * 0.3), 14)
+        e['ground'] = [round((int(xs.min()) + int(xs.max()) + 1) / 2, 1), float(yb + 1 - ry), round(rx, 1), float(ry)]
+        if n == 'crucible':
+            ys, xs = np.where(K.is_fire(a))
+            e['light'] = {'x': int(round(xs.mean() - w / 2)), 'y': int(round(ys.mean() - h)), 'radius': 110, 'color': '#FF9A3C', 'intensity': 0.7}
+        if n == 'tower':
+            e['light'] = {'x': 18, 'y': -17, 'radius': 85, 'color': '#FF9A3C', 'intensity': 0.5}      # 炉门
+        if '放进场地' not in e['note']:
+            e['note'] += ('。2026-11-29 Jacky：这些机器不要摆在地图外面，放进场地里——ground = 落脚的椭圆 [cx, cy, rx, ry]（图里的像素坐标，接地影子用）；'
+                          '带 light 的是会发光的（坐标相对锚点、半径是美术像素，提议）')
+        entries.append(e)
+        print(j['old'], 'ground', e['ground'], 'light', e.get('light'))
+    K.set_entries(entries)
+    # 对照图：左 = 现在（北墙后面，场地外），右 = 提议（贴着北墙站在场地里）。右边是拼图：把截图里墙后的机器盖掉，再把机器贴到墙脚前的地板上
+    shots = ROOT / 'raw' / 'art' / 'scene' / 'shots'
+    S = SUM.Sheet()
+    S.text('墙后的机器放进场地里：现在 / 提议', SUM.F_TITLE, SUM.INK, dy=10)
+    S.text('美术会话 · 2026-11-29 · Jacky：「不要把这些机械放到地图外面，先把这些机械放到地图里」 · 右边是拼图（光照是估的），真正摆进去要主线改代码', SUM.F_S, SUM.DIM)
+    S.gap(18)
+    for shot, plan, title in (('world_forge_northrow_after.png', [('pump', 300), ('tower', 485), ('press', 1085)], '西翼北墙'),
+                              ('world_forge_northrow2_after.png', [('rack', 150), ('crucible', 380), ('press', 960), ('tower', 1160)], '东翼北墙')):
+        now = Image.open(shots / shot).convert('RGB')
+        mock = now.copy()
+        clean = now.crop((1090, 0, 1210, 296)) if 'row_' in shot else now.crop((250, 0, 340, 296))      # 墙后一段没有机器的暗地板
+        for x in range(0, 1280, clean.width):
+            mock.paste(clean, (x, 0))
+        for n, x in plan:
+            e = M[JOBS[n]['old']]
+            im = Image.open(ASSETS / e['path']).convert('RGBA')
+            f = im.crop((0, 0, e.get('frameWidth', im.width), e.get('frameHeight', im.height)))
+            f = f.crop(f.getbbox())
+            t = f.resize((f.width * 2, f.height * 2), Image.NEAREST)
+            a = np.asarray(t).astype(float)
+            d = abs(x - 640) / 640
+            a[..., :3] *= (0.78 - 0.42 * min(1.0, d * 1.3)) * np.array([1.0, 0.93, 0.9]) if d < 0.5 else (0.78 - 0.42 * min(1.0, d * 1.3)) * np.array([0.82, 0.88, 1.1])
+            t = Image.fromarray(a.clip(0, 255).astype(np.uint8), 'RGBA')
+            foot = 548
+            sh_ = Image.new('RGBA', (t.width + 20, 22), (0, 0, 0, 0))
+            ImageDraw.Draw(sh_).ellipse((0, 0, t.width + 19, 21), fill=(0, 0, 0, 110))
+            mock.paste(sh_, (x - t.width // 2 - 10, foot - 14), sh_)
+            mock.paste(t, (x - t.width // 2, foot - t.height), t)
+        S.text(title + '    左 = 现在：机器站在北墙后面，场地外｜右 = 提议：贴着北墙站在场地里（拼图）', SUM.F_L, SUM.INK)
+        S.image(now, SUM.PAD, advance=False)
+        S.image(mock, SUM.PAD + 1280 + SUM.GAP)
+    S.text('提议的摆法（等你和主线定）', SUM.F_H, SUM.GOLD)
+    for t in ('· 贴着各厅的北墙内侧站一排，东西墙内侧隔一段放一台；避开炉口、传送带、拉杆、蒸汽口和铁水槽。',
+              '· 按脚底排前后（骑士走到机器北边会被它挡住），脚下带接地影子；坩埚和锅炉塔带一盏暖光。',
+              '· 机器比骑士高两三倍，贴墙放不占中间打架的地方；放中间会挡视线。',
+              '· 素材这边已备好：五台都在 manifest 里补了落脚范围和灯。真正摆进去是主线改 placeMachines。'):
+        S.text(t, SUM.F_S, SUM.INK)
+    im = S.render()
+    out = ROOT / 'review' / '美术样张' / '俯角普查' / '墙后机器_放进场地_提议.png'
+    im.save(out, optimize=True)
+    print('→', out.relative_to(ROOT), im.size)
+
+
 def choice():
     """冲压机两种画法请 Jacky 选：甲 = 俯角足但机器斜着摆（露侧面），乙 = 正对镜头但俯角浅。一张图：单件并排 + 摆进实拍里的样子（拼图）。"""
     import px_scene_summary as SUM
@@ -691,6 +766,8 @@ if __name__ == '__main__':
             summary()
         elif cmd == 'choice':
             choice()
+        elif cmd == 'inside':
+            inside()
         elif cmd == 'check':
             check(*sys.argv[2:])
         else:

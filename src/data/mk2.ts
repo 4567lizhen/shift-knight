@@ -160,5 +160,21 @@ export const MK2 = {
     launch: [0.05, 0.7] as [number, number], upSpeed: 260, upAccel: 2600, upJitter: 150, upOff: 120,
     fallSec: 0.6, fallH: 500,
     smokeEvery: 0.045, smokeBack: 22,
+    /**
+     * 第二批小的三样（2026-11-30）：子弹打中骑士 / 墙时的火花；激光从反应罐中间出手的枪口、光束到头的那一摊（光束画到场地边上为止）。
+     * beam：光束本身按美术给的横截面一格格画（8 格 = 宽 16 世界像素，两边那格是黑边），三种配色按 order 轮着换、每秒 fps 次
+     */
+    hitSpark: 'mk2_fx_hit_spark', laserMuzzle: 'mk2_fx_laser_muzzle', laserEnd: 'mk2_fx_laser_end',
+    beam: {
+      rows: [
+        [0x000000, 0x3d8f2a, 0x7cff4f, 0xc8ff9e, 0xc8ff9e, 0x7cff4f, 0x3d8f2a, 0x000000],
+        [0x000000, 0x5fd13a, 0x7cff4f, 0xc8ff9e, 0xc8ff9e, 0x7cff4f, 0x5fd13a, 0x000000],
+        [0x000000, 0x2b5e22, 0x5fd13a, 0x7cff4f, 0x7cff4f, 0x5fd13a, 0x2b5e22, 0x000000],
+      ] as readonly (readonly number[])[],
+      order: [0, 1, 0, 2] as readonly number[],
+      fps: 12,
+      /** 找光束到头（出场地）的地方时一步走多远 */
+      step: 12,
+    },
   },
 } as const;

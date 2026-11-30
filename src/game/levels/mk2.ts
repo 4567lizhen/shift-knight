@@ -29,6 +29,8 @@ interface Bullet { x: number; y: number; vx: number; vy: number; r: number; dama
 interface Rocket { sx: number; sy: number; tx: number; ty: number; t: number; dur: number; smoke: number }
 /** 在空中的东西画在这（所有角色上面、光照下面；和炮弹一样） */
 const DEPTH_AIR = DEPTH.actors + 0.999;
+/** 特效层（GameScene.fxG：子弹占位、激光光束画在这一层）的深度 */
+const FX_LAYER = 20;
 /** 整舱导弹升空的一发（画面）：at 秒后从 (x, y) 往上飞，横着偏 vx */
 interface Launch { x: number; y: number; vx: number; at: number; t: number }
 interface Drop { x: number; y: number; t: number }
@@ -82,6 +84,9 @@ export class Mk2Boss {
   private rockets: Rocket[] = [];
   private volleys: Volley[] = [];
   private launches: Launch[] = [];
+  /** 激光枪口、每道光束末端那一摊的图要一个固定的 key（Mk2Fx.place 按 key 认） */
+  private readonly muzzleKey = {};
+  private readonly beamEndKeys = Array.from({ length: 16 }, () => ({}));
   /** 弹药和爆炸的正式图（MK2.fx；没有图就画原来的占位） */
   private readonly fx: Mk2Fx;
   private flashes: { x: number; y: number; r: number; t: number; color: number }[] = [];
@@ -905,7 +910,7 @@ export class Mk2Boss {
         gone = true;
       }
       if (gone) {
-        if (this.walls.inside(b.x, b.y) || b.life > 0) g.feel.burst(b.x, b.y, 3, [0xffffff, 0xffd27a]);
+        if ((this.walls.inside(b.x, b.y) || b.life > 0) && !this.fx.once(MK2.fx.hitSpark, b.x, b.y, DEPTH_AIR)) g.feel.burst(b.x, b.y, 3, [0xffffff, 0xffd27a]);
         this.bullets.splice(i, 1);
       }
     }
@@ -1196,18 +1201,42 @@ export class Mk2Boss {
         g.fillStyle(0xffd27a, 1).fillRect(snap(d.x) - 2, snap(y) - 16, 4, 6);
       }
     }
-    fx.end();
     const a = this.act;
     if ((a?.kind === 'spin' && a.step === 1) || (a?.kind === 'burst' && a.step === 1)) {
       const P = MK2.p3.spin;
-      for (const ang of a.angles!) {
-        const x1 = this.x + Math.cos(ang) * P.len;
-        const y1 = this.y - 30 + Math.sin(ang) * P.len;
-        g.lineStyle(P.width + 8, COLORS.toxic, 0.35).lineBetween(this.x, this.y - 30, x1, y1);
-        g.lineStyle(P.width, 0x9cff7a, 1).lineBetween(this.x, this.y - 30, x1, y1);
-        g.lineStyle(4, 0xffffff, 1).lineBetween(this.x, this.y - 30, x1, y1);
-      }
+      const ox = this.x;
+      const oy = this.y - 30;
+      // 有末端的图就把光束画到场地边上为止（末端那一摊落在平台上）；没有图照旧画满 len
+      const clip = fx.has(X.laserEnd);
+      const B = X.beam;
+      const row = B.rows[B.order[Math.floor(this.g.elapsed * B.fps) % B.order.length]];
+      a.angles!.forEach((ang, i) => {
+        const end = clip ? this.beamEnd(ox, oy, ang, P.len) : { x: ox + Math.cos(ang) * P.len, y: oy + Math.sin(ang) * P.len };
+        if (fx.has(X.laserMuzzle)) {
+          // 横截面对称：从外到里一层层画（每层两边各一格，1 格 = 2 世界像素），画在像素层里落在格子上
+          const n = row.length;
+          for (let k = 0; k < n / 2; k++) g.lineStyle((n - 2 * k) * 2, row[k], 1).lineBetween(ox, oy, end.x, end.y);
+        } else {
+          g.lineStyle(P.width + 8, COLORS.toxic, 0.35).lineBetween(ox, oy, end.x, end.y);
+          g.lineStyle(P.width, 0x9cff7a, 1).lineBetween(ox, oy, end.x, end.y);
+          g.lineStyle(4, 0xffffff, 1).lineBetween(ox, oy, end.x, end.y);
+        }
+        if (clip && this.beamEndKeys[i]) fx.place(this.beamEndKeys[i], X.laserEnd, end.x, end.y, null, DEPTH.actors - 0.004);
+      });
+      // 枪口盖在光束出手那一头上面（光束画在特效层，深度 FX_LAYER）
+      fx.place(this.muzzleKey, X.laserMuzzle, ox, oy, null, FX_LAYER + 0.5, FX_LAYER + 0.501);
     }
+    fx.end();
+  }
+
+  /** 光束从 (x, y) 朝 ang 射出去，到场地边上（或 len）为止的那一点 */
+  private beamEnd(x: number, y: number, ang: number, len: number): { x: number; y: number } {
+    const st = MK2.fx.beam.step;
+    const cx = Math.cos(ang);
+    const cy = Math.sin(ang);
+    let d = 0;
+    while (d + st <= len && this.walls.inside(x + cx * (d + st), y + cy * (d + st))) d += st;
+    return { x: x + cx * d, y: y + cy * d };
   }
 
   /** BOSS 本体（占位）：画在它自己的一层，深度跟着脚底的 y 走 */

@@ -19,6 +19,7 @@ import type { Enemy, GameScene } from '../scenes/GameScene';
 import type { AddLight } from './level';
 import { Mk2Bar, type Mk2BarState } from './mk2Bar';
 import { Mk2Fx } from './mk2Fx';
+import { SlamCracks } from './slamCrack';
 
 const DEG = Math.PI / 180;
 const TAU = Math.PI * 2;
@@ -89,6 +90,10 @@ export class Mk2Boss {
   private readonly beamEndKeys = Array.from({ length: 16 }, () => ({}));
   /** 弹药和爆炸的正式图（MK2.fx；没有图就画原来的占位） */
   private readonly fx: Mk2Fx;
+  /** 踩踏落地的裂纹（和铁人砸地同一套，换成 MK II 自己的图） */
+  private readonly stompCracks: SlamCracks;
+  /** 代码画的冲击圈（跪下炸腿、内核脉冲）：圆心、过了多久、多久播完、长到多大、每帧配色 */
+  private shockRings: { x: number; y: number; t: number; sec: number; r: number; rows: readonly (readonly number[])[] }[] = [];
   private flashes: { x: number; y: number; r: number; t: number; color: number }[] = [];
   private readonly walls: RectShape;
   private readonly gfx: Phaser.GameObjects.Graphics;
@@ -112,6 +117,11 @@ export class Mk2Boss {
     this.walls = new RectShape(F.shape.zones.map((z) => ({ x0: z.x0, y0: z.y0, x1: z.x1, y1: z.y1, id: z.id })));
     this.gfx = g.add.graphics();
     this.fx = new Mk2Fx(g);
+    const ST = MK2.fx.stomp;
+    this.stompCracks = new SlamCracks(g, {
+      crackId: MK2.fx.stompCrack, glowId: `${MK2.fx.stompCrack}_glow`, hotR: ST.hotR, hold: ST.hold,
+      debrisR: MK2.p1.stomp.radius * 0.35, blowR: MK2.p1.stomp.radius, fog: ST.fog, light: ST.light,
+    });
     this.hpMul = MAP.difficulty[1]?.bossHpMul ?? 1;
     this.total = (2 * MK2.p1.foot.hp + MK2.p2.plates * MK2.p2.plateHp + MK2.p3.hp) * this.hpMul;
   }
@@ -207,6 +217,12 @@ export class Mk2Boss {
     for (const k of Object.keys(this.cd)) this.cd[k] -= dt;
     this.updateLoops();
     this.updateShots(dt);
+    this.stompCracks.update(dt);
+    for (let i = this.shockRings.length - 1; i >= 0; i--) {
+      const r = this.shockRings[i];
+      r.t += dt;
+      if (r.t >= r.sec) this.shockRings.splice(i, 1);
+    }
     for (let i = this.flashes.length - 1; i >= 0; i--) {
       this.flashes[i].t -= realDt;
       if (this.flashes[i].t <= 0) this.flashes.splice(i, 1);
@@ -449,8 +465,12 @@ export class Mk2Boss {
       const a = dk > 1 ? Math.atan2(g.ky - y, g.kx - x) : g.heading + Math.PI;
       this.F.knock(Math.cos(a) * push, Math.sin(a) * push);
     }
-    this.ring(x, y, r);
-    g.landDust(x, y, r * 0.7, 0);
+    // 有裂纹图：地上裂开、缝里透铁水、崩碎片，再叠一圈灰尘（贴地）；没有图照旧冲击环 + 扬土
+    if (this.stompCracks.add(x, y)) this.fx.once(MK2.fx.stompDust, x, y, -4.94);
+    else {
+      this.ring(x, y, r);
+      g.landDust(x, y, r * 0.7, 0);
+    }
     if (g.nearCamera(x, y)) {
       g.feel.bigTrauma(FEEL.trauma.eliteKill * 0.7);
       g.sfxOr(sfx, 'sfx_mortar_land', { volume: 0.9 });
@@ -615,8 +635,17 @@ export class Mk2Boss {
     const L = MK2.p1.legBlast;
     const g = this.g;
     if (Math.hypot(g.kx - this.x, g.ky - this.y) < L.radius + PLAYER.radius) g.damageKnight(L.damage);
-    this.ring(this.x, this.y, L.radius);
-    g.feel.burst(this.x, this.y, 80, [0xffffff, 0xffd27a, 0xf08a2a, 0x5a4a3a]);
+    const X = MK2.fx;
+    if (this.fx.has(X.legBlast)) {
+      // 两条腿各炸一团（第二团晚一点），外面一圈铁水色冲击圈长到伤害半径
+      const fp = this.footPos.map((p) => ({ x: p.x, y: p.y }));
+      this.fx.once(X.legBlast, fp[0].x, fp[0].y);
+      this.g.time.delayedCall(X.legDelay * 1000, () => this.fx.once(X.legBlast, fp[1].x, fp[1].y));
+      this.shockRings.push({ x: this.x, y: this.y, t: 0, sec: X.legRing.sec, r: L.radius, rows: X.legRing.rows });
+    } else {
+      this.ring(this.x, this.y, L.radius);
+      g.feel.burst(this.x, this.y, 80, [0xffffff, 0xffd27a, 0xf08a2a, 0x5a4a3a]);
+    }
     g.feel.bigTrauma(FEEL.trauma.bossDeath * 0.6);
     g.flash(140, 255, 220, 160);
     g.rumble.play('bossEmerge');
@@ -882,7 +911,10 @@ export class Mk2Boss {
     if (a.step === 0 && a.t <= 0) {
       a.step = 1;
       a.t = P.sec;
-      this.ring(this.x, this.y, P.radius);
+      const X = MK2.fx;
+      // 反应罐中间一下绿色爆闪，地上一圈绿圈跟着伤害的那一圈一起长；没有图照旧冲击环
+      if (this.fx.once(X.pulseFlash, this.x, this.y - 30, DEPTH_AIR)) this.shockRings.push({ x: this.x, y: this.y, t: 0, sec: P.sec, r: P.radius, rows: X.pulseRing.rows });
+      else this.ring(this.x, this.y, P.radius);
       this.flashes.push({ x: this.x, y: this.y, r: P.radius * 1.4, t: 0.3, color: COLORS.toxic });
     }
     if (a.step === 1) {
@@ -1099,6 +1131,7 @@ export class Mk2Boss {
 
   /** 地面层：所有预警（洋红）——踩踏圈、锤扫扇形、整舱导弹的工段、火箭落点、冲刺箭头、激光预警线、跪下炸腿的圈 */
   drawGround(gg: Phaser.GameObjects.Graphics): void {
+    this.stompCracks.drawGround(gg);
     const TG = FEEL.telegraph.alphaMul;
     const W = FEEL.telegraph.width;
     const a = this.act;
@@ -1243,6 +1276,18 @@ export class Mk2Boss {
         if (b.front && this.muzzleKeys[i]) fx.place(this.muzzleKeys[i], X.laserMuzzle, b.sx, b.sy, null, FX_LAYER + 0.5, FX_LAYER + 0.501);
         if (sh.ext >= 1 && this.beamEndKeys[i]) fx.place(this.beamEndKeys[i], X.laserEnd, b.ex, b.ey, null, DEPTH.actors - 0.004);
       });
+    }
+    // 冲击圈：一帧一档，半径从小长到满、从粗到细（每格 = 2 世界像素，从外往里一层层画，后画的盖住前面多出来的半格）
+    for (const r of this.shockRings) {
+      const n = r.rows.length;
+      const i = Math.min(n - 1, Math.floor((r.t / r.sec) * n));
+      const row = r.rows[i];
+      const R = (r.r * (i + 1)) / n;
+      const w = row.length;
+      for (let k = w - 1; k >= 0; k--) {
+        const rad = R - w + 1 + 2 * k;
+        if (rad > 1) g.lineStyle(3, row[k], 1).strokeCircle(snap(r.x), snap(r.y), rad);
+      }
     }
     fx.end();
   }
@@ -1572,6 +1617,7 @@ export class Mk2Boss {
       }
     }
     for (const f of this.flashes) add(f.x, f.y, f.r, f.color, Math.min(1, f.t * 4));
+    this.stompCracks.lights(add);
   }
 }
 

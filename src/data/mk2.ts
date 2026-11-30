@@ -191,5 +191,38 @@ export const MK2 = {
       burst: { extendSec: 0.07, widenSec: 0.06, endSec: 0.1, thin: 4, full: 8 },
       light: { every: 260, r: 200, k: 0.55, endR: 170, endK: 0.95, muzzleR: 130, muzzleK: 0.85, chargeK: 0.7 },
     },
+    /**
+     * 第二批大的三样（2026-11-30，交接「美术-2026-11-30-MKII弹药第二批-交接.md」）：
+     * stomp：踩踏落地的裂纹（照铁人砸地那套逐色冷却，slamCrack.ts）+ 一圈灰尘（贴地，叠在裂纹上面）；脚印中间 hotR 以内热 hold 秒才开始凉；
+     * legBlast：跪下炸腿，两条腿各放一团大爆炸，第二团晚 legDelay 秒；
+     * pulseFlash：内核脉冲时反应罐中间的绿色爆闪。
+     * legRing / pulseRing：冲击圈用代码按像素画——半径从 0 长到 r（世界像素），rows 每一帧从里到外每格的颜色（头尾黑边），
+     *   跪下炸腿的圈 sec 秒播完；内核脉冲的圈跟着伤害的那一圈一起长（MK2.p3.pulse.sec）
+     */
+    stompCrack: 'mk2_fx_stomp_crack', stompDust: 'mk2_fx_stomp_dust', legBlast: 'mk2_fx_leg_blast', pulseFlash: 'mk2_fx_pulse_flash',
+    stomp: { hotR: 40, hold: 0.6, light: { radius: 260, intensity: 1.2 }, fog: 0.8 },
+    legDelay: 0.12,
+    legRing: {
+      r: 260, sec: 0.5,
+      rows: [
+        [0x000000, 0xc8481a, 0xf08a2a, 0xffd27a, 0xffd27a, 0xf08a2a, 0xc8481a, 0x000000],
+        [0x000000, 0xc8481a, 0xf08a2a, 0xffd27a, 0xf08a2a, 0xc8481a, 0x000000],
+        [0x000000, 0x7a1e08, 0xc8481a, 0xf08a2a, 0xc8481a, 0x000000],
+        [0x000000, 0x7a1e08, 0xc8481a, 0x7a1e08, 0x000000],
+        [0x000000, 0x7a1e08, 0x7a1e08, 0x000000],
+        [0x4a1206, 0x4a1206],
+      ] as readonly (readonly number[])[],
+    },
+    pulseRing: {
+      r: 300,
+      rows: [
+        [0x000000, 0x3d8f2a, 0x7cff4f, 0xc8ff9e, 0xc8ff9e, 0x7cff4f, 0x3d8f2a, 0x000000],
+        [0x000000, 0x3d8f2a, 0x7cff4f, 0xc8ff9e, 0x7cff4f, 0x3d8f2a, 0x000000],
+        [0x000000, 0x2b5e22, 0x5fd13a, 0x7cff4f, 0x5fd13a, 0x000000],
+        [0x000000, 0x2b5e22, 0x5fd13a, 0x2b5e22, 0x000000],
+        [0x000000, 0x1f3d1a, 0x3d8f2a, 0x000000],
+        [0x1f3d1a, 0x1f3d1a],
+      ] as readonly (readonly number[])[],
+    },
   },
 } as const;

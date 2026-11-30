@@ -111,7 +111,19 @@ export const AUDIO = new Map<string, AudioEntry & { keys: string[] }>();
 export function preloadManifests(scene: Phaser.Scene): void {
   scene.load.json('manifest.art', 'assets/manifest.art.json');
   scene.load.json('manifest.audio', 'assets/manifest.audio.json');
-  if (import.meta.env.PROD) scene.load.json(PACK_JSON_KEY, `assets/${PACK_INDEX}`);
+  if (import.meta.env.PROD) {
+    scene.load.json(PACK_JSON_KEY, `assets/${PACK_INDEX}`);
+    // 每个文件多大（tools/packAudio.ts 打包时写的）：加载画面按字节显示下载进度（LOADING）
+    scene.load.json(SIZES_KEY, 'assets/sizes.json');
+  }
+}
+
+const SIZES_KEY = 'asset.sizes';
+
+/** 打包版每个文件多大（字节，键 = 'assets/…' 相对路径）；开发服务器没有 = null */
+export function assetSizes(scene: Phaser.Scene): Record<string, number> | null {
+  const j = scene.cache.json.get(SIZES_KEY) as { files?: Record<string, number> } | undefined;
+  return j?.files ?? null;
 }
 
 const PACK_JSON_KEY = 'audio.pack';

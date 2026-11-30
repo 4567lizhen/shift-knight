@@ -1,25 +1,64 @@
 import Phaser from 'phaser';
-import { audioPackPlan, finalizeAssets, preloadManifests, queueArt, queueAudio, queueAudioPack, releaseAudioPack, unpackAudio } from '../assets';
+import { assetSizes, audioPackPlan, finalizeAssets, preloadManifests, queueArt, queueAudio, queueAudioPack, releaseAudioPack, unpackAudio } from '../assets';
 import { PxText, loadTtfFonts } from '../pixelFont';
+import { LoadingScreen } from '../loadingScreen';
+import { LOADING } from '../../data/hud';
 import { RUN, newRun } from '../runState';
 import { initCursors, setCursorMode } from '../cursor';
 
 /** 先读 manifest，再按 manifest 加载素材，缺的画占位，然后开局。 */
 export class BootScene extends Phaser.Scene {
+  /** 开机加载画面（LOADING）：manifest 读完、骑士那张图到了以后才有 */
+  private screen: LoadingScreen | null = null;
+  /** 这一轮下载的文件（按字节算进度用）和下完了的 */
+  private tracked: Phaser.Loader.File[] = [];
+  private readonly done = new Set<Phaser.Loader.File>();
+
   constructor() {
     super('boot');
   }
 
   preload(): void {
     const { width, height } = this.scale;
+    // manifest 和骑士那张图都很小，这一段只写个 LOADING
     const label = new PxText(this, width / 2, height / 2, 'LOADING', { size: 2, color: 0xe8a93a, origin: [0.5, 0.5], edge: true });
-    this.load.on('progress', (p: number) => label.set(`LOADING ${Math.round(p * 100)}%`));
+    this.events.once('create', () => label.setVisible(false));
     // ?mute：全程静音。自动化预览和后台测试都带上它，免得出声打扰人
     if (new URLSearchParams(window.location.search).has('mute')) this.sound.mute = true;
     preloadManifests(this);
+    // 加载画面上跑的骑士：正式滑行图朝东那张，单独一个编号先加载（LOADING.knightKey）
+    this.load.spritesheet(LOADING.knightKey, LOADING.knightPath, { frameWidth: LOADING.knightCell, frameHeight: LOADING.knightCell });
+  }
+
+  override update(_t: number, dtMs: number): void {
+    if (!this.screen) return;
+    if (this.tracked.length > 0) this.reportDownload();
+    this.screen.update(dtMs / 1000);
+  }
+
+  /**
+   * 下载进度：打包版按字节（assets/sizes.json 里查每个文件多大，下完的算全，正在下的算已下的那部分）；
+   * 开发服务器没有大小表，按下完几个文件算
+   */
+  private reportDownload(): void {
+    const sizes = assetSizes(this);
+    if (!sizes) {
+      this.screen!.setDownload(this.load.progress, null);
+      return;
+    }
+    let total = 0;
+    let loaded = 0;
+    for (const f of this.tracked) {
+      const size = sizes[String(f.url).replace(/^\.\//, '')] ?? f.bytesTotal ?? 0;
+      total += size;
+      loaded += this.done.has(f) ? size : Math.min(size, f.bytesLoaded || 0);
+    }
+    this.screen!.setDownload(total > 0 ? loaded / total : this.load.progress, total > 0 ? { loaded, total } : null);
   }
 
   create(): void {
+    this.screen = new LoadingScreen(this);
+    this.load.on('load', (f: Phaser.Loader.File) => this.done.add(f));
     const fonts = loadTtfFonts();
     const go = () => fonts.then(() => this.goNext());
     this.load.on('loaderror', (file: Phaser.Loader.File) => console.warn(`[assets] 加载失败：${file.key} ${file.url}`));
@@ -28,7 +67,12 @@ export class BootScene extends Phaser.Scene {
     let n = queueArt(this);
     if (plan) queueAudioPack(this, plan);
     else n += queueAudio(this);
+    // 记下这一轮要下载的文件（按字节算进度）
+    this.tracked = [...(this.load.list as unknown as { entries: Phaser.Loader.File[] }).entries];
     const audioThen = (): void => {
+      // 下载完了：后面那段是把声音切开、解码，加载画面换成「PREPARING SOUND」
+      this.tracked = [];
+      this.screen?.setSound();
       if (!plan) {
         go();
         return;

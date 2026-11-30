@@ -38,6 +38,11 @@ export class LiquidFill {
     this.win = [x, y, w, h];
   }
 
+  /** 现在画出来灌到几成（0..1，涨的时候是慢慢涨到的那个值） */
+  get level(): number {
+    return Math.max(0, this.shown);
+  }
+
   /** 往前走 dt 秒，液面追到 frac（0–1） */
   update(dt: number, frac: number): void {
     const L = this.look;

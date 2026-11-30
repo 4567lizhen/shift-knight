@@ -713,3 +713,34 @@ export const BOSS_POINTER = {
   iconBack: 2,
   iconDepthAbove: 0.25,
 } as const;
+
+/**
+ * 开机加载画面（2026-11-30 Jacky：「制作加载界面，直接显示用户的下载进度，并且在进度条上播放我们骑士的动画」；画法 src/game/loadingScreen.ts）。
+ * 进度按字节：打包版有 assets/sizes.json（tools/packAudio.ts 写的，每个文件多大），显示「已下载 / 一共 MB」；
+ * 开发服务器没有这张表，按下完几个文件算百分比。
+ * 骑士用正式滑行循环朝东那张，开机时以 knightKey 单独先加载一次（不和游戏里带法线图的那张撞编号；浏览器有缓存，不会多下一份），
+ * 脚（帧里第 50 行 / 68 = knightFeet）踩在进度条框顶，跟着火的前沿往右滑。
+ * bar：玻璃窗宽、高（美术像素），离屏幕中线往下 dy；rim 框多粗；titleDy：LOADING 字离中线；infoDy：下面那行字离进度条底。
+ * fire：火的颜色（血条那套液体画法）；riseRate：火每秒最多往前涨多少（占满格的比例），下载一下跳很多时骑士不会瞬移。数是假设
+ */
+export const LOADING = {
+  knightKey: 'boot_knight',
+  knightPath: 'assets/art/characters/px/knight_px_stride_east.png',
+  knightCell: 68,
+  knightFrames: 8,
+  knightFps: 10,
+  knightFeet: 50 / 68,
+  bar: { w: 200, h: 6, dy: 18 },
+  rim: 3,
+  rimColor: 0xc8913a,
+  rimDark: 0x6a4420,
+  rimHi: 0xffd890,
+  glass: 0x1a1210,
+  titleDy: -54,
+  infoDy: 12,
+  text: 0xe8a93a,
+  subText: 0xd8c8a8,
+  fire: { hi: 0xffe08a, body: 0xff8a2a, lo: 0xa83814, edge: 0xfff2c0 },
+  specks: { count: 5, speed: 9, color: 0xffe9b0 },
+  riseRate: 0.9,
+};

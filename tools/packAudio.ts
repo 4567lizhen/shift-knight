@@ -56,4 +56,18 @@ const sweep = (dir: string, rel: string): void => {
 };
 sweep(join(assets, 'audio'), 'audio');
 console.log(`[packAudio] 删掉单个声音文件 ${removed} 个`);
+
+// 每个文件多大（开机加载画面按字节显示下载进度，src/game/loadingScreen.ts）：键 = 'assets/…'，和游戏里排队下载的地址一样
+const sizes: Record<string, number> = {};
+const measure = (dir: string, rel: string): void => {
+  for (const name of readdirSync(dir)) {
+    const p = join(dir, name);
+    const r = `${rel}/${name}`;
+    if (statSync(p).isDirectory()) measure(p, r);
+    else sizes[r] = statSync(p).size;
+  }
+};
+measure(assets, 'assets');
+writeFileSync(join(assets, 'sizes.json'), JSON.stringify({ files: sizes }));
+console.log(`[packAudio] sizes.json：${Object.keys(sizes).length} 个文件，${(Object.values(sizes).reduce((a, b) => a + b, 0) / 1e6).toFixed(1)} MB`);
 if (missing > 0) process.exit(1);

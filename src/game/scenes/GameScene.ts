@@ -31,6 +31,9 @@ import { BLOOD, FEEL, type BloodKind } from '../../data/feel';
 import { BloodFx } from '../bloodFx';
 import { BOSS_POINTER, type SteerColorKey, UI } from '../../data/hud';
 import { potionChance } from '../../rules/potion';
+import { pickLights } from '../../rules/normalLight';
+import { NORMAL_LIGHT } from '../../data/normalLight';
+import { setNormalLights, useNormalLight } from '../normalLight';
 import { hitPush } from '../../rules/feel';
 import { ENEMY_ACTIONS, ENEMY_DEATH, ENEMY_SHADOW, KNIGHT_DIRS, ORB_SPRITE, PICKUPS } from '../../data/sprites';
 import { ATMOSPHERE, DEPTH, ENEMY_GLOW, LIGHTING, PIXEL, PROPS } from '../../data/pixel';
@@ -413,6 +416,8 @@ export class GameScene extends Phaser.Scene {
   /** 破土前的地面震：还剩几秒、洞口在哪；locked = 洞口定下来了（地面在裂）；kx, ky, speed = 骑士上一帧在哪、现在跑多快 */
   /** 方向圈的样子：UI.steerRing，这一关有 LEVEL_LOOK.steer 就换上那几种颜色（create 里定） */
   private steerLook: Omit<typeof UI.steerRing, SteerColorKey> & Record<SteerColorKey, number> = UI.steerRing;
+  /** 骑士装上法线打光了没有（有光照的关才装，src/game/normalLight.ts） */
+  private normalLit = false;
   /** BOSS 指针根部的 BOSS 记号图（BOSS_POINTER.iconId；有图才建） */
   private bossMark: Phaser.GameObjects.Image | null = null;
   private serpentRumble: { t: number; x: number; y: number; dustT: number; locked: boolean; kx: number; ky: number; speed: number } | null = null;
@@ -667,6 +672,8 @@ export class GameScene extends Phaser.Scene {
     this.fxLayer = new PixelLayer(this, this.fxG, 20);
     // 暗处那套光照：村庄是白天，不建
     this.lighting = LIGHTING.enabled && !DEBUG.view && this.levelDef.lit ? new Lighting(this) : null;
+    // 骑士身上按法线打光（有光照的关才有灯可用；村庄白天不打）
+    this.normalLit = this.lighting ? useNormalLight(this.knight) : false;
     if (this.lighting) this.level.tuneLighting?.(this.lighting);
     // 骑士的灯（蛋形、会扩缩一档）几种半径 × 各个朝向的图先画好，免得第一次转身时卡一下
     const KS = LIGHTING.pixel.stepArt * PIXEL.scale;
@@ -4326,6 +4333,23 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  /**
+   * 骑士身上的法线打光挑灯（NORMAL_LIGHT，规则 rules/normalLight.ts）：骑士自己的灯灯心在身上、照不出方向，
+   * 当成一盏挪到他前上方的主光；其余从这一帧的灯里按照到他身上的多少挑，身上的热量灯、升档光这些不算
+   */
+  private shadeKnight(L: Lighting, lampK: number): void {
+    const N = NORMAL_LIGHT;
+    const K = LIGHTING.knight;
+    const key = {
+      x: this.kx + Math.cos(this.heading) * N.keyLamp.fwd,
+      y: this.ky + K.offsetY + Math.sin(this.heading) * N.keyLamp.fwd,
+      z: N.keyLamp.height,
+      r: K.radius,
+      w: K.intensity * lampK * N.keyLamp.weight,
+    };
+    setNormalLights(pickLights(L.frameLights, this.kx, this.ky, key, { max: N.maxLights, height: N.height, skipNear: N.skipNear }));
+  }
+
   /** 这一帧的光源：骑士、热量、发光道具、出入口、地面预警、过热闪光 */
   private renderLights(realDt: number): void {
     const L = this.lighting;
@@ -4425,6 +4449,7 @@ export class GameScene extends Phaser.Scene {
       L.add(f.x + Math.cos(f.dir) * f.r * PL.slash.along, f.y + Math.sin(f.dir) * f.r * PL.slash.along, f.r * PL.slash.radiusMul, tones[Math.min(tones.length - 1, 2)], PL.slash.intensity * k);
     }
     L.render();
+    if (this.normalLit) this.shadeKnight(L, K.smooth ? this.lampK : 1);
     this.renderCastShadows(L, realDt);
     // 雾按这一帧的光染色（改版后）
     this.atmosphere.colorize();

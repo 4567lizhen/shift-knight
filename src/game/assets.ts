@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { NORMAL_MAP_DIR, NORMAL_MAPS } from '../data/normalMaps';
 import { PLACEHOLDERS, COLORS, type PlaceholderSpec } from '../data/placeholders';
 import { PACK_FORMATS, PACK_INDEX, audioLoads, pickFile, type AudioPack } from '../rules/audioFiles';
 
@@ -179,7 +180,10 @@ export function queueArt(scene: Phaser.Scene): number {
       continue;
     }
     if (a.type === 'spritesheet' && a.frameWidth && a.frameHeight) {
-      scene.load.spritesheet(a.id, url, { frameWidth: a.frameWidth, frameHeight: a.frameHeight });
+      // 有法线图的（人物法线打光，src/game/normalLight.ts）和原图装进同一张贴图：Phaser 的 normalMap，同样的帧切法
+      const frameConfig = { frameWidth: a.frameWidth, frameHeight: a.frameHeight };
+      if (NORMAL_MAPS.has(a.id)) scene.load.spritesheet({ key: a.id, url, normalMap: `${NORMAL_MAP_DIR}${a.id}.png`, frameConfig });
+      else scene.load.spritesheet(a.id, url, frameConfig);
     } else if (a.type === 'atlas') {
       scene.load.atlas(a.id, url, url.replace(/\.png$/i, '.json'));
     } else {

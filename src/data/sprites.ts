@@ -31,6 +31,13 @@ export const KNIGHT_DIRS = {
    * 转弯：bank = 缓转倾身，drift = 急转 / 掉头的漂移；l / r = 往骑士自己的左 / 右手边转。
    */
   poses: {
+    /**
+     * 正式的移动循环（2026-11-29 Jacky 看了调研和两套试用，定了「换成试用套」「跑步」；结论 docs/调研/骑士动作与打光/结论.md）：
+     * 所有档位、直行和转弯都用 prefix 这一套 8 帧循环——一个站着的、认得出的骑士，八个朝向照同一段动作画。
+     * 不再换前探 / 冲刺 / 倾身 / 漂移的图，也不播换挡过渡；档位靠播放倍率 rate（1–5 档）、脚下的火和火带区分。
+     * 零档停稳用 stand（角色的站立基础图）。下面那几套旧姿势只在网址带 ?oldknight 时用（对比用）。rate 是假设
+     */
+    move: { prefix: 'knight_px_stride_', stand: 'knight_px_stand_', rate: [0.8, 0.95, 1.15, 1.4, 1.65] as readonly number[] },
     skate: 'knight_px_skate_',
     sprint: 'knight_px_sprint_',
     dash: 'knight_px_dash_',
@@ -67,16 +74,16 @@ export const KNIGHT_DIRS = {
 /**
  * 骑士动作试用套（网址 ?knightset=<名字>；2026-11-29 夜里的调研，结论在 docs/调研/骑士动作与打光/结论.md）。
  * 图是 PixelLab 里存着的骑士角色用「一句话写成一段 3D 动作、八个朝向照同一段画」出的（tools/art/px_knight_char.py），
- * 放在 public/assets/art/characters/px_try/<名字>/knight_px_<名字>_<朝向>.png。开了以后：所有档位、直行和转弯都用这一套循环
- * （不再换前探 / 冲刺 / 倾身 / 漂移的图，也不播换挡过渡），档位越高播得越快（rate，1–5 档）。只是给 Jacky 对比用，默认不开。
+ * 放在 public/assets/art/characters/px_try/<名字>/knight_px_<名字>_<朝向>.png。开了以后骑士换成这一套循环（用法和正式那套一样：
+ * 所有档位、直行和转弯都用它，档位越高播得越快）。只是给 Jacky 对比用，默认不开。
  * frames：一圈几帧；fps：1 倍速每秒几帧。数是假设
  */
 export const KNIGHT_TRY = {
   dir: 'art/characters/px_try/',
   prefix: 'knight_try_',
+  // 「跑步」那套 2026-11-29 已经转正（KNIGHT_DIRS.poses.move），这里只剩没选上的「滑行」留着对比
   sets: {
     skate: { frames: 8, fps: 10, rate: [0.9, 1, 1.2, 1.45, 1.7] },
-    run: { frames: 8, fps: 12, rate: [0.8, 0.95, 1.15, 1.4, 1.65] },
   } as Record<string, { frames: number; fps: number; rate: readonly number[] }>,
 } as const;
 

@@ -4,6 +4,7 @@
 
     python tools/art/px_knight_sets.py build <动作名> [输出名]     # → raw/…/knight_char/sheets/<输出名>/knight_px_<输出名>_<朝向>.png
     python tools/art/px_knight_sets.py stats <动作名>             # 身高、宽、细节抖动（不出图）
+    python tools/art/px_knight_sets.py adopt [动作名]             # 装成正式的移动循环 knight_px_stride_* 和零档站姿 knight_px_stand_*（见文件末尾）
 """
 import glob
 import json
@@ -94,10 +95,51 @@ def build(name, out=None):
     print('已拼', out, dirs_of(name))
 
 
-if __name__ == '__main__':
+if __name__ == '__main__' and sys.argv[1:2] != ['adopt']:
     cmd, *rest = sys.argv[1:]
     if cmd == 'stats':
         for d, v in stats(rest[0]).items():
             print(d, json.dumps(v, ensure_ascii=False))
     else:
         build(*rest)
+
+
+# ───────────────────────── 正式用的一套（2026-11-29 Jacky 选了「跑步」） ─────────────────────────
+PX = ROOT / 'public' / 'assets' / 'art' / 'characters' / 'px'
+ROT = ROOT / 'raw' / 'art' / 'pixellab' / 'showroom' / 'knight_mask' / 'rotations'
+DIRS = ['east', 'south-east', 'south', 'south-west', 'west', 'north-west', 'north', 'north-east']
+
+
+def adopt(name='running-8-frames'):
+    """把一套动作装成骑士正式的移动循环 knight_px_stride_<朝向>（8 帧），再用角色的八张站立基础图做零档停住的姿势
+    knight_px_stand_<朝向>（1 帧）。都是 68 格、脚底第 50 行、脚中心第 34 列。打印要加进 manifest.art.json 的条目。"""
+    lines = []
+    for d in DIRS:
+        u = d.replace('-', '_')
+        frs = frames_of(name, d)
+        dx, dy = place(frs)
+        sheet = Image.new('RGBA', (CELL * len(frs), CELL), (0, 0, 0, 0))
+        for i, a in enumerate(frs):
+            sheet.alpha_composite(Image.fromarray(to_cell(a, dx, dy)[0]), (i * CELL, 0))
+        sheet.save(PX / f'knight_px_stride_{u}.png')
+        lines.append({'id': f'knight_px_stride_{u}', 'type': 'spritesheet', 'path': f'art/characters/px/knight_px_stride_{u}.png',
+                      'frameWidth': CELL, 'frameHeight': CELL, 'frames': len(frs), 'displayHeight': 136, 'origin': [0.5, 0.75], 'pixelArt': True,
+                      'status': 'sample', 'fps': 12, 'loop': True,
+                      'note': f'骑士的移动循环（{d}，2026-11-29 Jacky 选的「跑步」）：所有档位、直行和转弯都用这一套，档位越高播得越快。'
+                              'PixelLab 骑士角色 + 模板跑步（running-8-frames，步幅 1.3）画在角色自己的骨架上，八个朝向照同一段动作画；'
+                              '只按脚底对齐摆进 68 格，没改像素。tools/art/px_knight_char.py、px_knight_sets.py adopt。'})
+        r = np.asarray(Image.open(ROT / f'{d}.png').convert('RGBA'))
+        rdx, rdy = place([r])
+        c, lost = to_cell(r, rdx, rdy)
+        Image.fromarray(c).save(PX / f'knight_px_stand_{u}.png')
+        lines.append({'id': f'knight_px_stand_{u}', 'type': 'spritesheet', 'path': f'art/characters/px/knight_px_stand_{u}.png',
+                      'frameWidth': CELL, 'frameHeight': CELL, 'frames': 1, 'displayHeight': 136, 'origin': [0.5, 0.75], 'pixelArt': True,
+                      'status': 'sample',
+                      'note': f'骑士零档停住的站姿（{d}）：PixelLab 骑士角色的站立基础图，只按脚底对齐摆进 68 格。'})
+    out = BASE / 'adopt_manifest_lines.json'
+    out.write_text(json.dumps(lines, ensure_ascii=False, indent=1), encoding='utf-8')
+    print('已装', len(lines), '张；清单条目在', out)
+
+
+if __name__ == '__main__' and len(sys.argv) > 1 and sys.argv[1] == 'adopt':
+    adopt(*sys.argv[2:])

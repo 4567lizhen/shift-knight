@@ -71,7 +71,7 @@ def shown(entry, alt=None):
 def family(key):
     if key.startswith('knight_try_'):
         return 'try'
-    for fam in ('skate', 'sprint', 'dash', 'bank', 'drift', 'shift_up1', 'shift_up2', 'shift_down', 'glide', 'slash'):
+    for fam in ('stride', 'standup', 'stand', 'skate', 'sprint', 'dash', 'bank', 'drift', 'shift_up1', 'shift_up2', 'shift_down', 'glide', 'slash'):
         if key.startswith(fam):
             return fam
     return key

@@ -166,7 +166,9 @@ interface Fx {
 const PARTIAL_POSES = new URLSearchParams(window.location.search).has('partialposes');
 /** 对比用（?knightset=<名字>）：骑士换成一套试用动作，所有档位、转弯都用这一套循环（KNIGHT_TRY，2026-11-29 调研） */
 const TRY_SET = KNIGHT_TRY.sets[new URLSearchParams(window.location.search).get('knightset') ?? ''];
-/** 对比用（?noturnpose）：转弯时不换倾身 / 漂移的图，一直用这一档的直行姿势（2026-11-29 调研：5 档左右摆时每秒换 4.8 次姿势） */
+/** 对比用（?oldknight）：骑士用回 2026-11-29 之前那几套按档位、按转弯换的姿势（滑行 / 前探 / 冲刺 / 倾身 / 漂移） */
+const OLD_KNIGHT = new URLSearchParams(window.location.search).has('oldknight');
+/** 对比用（?noturnpose，要和 ?oldknight 一起用）：旧姿势转弯时不换倾身 / 漂移的图（2026-11-29 调研：5 档左右摆时每秒换 4.8 次姿势） */
 const NO_TURN_POSE = new URLSearchParams(window.location.search).has('noturnpose');
 /** 调试对比用（?dirs4）：骑士只用东、南、西、北四张朝向图，看四向和八向差多少。2026-11-25 Jacky 在考虑要不要改四向 */
 const DIRS4 = new URLSearchParams(window.location.search).has('dirs4');
@@ -1065,7 +1067,9 @@ export class GameScene extends Phaser.Scene {
     const SR = KNIGHT_DIRS.poses.skateRate;
     if (!this.knightClip) {
       const gi = Math.max(0, this.drive.gear - 1);
+      const MR = KNIGHT_DIRS.poses.move.rate;
       this.knight.anims.timeScale = TRY_SET && this.knightPose === KNIGHT_TRY.prefix ? TRY_SET.rate[Math.min(TRY_SET.rate.length - 1, gi)]
+        : this.knightPose === KNIGHT_DIRS.poses.move.prefix ? MR[Math.min(MR.length - 1, gi)]
         : this.knightPose === KNIGHT_DIRS.poses.skate ? SR[Math.min(SR.length - 1, gi)] : 1;
     }
     this.turnEffects(dt);
@@ -1090,6 +1094,8 @@ export class GameScene extends Phaser.Scene {
   private knightPosePrefix(dirName: string): string | null {
     const P = KNIGHT_DIRS.poses;
     if (TRY_SET && this.poseReady(KNIGHT_TRY.prefix)) return KNIGHT_TRY.prefix;
+    // 正式的移动循环：所有档位、直行和转弯都是它（KNIGHT_DIRS.poses.move）
+    if (!OLD_KNIGHT && this.poseReady(P.move.prefix)) return P.move.prefix;
     const list: string[] = [];
     if (NO_TURN_POSE) {
       // 不换转弯姿势：只按档位
@@ -1145,13 +1151,15 @@ export class GameScene extends Phaser.Scene {
     }
     // 零档停稳：刹停的静止姿势（KNIGHT_DIRS.poses.stop），不播滑行循环（2026-11-26 Jacky：停着时不要「原地踏步」）
     const ST = KNIGHT_DIRS.poses.stop;
-    // 试用套（?knightset）：停稳时用这一套的第 0 帧，不用旧图的刹停姿势
-    const stopPrefix = pose === KNIGHT_TRY.prefix ? KNIGHT_TRY.prefix : ST.prefix;
+    // 正式那套停稳时用站姿图（poses.move.stand）；试用套（?knightset）用它自己的第 0 帧；旧姿势用刹停过渡里的那一帧
+    const MV = KNIGHT_DIRS.poses.move;
+    const single = pose === MV.prefix || pose === KNIGHT_TRY.prefix;
+    const stopPrefix = pose === MV.prefix ? MV.stand : pose === KNIGHT_TRY.prefix ? KNIGHT_TRY.prefix : ST.prefix;
     if (this.zeroStopped() && this.textures.exists(stopPrefix + dirName)) {
       const tex = stopPrefix + dirName;
       if (this.knightTex !== tex || this.knightPhase !== 'stop') {
         this.knight.anims.stop();
-        this.knight.setTexture(tex, pose === KNIGHT_TRY.prefix ? 0 : ST.frame).setOrigin(...originOf(tex));
+        this.knight.setTexture(tex, single ? 0 : ST.frame).setOrigin(...originOf(tex));
         this.knightTex = tex;
         this.knightPhase = 'stop';
         this.knightDirLen = dirName.length;

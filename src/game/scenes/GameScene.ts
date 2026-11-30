@@ -39,7 +39,7 @@ import { ENEMY_ACTIONS, ENEMY_DEATH, ENEMY_SHADOW, KNIGHT_DIRS, ORB_SPRITE, PICK
 import { ATMOSPHERE, DEPTH, ENEMY_GLOW, LIGHTING, PIXEL, PROPS } from '../../data/pixel';
 import { Lighting, OLD_LIGHT, snap, ysort } from '../lighting';
 import { CastShadows, type Caster } from '../castShadows';
-import { KNIGHT_BOOTS } from '../../data/knightBoots';
+import { bootPoints } from '../knightBoots';
 import { feetY } from '../frameFeet';
 import { setCursorMode } from '../cursor';
 import { TurnTracker, type TurnSnapshot } from '../../rules/turning';
@@ -1310,30 +1310,14 @@ export class GameScene extends Phaser.Scene {
    */
   private updateBoots(realDt: number): void {
     const sp = this.knight;
-    const b = OLD_BOOTS ? null : KNIGHT_BOOTS[sp.texture.key]?.[Number(sp.frame.name)];
-    if (!b) {
+    const F = FEEL.flame;
+    const w = OLD_BOOTS ? null : bootPoints(sp, this.heading, F.bootSplit);
+    if (!w) {
       this.bootOff = null;
       return;
     }
-    const F = FEEL.flame;
-    const fw = sp.frame.width;
-    const fh = sp.frame.height;
-    const sx = Math.abs(sp.scaleX);
-    const sy = Math.abs(sp.scaleY);
-    const off = (x: number, y: number): [number, number] => [
-      sp.x - this.kx + ((sp.flipX ? fw - x : x) - sp.originX * fw) * sx,
-      sp.y - this.ky + (y - sp.originY * fh) * sy,
-    ];
-    let L = off(b[0], b[1]);
-    let R = off(b[2], b[3]);
-    const rx = -Math.sin(this.heading);
-    const ry = Math.cos(this.heading);
-    if (L[0] * rx + L[1] * ry > R[0] * rx + R[1] * ry) [L, R] = [R, L];
-    if (Math.hypot(L[0] - R[0], L[1] - R[1]) < F.bootSplit) {
-      L = [L[0] - rx * F.bootSplit, L[1] - ry * F.bootSplit];
-      R = [R[0] + rx * F.bootSplit, R[1] + ry * F.bootSplit];
-    }
-    const t = { lx: L[0], ly: L[1], rx: R[0], ry: R[1] };
+    // 存成相对骑士脚底的偏移（骑士在动，平滑的是脚在身上的位置）
+    const t = { lx: w.lx - this.kx, ly: w.ly - this.ky, rx: w.rx - this.kx, ry: w.ry - this.ky };
     const o = this.bootOff;
     if (!o) {
       this.bootOff = t;

@@ -42,27 +42,72 @@ export const MENU = {
  * HOW TO PLAY 的图解页（2026-11-25 Jacky：「一页图解就够」）：2×2 四格，每格一个会动的小示意 + 键位图标 + 一行字（不超过三个词）。
  * 示意用游戏里真的骑士素材；脚跟火焰、背包核心、灰烟、爆炸环和局内一个画法。位置是屏幕像素，时间是秒，都是假设。
  */
+export type HowToPanelId = 'gearUp' | 'gearDown' | 'steer' | 'heat' | 'attack' | 'zero' | 'rocket' | 'slash';
+
+/**
+ * HOW TO PLAY 图解页（src/game/howToPage.ts）。2026-11-30 Jacky：「加入更多的详细操作方式，并将其中的美术更新到我们的最新版本」→
+ * 两页：BASICS（升档、降档、转向、别过热）和 SKILLS（自动攻击 + 升级里三条改造的放法）。坐标都是屏幕像素，数都是假设
+ */
 export const HOWTO = {
   title: { y: 64, size: 3, text: 'How to Play' },
   /** 四格：左上角、宽高、间隔 */
-  panel: { x: 150, y: 118, w: 476, h: 220, gapX: 28, gapY: 22, fill: 0x15121a, border: 0x3a3340 },
-  /** 每格骑士站的位置（相对格子左上角）、标题字的位置 */
-  knight: { x: 150, y: 150 },
-  caption: { x: 300, y: 64, size: 2 },
+  panel: { x: 150, y: 110, w: 476, h: 220, gapX: 28, gapY: 22, fill: 0x15121a, border: 0x3a3340 },
+  /** 每格骑士站的位置（相对格子左上角，脚底）、标题字的位置 */
+  knight: { x: 120, y: 188 },
+  caption: { x: 300, y: 36, size: 2 },
+  /** 三条改造的格子：左上角摆升级卡上的图标，右上角一块小牌子 skillTag（升级时选到才有） */
+  icon: { x: 30, y: 30, scale: 2 },
+  skillTag: 'LEVEL-UP SKILL',
   /**
-   * 键位（2026-11-27 换成教学关那套美术键帽）：键帽中心相对格子左上角；howDx 键帽右边写「按住 / 点按」的字离键帽中心多远；
-   * 第 3 格鼠标在键位中心左边 mouseDx、WASD 倒 T 字的中间那列在右边 wasdDx
+   * 键位（教学关那套美术键帽）：键帽中心相对格子左上角；howDx 键帽右边写按法的字离键帽中心多远；
+   * 转向那格鼠标在键位中心左边 mouseDx、WASD 倒 T 字的中间那列在右边 wasdDx
    */
-  key: { x: 280, y: 138, howDx: 50, mouseDx: 70, wasdDx: 30 },
-  /** 第 1 格：每隔 stepSec 升一档，1 → 5 档后从头来 */
-  gearUp: { stepSec: 0.6, text: 'Gear Up', key: 'HOLD SHIFT', how: 'HOLD' },
-  /** 第 2 格：每隔 stepSec 短按一下降一档，5 → 1 */
-  gearDown: { stepSec: 0.7, text: 'Gear Down', key: 'TAP SHIFT', how: 'TAP' },
-  /** 第 3 格：骑士每隔 stepSec 转一个方向 */
-  steer: { stepSec: 0.4, text: 'Steer', key: 'MOUSE / WASD' },
-  /** 第 4 格：热量 heatSec 秒涨满、闪 blinkSec 秒、炸 boomSec 秒 */
-  heat: { heatSec: 2.2, blinkSec: 0.5, boomSec: 0.6, text: "Don't Overheat" },
-  back: { y: 650, text: 'Back' },
+  key: { x: 290, y: 80, howDx: 48, mouseDx: 70, wasdDx: 40 },
+  pages: [
+    ['gearUp', 'gearDown', 'steer', 'heat'],
+    ['attack', 'zero', 'rocket', 'slash'],
+  ] as readonly (readonly HowToPanelId[])[],
+  pageNames: ['BASICS', 'SKILLS'] as readonly string[],
+  cells: {
+    /** 每隔 stepSec 升一档，1 → 5 档后从头来 */
+    gearUp: { text: 'Gear Up', how: 'HOLD', stepSec: 0.6 },
+    /** 每隔 stepSec 短按一下降一档，5 → 1 */
+    gearDown: { text: 'Gear Down', how: 'TAP', stepSec: 0.7 },
+    /** 骑士每隔 stepSec 转一个方向，刚转过来的 bankSec 秒换缓转倾身的图 */
+    steer: { text: 'Steer', stepSec: 0.45, bankSec: 0.2, keyDy: 26 },
+    /** 热量 heatSec 秒涨满、闪 blinkSec 秒、炸 boomSec 秒 */
+    heat: { text: "Don't Overheat", heatSec: 2.2, blinkSec: 0.5, boomSec: 0.6 },
+    /** 自动攻击：每 stepSec 升一档，圈（攻击距离）变大；够得着的木头人每秒被砍 swingsPerSec 下 */
+    attack: { text: 'Auto Attack', how: 'RING = REACH', stepSec: 0.9, swingsPerSec: 2.2 },
+    /** 零档射击：1 档滑 glideSec 秒 → 短按进 0 档、滑停 stopSec → 蓄力 chargeSec → 开火 fireSec */
+    zero: { text: 'Zero Gear', how: 'TAP IN GEAR 1', icon: 'ui_mod_zero_1', skill: true, glideSec: 1.1, stopSec: 0.6, chargeSec: 1.0, fireSec: 1.3 },
+    /** 火箭冲刺：热量涨 heatSec 秒到警戒线 → 按住 holdSec → 冲 dashSec（冲出 dashPx）→ 炸 boomSec → 歇 restSec */
+    rocket: { text: 'Rocket Dash', how: 'HOLD WHEN HOT', icon: 'ui_mod_rocket_1', skill: true, heatSec: 1.6, holdSec: 0.35, dashSec: 0.4, dashPx: 120, boomSec: 0.6, restSec: 0.4 },
+    /**
+     * 过热斩击：前 spinSec 秒是「每次升档转一圈斩」（第 spinAt 秒按住）；后 chainSec 秒是连锁斩击：
+     * 前面的指示区（半径 zoneR、半张角 zoneHalf）里有木头人，第 holdAt 秒按住 0.2 秒，一只只跳过去砍（每只 hopSec），最后转一圈
+     */
+    slash: {
+      text: 'Overheat Slash', how: 'HOLD SHIFT', icon: 'ui_mod_slash_3', skill: true,
+      spinSec: 1.8, spinAt: 0.6, chainSec: 2.4, holdAt: 0.5, hopSec: 0.22, zoneR: 150, zoneHalf: 0.5,
+      howSpin: 'UPSHIFT = SPIN', howChain: 'FOES AHEAD: HOLD',
+    },
+  },
+  /** 木头人（教学关那张图）：每格摆在骑士脚底的哪（相对，屏幕像素） */
+  dummy: {
+    id: 'enemy_px_dummy',
+    hitId: 'enemy_px_dummy_hit',
+    /** 比局内小一圈（格子里放得下） */
+    scale: 0.72,
+    attack: [[56, -4], [90, 10]] as readonly (readonly [number, number])[],
+    zero: [[-78, -6], [92, -20], [118, 16]] as readonly (readonly [number, number])[],
+    slash: [[100, 6], [165, -10], [230, 8]] as readonly (readonly [number, number])[],
+  },
+  /** 脚下的方向圈（局内那圈的缩小版）：半径 = r0 + perGear × 档位，上下压扁 squash，平时的透明度 alpha */
+  ring: { r0: 20, perGear: 11, squash: 0.42, alpha: 0.5 },
+  /** 翻页：◀ 名字 n / 2 ▶ 那一行的 y、箭头离屏幕中线多远 */
+  nav: { y: 612, gap: 170 },
+  back: { y: 670, text: 'Back' },
 } as const;
 
 /**

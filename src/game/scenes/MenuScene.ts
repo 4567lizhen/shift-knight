@@ -120,7 +120,10 @@ export class MenuScene extends Phaser.Scene {
       return;
     }
     if (this.mode === 'howto') {
-      if (e.key === 'Enter' || e.key === ' ') this.back();
+      // 2026-11-30 HOW TO PLAY 有两页了：左右键翻页，Enter / 空格退回
+      if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') this.howTo?.turn(-1);
+      else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') this.howTo?.turn(1);
+      else if (e.key === 'Enter' || e.key === ' ') this.back();
       return;
     }
     if (this.mode === 'board') {
@@ -139,7 +142,8 @@ export class MenuScene extends Phaser.Scene {
     this.holdT = null;
     if (!short || !MENU.shiftNav) return;
     if (this.mode === 'menu') this.move(1);
-    else if (this.mode === 'howto') this.back();
+    // HOW TO PLAY：短按翻下一页（长按照旧退回）
+    else if (this.mode === 'howto') this.howTo?.nextPage();
   }
 
   private move(d: number): void {

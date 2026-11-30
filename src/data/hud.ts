@@ -492,7 +492,7 @@ export const UI = {
    * 升级卡（2026-11-27 Jacky 选 B 版框 + 背包剖面图标）。画在 src/game/upgradeCard.ts；三张图缺一张就退回代码画的旧卡。
    * 卡框上各个空位（窗口、说明面板、宝石座、灯座、表针轴心）记在 manifest 的 ui_card_frame 里。单位：美术像素。数是假设
    * top：卡框顶边离屏幕顶；gap：两张卡之间；headY：「LEVEL UP」那行字的中线；keyGap：卡下面 [1] [2] [3] 离卡底多远。
-   * iconDy：窗口里的图标往下挪几格（给顶上的名字让地方）；titleDy / labelDy：名字离窗口顶、类别名离窗口底；glyphInset：徽章右下角离窗口右下角。
+   * iconDy：窗口里的图标往下挪几格（给顶上的名字让地方）；titleDy / labelDy：名字离窗口顶、类别名离窗口底。
    */
   card: {
     frameId: 'ui_card_frame',
@@ -505,7 +505,6 @@ export const UI = {
     iconDy: 2,
     titleDy: 3,
     labelDy: 2,
-    glyphInset: 2,
     /** 说明文字离面板左右边几格；行距收紧几格（m5x7 原生一行 11 格，收 1 格后面板正好放 5 行） */
     descPad: 2,
     descLineSpacing: -1,

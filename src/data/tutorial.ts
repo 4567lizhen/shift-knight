@@ -48,6 +48,26 @@ export const TUTORIAL = {
    * 每 everySec 秒补一个，离骑士至少 awayFromKnight、两个之间至少 gap（屏幕像素），只刷在栅栏里 yardFrac 那一圈以内。数是假设
    */
   practice: { max: 15, everySec: 0.4, awayFromKnight: 180, gap: 70, yardFrac: 0.85, tries: 12 },
+  /**
+   * ⑦ 可选的技能练习（2026-11-30 Jacky：「新手教程添加额外可选内容，重点介绍 3 个技能的释放方式」）：
+   * 教到最后一步（Start your adventure）时，练武场里多出三个练习点：地上白粉圈 + 旗 + 上方飘着升级卡上的技能图标（iconLift 高）。
+   * 开进圈（半径 r）：临时给这个技能（改装台那套等级：mod 调到 lv，比现在低才调），圈外立一圈 ringN 个木头人（半径 ringR），
+   * 屏幕上的木牌换成这个技能的按法（key + label）；放出来一次（GameScene 通知关卡的 onSkill）过 doneDelay 秒算练会：
+   * 旗倒下、木牌回到出口那一步。练过的技能留着（不想要可以去改装台调回 0）。都可以不练，直接出北门。
+   * 火箭冲刺要热量到警戒线才放得出来：练它的时候发热 × heatMul（练完或换去别的点时还原）。位置相对场地中心，屏幕像素。数是假设
+   */
+  skills: {
+    r: 80,
+    ringN: 6,
+    ringR: 110,
+    doneDelay: 1.2,
+    iconLift: 120,
+    list: [
+      { id: 'zero', mod: 'zero', lv: 1, x: -600, y: 220, key: 'TAP SHIFT', label: 'Zero Gear', icon: 'ui_mod_zero_1', heatMul: 1 },
+      { id: 'rocket', mod: 'rocket', lv: 1, x: 600, y: 220, key: 'HOLD SHIFT', label: 'Rocket Dash', icon: 'ui_mod_rocket_1', heatMul: 4 },
+      { id: 'chain', mod: 'slash', lv: 3, x: 0, y: 660, key: 'HOLD SHIFT', label: 'Chain Slash', icon: 'ui_mod_slash_3', heatMul: 1 },
+    ] as readonly { id: 'zero' | 'rocket' | 'chain'; mod: string; lv: number; x: number; y: number; key: string; label: string; icon: string; heatMul: number }[],
+  },
   /** ⑥ 从练武场北门出去：目标点在圆心往北 exitY（屏幕像素） */
   exitY: -1200,
   exitR: 90,

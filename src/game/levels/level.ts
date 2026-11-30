@@ -82,6 +82,8 @@ export interface Level {
   onEnemyKilled?(e: Enemy): boolean;
   /** 骑士过热爆了一次 */
   onOverheat?(): void;
+  /** 骑士放出了一个技能：零档射击开火、火箭冲刺、连锁斩击、旋风斩（教学关的技能练习用来判断「练会了」） */
+  onSkill?(kind: 'zero' | 'rocket' | 'chain' | 'spin'): void;
 
   // ---- 这一关自己的怪（2026-11-28 各关独立：锻造室的六种机器；第一关、村庄不实现这些，行为和原来一样）
   /** 这一关刷哪些怪（编号 → 数值、出场时间）；不给 = 第一关那批 ENEMIES */

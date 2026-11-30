@@ -1571,6 +1571,7 @@ export class GameScene extends Phaser.Scene {
   private launchMissile(): void {
     if (!this.drive.launch()) return;
     this.ringKick('up');
+    this.level.onSkill?.('rocket');
     this.missileT = MISSILE.sec;
     this.missileJetT = 0;
     this.attackT = Math.max(this.attackT, MISSILE.sec);
@@ -2073,6 +2074,7 @@ export class GameScene extends Phaser.Scene {
       if (this.zeroHoldT >= Z.chargeSec) {
         this.zeroCharging = false;
         this.zeroFireT = 0;
+        this.level.onSkill?.('zero');
         this.zeroShotsFired = 0;
         this.drive.zeroFiring = true;
         const c = this.corePos();
@@ -2220,6 +2222,7 @@ export class GameScene extends Phaser.Scene {
     this.missileT = 0;
     this.pendingHits.length = 0;
     this.announce('CHAIN SLASH!', COLORS.heat0, 34);
+    this.level.onSkill?.('chain');
     // 时停：骑士以外几乎停住
     this.feel.bulletScale = MODS.slash.worldScale;
   }
@@ -2321,6 +2324,7 @@ export class GameScene extends Phaser.Scene {
    * 再加冲击环、往外崩的火星、圈上一圈火花、震屏、吹开雾、一亮，最后慢一下（FEEL.slowmo.spinSlash）
    */
   private spinSlash(): void {
+    this.level.onSkill?.('spin');
     const S = MODS.slash;
     const SP = FEEL.spin;
     const g = Math.max(1, this.drive.gear);

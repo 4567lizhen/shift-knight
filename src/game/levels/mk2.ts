@@ -147,12 +147,8 @@ export class Mk2Boss {
     this.feet = [0, 1].map(() => this.part(MK2.p1.foot.r, MK2.p1.foot.hp * this.hpMul, 0, 'mk2_foot'));
     this.placeFeet();
     for (const e of this.parts()) e.entering = true;
-    let k = 0;
-    for (const e of [...this.g.active]) {
-      if (!e.active || e.kind === 'boss') continue;
-      if (this.g.hitEnemy(e, 1e9, Math.atan2(e.y - this.y, e.x - this.x), 0)) k++;
-    }
-    this.g.feel.massKill('blast', k);
+    // 场上的小怪全震死，不算进连杀（GameScene.bossClear）
+    this.g.feel.massKill('blast', this.g.bossClear(this.x, this.y));
     this.g.feel.bigTrauma(FEEL.trauma.overheat);
     this.g.feel.burst(this.x, this.y, 40, [0xffd27a, 0xf08a2a, 0x5a4a3a]);
     this.g.flash(120, 255, 180, 90);

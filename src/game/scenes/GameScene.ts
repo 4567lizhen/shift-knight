@@ -1968,6 +1968,27 @@ export class GameScene extends Phaser.Scene {
   /** BOSS 到点了、出场镜头还没开始（正在连锁斩击、火箭冲刺，等这一招放完） */
   private bossCamWanted = false;
 
+  /** 正在做 BOSS 出场清场（bossClear）：这时候死的怪不算进连杀 */
+  private clearingForBoss = false;
+
+  /**
+   * BOSS 出场清场：场上除 BOSS 以外的怪全震死（从 (x, y) 往外倒），返回震死几只。巨蛇破土、MK II 进场都用它。
+   * 震死的不算进连杀数（2026-11-30 Jacky：「boss 出现的时候默认清杀所有小怪，但是不要把这个算到玩家的连杀数字上」），击杀数、图鉴、得分照算
+   */
+  bossClear(x: number, y: number): number {
+    this.clearingForBoss = true;
+    let n = 0;
+    try {
+      for (const e of [...this.active]) {
+        if (!e.active || e.kind === 'boss') continue;
+        if (this.hitEnemy(e, 1e9, Math.atan2(e.y - y, e.x - x), 0)) n++;
+      }
+    } finally {
+      this.clearingForBoss = false;
+    }
+    return n;
+  }
+
   /** 正在放 BOSS 出场镜头（这段时间骑士不挨打；关卡里直接扣血的机关看这个） */
   get cutscene(): boolean {
     return this.bossCam !== null;
@@ -3140,7 +3161,8 @@ export class GameScene extends Phaser.Scene {
     this.kills++;
     const sk = e.scoreKind ?? e.kind;
     this.killKinds[sk] = (this.killKinds[sk] ?? 0) + 1;
-    const milestone = this.combo.kill();
+    // BOSS 出场清场震死的不算进连杀（bossClear）；击杀数、图鉴、得分照算
+    const milestone = this.clearingForBoss ? null : this.combo.kill();
     this.score.kill(sk, e.elite, this.combo.count);
     if (milestone) {
       this.announce(`${milestone} COMBO!`, COLORS.comicYellow, 44);
@@ -5066,12 +5088,7 @@ export class GameScene extends Phaser.Scene {
     this.serpent = new Serpent(S, { x: hx, y: hy - this.serpentLift }, toK, { cx: WORLD.cx, cy: WORLD.cy, r: ARENA.radius - 60 }, true);
     this.serpentSink = { head: BURROW.rise.head.depth, segs: this.serpentSegs.map(() => BURROW.rise.seg.depth), tail: BURROW.rise.seg.depth };
     // 吼一声：场上的小怪全震死（Jacky：「其他的小怪就不再生成了，或者直接被 boss 打死就可以了」）
-    let n = 0;
-    for (const e of [...this.active]) {
-      if (!e.active || e.kind === 'boss') continue;
-      if (this.hitEnemy(e, 1e9, Math.atan2(e.y - hy, e.x - hx), 0)) n++;
-    }
-    this.feel.massKill('blast', n);
+    this.feel.massKill('blast', this.bossClear(hx, hy));
     // 这一帧震死的小怪不放击杀声：破土那一声已经是最响的（音频会话 2026-11-27 提醒）
     this.frameKills.n = 0;
     this.frameKills.big = false;

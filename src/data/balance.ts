@@ -151,13 +151,20 @@ export const MODS = {
     hotMul: 0.65,
     lockedMul: 0.55,
     /**
-     * ③连锁斩击：身前的指示区（半径 zoneRange、左右各 zoneHalfDeg）里有怪、自己不在无敌帧里时升档 → 冲到最近那只砍一刀，
+     * ③连锁斩击：身前的指示区（半径 zoneRange、左右各 zoneHalfDeg）里有怪、自己不在无敌帧里时按住 Shift 到 chainHoldSec → 冲到最近那只砍一刀，
      * 再找它身后 hopRange 以内（顺着冲的方向左右 hopConeDeg 以内）最近的一只，一跳 hopSec 秒，最多 maxHops 跳；
      * 每刀 hopDamage；砍完停 pauseSec，然后 360° 一圈大斩（半径 finisherR、伤害 finisherDamage）并把圈里的怪推开。全程无敌
      */
     /** 2026-11-25 Jacky：「过热斩击的判定距离给的太远了，应该再缩近一点儿，不然玩家可以无限使用」：210 → 140、跳的距离 170 → 125、最多 14 → 8 跳 */
     zoneRange: 140,
     zoneHalfDeg: 32,
+    /**
+     * 按住 Shift 多久放连锁斩击（2026-11-30 Jacky：原来是指示区里有怪时升档才放，可升档会先放旋风斩、把指示区里的怪砍死了，
+     * 连斩用不出来 →「只要有敌人在识别的区域里面，玩家按住 Shift 0.2 秒就可以释放斩击，永远比升档快一下」）。
+     * 升档要按 SHIFT.holdThresholdSec（0.35）；快速离合升级把升档时长 × 0.6 时这个也一起 × 0.6，永远比升档早。
+     * 放了以后这次按住算用掉：松手不降档；手不松、按到升档时长照样升档（等连斩砍完再升，不放旋风斩——连斩收尾自己有一圈大斩）。假设
+     */
+    chainHoldSec: 0.2,
     hopRange: 125,
     hopConeDeg: 70,
     hopSec: 0.1,

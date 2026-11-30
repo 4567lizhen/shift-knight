@@ -69,7 +69,7 @@ export const UPGRADES: readonly UpgradeDef[] = [
       // 2026-11-27 Jacky 重做：原来是「升到 4、5 档往前冲一段砍过去」
       { title: 'Whirlwind Slash', desc: 'Every upshift unleashes a 360 spin slash around you', apply: (s) => { s.slashLv = 1; } },
       { title: 'Overheat Frenzy', desc: 'The hotter you run, the faster you attack. Fastest while overheated', apply: (s) => { s.slashLv = 2; } },
-      { title: 'Chain Slash', desc: 'Upshift with enemies ahead: leap foe to foe, untouchable, then a 360 slash', apply: (s) => { s.slashLv = 3; } },
+      { title: 'Chain Slash', desc: 'Hold Shift with enemies ahead: leap foe to foe, untouchable, then a 360 slash', apply: (s) => { s.slashLv = 3; } },
     ],
   },
   { id: 'damage', route: 'base', levels: repeat(5, 'Sharpened Edge', 'Damage +12%', (s) => { s.damageMul += 0.12; }) },

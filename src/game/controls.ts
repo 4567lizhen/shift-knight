@@ -97,6 +97,16 @@ export class Controls {
     return this.shift.progress(this.now());
   }
 
+  /** Shift 已经按住多久（秒，真实时间）；没按住 = 0 */
+  heldSec(): number {
+    return this.enabled ? this.shift.heldSec(this.now()) : 0;
+  }
+
+  /** 这次按住用掉了（连锁斩击先放了）：松手不降档，按到时长照样升档 */
+  spendTap(): void {
+    this.shift.spend();
+  }
+
   /** Shift 按下了、还没到升档的时长（松手就会降档）：降档保护从这一刻就开始算 */
   pendingTap(): boolean {
     return this.enabled && this.shift.pendingTap;

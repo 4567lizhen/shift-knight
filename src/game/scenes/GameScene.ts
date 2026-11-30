@@ -475,6 +475,8 @@ export class GameScene extends Phaser.Scene {
   private chainReady = false;
   private chainCd = 0;
   private chainBlinkT = 0;
+  /** 连斩还在砍的时候手没松、按到了升档时长：等连斩砍完再升这一档 */
+  private upAfterChain = false;
   /** 升档斩击（过热斩击 1 级）还冲几秒 */
   /** 旋风斩这一次往哪边转（每次换一边） */
   private spinSide: 1 | -1 = 1;
@@ -642,6 +644,7 @@ export class GameScene extends Phaser.Scene {
     this.chain = null;
     this.chainCd = 0;
     this.chainBlinkT = 0;
+    this.upAfterChain = false;
     this.magnetDrops = false;
     this.recalls = [];
     this.bossSpawned = false;
@@ -954,6 +957,7 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
+    this.tryChainHold();
     this.updateZero(this.realDt);
     for (const ev of this.drive.update(dt, this.controls.pendingTap())) {
       if (ev.type === 'overheat') this.overheat(ev.gear);
@@ -1429,17 +1433,21 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  private onUpshift(): void {
-    if (this.ended || this.winning || this.dying || this.chain) return;
+  /** afterChain：连斩砍完补上的那一次升档（不放旋风斩：连斩收尾自己有一圈大斩） */
+  private onUpshift(afterChain = false): void {
+    if (this.ended || this.winning || this.dying) return;
+    // 连锁斩击还在砍：这次升档等它砍完再升
+    if (this.chain) {
+      this.upAfterChain = true;
+      return;
+    }
     // 快过热时升档 = 导弹冲刺（火箭冲刺改造 1 级才有）：先冲出去，再就地引爆
     if (this.stats.rocketLv >= 1 && this.drive.canLaunch()) {
       this.launchMissile();
       return;
     }
-    // 连锁斩击（过热斩击 3 级）：身前指示区里有怪、自己不在无敌帧里
-    const first = this.stats.slashLv >= 3 && this.chainCd <= 0 && this.iframes <= 0 && !this.drive.locked && this.drive.gear >= 1 ? this.chainFirst() : null;
+    // 连锁斩击不在这里放了（2026-11-30 改成按住 Shift chainHoldSec 秒就放，见 tryChainHold）
     const shifted = this.drive.shiftUp();
-    if (first) this.startChain(first);
     if (!shifted) return;
     this.ringKick('up');
     // 四个角的 HUD 一起闪一道光（HudScene 的 HudPulse）
@@ -1460,7 +1468,7 @@ export class GameScene extends Phaser.Scene {
     for (let i = 0; i < sparks; i++) this.feel.embers(this.kx - Math.cos(this.heading) * 10, this.ky - 6 - Math.sin(this.heading) * 10, back + (this.rng.next() - 0.5) * 1.2, 1);
     this.upshiftFx(top);
     // 旋风斩（过热斩击 1 级，2026-11-27 重做）：每次升档都在身边一圈 360° 大斩；连锁斩击触发时不放（它收尾自己有一圈）
-    if (this.stats.slashLv >= 1 && !this.chain) this.spinSlash();
+    if (this.stats.slashLv >= 1 && !this.chain && !afterChain) this.spinSlash();
     if (this.drive.gear === this.stats.maxGear) {
       this.announce('TOP GEAR!', COLORS.comicYellow, 40);
       this.audio.voice(VO.topGear, VO_PRIORITY.mid);
@@ -1808,6 +1816,7 @@ export class GameScene extends Phaser.Scene {
     this.clearing = { t: 0, rewarded: false };
     this.setBulletTime(false);
     this.chain = null;
+    this.upAfterChain = false;
     this.iframes = 99;
     this.announce('FLOOR CLEARED!', COLORS.heat0, 48);
     this.sfxOr('sfx_stage_clear', 'sfx_levelup');
@@ -2098,6 +2107,25 @@ export class GameScene extends Phaser.Scene {
     return best;
   }
 
+  /** 按住 Shift 多久放连锁斩击：MODS.slash.chainHoldSec，跟着升档时长一起缩（快速离合），永远比升档早 */
+  private chainHoldSec(): number {
+    return MODS.slash.chainHoldSec * (this.stats.holdThresholdSec / SHIFT.holdThresholdSec);
+  }
+
+  /**
+   * 连锁斩击（过热斩击 3 级，2026-11-30 Jacky 改）：身前指示区里有怪、自己不在无敌帧、冷却好了，按住 Shift 到 chainHoldSec 就放。
+   * 原来是升档那一下放，可升档先放的旋风斩会把指示区里的怪砍死，连斩用不出来。放了以后这次按住算用掉（松手不降档）
+   */
+  private tryChainHold(): void {
+    if (this.stats.slashLv < 3 || this.chain || this.ended || this.winning || this.dying || this.missileT > 0) return;
+    if (this.chainCd > 0 || this.iframes > 0 || this.drive.locked || this.drive.gear < 1) return;
+    if (!this.controls.pendingTap() || this.controls.heldSec() < this.chainHoldSec()) return;
+    const first = this.chainFirst();
+    if (!first) return;
+    this.controls.spendTap();
+    this.startChain(first);
+  }
+
   private startChain(first: Enemy): void {
     this.chain = { phase: 'hop', t: 0, fromX: this.kx, fromY: this.ky, target: first, dir: Math.atan2(first.y - this.ky, first.x - this.kx), hops: 0, hit: new Set() };
     this.missileT = 0;
@@ -2155,6 +2183,11 @@ export class GameScene extends Phaser.Scene {
       this.chainCd = S.cooldownSec;
       this.chainFinisher();
       this.iframes = Math.max(this.iframes, 0.4);
+      // 连斩中手没松、按到了升档时长：现在补上这一档
+      if (this.upAfterChain) {
+        this.upAfterChain = false;
+        this.onUpshift(true);
+      }
     }
   }
 

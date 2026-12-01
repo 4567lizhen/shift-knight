@@ -59,8 +59,8 @@ export class VillageMap implements Level {
   private benchArmed = true;
   /** 开进过改装台没有（开过就不再画指向它的地上箭头，TUTORIAL.benchGuide） */
   private benchVisited = false;
-  /** 地上箭头上方浮着的工作台小图标（TUTORIAL.benchGuide.icon）；第一次画箭头时建 */
-  private benchIcon: Phaser.GameObjects.Image | null = null;
+  /** 地上箭头箭杆中间的白粉工作台图案（TUTORIAL.benchGuide.chalk）；图到了、第一次画箭头时建 */
+  private benchChalk: Phaser.GameObjects.Image | null = null;
   constructor(readonly g: GameScene) {}
 
   build(): void {
@@ -576,23 +576,41 @@ export class VillageMap implements Level {
       gr.fillRect(x, y, S, S);
     };
     const neck = B.dist + B.len - B.headLen;
-    for (let al = B.dist, i = 0; al < neck; al += S, i++) for (let ac = -B.shaft, j = 0; ac <= B.shaft; ac += S, j++) put(al, ac, i, j);
+    // 箭杆中间断开一段放工作台图案：断口中心在箭尾到箭颈正中，长度 = 图案最长边 × gapMul
+    const C = B.chalk;
+    if (!this.benchChalk && this.g.textures.exists(C.id)) {
+      this.benchChalk = this.g.add.image(0, 0, C.id).setOrigin(0.5, 0.5).setScale(displayScale(this.g, C.id)).setDepth(-9.35);
+    }
+    const pic = this.benchChalk;
+    const picW = pic ? pic.displayWidth : C.placeholder[0] * S;
+    const picH = pic ? pic.displayHeight : C.placeholder[1] * S;
+    const mid = (B.dist + neck) / 2;
+    const half = (Math.max(picW, picH) * C.gapMul) / 2;
+    for (let al = B.dist, i = 0; al < neck; al += S, i++) {
+      if (Math.abs(al - mid) < half) continue;
+      for (let ac = -B.shaft, j = 0; ac <= B.shaft; ac += S, j++) put(al, ac, i, j);
+    }
     for (let al = neck, i = 100; al <= B.dist + B.len; al += S, i++) {
       const w = B.headW * (1 - (al - neck) / B.headLen);
       for (let ac = -w, j = 0; ac <= w; ac += S, j++) put(al, ac, i, j);
     }
-    // 箭头上方的工作台小图标：立着（不压扁），底边离地 lift，一上一下慢慢浮
-    const I = B.icon;
-    if (!this.benchIcon) {
-      const real = this.g.textures.exists(I.id);
-      const id = real ? I.id : I.placeholder;
-      if (!this.g.textures.exists(id)) return;
-      this.benchIcon = this.g.add.image(0, 0, id).setOrigin(0.5, 1).setScale(displayScale(this.g, id) * (real ? 1 : I.placeholderScale));
+    // 断口里的图案：正着放（不跟箭头转）、贴地，和箭头同一档一闪一闪
+    const cx = snap(kx + ux * mid);
+    const cy = snap(ky + uy * mid * B.squash);
+    const alpha = on ? B.alpha[1] : B.alpha[0];
+    if (pic) {
+      pic.setVisible(true).setPosition(cx, cy).setAlpha(alpha);
+      return;
     }
-    const al = B.dist + B.len * I.at;
-    const gy = ky + uy * al * B.squash;
-    const bob = Math.round(Math.sin(this.g.elapsed * Math.PI * 2 * I.bobHz) * I.bob) * S;
-    this.benchIcon.setVisible(true).setPosition(snap(kx + ux * al), snap(gy - I.lift) + bob).setDepth(ysort(gy) + 0.5);
+    // 图没到：一个同样大小的白粉方框占位
+    const x0 = snap(cx - picW / 2);
+    const y0 = snap(cy - picH / 2);
+    for (let x = 0, i = 0; x < picW; x += S, i++) {
+      for (const y of [0, picH - S]) if (hash(i, y, 13) >= 0.12) gr.fillRect(x0 + x, y0 + y, S, S);
+    }
+    for (let y = S, j = 0; y < picH - S; y += S, j++) {
+      for (const x of [0, picW - S]) if (hash(x, j, 17) >= 0.12) gr.fillRect(x0 + x, y0 + y, S, S);
+    }
   }
 
   /**
@@ -606,7 +624,7 @@ export class VillageMap implements Level {
     const fl = this.tutFlags;
     gr.clear();
     fl.clear();
-    this.benchIcon?.setVisible(false);
+    this.benchChalk?.setVisible(false);
     if (!this.tut || this.g.intro) {
       if (this.tutMarks.size) this.clearTutMarks();
       return;

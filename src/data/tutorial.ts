@@ -59,7 +59,7 @@ export const TUTORIAL = {
    */
   benchGuide: {
     dist: 72,
-    len: 136,
+    len: 180,
     headLen: 46,
     headW: 36,
     shaft: 7,
@@ -67,11 +67,13 @@ export const TUTORIAL = {
     hideR: 200,
     alpha: [0.75, 1] as [number, number],
     /**
-     * 箭头上方浮着的工作台小图标（2026-12-01 Jacky：「箭头上面带这个工作台的这么一个小的 logo，这样的话玩家才知道这个箭头是要干嘛的」）：
-     * 立在箭杆 at 处（0 = 箭尾、1 = 箭尖）的地面往上 lift 屏幕像素，一上一下浮 bob 个美术像素（bobHz 次 / 秒）。
-     * 图是美术会话画的 id；没到前用工作台本身的图缩小一半（placeholderScale）占位。数是假设
+     * 箭头本身就是工作台的标识（2026-12-01 Jacky 先要「箭头上面带这个工作台的这么一个小的 logo」，看了浮在空中的小图标后改成
+     * 「把这个工作台的东西和箭头 UI 融合到一块儿，让箭头本身就是工作台的标识」，美术会话拼的三种摆法里选了 ①）：
+     * 箭杆中间断开一段，空出来的地方画一个白粉工作台图案。图案正着放、不跟箭头转，贴地，和箭头同一档一闪一闪；
+     * 断口中心在箭尾到箭颈正中，断开的长度 = 图案最长边（屏幕像素）× gapMul（箭头竖着时压扁了也放得下）。
+     * 图是美术会话画的 id（白粉单色，贴地不加黑边，锚点中心）；没到前画一个同样大小（placeholder 美术像素宽高）的白粉方框占位
      */
-    icon: { id: 'ui_tut_bench_icon', placeholder: 'village_px_workbench', placeholderScale: 0.5, at: 0.45, lift: 34, bob: 1, bobHz: 1.5 },
+    chalk: { id: 'ui_tut_bench_chalk', gapMul: 1.24, placeholder: [22, 21] as [number, number] },
   },
   /** ⑥ 从练武场北门出去：目标点在圆心往北 exitY（屏幕像素） */
   exitY: -1200,

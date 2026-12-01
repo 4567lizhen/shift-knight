@@ -63,3 +63,11 @@ Jacky：「把 buttons 和 controls 融成一个系列……bosses 太空了，�
 - 实拍 `docs/看图/itch页面_第三版实拍.jpg`。
   - 坑：描述里明写「NOT a rectangle and NOT a bar … tapers to thin points at both ends … openwork with see-through holes」才出得来镂空的轮廓；第一轮只给了长条草图，出来全是方方正正的铁条。
 - 注意到但没改：横幅图是纯黑底，页面中间那一栏是 #0e0b09，横幅四周能看出一圈黑框；要消掉可以把 BG 2 也改成纯黑，或者横幅底色改成 #0e0b09。
+
+## 操作图示第二版（2026-11-30，Jacky：「把操作的图示改好看点」→ 挑了 B「换 B」，已上线）
+- 现在那张（`docs/itch页面素材/装饰/controls.png`，PixelLab 灰键帽 + Segoe UI 字）的毛病：ESC 三个字比键面宽、挤出去了；平滑字体贴在像素键上；键帽和游戏里的不是一套；三组之间空得不均。
+- 出了两版样图，都不花 PixelLab，都是动态 PNG（itch 原样存原样给）：
+  - A（`raw/itch/tools/controls_v2.py` → `raw/itch/deco/controls_v2/A.png`，924×296，7.2 秒一轮，0.6 MB）：换成游戏里教学关 / HOW TO PLAY 那套象牙键帽（`ui_tut_key_*`、`ui_tut_mouse`，原生 ×4）；游戏里没有 Esc 键帽，用美术会话的键帽函数（`tools/art/px_tut_ui.py` 的 `keycap`，只调用不改）照 W A S D 的尺寸做、字是游戏像素字 m5x7；按顺序演：转向 → 按住 Shift（下面一条走满）→ 短按两下 → Esc；说明字 Segoe UI Bold。
+  - B（`raw/itch/tools/howto_film.mjs` 录 + `raw/itch/tools/controls_v2_b.py` 拼 → `raw/itch/deco/controls_v2/B.png`，988×470，3.6 秒一轮，30 帧，0.25 MB）：游戏主菜单 HOW TO PLAY 第一页四格原样录（升档 / 降档 / 转向 / 别过热，骑士演示），格子外面换纯黑，格子里的像素字藏掉、换成 Segoe UI Bold。录的时候临时把降档每下 0.7 → 0.72 秒、过热涨满 2.2 → 2.5 秒，四格都是 3.6 秒一轮，首尾接得上（游戏代码没动）。没有 Esc（下面正文那行写着 Esc to pause）。
+  - 两版都逐帧查过一直在动（`gif_strip.py`）。对照 `docs/看图/itch操作图示_现在与两版.jpg`（`raw/itch/tools/controls_sheet.py`）。等 Jacky 挑。
+  - **已上线（Jacky「换 B」）**：介绍编辑器传 B（Add image → Pick image，拦截文件框），把 One Button: SHIFT 下面的旧按键图 `lfTe8L.png` 换成 `wrIHdY.png`，其它图和字没动。itch 存的和本地逐字节相同；公开页上 988×470 原大小显示，Chrome 实拍隔 1 秒两张不一样（在动）：`docs/看图/itch操作图示_B上线实拍.jpg`。原件 `docs/itch页面素材/装饰/controls.png` 已换成 B，旧的那张还在 `raw/itch/deco/final/controls.png`。

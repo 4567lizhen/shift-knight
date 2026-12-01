@@ -8,7 +8,7 @@ A [GitHub Game Off 2026](https://github.blog/open-source/gaming/game-off-2026-th
 
 The knight never stops running. You only steer — and **Shift is your one and only button**.
 
-<p align="center"><img src="docs/itch%E6%88%AA%E5%9B%BE/01_%E7%AC%AC%E4%B8%80%E5%85%B3_%E8%80%81%E9%BC%A0%E6%A8%AA%E7%A9%BF.gif" alt="The knight carving through a swarm of clockwork rats" width="720"></p>
+<p align="center"><img src="docs/itch%E6%88%AA%E5%9B%BE/01_%E7%AC%AC%E4%B8%80%E5%85%B3_%E8%80%81%E9%BC%A0%E6%A8%AA%E7%A9%BF.png" alt="A swarm of clockwork rats crossing the foggy dungeon of level 1" width="720"></p>
 
 ## How to play
 

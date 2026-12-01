@@ -17,8 +17,22 @@ export interface FogLook {
   top: { level: number; alpha: number; gate: number };
   depth: number;
   lit: { ambient: number; darkMul: number; litMul: number; glowTint: number; dark: number; flipY: boolean };
-  /** 雾有多高：地上的雾往上盖 height 个美术像素（往下看 steps 步），柱顶浓淡 × top。height 0 = 贴地（第一关） */
-  rise: { height: number; steps: number; top: number };
+  /**
+   * 雾有多高：地上的雾往上盖 height 个美术像素（往下看 steps 步），柱顶浓淡 × top。height 0 = 贴地（第一关）。
+   * front：这一列怎么算。0 = 只看最浓的那一点（蒸汽第一版：前面一堵没被推的蒸汽就把后面推开的沟整个挡住）；
+   * > 0 = 一路叠起来（按 (1 - 高度比例)^front 加权平均，越靠近脚下的那一截分量越重）：被推薄的那一截叠起来就薄，看得出一道沟
+   */
+  rise: { height: number; steps: number; top: number; front: number };
+  /**
+   * 人、怪、刀、子弹推这层雾的范围放大几倍（radiusMul）、刀把雾推出去多远放大几倍（travelMul）。第一关 1；
+   * 蒸汽有一人多高，一个人推开的是整个身子那么大一块，推开的沟要比蒸汽的高度窄不了太多才看得出
+   */
+  stir: { radiusMul: number; travelMul: number };
+  /**
+   * 堆起来的雾画得更白（锻造室的蒸汽：不透明度早就封顶了，堆起来的只能靠颜色看出来）：这一点的浓淡从 from 到 full，
+   * 颜色往 color 靠到 k（暗处只靠一半）。k = 0 = 不变（第一关）
+   */
+  whiten: { from: number; full: number; k: number; color: number };
   /** 雾画在角色上面、按谁在前谁在后盖（锻造室的蒸汽）；false = 画在角色下面，只没过小腿（第一关） */
   occlude: boolean;
 }
@@ -127,7 +141,9 @@ export const FOG_FLUID = {
      * 灯下 0xb4c2cc → 0x8e9aa6，暗处 0x5a6878 → 0x3c4652，灯色 glowTint 0.6 → 0.45
      */
     lit: { ambient: 0x8c8ea0, darkMul: 0.45, litMul: 1.25, glowTint: 0.45, dark: 0x3c4652, flipY: false },
-    rise: { height: 0, steps: 0, top: 1 },
+    rise: { height: 0, steps: 0, top: 1, front: 0 },
+    stir: { radiusMul: 1, travelMul: 1 },
+    whiten: { from: 1, full: 2, k: 0, color: 0xffffff },
     occlude: false,
   } satisfies FogLook,
   /**

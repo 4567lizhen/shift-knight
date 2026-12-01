@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { FogFluid, makeFogNoise } from '../src/rules/fogFluid';
 import { Rng } from '../src/rules/rng';
-import { cloudDensity, cloudDone, cloudRadius, cloudReach, cloudStrength, stampCloud, type SteamCloud, type SteamCloudCfg } from '../src/rules/steamCloud';
+import { cloudDensity, cloudDone, cloudRadius, cloudReach, cloudRelax, cloudStrength, stampCloud, type SteamCloud, type SteamCloudCfg } from '../src/rules/steamCloud';
 
 const C: SteamCloudCfg = {
   radius: 750, peak: 1.3, growSec: 2.5, fadeSec: 7, brokenFadeSec: 1.5, linger: 1.5,
   edge: 0.4, lumps: 0.45, inner: 0.2, noisePx: 16, noiseDrift: 1.5, relax: 1.2, fadeRelax: 3.5,
+  hold: 0.3, holdAfter: 1, nozzleR: 160,
 };
 const cloud = (o: Partial<SteamCloud> = {}): SteamCloud => ({ x: 600, y: 600, age: 10, fade: null, fadeDur: C.fadeSec, seed: 3, ...o });
 
@@ -22,6 +23,13 @@ describe('蒸汽陷阱的蒸汽团：钉在世界上，长大、停住、散掉'
     expect(cloudRadius(cloud({ age: C.growSec / 2 }), C)).toBeGreaterThan(0.8 * C.radius);
     expect(cloudRadius(cloud({ age: C.growSec }), C)).toBe(C.radius);
     expect(cloudRadius(cloud({ age: 99 }), C)).toBe(C.radius);
+  });
+
+  it('长的时候快快往蒸汽靠，长满一会儿以后慢下来（推开的地方慢慢流回来），喷嘴周围一直快；散的时候整团一起快散', () => {
+    expect(cloudRelax(cloud({ age: 1 }), C)).toEqual({ rate: C.relax, nozzle: C.relax });
+    expect(cloudRelax(cloud({ age: C.growSec + C.holdAfter - 0.01 }), C).rate).toBe(C.relax);
+    expect(cloudRelax(cloud({ age: C.growSec + C.holdAfter }), C)).toEqual({ rate: C.hold, nozzle: C.relax });
+    expect(cloudRelax(cloud({ fade: 0.5 }), C)).toEqual({ rate: C.fadeRelax, nozzle: 0 });
   });
 
   it('机关立着时一直满浓；开始散以后 fadeDur 淡到 0，再过 linger 才拿掉', () => {

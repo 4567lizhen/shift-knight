@@ -3,6 +3,7 @@ import { FORGE } from '../data/forge';
 import { PIXEL } from '../data/pixel';
 import { makeFogNoise } from '../rules/fogFluid';
 import { Rng } from '../rules/rng';
+import type { FluidFog } from './fluidFog';
 import { even, keepFramebuffer } from './pixelLayer';
 
 /**
@@ -34,6 +35,10 @@ uniform float uEdge;
 uniform vec3 uC0;
 uniform vec3 uC1;
 uniform vec3 uC2;
+uniform sampler2D uFog;
+uniform vec2 uFogOrigin;
+uniform vec2 uFogSize;
+uniform vec3 uFogK;
 
 float bayer2(vec2 a) { a = floor(a); return fract(a.x / 2.0 + a.y * a.y * 0.75); }
 float bayer4(vec2 a) { return bayer2(0.5 * a) * 0.25 + bayer2(a); }
@@ -49,6 +54,9 @@ void main() {
   // 屏幕四边再厚一点
   vec2 e = min(px + 0.5, uScreen - px - 0.5) / uScreen.y;
   a += uEdge * uV * (1.0 - smoothstep(0.0, 0.3, min(e.x, e.y)));
+  // 这一点地上的蒸汽有多浓（流体雾的网格，uFogK = 浓淡满格是多少、从多淡开始盖、多浓盖满）：被推开、扇开、炸开的地方这层也开
+  float fd = texture2D(uFog, (px + 0.5 + uFogOrigin) / uFogSize).r * uFogK.x;
+  a *= smoothstep(uFogK.y, uFogK.z, fd);
   // 一缕一缕：两张噪声各自飘（第二张放大一点），叠起来的纹路慢慢变形
   vec2 wp = px + uWorld;
   float n1 = texture2D(uNoise, (floor(wp + uOff1) + 0.5) / uSize).r;
@@ -80,7 +88,10 @@ export class ForgeSteamVeil {
   /** 现在盖了多少（0~1；看得见的那一圈从屏幕外缩到 clear 那么大） */
   amount = 0;
 
-  constructor(private readonly scene: Phaser.Scene) {
+  constructor(
+    private readonly scene: Phaser.Scene,
+    private readonly fog: FluidFog,
+  ) {
     const V = FORGE.steam.veil;
     const s = PIXEL.scale;
     const { width, height } = scene.scale;
@@ -118,9 +129,14 @@ export class ForgeSteamVeil {
       uC0: { type: '3f', value: rgb(V.colors[0]) },
       uC1: { type: '3f', value: rgb(V.colors[1]) },
       uC2: { type: '3f', value: rgb(V.colors[2]) },
+      uFog: { type: 'sampler2D', value: null },
+      uFogOrigin: { type: '2f', value: { x: 0, y: 0 } },
+      uFogSize: { type: '2f', value: { x: 1, y: 1 } },
+      uFogK: { type: '3f', value: { x: 1, y: V.fog[0], z: V.fog[1] } },
     });
     this.shader = scene.add.shader(base, 0, 0, aw, ah).setDepth(V.depth - 0.0005);
     this.shader.uniforms.uNoise.value = this.noiseTex;
+    this.shader.uniforms.uFog.value = fog.densityMap().tex;
     this.shader.setRenderToTexture(`${key}_out`);
     keepFramebuffer(this.shader);
     this.image = scene.add.image(0, 0, `${key}_out`).setOrigin(0).setScrollFactor(0).setScale(s).setDepth(V.depth);
@@ -129,10 +145,8 @@ export class ForgeSteamVeil {
     scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.renderer.deleteTexture(this.noiseTex));
   }
 
-  /**
-   * 每帧：target = 该盖多少（0~1，按骑士脚边蒸汽多浓算好的），往它靠；(kx, ky) = 骑士身子中间（世界坐标）
-   */
-  update(dt: number, target: number, kx: number, ky: number): void {
+  /** 每帧：target = 该盖多少（0~1，按骑士脚边蒸汽多浓算好的），往它靠 */
+  update(dt: number, target: number): void {
     const V = FORGE.steam.veil;
     const rate = target > this.amount ? V.rateIn : V.rateOut;
     this.amount += (target - this.amount) * (1 - Math.exp(-rate * dt));
@@ -141,7 +155,12 @@ export class ForgeSteamVeil {
     const on = this.amount > 0.01;
     this.shader.setVisible(on);
     this.image.setVisible(on);
-    if (!on) return;
+  }
+
+  /** 画之前（镜头、雾网格这一帧都定了以后）：(kx, ky) = 骑士身子中间（世界坐标） */
+  render(kx: number, ky: number): void {
+    if (!this.image.visible) return;
+    const V = FORGE.steam.veil;
     const s = PIXEL.scale;
     const cam = this.scene.cameras.main;
     const U = this.shader.uniforms;
@@ -158,5 +177,11 @@ export class ForgeSteamVeil {
     U.uOff1.value.y = mod(Math.floor(this.t * V.drift[1]), this.size);
     U.uOff2.value.x = mod(Math.floor(this.t * -V.drift[1] * 0.7), this.size);
     U.uOff2.value.y = mod(Math.floor(this.t * V.drift[0] * 0.7), this.size);
+    const F = this.fog.densityMap();
+    U.uFogOrigin.value.x = ax - F.originArtX;
+    U.uFogOrigin.value.y = ay - F.originArtY;
+    U.uFogSize.value.x = F.cellArt * F.gw;
+    U.uFogSize.value.y = F.cellArt * F.gh;
+    U.uFogK.value.x = F.dMax;
   }
 }

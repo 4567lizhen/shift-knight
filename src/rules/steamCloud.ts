@@ -35,6 +35,13 @@ export interface SteamCloudCfg {
   /** 雾的浓淡每秒往这团蒸汽靠多少（越大越快长满、被推开后越快补上）；散的时候用 fadeRelax */
   relax: number;
   fadeRelax: number;
+  /**
+   * 长满（growSec）再过 holdAfter 秒以后，只按 hold 往回靠（慢：被推开的地方主要靠两边堆起来的雾流回来，和第一关的雾一样）；
+   * 喷嘴周围 nozzleR（世界像素）以内一直按 relax 补
+   */
+  hold: number;
+  holdAfter: number;
+  nozzleR: number;
 }
 
 export interface SteamCloud {
@@ -65,6 +72,15 @@ export function cloudRadius(c: SteamCloud, cfg: SteamCloudCfg): number {
 export function cloudStrength(c: SteamCloud): number {
   if (c.fade === null) return 1;
   return 1 - smooth(0, Math.max(0.01, c.fadeDur), c.fade);
+}
+
+/**
+ * 雾这一刻往这团蒸汽靠多快（每秒）：rate = 整团（长的时候 relax，长满一会儿以后 hold，散的时候 fadeRelax）；
+ * nozzle = 喷嘴周围那一小圈（立着时一直 relax，散的时候 0：整团一起散）
+ */
+export function cloudRelax(c: SteamCloud, cfg: SteamCloudCfg): { rate: number; nozzle: number } {
+  if (c.fade !== null) return { rate: cfg.fadeRelax, nozzle: 0 };
+  return { rate: c.age < cfg.growSec + cfg.holdAfter ? cfg.relax : cfg.hold, nozzle: cfg.relax };
 }
 
 /** 散完、也拉干净了：可以拿掉 */

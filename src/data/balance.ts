@@ -208,10 +208,6 @@ export const SHIFT = {
   /** 升档瞬间速度加成 */
   upshiftBoost: 0.3,
   upshiftBoostSec: 0.2,
-  /** 变速箱 2 级：升档冲刺 */
-  dashBoost: 1.0,
-  dashSec: 0.3,
-  dashDamage: 30,
   dashRadius: 40,
 };
 

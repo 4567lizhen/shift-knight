@@ -1,12 +1,10 @@
 import Phaser from 'phaser';
-import { BREAK, MISSILE, MODS, gearSpec, ARENA, BOSS, CHARGER, ORBIT_WALL, ELITE, ENEMIES, HEAT, OVERHEAT, PLAYER, RANGED, SERPENT, SHELL_FLIGHT, MORTAR_SHELL, SHIFT, SHOVE, SPAWN, WORLD, POTION, type AttackSpec, type EnemyId, type EnemySpec } from '../../data/balance';
+import { BREAK, MODS, gearSpec, ARENA, BOSS, CHARGER, ORBIT_WALL, ELITE, ENEMIES, PLAYER, RANGED, SERPENT, SHELL_FLIGHT, MORTAR_SHELL, SHIFT, SHOVE, SPAWN, WORLD, POTION, type AttackSpec, type EnemyId, type EnemySpec } from '../../data/balance';
 import { COLORS, ENEMY_TEXTURE } from '../../data/placeholders';
 import { inwardNormal, type ArenaShape } from '../../rules/arenaShape';
 import { Drivetrain } from '../../rules/drivetrain';
 import { MAP } from '../../data/map';
 import { RUN, advance } from '../runState';
-import { SpinFx } from '../spinFx';
-import { spinRuns } from '../../rules/spinRaster';
 import { pointerLock } from '../pointerLock';
 import { LEVELS, type LevelDef } from '../../data/levels';
 import { makeLevel, type Level } from '../levels';
@@ -17,7 +15,6 @@ import { Serpent } from '../../rules/serpent';
 import { recordBest } from '../../rules/levels';
 import { updateProgress } from '../progress';
 import type { MapNode } from '../../rules/runMap';
-import { attackIntervalMul, capToView, chainNext, inChainZone, recallAt, zeroRange, zeroShotsDue } from '../../rules/mods';
 import { DEG, TAU, facingSector, inSector, steer, wrapAngle } from '../../rules/geometry';
 import { lightDirIndex, torchFlicker } from '../../rules/lightBands';
 import { Combo, Progression } from '../../rules/progression';
@@ -28,6 +25,7 @@ import { SpawnDirector, type SpawnCurve } from '../../rules/spawn';
 import { baseStats, type PlayerStats } from '../../rules/stats';
 import { UpgradeBook, picksForLevel, statsFor, upgradePool, type UpgradeChoice } from '../../rules/upgrades';
 import { DEFAULT_BACKPACK, backpackById, type BackpackDef } from '../../rules/backpack';
+import { makeKit, type PackKit } from '../backpacks';
 import { BLOOD, BOSS_CAM, FEEL, type BloodKind } from '../../data/feel';
 import { BloodFx } from '../bloodFx';
 import { BOSS_POINTER, type SteerColorKey, UI } from '../../data/hud';
@@ -51,10 +49,10 @@ import { keepOffWall, shouldFlipOrbit, wallAllowance } from '../../rules/wallKee
 import { RasterFx } from '../rasterFx';
 import { DeathFx } from '../deathFx';
 import { launchFor, ringArrival, shoveAt, shoveFor, staggerDelay, type Shove } from '../../rules/deaths';
-import { blastRuns, emberPoints, emberRuns, groundFireRuns, ringRuns, type BlastLook } from '../../rules/burstRaster';
+import { groundFireRuns, ringRuns } from '../../rules/burstRaster';
 import { ringSpring } from '../../rules/ringSpring';
 import { leanStep, leanTarget } from '../../rules/lean';
-import { craterGlowRuns, craterRuns, dustRuns } from '../../rules/groundMarks';
+import { dustRuns } from '../../rules/groundMarks';
 import { steamRuns } from '../../rules/steamPuff';
 import { SkateTrailFx } from '../skateTrailFx';
 import { Flames } from '../flames';
@@ -98,7 +96,6 @@ export interface Enemy {
   phase: number;
   fireT: number;
   flashT: number;
-  dashHit: number;
   baseScale: number;
   /** 正在场地边缘显形（SPAWN.appear）：往场内慢慢走，碰不到骑士、也打不到；appearT 还剩几秒，appearSec 一共几秒 */
   entering: boolean;
@@ -217,7 +214,9 @@ interface Orb {
   speed: number;
   /** 磁力炸弹：还要等几秒才飞回来（-1 = 普通零件）；捡到回血 */
   homing: number;
-  heal: boolean;
+  /** 飞回骑士的速度（0 = 平常那样越吸越快）；捡到时每点能量回多少血（0 = 不回） */
+  homeSpeed: number;
+  heal: number;
   /** 进圈后蹦起来顿一下（PLAYER.orbPop）：已经蹦了几秒（-1 = 还没进圈）；蹦之前在地上的 y；平时的染色（闪白完了换回来） */
   pop: number;
   y0: number;
@@ -289,6 +288,8 @@ export class GameScene extends Phaser.Scene {
   killBlood: BloodKind = 'red';
   /** 这一局背的背包（src/rules/backpack/）：决定升级路线、机械改造；存档 v2 之后由开局传进来 */
   pack: BackpackDef = backpackById(DEFAULT_BACKPACK);
+  /** 这一局背包在场景里的那一半（src/game/backpacks/）：每一局开局新建 */
+  kit!: PackKit;
   book!: UpgradeBook;
   rng!: Rng;
   private director!: SpawnDirector;
@@ -299,10 +300,10 @@ export class GameScene extends Phaser.Scene {
   ky = 0;
   heading = 0;
   hp = PLAYER.maxHp;
-  private iframes = 0;
-  private boostT = 0;
+  iframes = 0;
+  boostT = 0;
   /** 换挡节拍：升档光圈还剩几秒、降档变暗还剩几秒 */
-  private shiftPulseT = 0;
+  shiftPulseT = 0;
   private shiftDipT = 0;
   /** 刀光左右交替挥 */
   private slashSide = 1;
@@ -341,8 +342,6 @@ export class GameScene extends Phaser.Scene {
   private knightDirLen = 0;
   /** 这一帧死了几只（击杀声一帧只放一次，按只数选档） */
   private frameKills = { n: 0, big: false };
-  private dashT = 0;
-  private dashId = 0;
   knight!: Phaser.GameObjects.Sprite;
   private knightBaseScale = 1;
   /** 有 8 朝向像素骑士时 = 当前扇区号（见 KNIGHT_DIRS）；没有时 = null，退回单张 + 左右翻转 */
@@ -355,7 +354,7 @@ export class GameScene extends Phaser.Scene {
   /** 这一关的统一调色（LevelDef.grade；没有就不调） */
   private grade: Grade | null = null;
   /** 场地形状：第二关锻造室是长方形拼接（forge），其余是圆 */
-  private arena!: ArenaShape;
+  arena!: ArenaShape;
   /**
    * 这一关的场地模块（src/game/levels/，2026-11-28 各关拆开）：地面、墙、场景物件、这一关特有的机关和光源。
    * 开哪一关就只建哪一关的；换关整个场景重开
@@ -386,12 +385,10 @@ export class GameScene extends Phaser.Scene {
   private fxLayer!: PixelLayer;
   private serpentShadowG!: Phaser.GameObjects.Graphics;
   private serpentShadow!: PixelLayer;
-  private flamesBehind!: PixelLayer;
+  flamesBehind!: PixelLayer;
   private trailFx!: SkateTrailFx;
   /** 按像素算的升档 / 爆炸 / 焦痕 / 烧地特效，和它们自己的两层（骑士正下面、角色下面） */
   rasterFx = new RasterFx();
-  /** 旋风斩第二版的细碎粒子 */
-  private readonly spinFx = new SpinFx();
   /** 敌人倒下的动画；deathWave = 正在结算的爆炸中心（这一刻炸死的按离它的远近依次倒） */
   deaths!: DeathFx;
   deathWave: { x: number; y: number; r: number; power: number; ringDelay: number } | null = null;
@@ -402,8 +399,6 @@ export class GameScene extends Phaser.Scene {
   private underLayer!: PixelLayer;
   private floorG!: Phaser.GameObjects.Graphics;
   fxSeed = 0;
-  /** 导弹冲刺还剩几秒；冲刺时每隔几帧往身后喷一股火 */
-  private missileT = 0;
   /**
    * 这一关（世界地图上选的节点；null = 老的「一局打到底」，带调试参数直接开局时用）。clearing：关卡打完、正在回地图；
    * intro：开场骑士站起来、起跑（MAP.intro）
@@ -458,50 +453,15 @@ export class GameScene extends Phaser.Scene {
   private floorDiff: (typeof MAP.difficulty)[number] | null = null;
   clearing: { t: number; rewarded: boolean } | null = null;
   intro: { t: number; dashed: boolean; art: boolean } | null = null;
-  /** 零档（零档射击改造）：现在的速度（降到 0 档后慢慢停）；按住 Shift 多久了、扫射了多久（-1 = 没在扫，真实秒）；子弹时间开着没 */
-  private zeroV = 0;
   /** 骑士平滑灯的闪烁（追着 torchFlicker 的目标值走，见 renderLights） */
   private lampK = 1;
   private lampR = 0;
-  /** 降到 0 档那一刻的速度、降档后滑了多久（MODS.zero.slideSec） */
-  private zeroV0 = 0;
-  private zeroSlideT = 0;
-  private zeroHoldT = 0;
-  private zeroFireT = -1;
-  /** 这一轮零档扫射已经打了几发（MODS.zero.shots） */
-  private zeroShotsFired = 0;
-  /** 零档冷却圈：冷却中想进 0 档的红闪、冷却好了的白闪还剩几秒（真实时间）；圈中间的换弹图标 */
-  private zeroDenyT = 0;
-  private zeroReadyT = 0;
-  private zeroIcon: Phaser.GameObjects.Image | null = null;
-  /** 上一声零档枪声的时刻（秒，真实时间） */
-  private zeroSfxAt = -1;
-  private bulletTime = false;
-  private zeroCharging = false;
-  /** 零档扫射的曳光（世界坐标，剩几秒，真实时间） */
-  private tracers: { x0: number; y0: number; x1: number; y1: number; t: number }[] = [];
-  /** 连锁斩击进行中（过热斩击 3 级） */
-  private chain: { phase: 'hop' | 'pause'; t: number; fromX: number; fromY: number; target: Enemy; dir: number; hops: number; hit: Set<Enemy> } | null = null;
-  /** 身前的连锁指示区里现在有没有能砍的（画指示区用）；连锁冷却还剩几秒、充满后闪的计时（真实秒） */
-  private chainReady = false;
-  private chainCd = 0;
-  private chainBlinkT = 0;
-  /** 连斩还在砍的时候手没松、按到了升档时长：等连斩砍完再升这一档 */
-  private upAfterChain = false;
-  /** 升档斩击（过热斩击 1 级）还冲几秒 */
-  /** 旋风斩这一次往哪边转（每次换一边） */
-  private spinSide: 1 | -1 = 1;
-  /** 磁力炸弹（火箭冲刺 2 级）：这一刻掉的零件炸完要飞回来、能回血 */
-  private magnetDrops = false;
-  /** 冲击波回收（火箭冲刺 3 级）的环 */
-  private recalls: { x: number; y: number; r0: number; t: number; dmg: number; hit: Set<Enemy>; seed: number; back?: boolean }[] = [];
   /** 骑士正在死（FEEL.playerDeath）：往前扑、打滚、咽气，播完才真正结束这一局 */
   dying: { t: number; x0: number; y0: number; dir: number; art: boolean; spin: number; breathed: boolean; oy: number } | null = null;
-  private missileJetT = 0;
   private breakProps!: BreakProps;
   /** 爆炸的闪光：亮一下就灭 */
   /** 爆炸的闪光；life / r / color / k 不写 = 油桶爆炸那一种（BREAK.explosion） */
-  private blastLights: { x: number; y: number; t: number; life?: number; r?: number; color?: number; k?: number }[] = [];
+  blastLights: { x: number; y: number; t: number; life?: number; r?: number; color?: number; k?: number }[] = [];
   /** 看得见的迫击炮弹和落地爆炸图 */
   private shells!: MortarShells;
   private pickupSmall: string[] = [];
@@ -521,9 +481,6 @@ export class GameScene extends Phaser.Scene {
   private chargeRumbleT = 0;
   /** 这一刀砍死了几只（出刀那一下的击杀确认音用） */
   private lastStrikeKills = 0;
-  /** 背包蒸汽、过热预警火花的累计（每秒 n 团 → 每帧发整数团） */
-  private steamT = 0;
-  private warnSparkT = 0;
   /** 光照图；LIGHTING.enabled 为 false 时没有 */
   private lighting: Lighting | null = null;
   /** 会动的影子（光影第二步）：跟着这一帧的灯投 */
@@ -550,7 +507,7 @@ export class GameScene extends Phaser.Scene {
   /** 会发光的场景道具（世界坐标） */
   private propLights: { x: number; y: number; r: number; color: number }[] = [];
   /** 过热闪光剩余秒数（真实时间） */
-  private overheatFlashT = 0;
+  overheatFlashT = 0;
   controls!: Controls;
   audio!: AudioBus;
   music!: MusicEngine;
@@ -560,8 +517,8 @@ export class GameScene extends Phaser.Scene {
   kills = 0;
   maxCombo = 0;
   overheats = 0;
-  private attackT = 0;
-  private pendingHits: { t: number; dir: number; atk: AttackSpec; reach: number }[] = [];
+  attackT = 0;
+  pendingHits: { t: number; dir: number; atk: AttackSpec; reach: number }[] = [];
   private orbStreak = 0;
   private orbStreakT = 0;
   private lastShiftVoiceAt = -999;
@@ -622,6 +579,8 @@ export class GameScene extends Phaser.Scene {
     this.combo = new Combo(PLAYER.comboWindowSec);
     this.pack = backpackById(DEFAULT_BACKPACK);
     this.book = new UpgradeBook(upgradePool(this.pack));
+    // 这一局背包在场景里的那一半（零档、连斩、导弹、过热……都在里面，src/game/backpacks/）
+    this.kit = makeKit(this.pack.id, this);
     // BOSS 试打：所有升级、改造一开局就全满（血量在下面按满的上限给）
     if (DEBUG.bossOnly) {
       for (const u of this.book.pool) this.book.set(u.id, u.levels.length);
@@ -646,39 +605,19 @@ export class GameScene extends Phaser.Scene {
     this.attackT = 0;
     this.ended = false;
     this.dying = null;
-    this.zeroV = 0;
-    this.zeroV0 = 0;
-    this.zeroSlideT = 0;
-    this.zeroHoldT = 0;
-    this.zeroFireT = -1;
-    this.zeroShotsFired = 0;
-    this.zeroDenyT = 0;
-    this.zeroReadyT = 0;
-    this.bulletTime = false;
-    this.zeroCharging = false;
-    this.tracers = [];
     this.ringShift = null;
     this.ringWaves = [];
     this.ringShown = 0;
-    this.chain = null;
-    this.chainCd = 0;
-    this.chainBlinkT = 0;
-    this.upAfterChain = false;
-    this.magnetDrops = false;
-    this.recalls = [];
     this.bossSpawned = false;
     this.winning = false;
     this.pendingLevels = 0;
     this.pickQueue = [];
     this.iframes = 0;
     this.boostT = 0;
-    this.dashT = 0;
     this.hp = this.stats.maxHp;
     this.kx = this.level.startX;
     this.ky = this.level.startY;
     this.heading = this.level.startHeading ?? -Math.PI / 2;
-    this.steamT = 0;
-    this.warnSparkT = 0;
 
     // 世界以外：暗色碎石地（往外多铺一屏：镜头前置 + 震屏时会看到世界边界以外）。场地自己的地面、墙、物件由关卡模块建
     const pad = Math.max(this.scale.width, this.scale.height);
@@ -752,7 +691,6 @@ export class GameScene extends Phaser.Scene {
     this.deaths = new DeathFx(this);
     this.burrow = new BurrowFx(this, (x, y) => !this.arena.clamp(x, y, 0).hit);
     this.deathWave = null;
-    this.missileT = 0;
     this.underG = this.add.graphics();
     this.underLayer = this.feel.addLayer(new PixelLayer(this, this.underG, this.knight.depth));
     this.floorG = this.add.graphics();
@@ -874,8 +812,8 @@ export class GameScene extends Phaser.Scene {
     this.flameLight = this.flames.update(dt, this.knight.x, this.knight.y, this.heading, this.drive.gear, this.drive.locked || !!this.dying || (!!this.intro && !this.intro.dashed), this.dying || this.intro ? 0 : this.holdForFlames(), this.bootOff && this.skatePos());
     this.trailFx.update(this.elapsed, this.skatePos(), this.drive.gear, !this.drive.locked && !this.dying && !(this.intro && !this.intro.dashed));
     this.trailFx.draw(this.elapsed, this.drive.gear);
-    this.updateBody(dt);
-    this.feel.motion(dt, this.knight, this.drive.gear, this.heading, this.heatColor());
+    this.kit.body(dt);
+    this.feel.motion(dt, this.knight, this.drive.gear, this.heading, this.kit.glowColor());
     const bc = this.bossCamPos();
     if (bc) this.feel.camera(realDt, bc.x, bc.y, this.heading, 1, 0);
     else this.feel.camera(realDt, this.kx, this.ky, this.heading, this.drive.gear, this.cameraLift());
@@ -890,7 +828,7 @@ export class GameScene extends Phaser.Scene {
     this.trailFx.layer.render();
     this.renderLights(realDt);
     this.gradeActors();
-    this.music.apply({ gear: this.drive.gear, heatFrac: this.drive.heatFrac, locked: this.drive.locked, timeScale: this.feel.timeScale, ducked: false, punchDuck: this.duckT > 0 ? FEEL.juice.duck.mul : 1 });
+    this.music.apply({ gear: this.drive.gear, heatFrac: this.kit.intensity(), locked: this.drive.locked, timeScale: this.feel.timeScale, ducked: false, punchDuck: this.duckT > 0 ? FEEL.juice.duck.mul : 1 });
     this.updateLoops();
   }
 
@@ -942,16 +880,7 @@ export class GameScene extends Phaser.Scene {
   /** 暂停、升级弹窗时压低音乐（HUD 也会调） */
   setDucked(on: boolean): void {
     if (on) this.audio.stopLoops();
-    this.music.apply({ gear: this.drive.gear, heatFrac: this.drive.heatFrac, locked: this.drive.locked, timeScale: 1, ducked: on });
-  }
-
-  private heatColor(): number {
-    const heat = this.drive.heatFrac;
-    const C = Phaser.Display.Color;
-    const c = heat < 0.5
-      ? C.Interpolate.ColorWithColor(C.ValueToColor(COLORS.heat0), C.ValueToColor(COLORS.heat1), 100, heat * 200)
-      : C.Interpolate.ColorWithColor(C.ValueToColor(COLORS.heat1), C.ValueToColor(COLORS.heat2), 100, (heat - 0.5) * 200);
-    return C.GetColor(c.r, c.g, c.b);
+    this.music.apply({ gear: this.drive.gear, heatFrac: this.kit.intensity(), locked: this.drive.locked, timeScale: 1, ducked: on });
   }
 
   // ———————————————————————————— 骑士 ————————————————————————————
@@ -969,22 +898,11 @@ export class GameScene extends Phaser.Scene {
       } else if (this.drive.gear === 0) {
         // 零档里短按：回 1 档
         this.onUpshift();
-      } else if (this.drive.zeroDenied()) {
-        // 零档射击还在冷却：进不去，档位表抖一下、冷却圈闪红、提示音（2026-11-27 Jacky）
-        this.zeroDenyT = MODS.zero.cdRing.denySec;
-        this.events.emit('gaugedeny');
-        this.sfxOr('sfx_zero_denied', 'sfx_heat_warning', { volume: 0.8 });
+      } else if (this.kit.interceptDownshift()) {
+        // 背包接管了这一下（锅炉：零档还在冷却，进不去）
       } else if (this.drive.shiftDown()) {
         this.ringKick('down');
-        if (this.drive.gear === 0) {
-          this.sfxOr('sfx_gear_zero', 'sfx_downshift');
-          // 进 0 档急冷（热量在 drivetrain 里降）：冷却音 + 背包喷一大团蒸汽
-          if (this.stats.zeroLv >= 1) {
-            this.sfxOr('sfx_zero_cool', 'sfx_downshift', { volume: 0.9 });
-            const c = this.corePos();
-            this.feel.steam(c.x, c.y, MODS.zero.quenchPuff, 14);
-          }
-        }
+        this.kit.onDownshifted();
         this.audio.sfx('sfx_downshift');
         this.downshiftSteam();
         // 降档：光圈收一下，镜头往前轻轻一顿
@@ -994,43 +912,23 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
-    this.tryChainHold();
-    this.updateZero(this.realDt);
-    for (const ev of this.drive.update(dt, this.controls.pendingTap())) {
-      if (ev.type === 'overheat') this.overheat(ev.gear);
-      else if (ev.type === 'unlocked') {
-        // 又能换挡了：背包崩一圈火花（原来是屏幕大字 SHIFT READY）
-        const c = this.corePos();
-        this.feel.sparkle(c.x, c.y, FEEL.body.readySparks, [0xffffff, COLORS.heat0]);
-        this.announce('SHIFT READY', COLORS.heat0, 26);
-      }
-      else if (ev.type === 'warn' && ev.on) this.audio.sfx('sfx_heat_warning');
-    }
+    // 背包自己的计时、长按触发的招、档位箱（锅炉：热量、过热）
+    this.kit.preMove(dt);
 
     const gear = gearSpec(this.drive.gear);
-    if (this.chain) this.updateChain(this.realDt);
-    else this.moveKnight(dt, gear);
+    if (!this.kit.overrideMove(this.realDt)) this.moveKnight(dt, gear);
     if (this.iframes > 0) this.iframes -= dt;
     if (this.stats.regenPerSec > 0) this.hp = Math.min(this.stats.maxHp, this.hp + this.stats.regenPerSec * dt);
-    // 连锁斩击的冷却（真实时间）：转满那一下点线闪几下
-    if (this.chainCd > 0) {
-      this.chainCd = Math.max(0, this.chainCd - this.realDt);
-      if (this.chainCd === 0) this.chainBlinkT = MODS.slash.readyBlinks * 2 * MODS.slash.blinkSec;
-    }
-    this.chainBlinkT = Math.max(0, this.chainBlinkT - this.realDt);
+    this.kit.postMove(this.realDt);
     this.placeKnight(dt);
-    // 连锁中：骑士画到压暗层和光照上面，在怪堆里一眼看得见
-    if (this.chain) {
-      this.knight.setDepth(21).setAlpha(1);
-      this.flamesBehind.setDepth(20.9);
-    }
+    this.kit.afterPlace();
   }
 
   private moveKnight(dt: number, gear: ReturnType<typeof gearSpec>): void {
     const target = this.controls.targetAngle(this.kx, this.ky);
     // 转弯分级要看转之前还差多少度
     this.turn = this.turnTracker.update(dt, this.heading, target);
-    const turnRate = this.missileT > 0 ? MISSILE.turnDegPerSec : gear.turnDegPerSec;
+    const turnRate = this.kit.turnRate(gear.turnDegPerSec);
     if (target !== null) this.heading = steer(this.heading, target, turnRate * DEG, dt);
 
     let speed = gear.speed;
@@ -1038,25 +936,10 @@ export class GameScene extends Phaser.Scene {
       this.boostT -= dt;
       speed *= 1 + SHIFT.upshiftBoost;
     }
-    if (this.dashT > 0) {
-      this.dashT -= dt;
-      speed *= 1 + SHIFT.dashBoost;
-    }
-    if (this.missileT > 0) speed = MISSILE.speed;
-    // 零档：从降档那一刻的速度往前滑 slideSec 秒、越滑越慢。滑行按真实时间走（3 级子弹时间只慢别人，不然会滑 5 倍那么久）
-    let moveDt = dt;
-    if (this.drive.gear === 0) {
-      const Z = MODS.zero;
-      if (this.bulletTime) moveDt = this.realDt;
-      this.zeroSlideT += moveDt;
-      const k = Math.min(1, this.zeroSlideT / Z.slideSec);
-      this.zeroV = this.zeroV0 * Math.pow(1 - k, Z.slideEase);
-      speed = this.zeroV;
-    } else {
-      this.zeroV = speed;
-      this.zeroV0 = speed;
-      this.zeroSlideT = 0;
-    }
+    // 背包改速度（锅炉：导弹冲刺、零档滑行）
+    const sp = this.kit.moveSpeed(speed, dt);
+    speed = sp.speed;
+    const moveDt = sp.dt;
     // 停车；或者开场里这一关要骑士站着看（锻造室开局浇铁水）
     if (this.parked || (this.intro && this.level.holdIntro?.())) speed = 0;
     let nx = this.kx + Math.cos(this.heading) * speed * moveDt;
@@ -1075,7 +958,7 @@ export class GameScene extends Phaser.Scene {
       this.kx = v.x;
       this.ky = v.y;
     }
-    if (this.missileT > 0) this.flyMissile(dt, c.hit);
+    this.kit.afterMove(dt, c.hit);
   }
 
   private placeKnight(dt: number): void {
@@ -1230,7 +1113,7 @@ export class GameScene extends Phaser.Scene {
     const MV = KNIGHT_DIRS.poses.move;
     const single = !OLD_KNIGHT && this.poseReady(MV.prefix);
     const stopPrefix = single ? MV.stand : ST.prefix;
-    if (this.zeroStopped() && this.textures.exists(stopPrefix + dirName)) {
+    if (this.kit.stopped() && this.textures.exists(stopPrefix + dirName)) {
       const tex = stopPrefix + dirName;
       if (this.knightTex !== tex || this.knightPhase !== 'stop') {
         this.stopKnightAnim();
@@ -1314,13 +1197,13 @@ export class GameScene extends Phaser.Scene {
     const C = FEEL.lean;
     const dh = wrapAngle(this.heading - this.leanPrevHeading);
     this.leanPrevHeading = this.heading;
-    if (NO_LEAN || !C.enabled || this.intro || this.chain || this.knightFacing === null) {
+    if (NO_LEAN || !C.enabled || this.intro || this.kit.takesOver() || this.knightFacing === null) {
       this.lean.a = 0;
       this.lean.v = 0;
       return 0;
     }
     const rate = dt > 1e-4 ? dh / dt : 0;
-    const speedK = this.zeroStopped() ? 0 : Math.max(0, this.drive.gear) / Math.max(1, this.stats.maxGear);
+    const speedK = this.kit.stopped() ? 0 : Math.max(0, this.drive.gear) / Math.max(1, this.stats.maxGear);
     leanStep(this.lean, leanTarget(this.heading, rate, speedK, C), dt, C);
     return this.lean.a;
   }
@@ -1493,7 +1376,6 @@ export class GameScene extends Phaser.Scene {
     this.wakeT = 0;
     let speed = gearSpec(this.drive.gear).speed;
     if (this.boostT > 0) speed *= 1 + SHIFT.upshiftBoost;
-    if (this.dashT > 0) speed *= 1 + SHIFT.dashBoost;
     this.atmosphere.blow(this.kx, this.ky - 20, W.radiusBase + speed * W.radiusPerSpeed, W.strengthBase + speed * W.strengthPerSpeed, W.life);
     // 骑士被灯照亮的那一圈不盖雾（寿命和留洞的间隔差不多，一直刷新）。改版后的雾按光染色，不再擦这个洞
     const KC = ATMOSPHERE.fog.knightClear;
@@ -1522,42 +1404,11 @@ export class GameScene extends Phaser.Scene {
     return { x: this.knight.x + snap(-Math.cos(this.heading) * C.back), y: this.knight.y + snap(C.lift - s * C.back * 0.5), visible: s < C.hideFacingDown };
   }
 
-  /** 热量画在骑士身上：热了背包冒蒸汽，快过热时崩火花，锁档时大团蒸汽（核心颜色在 draw 里画） */
-  private updateBody(dt: number): void {
-    const B = FEEL.body;
-    const heat = this.drive.heatFrac;
-    const c = this.corePos();
-    let rate = 0;
-    if (this.drive.locked) rate = B.steam.lockedPerSec;
-    else if (heat >= B.steam.fromHeat) rate = B.steam.perSecMin + ((B.steam.perSecMax - B.steam.perSecMin) * (heat - B.steam.fromHeat)) / (1 - B.steam.fromHeat);
-    this.steamT += rate * dt;
-    const n = Math.floor(this.steamT);
-    this.steamT -= n;
-    if (n > 0) this.feel.steam(c.x, c.y, n);
-    if (!this.drive.locked && heat >= HEAT.warnAt / HEAT.max) {
-      this.warnSparkT += B.warn.sparksPerSec * dt;
-      const k = Math.floor(this.warnSparkT);
-      this.warnSparkT -= k;
-      if (k > 0) this.feel.sparkle(c.x, c.y, k, [0xffffff, COLORS.heat0, COLORS.heat1]);
-    } else {
-      this.warnSparkT = 0;
-    }
-  }
-
   /** afterChain：连斩砍完补上的那一次升档（不放旋风斩：连斩收尾自己有一圈大斩） */
-  private onUpshift(afterChain = false): void {
+  onUpshift(afterChain = false): void {
     if (this.ended || this.winning || this.dying) return;
-    // 连锁斩击还在砍：这次升档等它砍完再升
-    if (this.chain) {
-      this.upAfterChain = true;
-      return;
-    }
-    // 快过热时升档 = 导弹冲刺（火箭冲刺改造 1 级才有）：先冲出去，再就地引爆
-    if (this.stats.rocketLv >= 1 && this.drive.canLaunch()) {
-      this.launchMissile();
-      return;
-    }
-    // 连锁斩击不在这里放了（2026-11-30 改成按住 Shift chainHoldSec 秒就放，见 tryChainHold）
+    // 背包接管这一下（锅炉：连斩中等它砍完、快过热时放导弹冲刺）
+    if (this.kit.interceptUpshift()) return;
     const shifted = this.drive.shiftUp();
     if (!shifted) return;
     this.ringKick('up');
@@ -1578,8 +1429,8 @@ export class GameScene extends Phaser.Scene {
     const sparks = FEEL.upshiftFx.sparks.base + FEEL.upshiftFx.sparks.perGear * this.drive.gear;
     for (let i = 0; i < sparks; i++) this.feel.embers(this.kx - Math.cos(this.heading) * 10, this.ky - 6 - Math.sin(this.heading) * 10, back + (this.rng.next() - 0.5) * 1.2, 1);
     this.upshiftFx(top);
-    // 旋风斩（过热斩击 1 级，2026-11-27 重做）：每次升档都在身边一圈 360° 大斩；连锁斩击触发时不放（它收尾自己有一圈）
-    if (this.stats.slashLv >= 1 && !this.chain && !afterChain) this.spinSlash();
+    // 升档之后背包的招（锅炉：旋风斩）
+    this.kit.onUpshifted(afterChain);
     if (this.drive.gear === this.stats.maxGear) {
       this.announce('TOP GEAR!', COLORS.comicYellow, 40);
       this.audio.voice(VO.topGear, VO_PRIORITY.mid);
@@ -1589,49 +1440,8 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  /** 发射导弹冲刺（MISSILE）：升档的特效全上、最高档那一圈也出，然后冲 MISSILE.sec 秒 */
-  private launchMissile(): void {
-    if (!this.drive.launch()) return;
-    this.ringKick('up');
-    this.level.onSkill?.('rocket');
-    this.missileT = MISSILE.sec;
-    this.missileJetT = 0;
-    this.attackT = Math.max(this.attackT, MISSILE.sec);
-    this.pendingHits.length = 0;
-    this.audio.sfx('sfx_upshift', { detune: 600 });
-    this.feel.hitstop('upshift', true);
-    this.feel.punch(this.heading + Math.PI, FEEL.punch.upshiftTop);
-    this.shiftPulseT = FEEL.shiftBeat.pulse.sec;
-    this.upshiftFx(true);
-  }
-
-  /** 冲刺中：每隔几帧往身后喷一股火；时间到或撞到场地边缘就引爆 */
-  private flyMissile(dt: number, hitWall: boolean): void {
-    this.missileT -= dt;
-    this.missileJetT -= dt;
-    if (this.missileJetT <= 0) {
-      this.missileJetT = FEEL.missileFx.jetEverySec;
-      const U = FEEL.upshiftFx;
-      const S = PIXEL.scale;
-      const tones = FEEL.slash.tones[FEEL.slash.tones.length - 1];
-      const seed = ++this.fxSeed;
-      const dir = this.heading + Math.PI;
-      const M = FEEL.missileFx;
-      this.rasterFx.add({
-        x: this.kx, y: this.ky - U.jet.lift * S, layer: 'under', holds: U.jet.look.frames, tones,
-        build: (f) => slashRuns({ kind: 'thrust', dir, r: U.jet.start + M.jetLen, half: 0, side: 1, width: M.jetWidth, start: U.jet.start, seed }, f, U.jet.look),
-      });
-      for (let i = 0; i < M.sparks; i++) this.feel.embers(this.kx - Math.cos(this.heading) * 12, this.ky - 8 - Math.sin(this.heading) * 12, dir + (Math.random() - 0.5) * 0.9, 1);
-    }
-    if (this.missileT <= 0 || hitWall) {
-      this.missileT = 0;
-      const ev = this.drive.detonate();
-      if (ev.type === 'overheat') this.overheat(ev.gear, MISSILE.radiusMul, MISSILE.damageMul);
-    }
-  }
-
   /** 升档的像素特效（FEEL.upshiftFx）：脚下一圈冲击环往外扩 + 背后喷一股火；最高档多一圈更大的环 */
-  private upshiftFx(top: boolean): void {
+  upshiftFx(top: boolean): void {
     const U = FEEL.upshiftFx;
     const S = PIXEL.scale;
     const gear = this.drive.gear;
@@ -1652,48 +1462,11 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
-  /**
-   * 过热爆炸的像素特效（FEEL.overheatFx）：火球（第 1 帧浅色实心、第 2 帧深色实心，然后火球长出来、往上飘、变冷、碎掉）、
-   * 晚 2 帧的冲击环（扩到伤害半径）、地上的焦痕和余烬。设置里关了闪烁就不画那两帧实心圆
-   */
-  private overheatFx(radius: number): void {
-    const O = FEEL.overheatFx;
-    const S = PIXEL.scale;
-    const R = radius / S;
-    const x = this.kx;
-    const y = this.ky;
-    const seed = ++this.fxSeed;
-    const blastSpec = { r: R * O.blast.rMul, seed };
-    const skip = settings().flashes ? 0 : 2;
-    const frames = O.blast.look.frames.slice(skip);
-    // 火球和冲击环按真实时间播：过热的卡帧会让第一帧的白色实心圆停太久
-    this.rasterFx.add({ x, y: y - O.blast.lift * S, layer: 'fx', holds: frames, tones: O.blast.tones, realtime: true, build: (f) => blastRuns(blastSpec, f + skip, O.blast.look) });
-    this.rasterFx.add({ x, y, layer: 'fx', holds: O.ring.look.frames, tones: O.ring.tones, delay: O.ring.delay, realtime: true, build: (f) => ringRuns({ r: R, seed: seed + 1 }, f, O.ring.look) });
-    // 爆炸坑（每次的形状、裂缝、碎石都不一样）：先整块留着，最后 fadeSec 秒分几步一块块消失
-    const SC = O.scorch;
-    const steps = 4;
-    const stay = Math.round((SC.sec - SC.fadeSec) * 60);
-    const fadeHold = Math.round((SC.fadeSec * 60) / steps);
-    const scorchHolds = [{ hold: stay }, ...Array.from({ length: steps }, () => ({ hold: fadeHold }))];
-    const craterR = R * SC.rMul;
-    const craterSeed = seed + 2 + Math.floor(Math.random() * 100000);
-    // 坑、裂缝的红光、余烬都只留在场地里：在场地边上炸，墙上和地图外面不留痕迹（onFloor）
-    this.rasterFx.add({ x, y, layer: 'ground', holds: scorchHolds, tones: SC.tones, clip: this.onFloor, build: (f) => craterRuns(craterR, craterSeed, f / (steps + 1), SC.look) });
-    // 坑里的裂缝先发红，从外往里一截截灭（画在光照上面）
-    const glowN = Math.max(1, Math.round((SC.glow.sec * 60) / 6));
-    this.rasterFx.add({ x, y, layer: 'fx', holds: Array.from({ length: glowN }, () => ({ hold: 6 })), tones: SC.glow.tones, delay: 6, clip: this.onFloor, build: (f) => craterGlowRuns(craterR, craterSeed, f / glowN, SC.look) });
-    // 余烬：每 6 个游戏帧看一次哪些灭了
-    const EM = O.embers;
-    const points = emberPoints({ r: R * EM.rMul, seed: seed + 3 }, EM.count, 1);
-    const n = Math.max(1, Math.round((EM.sec * 60) / 6));
-    this.rasterFx.add({ x, y, layer: 'fx', holds: Array.from({ length: n }, () => ({ hold: 6 })), tones: EM.tones, delay: 8, clip: this.onFloor, build: (f) => emberRuns(points, f / n) });
-  }
-
   /** 这一点在不在场地的地面上（留在地上的痕迹只画在这里面） */
-  private readonly onFloor = (x: number, y: number): boolean => this.level.arena.inside(x, y);
+  readonly onFloor = (x: number, y: number): boolean => this.level.arena.inside(x, y);
 
   /** 一片烧着的地：伤害照旧（hazards），画面是一根根往上舔的火舌（FEEL.groundFire） */
-  private addBurn(x: number, y: number, r: number, sec: number, dps: number): void {
+  addBurn(x: number, y: number, r: number, sec: number, dps: number): void {
     this.hazards.push({ kind: 'burn', x, y, r, t: sec, life: sec, damage: dps });
     const GF = FEEL.groundFire;
     const S = PIXEL.scale;
@@ -1706,59 +1479,6 @@ export class GameScene extends Phaser.Scene {
       x, y, layer: 'floor', holds: Array.from({ length: n }, () => ({ hold })), tones: GF.tones, clip: this.onFloor,
       build: (f) => groundFireRuns(spec, f, Math.max(0, (f - (n - fadeSteps)) / fadeSteps), GF.look),
     });
-  }
-
-  /** 过热爆炸。导弹冲刺引爆时 radiusMul / damageMul 更大（MISSILE） */
-  private overheat(gear: number, radiusMul = 1, damageMul = 1): void {
-    this.overheats++;
-    this.rumble.play('overheat');
-    this.musicDuck();
-    this.events.emit('hudpulse', 'heat', gear);
-    this.level.onOverheat?.();
-    this.overheatFlashT = LIGHTING.overheat.sec;
-    const radius = OVERHEAT.radius * this.stats.blastRadiusMul * radiusMul;
-    const dmg = OVERHEAT.damagePerGear * gear * this.stats.damageMul * damageMul;
-    this.ringBurstAt(radius);
-    this.deathWave = { x: this.kx, y: this.ky, r: radius, power: radiusMul > 1 ? ENEMY_DEATH.missilePower : 1, ringDelay: FEEL.overheatFx.ring.delay };
-    let kills = 0;
-    const missile = radiusMul > 1;
-    this.magnetDrops = missile && this.stats.rocketLv >= 2;
-    this.grid.forEachNear(this.kx, this.ky, radius + MAX_ENEMY_R, (e) => {
-      if (!e.active) return;
-      const d = Math.hypot(e.x - this.kx, e.y - this.ky);
-      if (d > radius + e.r) return;
-      const dir = Math.atan2(e.y - this.ky, e.x - this.kx);
-      if (this.hitEnemy(e, dmg, dir, 0)) kills++;
-      else this.shoveEnemy(e);
-    });
-    this.deathWave = null;
-    if (this.magnetDrops && kills > 0) this.time.delayedCall(MODS.rocket.magnet.delaySec * 1000, () => this.sfxOr('sfx_magnet_pull', 'sfx_orb'));
-    this.magnetDrops = false;
-    if (missile && this.stats.rocketLv >= 3) {
-      this.recalls.push({ x: this.kx, y: this.ky, r0: radius, t: 0, dmg: dmg * MODS.rocket.recall.damageMul, hit: new Set(), seed: ++this.fxSeed });
-    }
-    if (!DEBUG.god && !this.winning) {
-      this.hp -= this.stats.maxHp * OVERHEAT.selfDamageFrac * this.stats.selfDamageMul;
-      if (this.hp <= 0) this.die();
-    }
-    if (this.stats.burnZone) this.addBurn(this.kx, this.ky, radius * OVERHEAT.burnRadiusFrac, OVERHEAT.burnSec, OVERHEAT.burnDps);
-    this.overheatFx(radius);
-    // 爆炸把周围的雾吹散一大片
-    const FO = ATMOSPHERE.fog.overheat;
-    this.atmosphere.blow(this.kx, this.ky, radius * FO.radiusMul, FO.strength, FO.life);
-    // 火星往四面八方崩（和刀光碎掉时的火星同一种；原来是一大把圆圆的光点，慢动作里像一锅泡泡）
-    for (let i = 0; i < FEEL.overheatFx.sparks; i++) this.feel.embers(this.kx, this.ky - 20, (i / FEEL.overheatFx.sparks) * TAU + this.rng.next() * 0.5, 1);
-    this.feel.bigTrauma(FEEL.trauma.overheat);
-    this.feel.hitstop('overheat');
-    // 这一炸杀得多就慢一下（FEEL.slowmo.massKill；原来每次过热都慢 0.4 秒，不管炸死几只）
-    this.feel.massKill('blast', kills);
-    // 原来这里整屏闪白 90 毫秒；2026-11-25 换成火球第一帧的白色实心圆，整屏闪白去掉（实测两个叠在一起，前 10 帧整屏发白）
-    this.audio.sfx('sfx_overheat_boom');
-    this.audio.voice(VO.overheat, VO_PRIORITY.high);
-    this.time.delayedCall(VO_RULES.coolingDelaySec * 1000, () => {
-      if (this.drive.locked && !this.ended) this.audio.voice(VO.cooling, VO_PRIORITY.low);
-    });
-    this.announce('OVERHEAT!', COLORS.heat1, 48);
   }
 
   // ———————————————————————————— 新手教学关（村庄，TUTORIAL） ————————————————————————————
@@ -1926,9 +1646,7 @@ export class GameScene extends Phaser.Scene {
   /** 一关打完：一圈冲击波把场上的怪全清掉，零件全吸过来；精英关多升一级；然后回地图 */
   private stageClear(): void {
     this.clearing = { t: 0, rewarded: false };
-    this.setBulletTime(false);
-    this.chain = null;
-    this.upAfterChain = false;
+    this.kit.onFloorCleared();
     this.iframes = 99;
     this.announce('FLOOR CLEARED!', COLORS.heat0, 48);
     this.sfxOr('sfx_stage_clear', 'sfx_levelup');
@@ -1961,7 +1679,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** 已经切去世界地图（这个场景睡着），醒来前不再开循环音 */
-  private away = false;
+  away = false;
 
   /** 正在黑屏切到下一层（这段时间不刷怪） */
   private leaving = false;
@@ -2075,7 +1793,7 @@ export class GameScene extends Phaser.Scene {
   // ———————————————————————————— 机械改造 ————————————————————————————
 
   /** 一道固定在原地的刀光（不跟着骑士走）：按真实时间播，用刀光同一套逐像素画法。r、width 是屏幕像素 */
-  private slashAt(x: number, y: number, dir: number, r: number, half: number, width: number, thrust: boolean, tone: number, side: 1 | -1 = 1): void {
+  slashAt(x: number, y: number, dir: number, r: number, half: number, width: number, thrust: boolean, tone: number, side: 1 | -1 = 1): void {
     const SL = FEEL.slash;
     const S = PIXEL.scale;
     const seed = ++this.fxSeed;
@@ -2084,415 +1802,8 @@ export class GameScene extends Phaser.Scene {
     this.rasterFx.add({ x, y, layer: 'fx', holds: SL.look.frames, tones, realtime: true, build: (f) => slashRuns(spec, f, SL.look) });
   }
 
-  /** 在零档、改造也有：一切到零档就开始蓄力（滑行时也算，2026-11-27 Jacky），到时间开火 */
-  private zeroArmed(): boolean {
-    return this.drive.gear === 0 && this.stats.zeroLv >= 1 && !this.drive.locked;
-  }
-
-  /** 零档停稳了（有没有改造都算）：骑士换成刹停的静止姿势，不再原地踏步 */
-  private zeroStopped(): boolean {
-    return this.parked || (this.drive.gear === 0 && this.zeroV <= MODS.zero.stopSpeed);
-  }
-
-  /**
-   * 零档射击（MODS.zero）：一切到零档就自动蓄力（一边往前滑 slideSec 秒一边蓄），chargeSec 秒开火，每秒 shotsPerSec 发打身边的怪，扫 fireSec 秒后自动挂 afterGear 档冲出去。
-   * 2026-11-27 Jacky：原来要停稳才开始蓄力、蓄 2.5 秒 → 切到零档就开始、蓄 2 秒，滑行加长到 1.5 秒。
-   * 2026-11-26 Jacky：原来是「停稳后按住 Shift 蓄力」，和长按 Shift 升档冲突（不想射击的人没法正常升档）→ 改成停稳就自动打，
-   * Shift 在零档里照常是升降档：长按 / 短按都挂回 1 档，蓄力、扫射跟着取消。
-   * 2 级射程越扫越远；3 级蓄力和扫射期间一直是子弹时间（骑士以外慢到 1/5）。全部按真实时间算。
-   */
-  private updateZero(rdt: number): void {
-    const Z = MODS.zero;
-    // 冷却倒数、进 0 档的急冷（真实时间）；冷却刚好结束：上膛声 + 冷却圈白闪
-    if (this.drive.tickZero(rdt)) {
-      this.zeroReadyT = Z.cdRing.readyBlinks * 2 * Z.cdRing.blinkSec;
-      this.sfxOr('sfx_zero_ready', 'sfx_orb', { volume: 0.8 });
-    }
-    this.zeroDenyT = Math.max(0, this.zeroDenyT - rdt);
-    this.zeroReadyT = Math.max(0, this.zeroReadyT - rdt);
-    const armed = this.zeroArmed();
-    // 子弹时间：一进零档就开（3 级），扫完或离开零档就关
-    const fireDone = this.zeroFireT >= Z.fireSec;
-    this.setBulletTime(this.stats.zeroLv >= 3 && armed && !fireDone);
-    if (!armed) {
-      if (this.zeroCharging) this.audio.stop('sfx_zero_charge');
-      this.drive.zeroFiring = false;
-      this.zeroHoldT = 0;
-      this.zeroFireT = -1;
-      this.zeroCharging = false;
-      return;
-    }
-    this.zeroHoldT += rdt;
-    if (this.zeroFireT < 0) {
-      // 蓄力：一圈光往骑士身上收，越收越亮
-      if (!this.zeroCharging) {
-        this.zeroCharging = true;
-        this.sfxOr('sfx_zero_charge', 'sfx_heat_warning', { volume: 0.8 });
-      }
-      if (this.zeroHoldT >= this.zeroChargeSec()) {
-        this.zeroCharging = false;
-        this.zeroFireT = 0;
-        this.level.onSkill?.('zero');
-        this.zeroShotsFired = 0;
-        this.drive.zeroFiring = true;
-        const c = this.corePos();
-        this.feel.sparkle(c.x, c.y, 18, [0xffffff, COLORS.heat0, COLORS.heat1]);
-        this.feel.punch(this.heading + Math.PI, FEEL.punch.upshift);
-        this.announce('OPEN FIRE!', COLORS.heat0, 30);
-      }
-      return;
-    }
-    if (fireDone) return;
-    // 一轮打几发看等级（40 / 60 / 100），射速线性往上涨（rules/mods.ts zeroShotsDue）
-    this.zeroFireT += rdt;
-    const total = Z.shots[Math.max(0, Math.min(Z.shots.length, this.stats.zeroLv) - 1)];
-    const due = zeroShotsDue(this.zeroFireT, total, Z.fireSec, Z.rampMul);
-    while (this.zeroShotsFired < due) {
-      this.zeroShotsFired++;
-      this.zeroShoot();
-    }
-    // 扫完：进冷却，直接挂到 afterGear 档冲出去
-    if (this.zeroFireT >= Z.fireSec) {
-      this.drive.startZeroCooldown();
-      this.setBulletTime(false);
-      while (this.drive.gear < Z.afterGear && this.drive.shiftUp()) {
-        // 一档一档挂上去
-      }
-      // 这也是升档：有旋风斩就放一圈
-      if (this.stats.slashLv >= 1) this.spinSlash();
-      this.zeroCharging = false;
-      this.boostT = SHIFT.upshiftBoostSec * 2;
-      this.upshiftFx(false);
-      this.feel.punch(this.heading + Math.PI, FEEL.punch.upshift);
-      this.audio.sfx('sfx_upshift', { detune: 120 });
-    }
-  }
-
-  private setBulletTime(on: boolean): void {
-    if (on === this.bulletTime) return;
-    this.bulletTime = on;
-    this.feel.bulletScale = on ? MODS.zero.bulletTime : 1;
-    this.sfxOr(on ? 'sfx_bullet_time_in' : 'sfx_bullet_time_out', 'sfx_downshift', { volume: 0.9 });
-  }
-
-  /**
-   * 一发：在射程里最近的几只里随机挑一只，直接打中（曳光 + 枪口火 + 火花），加一点热。
-   * 只打射程圈里的（2026-11-28 Jacky：「现在零档射击好像会向自己范围外的敌人射击，不要这样，只射击在这个自己射程内的」）：
-   * 怪的中心要在圈里；圈里没怪这一发就不打（原来往前方空打一道光，前面圈外有怪时看着像在打圈外的），也不加热
-   */
-  private zeroShoot(): void {
-    const Z = MODS.zero;
-    const range = this.zeroReach();
-    const near: Enemy[] = [];
-    this.grid.forEachNear(this.kx, this.ky, range + MAX_ENEMY_R, (e) => {
-      if (e.active && !e.entering && Math.hypot(e.x - this.kx, e.y - this.ky) <= range) near.push(e);
-    });
-    if (near.length === 0) return;
-    const mx = this.kx;
-    const my = this.ky - FEEL.slash.liftPx;
-    near.sort((a, b) => Math.hypot(a.x - this.kx, a.y - this.ky) - Math.hypot(b.x - this.kx, b.y - this.ky));
-    const e = near[Math.floor(Math.random() * Math.min(4, near.length))];
-    const dir = Math.atan2(e.y - e.r * 0.5 - my, e.x - mx);
-    const hx = e.x - Math.cos(dir) * e.r * 0.4;
-    const hy = e.y - e.r * 0.5 - Math.sin(dir) * e.r * 0.4;
-    // 4 档那种粗的突刺光，从枪口打到怪身上
-    this.slashAt(mx, my, dir, Math.hypot(hx - mx, hy - my) + 10, 0, Z.beamWidth, true, 3);
-    this.feel.hitSparks(hx, hy, dir, true);
-    this.feel.embers(mx + Math.cos(dir) * 14, my + Math.sin(dir) * 14, dir, 2);
-    this.shotFx(mx, my, hx, hy, dir, this.hitMaterial(e) === 'metal');
-    // 子弹从脚边的雾里穿过去，带起一道风
-    this.atmosphere.fluid?.shot(this.kx, this.ky, e.x, e.y);
-    // 打 BOSS（巨蛇、MK II 的部位、机械狂人都是 kind 'boss'）伤害减半（Z.bossDamageMul）
-    const dmg = gearSpec(Z.damageGear).attack.damage * this.stats.damageMul * (e.kind === 'boss' ? Z.bossDamageMul : 1);
-    if (this.hitEnemy(e, dmg, dir, Z.knockback)) this.feel.punch(dir, FEEL.punch.kill1);
-    this.drive.heat = Math.min(HEAT.max, this.drive.heat + Z.heatPerShot);
-    this.zeroShotSfx(0.55);
-    this.events.emit('strike', 'thrust');
-  }
-
-  /** 零档一发的像素特效（FEEL.shotFx）：枪口一团火光；命中点一团小火球、晚 1 帧一圈小冲击环；命中点往回崩几颗火星（金属怪多几颗） */
-  private shotFx(mx: number, my: number, hx: number, hy: number, dir: number, metal: boolean): void {
-    const F = FEEL.shotFx;
-    // 设置里关了闪烁：不画第 1 帧的白色实心
-    const skip = settings().flashes ? 0 : 1;
-    const blast = (x: number, y: number, r: number, look: BlastLook): void => {
-      const spec = { r, seed: ++this.fxSeed };
-      this.rasterFx.add({ x, y, layer: 'fx', holds: look.frames.slice(skip), tones: F.tones, build: (f) => blastRuns(spec, f + skip, look) });
-    };
-    blast(mx + Math.cos(dir) * F.muzzle.fwd, my + Math.sin(dir) * F.muzzle.fwd, F.muzzle.r, F.muzzle.look);
-    blast(hx, hy, F.impact.r, F.impact.look);
-    const seed = ++this.fxSeed;
-    this.rasterFx.add({ x: hx, y: hy, layer: 'fx', holds: F.ring.look.frames, tones: F.tones, delay: F.ring.delay, build: (f) => ringRuns({ r: F.ring.r, seed }, f, F.ring.look) });
-    const back = dir + Math.PI;
-    const n = F.spall + (metal ? F.metalExtra : 0);
-    for (let i = 0; i < n; i++) this.feel.embers(hx, hy, back + (Math.random() * 2 - 1) * F.spallDeg * DEG, 1);
-  }
-
-  /**
-   * 零档一发的枪声：射速涨到每秒 50 发时每发只隔 20 毫秒，每声 120 毫秒会叠成一团（音频会话 2026-11-27 提醒），
-   * 所以两声之间至少隔 MODS.zero.shotSfxGap 秒（真实时间），中间那几发不出声
-   */
-  private zeroShotSfx(volume: number): void {
-    const now = this.time.now / 1000;
-    if (now - this.zeroSfxAt < MODS.zero.shotSfxGap) return;
-    this.zeroSfxAt = now;
-    this.sfxOr('sfx_zero_shot', 'sfx_hit', { volume, detune: (Math.random() - 0.5) * 200 });
-  }
-
-  /** 连锁斩击的第一只：身前指示区里最近的 */
-  private chainFirst(): Enemy | null {
-    const S = MODS.slash;
-    let best: Enemy | null = null;
-    let bd = Infinity;
-    this.grid.forEachNear(this.kx, this.ky, S.zoneRange + MAX_ENEMY_R, (e) => {
-      if (!e.active || e.entering) return;
-      if (!inChainZone({ x: this.kx, y: this.ky }, this.heading, e, S.zoneRange + e.r, S.zoneHalfDeg * DEG)) return;
-      const d = Math.hypot(e.x - this.kx, e.y - this.ky);
-      if (d < bd) {
-        bd = d;
-        best = e;
-      }
-    });
-    return best;
-  }
-
-  /** 按住 Shift 多久放连锁斩击：MODS.slash.chainHoldSec，跟着升档时长一起缩（快速离合），永远比升档早 */
-  private chainHoldSec(): number {
-    return MODS.slash.chainHoldSec * (this.stats.holdThresholdSec / SHIFT.holdThresholdSec);
-  }
-
-  /**
-   * 连锁斩击（过热斩击 3 级，2026-11-30 Jacky 改）：身前指示区里有怪、自己不在无敌帧、冷却好了，按住 Shift 到 chainHoldSec 就放。
-   * 原来是升档那一下放，可升档先放的旋风斩会把指示区里的怪砍死，连斩用不出来。放了以后这次按住算用掉（松手不降档）
-   */
-  private tryChainHold(): void {
-    if (this.stats.slashLv < 3 || this.chain || this.ended || this.winning || this.dying || this.missileT > 0) return;
-    if (this.chainCd > 0 || this.iframes > 0 || this.drive.locked || this.drive.gear < 1) return;
-    if (!this.controls.pendingTap() || this.controls.heldSec() < this.chainHoldSec()) return;
-    const first = this.chainFirst();
-    if (!first) return;
-    this.controls.spendTap();
-    this.startChain(first);
-  }
-
-  private startChain(first: Enemy): void {
-    this.chain = { phase: 'hop', t: 0, fromX: this.kx, fromY: this.ky, target: first, dir: Math.atan2(first.y - this.ky, first.x - this.kx), hops: 0, hit: new Set() };
-    this.missileT = 0;
-    this.pendingHits.length = 0;
-    this.announce('CHAIN SLASH!', COLORS.heat0, 34);
-    this.level.onSkill?.('chain');
-    // 时停：骑士以外几乎停住
-    this.feel.bulletScale = MODS.slash.worldScale;
-  }
-
-  /** 连锁斩击：一跳一跳冲到下一只身上砍一刀（真实时间，卡帧不拖慢），砍完停一下放 360° 大斩。全程无敌 */
-  private updateChain(rdt: number): void {
-    const C = this.chain!;
-    const S = MODS.slash;
-    this.iframes = Math.max(this.iframes, 0.2);
-    C.t += rdt;
-    if (C.phase === 'hop') {
-      const e = C.target;
-      // 目标会动：终点跟着它，停在它身前一点
-      const tx = e.x - Math.cos(C.dir) * e.r * 0.5;
-      const ty = e.y - Math.sin(C.dir) * e.r * 0.5;
-      const k = Math.min(1, C.t / S.hopSec);
-      const c = this.arena.clamp(C.fromX + (tx - C.fromX) * k, C.fromY + (ty - C.fromY) * k, PLAYER.radius);
-      this.kx = c.x;
-      this.ky = c.y;
-      this.heading = C.dir;
-      if (k < 1) return;
-      // 到了：砍。冲过来的那一路留一道突刺形的残光，身上一道横斩
-      const dist = Math.hypot(this.kx - C.fromX, this.ky - C.fromY);
-      if (dist > 20) this.slashAt(C.fromX, C.fromY - FEEL.slash.liftPx, C.dir, dist + 20, 0, 26, true, 3);
-      this.slashAt(this.kx, this.ky - FEEL.slash.liftPx, C.dir + (C.hops % 2 ? 0.6 : -0.6), 80, 70 * DEG, 30, false, 4, C.hops % 2 ? 1 : -1);
-      C.hit.add(e);
-      if (e.active) {
-        this.feel.hitmark(e.x, e.y - e.r * 0.5, 26);
-        this.feel.hitSparks(e.x, e.y - e.r * 0.5, C.dir, true);
-        this.hitEnemy(e, S.hopDamage * this.stats.damageMul, C.dir, FEEL.target.knockback);
-      }
-      this.feel.punch(C.dir, FEEL.punch.kill2);
-      this.feel.hitstop('kill', true);
-      this.sfxOr('sfx_chain_slash', 'sfx_slash_3', { detune: C.hops * 60 });
-      C.hops++;
-      const next = C.hops < S.maxHops ? this.chainNextEnemy(e.x, e.y, C.dir, C.hit) : null;
-      if (next) {
-        C.fromX = this.kx;
-        C.fromY = this.ky;
-        C.target = next;
-        C.dir = Math.atan2(next.y - this.ky, next.x - this.kx);
-        C.t = 0;
-      } else {
-        C.phase = 'pause';
-        C.t = 0;
-      }
-    } else if (C.t >= S.pauseSec) {
-      this.chain = null;
-      this.feel.bulletScale = this.bulletTime ? MODS.zero.bulletTime : 1;
-      this.chainCd = S.cooldownSec;
-      this.chainFinisher();
-      this.iframes = Math.max(this.iframes, 0.4);
-      // 连斩中手没松、按到了升档时长：现在补上这一档
-      if (this.upAfterChain) {
-        this.upAfterChain = false;
-        this.onUpshift(true);
-      }
-    }
-  }
-
-  private chainNextEnemy(x: number, y: number, dir: number, hit: Set<Enemy>): Enemy | null {
-    const S = MODS.slash;
-    const cands: Enemy[] = [];
-    this.grid.forEachNear(x, y, S.hopRange + MAX_ENEMY_R, (e) => {
-      if (e.active && !e.entering && !hit.has(e)) cands.push(e);
-    });
-    const i = chainNext({ x, y }, dir, cands, new Set<number>(), S.hopRange, S.hopConeDeg * DEG);
-    return i >= 0 ? cands[i] : null;
-  }
-
-  /** 收尾：一圈 360° 大斩，砍到的推开（和爆炸的冲击波同一套），镜头狠狠震一下 */
-  private chainFinisher(): void {
-    const S = MODS.slash;
-    const R = S.finisherR * this.stats.rangeMul;
-    this.deathWave = { x: this.kx, y: this.ky, r: R, power: 0.8, ringDelay: 0 };
-    let kills = 0;
-    this.grid.forEachNear(this.kx, this.ky, R + MAX_ENEMY_R, (e) => {
-      if (!e.active || Math.hypot(e.x - this.kx, e.y - this.ky) > R + e.r) return;
-      if (this.hitEnemy(e, S.finisherDamage * this.stats.damageMul, Math.atan2(e.y - this.ky, e.x - this.kx), 0)) kills++;
-      else this.shoveEnemy(e);
-    });
-    this.deathWave = null;
-    // 一圈：四道横斩首尾相接 + 一道冲击环
-    for (let i = 0; i < 4; i++) this.slashAt(this.kx, this.ky - FEEL.slash.liftPx, this.heading + (i * Math.PI) / 2, R * 0.85, 50 * DEG, 40, false, 4, 1);
-    const RL = FEEL.overheatFx.ring;
-    const seed = ++this.fxSeed;
-    this.rasterFx.add({ x: this.kx, y: this.ky, layer: 'fx', holds: RL.look.frames, tones: RL.tones, realtime: true, build: (f) => ringRuns({ r: R / PIXEL.scale, seed }, f, RL.look) });
-    this.feel.bigTrauma(FEEL.trauma.eliteKill);
-    this.feel.hitstop('eliteKill', true);
-    this.feel.massKill('slash', kills);
-    this.atmosphere.blow(this.kx, this.ky, R * 1.4, 1, 1.2);
-    this.sfxOr('sfx_chain_finisher', 'sfx_overheat_boom', { volume: 0.8 });
-  }
-
-  /**
-   * 旋风斩（过热斩击 1 级；2026-11-27 Jacky：「每次升档……都会触发三百六十度范围的劈砍……刀光的特效要重做，要比普通攻击的频率更快，
-   * 范围更大，并且形状也要不一样，并且伴有大量的特效，而且最好是在斩击的时候加一点慢动作」）。
-   * 一圈 360° 判定（半径、伤害随档位涨，见 MODS.slash），砍不死的推开；刀光是一整圈从刀头甩满（外圈一道、里圈反着一道，FEEL.spin），
-   * 再加冲击环、往外崩的火星、圈上一圈火花、震屏、吹开雾、一亮，最后慢一下（FEEL.slowmo.spinSlash）
-   */
-  private spinSlash(): void {
-    this.level.onSkill?.('spin');
-    const S = MODS.slash;
-    const SP = FEEL.spin;
-    const g = Math.max(1, this.drive.gear);
-    const R = (S.spinR + S.spinRPerGear * g) * this.stats.rangeMul;
-    const dmg = (S.spinDamage + S.spinDamagePerGear * g) * this.stats.damageMul;
-    const { kx, ky } = this;
-    // 判定：圈里的怪（还在场地边缘显形的不算）
-    this.deathWave = { x: kx, y: ky, r: R, power: 0.6, ringDelay: 0 };
-    let kills = 0;
-    this.grid.forEachNear(kx, ky, R + MAX_ENEMY_R, (e) => {
-      if (!e.active || e.entering || Math.hypot(e.x - kx, e.y - ky) > R + e.r) return;
-      const dir = Math.atan2(e.y - ky, e.x - kx);
-      this.feel.hitSparks(e.x, e.y - e.r * 0.5, dir, true);
-      if (this.hitEnemy(e, dmg, dir, 0)) kills++;
-      else this.shoveEnemy(e);
-    });
-    this.deathWave = null;
-    const px = PIXEL.scale;
-    this.spinSide = this.spinSide === 1 ? -1 : 1;
-    const cy = ky - FEEL.slash.liftPx;
-    const V = SP.variants[g];
-    let tones: readonly number[];
-    if (V) {
-      // 第二版（FEEL.spin.variants）：几道细月牙错开半径围着转、色阶打散到更细的色板、刀后面带风线，刀头喷细碎火星
-      const look = { ...FEEL.slash.look, ...V.look } as typeof FEEL.slash.look;
-      const spec = {
-        blades: V.blades, half: V.halfDeg * DEG, width: (R * V.widthMul) / px, rMin: (R * V.rMin) / px, rMax: R / px,
-        dir: this.heading, side: this.spinSide, rot: V.rotDeg.map((d) => d * DEG), seed: ++this.fxSeed,
-      };
-      // 跟着骑士转（刀光放慢以后，骑士跑出去一截，旋风还留在原地）
-      const follow = (): { x: number; y: number } => ({ x: this.kx, y: this.ky - FEEL.slash.liftPx });
-      this.rasterFx.add({ x: kx, y: cy, layer: 'fx', holds: look.frames, tones: V.palette, realtime: true, follow, build: (f) => spinRuns(spec, f, look, V.scatter, V.streaks) });
-      this.spinFx.add(kx, cy, spec, look.frames, V.palette, V.particles, follow);
-      tones = [0, 2, 4, 6, 8].map((i) => V.palette[Math.min(V.palette.length - 1, i)]);
-    } else {
-      // 老画法：外圈一道、里圈反着转一道，每次换一边转；颜色按升到的档位（FEEL.spin.tones：1 档白 → 5 档红到发黑）
-      const look = { ...FEEL.slash.look, ...SP.look };
-      tones = SP.tones[Phaser.Math.Clamp(g - 1, 0, SP.tones.length - 1)];
-      const rings: [number, number, 1 | -1][] = [[1, 1, this.spinSide], [SP.innerR, SP.innerW, this.spinSide === 1 ? -1 : 1]];
-      for (const [rMul, wMul, side] of rings) {
-        const seed = ++this.fxSeed;
-        const spec = { kind: 'arc' as const, dir: this.heading, r: (R * rMul) / px, half: Math.PI, side, width: (R * SP.widthMul * wMul) / px, start: 0, seed };
-        this.rasterFx.add({ x: kx, y: cy, layer: 'fx', holds: look.frames, tones, realtime: true, build: (f) => slashRuns(spec, f, look) });
-      }
-    }
-    // 冲击环（和过热爆炸同一种按像素算的环）
-    const RL = FEEL.overheatFx.ring;
-    const ringSeed = ++this.fxSeed;
-    this.rasterFx.add({ x: kx, y: ky, layer: 'fx', holds: RL.look.frames, tones, realtime: true, build: (f) => ringRuns({ r: R / px, seed: ringSeed }, f, RL.look) });
-    // 火星：圈上一圈往外飞，再从身上往四面崩一把。第二版的刀自己一路喷细碎火星（spinFx），
-    // 这圈白火星就不要了（截图里一圈白点像下雪），身上那把也减到三成
-    if (!V) {
-      for (let i = 0; i < SP.ringSparks; i++) {
-        const a = (i / SP.ringSparks) * Math.PI * 2 + this.rng.range(-0.1, 0.1);
-        this.feel.embers(kx + Math.cos(a) * R * 0.92, cy + Math.sin(a) * R * 0.92, a, 1);
-      }
-    }
-    const n = Math.round((SP.burst + SP.burstPerGear * g) * (V ? 0.3 : 1));
-    for (let i = 0; i < n; i++) this.feel.embers(kx, cy, this.rng.range(0, Math.PI * 2), 1);
-    // 震屏、吹开雾、一亮、声音、慢一下（整屏白闪试过：前两帧整个画面发白，刀光的形状反而看不见，去掉了）
-    this.feel.bigTrauma(FEEL.trauma.eliteKill);
-    this.atmosphere.blow(kx, ky, R * 1.3, 1, 1);
-    this.blastLights.push({ x: kx, y: ky, t: BREAK.explosion.lightSec });
-    this.sfxOr('sfx_spin_slash', 'sfx_chain_finisher', { volume: 0.75, detune: (g - 3) * 100 });
-    this.feel.slowmo('spinSlash');
-    this.feel.massKill('slash', kills);
-  }
-
-  /** 冲击波回收（火箭冲刺 3 级）：环往外扩、停一下、缩回骑士身上，缩回来的路上扫到的怪挨一下并被拽过来 */
-  private updateRecalls(dt: number, g: Phaser.GameObjects.Graphics): void {
-    const L = MODS.rocket.recall;
-    const RL = FEEL.overheatFx.ring;
-    for (let i = this.recalls.length - 1; i >= 0; i--) {
-      const w = this.recalls[i];
-      w.t += dt;
-      const at = recallAt(w.t, w.r0, L);
-      if (!at) {
-        this.recalls.splice(i, 1);
-        continue;
-      }
-      // 缩回来时圆心跟着骑士
-      if (at.phase === 'back') {
-        if (!w.back) {
-          w.back = true;
-          this.sfxOr('sfx_shockwave_return', 'sfx_downshift');
-        }
-        const k = Math.min(1, (w.t - L.expandSec - L.holdSec) / L.returnSec);
-        w.x += (this.kx - w.x) * k;
-        w.y += (this.ky - w.y) * k;
-        this.grid.forEachNear(w.x, w.y, at.r + MAX_ENEMY_R, (e) => {
-          if (!e.active || w.hit.has(e)) return;
-          const d = Math.hypot(e.x - w.x, e.y - w.y);
-          if (Math.abs(d - at.r) > e.r + 14) return;
-          w.hit.add(e);
-          const dir = Math.atan2(w.y - e.y, w.x - e.x);
-          if (!this.hitEnemy(e, w.dmg, dir + Math.PI, 0)) {
-            e.x += Math.cos(dir) * L.pullPx;
-            e.y += Math.sin(dir) * L.pullPx;
-          }
-        });
-      }
-      // 一道细环：往外扩时热（白黄），停住时变橙、开始碎，缩回来时又热起来
-      const look = { ...RL.look, frames: [{ hold: 1, r: 1, w: at.phase === 'back' ? 0.06 : 0.045, cool: at.phase === 'hold' ? 0.25 : 0.05, erode: at.phase === 'hold' ? 0.3 : 0.1 }] };
-      const runs = ringRuns({ r: at.r / PIXEL.scale, seed: w.seed + Math.floor(w.t * 20), squash: 0.92 }, 0, look);
-      this.drawRuns(g, w.x, w.y, runs, RL.tones);
-    }
-  }
-
   /** 一串逐像素横条画到某个图层（相对中心的美术像素） */
-  private drawRuns(g: Phaser.GameObjects.Graphics, x: number, y: number, runs: { x: number; y: number; len: number; tone: number }[], tones: readonly number[]): void {
+  drawRuns(g: Phaser.GameObjects.Graphics, x: number, y: number, runs: { x: number; y: number; len: number; tone: number }[], tones: readonly number[]): void {
     const S = PIXEL.scale;
     const ox = snap(x);
     const oy = snap(y);
@@ -2502,78 +1813,13 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
-  /** 改造的画面：零档蓄力的收拢光圈、扫射曳光、连锁指示区、冲击波回收、子弹时间压暗 */
-  private drawMods(dt: number, rdt: number, g: Phaser.GameObjects.Graphics): void {
-    const S = PIXEL.scale;
-    this.updateRecalls(dt, g);
-    // 曳光：一格一格的直线，白芯黄边
-    for (let i = this.tracers.length - 1; i >= 0; i--) {
-      const t = this.tracers[i];
-      t.t -= rdt;
-      if (t.t <= 0) {
-        this.tracers.splice(i, 1);
-        continue;
-      }
-      const n = Math.max(1, Math.round(Math.hypot(t.x1 - t.x0, t.y1 - t.y0) / S));
-      for (let k = 0; k <= n; k++) {
-        const u = k / n;
-        g.fillStyle(u > 0.75 ? 0xffffff : u > 0.3 ? 0xffe6a0 : 0xffb040, 1);
-        g.fillRect(snap(t.x0 + (t.x1 - t.x0) * u), snap(t.y0 + (t.y1 - t.y0) * u), S, S);
-      }
-    }
-    // 零档蓄力：一圈环从外往里收，收到身上就开火
-    if (this.zeroCharging) {
-      const k = Math.min(1, this.zeroHoldT / this.zeroChargeSec());
-      const RL = FEEL.overheatFx.ring;
-      const r = (1 - k) * 46 + 8;
-      const runs = ringRuns({ r, seed: 7 + Math.floor(this.zeroHoldT * 12), squash: 0.8 }, k > 0.8 ? 0 : 1, RL.look);
-      this.drawRuns(g, this.kx, this.ky - 14, runs, RL.tones);
-    }
-    // 连锁斩击时停：整个画面压暗（骑士画在这层上面）
-    if (this.chain) {
-      const v = this.cameras.main.worldView;
-      g.fillStyle(0x07050a, MODS.slash.dim).fillRect(v.x, v.y, v.width, v.height);
-    }
-    // 零档蓄力、扫射时的射程：方向圈撑到射程来显示（drawSteerRing；原来这里画一圈点，2026-11-26 去掉，免得两圈叠着）
-    // 子弹时间：画面压一层冷色
-    if (this.bulletTime) {
-      const v = this.cameras.main.worldView;
-      g.fillStyle(0x10183a, 0.28).fillRect(v.x, v.y, v.width, v.height);
-    }
-    // 连锁指示区：身前一个扇形，边上一圈点线；里面有能砍的就亮、一闪一闪
-    this.chainReady = false;
-    if (this.stats.slashLv >= 3 && !this.chain && !this.dying && !this.drive.locked && this.drive.gear >= 1) {
-      const M = MODS.slash;
-      const charged = this.chainCd <= 0;
-      this.chainReady = charged && this.iframes <= 0 && this.chainFirst() !== null;
-      const R = M.zoneRange;
-      const half = M.zoneHalfDeg * DEG;
-      // 点线 = 冷却充能条：沿「左边 → 弧 → 右边」按冷却进度一格格亮起来；满了闪几下；里面有能砍的时候亮黄
-      const pts: [number, number][] = [];
-      for (let d = 40; d < R; d += S * 4) pts.push([this.heading - half, d]);
-      const steps = Math.ceil((R * half * 2) / (S * 4));
-      for (let i = 0; i <= steps; i++) pts.push([this.heading - half + (2 * half * i) / steps, R]);
-      for (let d = R - S * 4; d >= 40; d -= S * 4) pts.push([this.heading + half, d]);
-      const fill = charged ? pts.length : Math.floor(pts.length * (1 - this.chainCd / M.cooldownSec));
-      const blinking = this.chainBlinkT > 0 && Math.floor(this.chainBlinkT / M.blinkSec) % 2 === 0;
-      for (let i = 0; i < pts.length; i++) {
-        const [a, d] = pts[i];
-        const lit = i < fill;
-        const color = blinking ? 0xffffff : this.chainReady ? 0xffe6a0 : lit ? 0xe8a93a : 0x3a2a20;
-        g.fillStyle(color, lit || blinking ? 0.95 : 0.5);
-        g.fillRect(snap(this.kx + Math.cos(a) * d), snap(this.ky + Math.sin(a) * d * 0.8), S, S);
-      }
-    }
-  }
-
   /** 生命归零：先播倒下（往前扑、打滚、咽气），播完再弹结算（FEEL.playerDeath） */
   die(): void {
     if (this.dying || this.ended || this.winning) return;
     const P = FEEL.playerDeath;
     this.controls.enabled = false;
-    this.missileT = 0;
     this.pendingHits.length = 0;
-    this.setBulletTime(false);
+    this.kit.onKnightDown();
     this.audio.stopLoops();
     this.audio.sfx(this.audio.has('sfx_player_down') ? 'sfx_player_down' : 'sfx_player_hurt');
     this.feel.slowmo('playerDeath');
@@ -2666,7 +1912,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   damageKnight(amount: number): void {
-    if (this.iframes > 0 || this.missileT > 0 || this.ended || this.dying || this.winning || this.bossCam || DEBUG.god) return;
+    if (this.iframes > 0 || this.kit.dashing() || this.ended || this.dying || this.winning || this.bossCam || DEBUG.god) return;
     this.hp -= amount;
     this.events.emit('hudpulse', 'hurt', 0);
     // 挨打：连击清零（2026-11-25 Jacky：「玩家受到伤害之后连击数清零」；过热炸到自己不算）
@@ -2719,7 +1965,7 @@ export class GameScene extends Phaser.Scene {
       const sprite = this.add.sprite(x, y, tex).setDepth(5);
       e = {
         x, y, r: 10, kind: id, spec: null, sprite, hp: 1, maxHp: 1, active: true, elite, speed: 0, contact: 0, energy: 0,
-        kvx: 0, kvy: 0, state: 'walk', stateT: 0, dir: 0, phase: 0, fireT: 0, flashT: 0, dashHit: -1, baseScale: 1,
+        kvx: 0, kvy: 0, state: 'walk', stateT: 0, dir: 0, phase: 0, fireT: 0, flashT: 0, baseScale: 1,
         entering: false, enterDir: 0, appearT: 0, appearSec: 0, squashT: 0, jitterT: 0, actionT: 0, shove: null, hop: 0, baseTex: tex, glow: null, dustT: 0,
       };
       this.enemies.push(e);
@@ -2747,7 +1993,6 @@ export class GameScene extends Phaser.Scene {
     e.phase = this.rng.range(0, Math.PI * 2);
     e.fireT = RANGED.fireEverySec * this.rng.range(0.4, 1);
     e.flashT = 0;
-    e.dashHit = -1;
     e.entering = false;
     e.sunk = 0;
     e.bodyShadow = false;
@@ -2976,12 +2221,7 @@ export class GameScene extends Phaser.Scene {
       const reach = e.r + PLAYER.radius;
       // 还在边缘显形的碰不到骑士（SPAWN.appear）
       if (!e.entering && dx * dx + dy * dy < reach * reach) {
-        if (this.dashT > 0 && e.dashHit !== this.dashId) {
-          e.dashHit = this.dashId;
-          this.hitEnemy(e, SHIFT.dashDamage * this.stats.damageMul, this.heading, 260);
-        } else {
-          if (e.contact > 0) this.damageKnight(e.contact);
-        }
+        if (e.contact > 0) this.damageKnight(e.contact);
       }
       if (!e.active) continue;
       // 卡帧期间受击方横向抖动（樱井：受击方抖得比攻击方多，逐渐衰减）
@@ -3058,7 +2298,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** 挨打的声音是肉还是铁：巨蛇半血以上的体节是铁；怪表写了按怪表，没写看血（黑油 = 铁） */
-  private hitMaterial(e: Enemy): 'flesh' | 'metal' {
+  hitMaterial(e: Enemy): 'flesh' | 'metal' {
     if (this.serpentArmored(e)) return 'metal';
     return e.spec?.hitSound ?? (this.bloodKind(e) === 'oil' ? 'metal' : 'flesh');
   }
@@ -3316,8 +2556,8 @@ export class GameScene extends Phaser.Scene {
   // ———————————————————————————— 攻击 ————————————————————————————
 
   private updateAttack(dt: number): void {
-    // 导弹冲刺中不出刀（冲完就炸）
-    if (this.missileT > 0) return;
+    // 背包的冲刺中不出刀（锅炉：导弹冲刺，冲完就炸）
+    if (this.kit.dashing()) return;
     // 连斩的第二下
     for (let i = this.pendingHits.length - 1; i >= 0; i--) {
       const h = this.pendingHits[i];
@@ -3328,7 +2568,7 @@ export class GameScene extends Phaser.Scene {
       }
     }
     this.attackT -= dt;
-    if (this.attackT > 0 || this.drive.gear === 0 || this.chain) return;
+    if (this.attackT > 0 || this.drive.gear === 0 || this.kit.takesOver()) return;
     const atk = gearSpec(this.drive.gear).attack;
     const reach = atk.radius * this.stats.rangeMul;
     const target = this.grid.nearest(this.kx, this.ky, reach, (e) => e.active);
@@ -3339,7 +2579,7 @@ export class GameScene extends Phaser.Scene {
     this.strike(dir, atk, reach);
     for (let h = 1; h < atk.hits; h++) this.pendingHits.push({ t: 0.12 * h, dir, atk, reach });
     // 攻速升级（attackSpeedMul）和过热斩击（越热出刀越快）叠在一起
-    this.attackT = (atk.interval * attackIntervalMul(this.stats.slashLv, this.drive.heatFrac, this.drive.locked, MODS.slash.hotMul, MODS.slash.lockedMul)) / this.stats.attackSpeedMul;
+    this.attackT = (atk.interval * this.kit.attackIntervalMul()) / this.stats.attackSpeedMul;
   }
 
   private strike(dir: number, atk: AttackSpec, reach: number): void {
@@ -3573,7 +2813,7 @@ export class GameScene extends Phaser.Scene {
       // 暗处约半亮，灯下全亮，比骑士和怪暗一档
       // 2026-11-28 改到贴地流体雾下面（DEPTH.onGround），雾会盖住
       const orbDepth = !this.lighting ? 3 : OLD_LIGHT ? LIGHTING.depth + 1 : DEPTH.onGround;
-      o = { sprite: this.add.sprite(x, y, 'orb').setDepth(orbDepth), x, y, value, active: true, magnet: false, speed: 0, homing: -1, heal: false, pop: -1, y0: y, tint: 0xffffff };
+      o = { sprite: this.add.sprite(x, y, 'orb').setDepth(orbDepth), x, y, value, active: true, magnet: false, speed: 0, homing: -1, homeSpeed: 0, heal: 0, pop: -1, y0: y, tint: 0xffffff };
       this.orbs.push(o);
     }
     o.x = x;
@@ -3582,8 +2822,10 @@ export class GameScene extends Phaser.Scene {
     o.active = true;
     o.magnet = false;
     o.speed = 0;
-    o.homing = this.magnetDrops ? MODS.rocket.magnet.delaySec : -1;
-    o.heal = this.magnetDrops;
+    const df = this.kit.dropFlags();
+    o.homing = df.homing;
+    o.homeSpeed = df.speed;
+    o.heal = df.healPerEnergy;
     o.pop = -1;
     o.y0 = y;
     // 大球：有原生大图 orb_big 就换图（完美像素，不放大）；没有才退回放大小球
@@ -3680,7 +2922,7 @@ export class GameScene extends Phaser.Scene {
         continue;
       }
       if (o.magnet) {
-        o.speed = o.heal ? MODS.rocket.magnet.speed : Math.min(PLAYER.orbMagnetSpeed + 400, o.speed + 2400 * dt);
+        o.speed = o.homeSpeed > 0 ? o.homeSpeed : Math.min(PLAYER.orbMagnetSpeed + 400, o.speed + 2400 * dt);
         const step = Math.min(d, (o.speed + gearSpec(this.drive.gear).speed) * dt);
         o.x += (dx / (d || 1)) * step;
         o.y += (dy / (d || 1)) * step;
@@ -3692,8 +2934,8 @@ export class GameScene extends Phaser.Scene {
         this.orbStreak = Math.min(this.orbStreak + 1, 24);
         this.orbStreakT = 0.6;
         this.sfxOr(o.value >= ORB_SPRITE.bigValue ? PICKUPS.sfxBig : PICKUPS.sfx, 'sfx_orb', { detune: this.orbStreak * 60, volume: 0.6 });
-        if (o.heal && this.hp > 0) {
-          this.hp = Math.min(this.stats.maxHp, this.hp + o.value * MODS.rocket.magnet.healPerEnergy);
+        if (o.heal > 0 && this.hp > 0) {
+          this.hp = Math.min(this.stats.maxHp, this.hp + o.value * o.heal);
           if (this.audio.has('sfx_heal_tick')) this.audio.sfx('sfx_heal_tick', { volume: 0.5, detune: this.orbStreak * 40 });
         }
         // 右下角的经验罐：同一种零件从漏斗掉进去（HudScene 的 XpTube）
@@ -3982,7 +3224,7 @@ export class GameScene extends Phaser.Scene {
   private endRun(victory: boolean): void {
     if (this.ended) return;
     this.ended = true;
-    this.setBulletTime(false);
+    this.kit.onRunEnd();
     this.controls.enabled = false;
     // 结算界面要点按钮：换回指针、放开鼠标（2026-11-28 Jacky：「胜利之后光标没有显示」——结算后 update 不再画方向圈，
     // 原来只有倒地那几秒会切回指针，通关不会）
@@ -4140,17 +3382,16 @@ export class GameScene extends Phaser.Scene {
       gg.fillStyle(0x000000, AS.alpha).fillEllipse(snap(e.x), snap(e.y), snap(w * 2), snap(w * 0.7));
     }
     this.drawSerpentShadow();
-    this.drawMods(dt, this.realDt, g);
+    this.kit.drawUnder(dt, this.realDt, g);
     this.drawSteerRing(g);
     this.drawBossPointer(g);
-    this.drawZeroCooldown(g);
+    this.kit.drawOver(g);
     // 游戏进行中藏起鼠标；倒地后（结算界面要点按钮）换回指针
     this.setCursor(this.dying || this.away ? 'menu' : 'game');
     this.level.drawFx?.(g);
     this.rasterFx.update(dt, this.realDt);
     this.rasterFx.draw({ fx: g, under: this.underG, floor: this.floorG, ground: gg });
-    this.spinFx.update(this.realDt);
-    this.spinFx.draw(g);
+    this.kit.drawFx(this.realDt, g);
 
     // 地面预警（洋红 = 危险）；2026-11-24 整体调淡（FEEL.telegraph）
     const TG = FEEL.telegraph.alphaMul;
@@ -4230,11 +3471,7 @@ export class GameScene extends Phaser.Scene {
     // 平时骑士投这一帧的剪影（knightCaster，2026-11-30 Jacky：「人物的动作幅度很大，现在的阴影很多时候起到了反作用」）
     const shadowY = this.knightFacing === null ? KNIGHT_DIRS.greyboxShadowOffsetY : KNIGHT_DIRS.shadowOffsetY;
     if (!this.knightCaster().base) gg.fillStyle(0x000000, ENEMY_SHADOW.alpha).fillEllipse(snap(this.kx), snap(this.ky + shadowY), 46, 16);
-    const heat = this.drive.heatFrac;
-    const core = heat < 0.5
-      ? Phaser.Display.Color.Interpolate.ColorWithColor(Phaser.Display.Color.ValueToColor(COLORS.heat0), Phaser.Display.Color.ValueToColor(COLORS.heat1), 100, heat * 200)
-      : Phaser.Display.Color.Interpolate.ColorWithColor(Phaser.Display.Color.ValueToColor(COLORS.heat1), Phaser.Display.Color.ValueToColor(COLORS.heat2), 100, (heat - 0.5) * 200);
-    const coreColor = Phaser.Display.Color.GetColor(core.r, core.g, core.b);
+    const coreColor = this.kit.glowColor();
     if (this.knightFacing === null) {
       // 灰盒骑士：核心圆点 + 朝向箭头。8 朝向像素骑士不画这两样，核心改成光（见 renderLights）
       g.fillStyle(coreColor, 1).fillCircle(this.kx, this.ky, 7 + (this.drive.locked ? Math.sin(this.elapsed * 30) * 2 : 0));
@@ -4409,40 +3646,22 @@ export class GameScene extends Phaser.Scene {
 
   /** 方向圈该有多大：零档蓄力 / 扫射时 = 射程，其余 = 这一档的普攻距离（0 档按 1 档算） */
   private ringTarget(): number {
-    const Z = MODS.zero;
-    if (this.drive.gear === 0 && (this.zeroCharging || (this.zeroFireT >= 0 && this.zeroFireT < Z.fireSec))) {
-      return this.zeroReach();
-    }
+    const r = this.kit.ringRadius();
+    if (r !== null) return r;
     return gearSpec(Math.max(1, this.drive.gear)).attack.radius * this.stats.rangeMul;
-  }
-
-  /** 零档蓄力几秒：按改造等级（MODS.zero.chargeSec，1 级 1.2、2 / 3 级 1.5） */
-  private zeroChargeSec(): number {
-    const C = MODS.zero.chargeSec;
-    return C[Math.max(0, Math.min(C.length, this.stats.zeroLv) - 1)];
-  }
-
-  /**
-   * 零档射程：火力倾斜撑大的射程，再封顶到画面里（MODS.zero.screenMargin；2026-11-30 Jacky：「射击的最大范围现在不会超过玩家的屏幕视野」）。
-   * 方向圈和能打到的怪都按这个
-   */
-  private zeroReach(): number {
-    const Z = MODS.zero;
-    const r = zeroRange(Z.range * this.stats.rangeMul, Math.max(0, this.zeroFireT), Z.fireSec, this.stats.zeroLv, Z.maxRangeMul);
-    return capToView(r, this.kx, this.ky, this.cameras.main.worldView, Z.screenMargin);
   }
 
   /** 现在长按 Shift 真能升档吗（方向圈的蓄力抖动只在能升的时候出）：没锁档、没到顶、不在冲刺里，或者能放导弹冲刺 */
   private canUpshiftNow(): boolean {
-    if (this.ended || this.winning || this.dying || this.chain || this.missileT > 0) return false;
-    return this.drive.canShiftUp() || (this.stats.rocketLv >= 1 && this.drive.canLaunch());
+    if (this.ended || this.winning || this.dying || this.kit.takesOver() || this.kit.dashing()) return false;
+    return this.drive.canShiftUp() || this.kit.canSpecialUpshift();
   }
 
   /**
    * 换挡那一下（UI.steerRing.shift）：圈从现在画出来的大小弹到 / 缩到新一档的普攻距离，外加一圈冲击波；
    * 升档时圈上再往外崩一圈火星
    */
-  private ringKick(kind: 'up' | 'down'): void {
+  ringKick(kind: 'up' | 'down'): void {
     const from = this.ringShown > 0 ? this.ringShown : this.ringR;
     const to = this.ringTarget();
     this.ringShift = { kind, from, t: 0 };
@@ -4457,7 +3676,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** 爆炸那一下：圈撑到爆炸范围，再快速收回普攻距离（UI.steerRing.burstSec） */
-  private ringBurstAt(radius: number): void {
+  ringBurstAt(radius: number): void {
     this.ringBurst = { r: radius, t: 0 };
   }
 
@@ -4520,8 +3739,7 @@ export class GameScene extends Phaser.Scene {
     }
     const want = this.controls.targetAngle(this.kx, this.ky);
     const ang = want ?? this.heading;
-    const Z = MODS.zero;
-    const zeroOn = this.drive.gear === 0 && (this.zeroCharging || (this.zeroFireT >= 0 && this.zeroFireT < Z.fireSec));
+    const zeroOn = this.kit.ringRadius() !== null;
     const restA = zeroOn ? R.zeroAlpha : R.ringAlpha;
     // 蓄力：颜色往发光色靠、透明度升上去；升档开头变白；降档颜色往暗色靠、整圈变淡
     const tone = (c: number): number => {
@@ -4680,49 +3898,6 @@ export class GameScene extends Phaser.Scene {
   }
 
   /**
-   * 零档冷却圈（MODS.zero.cdRing；2026-11-27 Jacky：「在玩家脚下出现一圈虚线，中间画有换弹的表示，提醒玩家目前零档射击的冷却进度」）：
-   * 骑士脚下往下一点的地上一圈虚线，冷却过去多少就点亮多少段（正上方起顺时针）；中间是换弹图标。
-   * 冷却好了整圈白闪几下再消失；冷却中想进 0 档整圈闪红。一格一格落在美术像素格上
-   */
-  private drawZeroCooldown(g: Phaser.GameObjects.Graphics): void {
-    const Z = MODS.zero;
-    const C = Z.cdRing;
-    const cd = this.drive.zeroCd;
-    const show = (cd > 0 || this.zeroReadyT > 0) && !this.intro && !this.dying && !this.away;
-    if (this.textures.exists(C.iconId)) {
-      if (!this.zeroIcon) this.zeroIcon = this.add.image(0, 0, C.iconId).setScale(displayScale(this, C.iconId));
-      this.zeroIcon.setVisible(false);
-    }
-    if (!show) return;
-    const s = PIXEL.scale;
-    const cx = snap(this.kx);
-    const cy = snap(this.ky + C.dy);
-    const p = cd > 0 ? 1 - cd / Z.cooldownSec : 1;
-    const litN = Math.floor(p * C.dashes + 1e-6);
-    const deny = this.zeroDenyT > 0 && Math.floor(this.zeroDenyT / 0.06) % 2 === 0;
-    const blinkOn = this.zeroReadyT > 0 && Math.floor(this.zeroReadyT / C.blinkSec) % 2 === 0;
-    if (this.zeroReadyT > 0 && !blinkOn) return;
-    const rad = C.r * s;
-    const seg = (Math.PI * 2) / C.dashes;
-    const steps = Math.max(3, Math.ceil((seg * C.fill * rad) / s));
-    for (let i = 0; i < C.dashes; i++) {
-      const lit = i < litN;
-      const color = deny ? C.denyColor : this.zeroReadyT > 0 ? C.ready : lit ? C.lit : C.dim;
-      const alpha = deny || this.zeroReadyT > 0 || lit ? C.litAlpha : C.dimAlpha;
-      g.fillStyle(color, alpha);
-      const a0 = -Math.PI / 2 + i * seg + (seg * (1 - C.fill)) / 2;
-      for (let k = 0; k <= steps; k++) {
-        const a = a0 + (seg * C.fill * k) / steps;
-        g.fillRect(snap(cx + Math.cos(a) * rad), snap(cy + Math.sin(a) * rad), s, s);
-      }
-    }
-    if (this.zeroIcon) {
-      this.zeroIcon.setPosition(cx, cy).setDepth(g.depth + 0.001).setVisible(true)
-        .setTint(deny ? C.denyColor : 0xffffff).setAlpha(C.iconAlpha);
-    }
-  }
-
-  /**
    * 会动的影子：骑士、站在地上的怪（飞的、被炸到空中的不算），按这一帧的灯投。
    * 环境物（箱子、油桶……）不投（2026-11-28 Jacky：「去掉所有环境物的阴影……实时的光影全部都去掉，因为实在是太难看了，而且有特别多逻辑上的问题」）；
    * 它们脚下的接地影子（PROPS.grounding，drawGrounding）照留
@@ -4810,14 +3985,14 @@ export class GameScene extends Phaser.Scene {
     if (this.shiftPulseT > 0) {
       this.shiftPulseT = Math.max(0, this.shiftPulseT - realDt);
       const u = this.shiftPulseT / SB.pulse.sec;
-      L.add(this.kx, this.ky + K.offsetY, K.radius * (1 + SB.pulse.radiusPerGear * this.drive.gear) * (0.7 + 0.3 * u), this.heatColor(), SB.pulse.intensity * u * u, undefined, soft);
+      L.add(this.kx, this.ky + K.offsetY, K.radius * (1 + SB.pulse.radiusPerGear * this.drive.gear) * (0.7 + 0.3 * u), this.kit.glowColor(), SB.pulse.intensity * u * u, undefined, soft);
     }
     const H = LIGHTING.heat;
-    const heat = this.drive.heatFrac;
-    L.add(this.kx, this.ky + H.offsetY, H.radiusMin + (H.radiusMax - H.radiusMin) * heat, this.heatColor(), H.intensityMin + (H.intensityMax - H.intensityMin) * heat, undefined, soft);
+    const heat = this.kit.intensity();
+    L.add(this.kx, this.ky + H.offsetY, H.radiusMin + (H.radiusMax - H.radiusMin) * heat, this.kit.glowColor(), H.intensityMin + (H.intensityMax - H.intensityMin) * heat, undefined, soft);
     if (this.flameLight > 0) {
       const F = FEEL.flame;
-      L.add(this.kx - Math.cos(this.heading) * F.back, this.ky - Math.sin(this.heading) * F.back + F.lift, this.flameLight, this.heatColor(), F.lightIntensity, undefined, soft);
+      L.add(this.kx - Math.cos(this.heading) * F.back, this.ky - Math.sin(this.heading) * F.back + F.lift, this.flameLight, this.kit.glowColor(), F.lightIntensity, undefined, soft);
     }
     // 火带自己照亮地面（它画在光照图下面，不打灯的话离骑士远的那一段是暗的）
     const TL = FEEL.trail.light;
@@ -4907,7 +4082,7 @@ export class GameScene extends Phaser.Scene {
   private updateBossCam(dt: number): void {
     const C = BOSS_CAM;
     if (this.bossCamWanted && !this.bossCam) {
-      if (this.chain || this.missileT > 0 || this.dying || this.ended) return;
+      if (this.kit.takesOver() || this.kit.dashing() || this.dying || this.ended) return;
       this.bossCamWanted = false;
       const f = this.bossFocus() ?? { x: this.kx, y: this.ky };
       this.bossCam = { t: 0, holdT: 0, outT: null, fx: f.x, fy: f.y, inSec: this.bossPanSec(f.x, f.y), outSec: C.panMin };

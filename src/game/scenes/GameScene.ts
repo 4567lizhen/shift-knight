@@ -171,8 +171,6 @@ const PARTIAL_POSES = new URLSearchParams(window.location.search).has('partialpo
 const OLD_KNIGHT = new URLSearchParams(window.location.search).has('oldknight');
 /** 对比用（?noturnpose）：转弯时不换倾身 / 甩尾的图，一直是滑行（2026-11-29 调研：旧姿势 5 档左右摆时每秒换 4.8 次姿势） */
 const NO_TURN_POSE = new URLSearchParams(window.location.search).has('noturnpose');
-/** 对比用（?nostrike）：出刀时骑士身上不播出刀的短动作（KNIGHT_DIRS.poses.strike，2026-11-30），只有刀光 */
-const NO_STRIKE = new URLSearchParams(window.location.search).has('nostrike');
 /** 调试对比用（?dirs4）：骑士只用东、南、西、北四张朝向图，看四向和八向差多少。2026-11-25 Jacky 在考虑要不要改四向 */
 const DIRS4 = new URLSearchParams(window.location.search).has('dirs4');
 /** 对比用（?oldshadow）：骑士脚下换回原来那个固定的黑椭圆，不投跟着动作变的剪影影子（LIGHTING.shadows.knight，2026-11-30） */
@@ -337,8 +335,6 @@ export class GameScene extends Phaser.Scene {
   private knightTex = '';
   /** 正在播的一次性动作（换挡过渡、挥刀）的动画编号；播完回到按朝向挑图 */
   private knightClip: string | null = null;
-  /** 出刀的短动作播完回到滑行时，接着滑行循环原来播到的那一帧往下播（不然每出一刀头发都从第 0 帧重来）：tex = 哪一张，frame = 从第几帧接 */
-  private strikeResume: { tex: string; frame: number } | null = null;
   private knightDirLen = 0;
   /** 这一帧死了几只（击杀声一帧只放一次，按只数选档） */
   private frameKills = { n: 0, big: false };
@@ -1218,13 +1214,10 @@ export class GameScene extends Phaser.Scene {
     const dirName = KNIGHT_DIRS.names[this.knightFacing];
     const pose = this.knightPosePrefix(dirName);
     // 一次性动作还在播：不换图
-    let resume: { tex: string; frame: number } | null = null;
     if (this.knightClip) {
       if (this.knight.anims.isPlaying && this.knight.anims.currentAnim?.key === this.knightClip) return;
       this.knightClip = null;
       this.knightTex = '';
-      resume = this.strikeResume;
-      this.strikeResume = null;
     }
     // 零档停稳：刹停的静止姿势（KNIGHT_DIRS.poses.stop），不播滑行循环（2026-11-26 Jacky：停着时不要「原地踏步」）
     const ST = KNIGHT_DIRS.poses.stop;
@@ -1283,9 +1276,7 @@ export class GameScene extends Phaser.Scene {
         const cur = this.knight.anims.currentFrame;
         const total = this.anims.get(key).frames.length;
         const inLoop = this.knight.anims.currentAnim?.key.endsWith(':loop');
-        // 出刀的短动作刚播完、回到出刀前那一张：接着原来播到的那一帧往下播
-        const start = resume && resume.tex === tex ? resume.frame % total : sameFamily && cur && inLoop ? (cur.index - 1) % total : 0;
-        this.knight.play({ key, startFrame: start });
+        this.knight.play({ key, startFrame: sameFamily && cur && inLoop ? (cur.index - 1) % total : 0 });
       }
     } else {
       this.stopKnightAnim();
@@ -1295,33 +1286,10 @@ export class GameScene extends Phaser.Scene {
     this.knightPose = pose;
   }
 
-  /**
-   * 出刀时身上播一下短动作（KNIGHT_DIRS.poses.strike）。转弯（正换着缓转 / 急转姿势）、零档停住、上一下（或别的一次性动作）没播完时不播；
-   * 八个朝向没出齐也不播（poseReady）。正在播滑行循环的话，记下它播到哪一帧，播完接着往下播
-   */
-  private playStrike(thrust: boolean, dir: number): void {
-    if (this.knightClip || this.turn.kind !== 'none' || this.zeroStopped() || this.knightFacing === null) return;
-    const S = KNIGHT_DIRS.poses.strike;
-    const prefix = thrust ? S.thrust : this.slashSide > 0 ? S.back : S.fore;
-    if (!this.poseReady(prefix)) return;
-    // 刀往哪个朝向（0 正右，往下顺时针，和 facingSector 一样）；离面朝的朝向太远就不播（S.maxTurn）
-    const nd = KNIGHT_DIRS.names.length;
-    const sector = ((Math.round(dir / ((2 * Math.PI) / nd)) % nd) + nd) % nd;
-    const off = Math.min((sector - this.knightFacing + nd) % nd, (this.knightFacing - sector + nd) % nd);
-    if (off > S.maxTurn) return;
-    const loopKey = `${this.knightTex}:loop`;
-    const cur = this.knight.anims.currentFrame;
-    const resume = this.knight.anims.currentAnim?.key === loopKey && cur ? { tex: this.knightTex, at: cur.index - 1 } : null;
-    if (!this.playKnightClip(prefix, sector)) return;
-    // 短动作播了几帧，滑行循环也当作往前走了几帧（按滑行现在的播放倍率折算不细算：差一两帧看不出来）
-    const n = this.anims.get(this.knightClip!)?.frames.length ?? 0;
-    this.strikeResume = resume ? { tex: resume.tex, frame: resume.at + n } : null;
-  }
-
-  /** 播一段一次性动作（KNIGHT_DIRS.poses 里的过渡、挥刀），朝向默认用现在的（出刀的短动作传刀的那个朝向）；没有这张图返回 false */
-  private playKnightClip(prefix: string, facing: number | null = this.knightFacing): boolean {
-    if (facing === null || this.intro || this.dying) return false;
-    const tex = prefix + KNIGHT_DIRS.names[facing];
+  /** 播一段一次性动作（KNIGHT_DIRS.poses 里的过渡、挥刀），朝向用现在的；没有这张图返回 false */
+  private playKnightClip(prefix: string): boolean {
+    if (this.knightFacing === null || this.intro || this.dying) return false;
+    const tex = prefix + KNIGHT_DIRS.names[this.knightFacing];
     const key = `${tex}:loop`;
     if (!this.textures.exists(tex) || !this.anims.exists(key)) return false;
     this.knight.anims.stop();
@@ -3442,10 +3410,8 @@ export class GameScene extends Phaser.Scene {
     this.audio.sfx(SLASH_SFX[atk.kind]);
     // 左下角的档位表跟着出刀：剑身亮一下 / 枪口冒火
     this.events.emit('strike', atk.kind);
-    // 骑士挥刀（上一刀、换挡过渡没播完就不打断）；playSlash 关着时骑士只播移动动画（旧姿势 ?oldknight 的那套 6 帧挥刀）
-    if (OLD_KNIGHT && KNIGHT_DIRS.poses.playSlash && !this.knightClip && this.turn.kind === 'none') this.playKnightClip(KNIGHT_DIRS.poses.slash);
-    // 出刀的短动作（KNIGHT_DIRS.poses.strike）：横砍跟着刀光左右交替（slashSide > 0 = 从自己的左手边挥向右手边 = 反手），突刺往前刺
-    else if (!OLD_KNIGHT && !NO_STRIKE) this.playStrike(thrust, dir);
+    // 骑士挥刀（上一刀、换挡过渡没播完就不打断）；playSlash 关着时骑士只播移动动画
+    if (KNIGHT_DIRS.poses.playSlash && !this.knightClip && this.turn.kind === 'none') this.playKnightClip(KNIGHT_DIRS.poses.slash);
     // 刀风把刀光那一块的雾吹开（流体雾：整个扇形里的雾被往外扇）
     const FS = ATMOSPHERE.fog.slash;
     if (this.atmosphere.fluid) this.atmosphere.fluid.gust(this.kx, this.ky, dir, reach, atk.arcDeg);

@@ -567,13 +567,13 @@ export class VillageMap implements Level {
         const x = WORLD.cx + w[0];
         const y = WORLD.cy + w[1];
         const f = this.tutMarks.get(`wp${T.wp}`)?.flag;
-        spots.push({ x, top: f ? f.y - f.displayHeight * f.originY : y - 44 });
+        spots.push({ x, top: f ? this.visibleTop(f) : y - 44 });
       }
     } else if (st.id === 'attack') {
       for (const e of this.g.active) {
         if (!e.active || e.kind !== 'dummy') continue;
         const sp = e.sprite;
-        spots.push({ x: e.x, top: sp.y - sp.displayHeight * sp.originY });
+        spots.push({ x: e.x, top: this.visibleTop(sp) });
       }
     }
     if (!spots.length) return;
@@ -594,6 +594,33 @@ export class VillageMap implements Level {
       }
       im.setVisible(true).setPosition(x, tip);
     });
+  }
+
+  /** 每张贴图每一帧最上面一行实心像素在第几行（美术像素）：量一次存起来 */
+  private readonly topRows = new Map<string, number>();
+
+  /**
+   * 贴图看得见的顶边（世界坐标）：贴图框的顶边往下挪掉上面的空行。稻草人一帧 80×80、上面空 24 行，红旗 48×58、上面空 7 行，
+   * 按框顶放的话箭头会飘得比头顶高几十像素（2026-12-01 美术会话发现）
+   */
+  private visibleTop(sp: Phaser.GameObjects.Sprite): number {
+    const f = sp.frame;
+    const key = `${sp.texture.key}#${f.name}`;
+    let row = this.topRows.get(key);
+    if (row === undefined) {
+      row = 0;
+      const tm = this.g.textures;
+      scan: for (let y = 0; y < f.height; y++) {
+        for (let x = 0; x < f.width; x++) {
+          if ((tm.getPixelAlpha(x, y, sp.texture.key, f.name) ?? 0) > 0) {
+            row = y;
+            break scan;
+          }
+        }
+      }
+      this.topRows.set(key, row);
+    }
+    return sp.y - sp.displayHeight * sp.originY + row * Math.abs(sp.scaleY);
   }
 
   /** 占位的朝下箭头：箭尖在 (x, tip)，奶白 + 一圈黑边，整格像素（美术的 ui_tut_target_arrow 到了就不画） */

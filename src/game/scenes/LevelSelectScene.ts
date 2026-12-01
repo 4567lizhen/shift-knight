@@ -3,6 +3,7 @@ import { PIXEL } from '../../data/pixel';
 import { UI } from '../../data/hud';
 import { MAP } from '../../data/map';
 import { BOSS, ENEMIES, SERPENT, SHIFT, type EnemySpec } from '../../data/balance';
+import { MK2 } from '../../data/mk2';
 import { BESTIARY, LEVELS, LEVEL_UI, type LevelDef } from '../../data/levels';
 import { endlessUnlocked, enemyKnown, levelEnemies, levelKnown, levelOpen } from '../../rules/levels';
 import { progress } from '../progress';
@@ -279,7 +280,7 @@ export class LevelSelectScene extends Phaser.Scene {
     });
     if (!lv.tutorial) {
       const by = cy + 6 + Math.ceil(kinds.length / T.perRow) * (T.size + T.gap) + 4;
-      parts.push(...this.enemyTile(lv.boss, rx, by, LEVEL_UI.bossTile.id, enemyKnown(lv.boss, p), lv));
+      parts.push(...this.enemyTile(lv.boss, rx, by, LEVEL_UI.bossTile.id, enemyKnown(LEVEL_UI.killKey[lv.boss] ?? lv.boss, p), lv));
       const bw = this.textures.get(LEVEL_UI.bossTile.id).getSourceImage().width as number;
       const bn = p.best[`${lv.id}:normal`] ?? 0;
       const be = p.best[`${lv.id}:endless`] ?? 0;
@@ -469,11 +470,19 @@ export class LevelSelectScene extends Phaser.Scene {
     const serp = kind === 'serpent';
     // 这一关自己的怪表（锻造室的机器在 LEVELS 的 enemies 里），不写就是第一关那批
     const table: Readonly<Record<string, EnemySpec>> = lv.enemies ?? ENEMIES;
-    const spec = kind === 'boss' || serp ? null : table[kind];
-    const hp = Math.round(spec ? spec.hp * (diff?.hpMul ?? 1) : serp ? (SERPENT.segs * SERPENT.segHp + SERPENT.headHp) * (diff?.bossHpMul ?? 1) : BOSS.hp * (diff?.bossHpMul ?? 1));
-    const speed = spec ? spec.speed : serp ? SERPENT.speed : BOSS.speed;
-    const dmg = spec ? Math.round(spec.contactDamage * (diff?.dmgMul ?? 1)) : serp ? SERPENT.contactHead : BOSS.contactDamage;
-    const killed = progress().kills[kind] ?? 0;
+    const mk2 = kind === 'mk2';
+    const spec = kind === 'boss' || serp || mk2 ? null : table[kind];
+    // MK II：三个阶段加起来的血（两只脚 + 驾驶舱的护甲 + 内核，和 src/game/levels/mk2.ts 的 total 一样）、第一阶段走路的速度、撞到最疼的那下
+    const mk2Hp = 2 * MK2.p1.foot.hp + MK2.p2.plates * MK2.p2.plateHp + MK2.p3.hp;
+    const hp = Math.round(
+      spec ? spec.hp * (diff?.hpMul ?? 1)
+        : serp ? (SERPENT.segs * SERPENT.segHp + SERPENT.headHp) * (diff?.bossHpMul ?? 1)
+          : mk2 ? mk2Hp * (MAP.difficulty[1]?.bossHpMul ?? 1)
+            : BOSS.hp * (diff?.bossHpMul ?? 1),
+    );
+    const speed = spec ? spec.speed : serp ? SERPENT.speed : mk2 ? MK2.p1.speed : BOSS.speed;
+    const dmg = spec ? Math.round(spec.contactDamage * (diff?.dmgMul ?? 1)) : serp ? SERPENT.contactHead : mk2 ? Math.max(MK2.p1.contact, MK2.p2.contact, MK2.p3.contact) : BOSS.contactDamage;
+    const killed = progress().kills[LEVEL_UI.killKey[kind] ?? kind] ?? 0;
     const body = `${tooLong ? `${full}\n` : ''}${info.blurb}\n\nHP ${hp}\nSPEED ${speed}\nDAMAGE ${dmg}\nDEFEATED ${killed}`;
     // 放不下就挡住、出滚动条（2026-11-28 Jacky：原来字从卡底下漏出去，压到按钮上）
     const bodyText = new PxText(this, (x + tx) * s, (y + ty) * s, body, { font: 'body', color: LEVEL_UI.ink, origin: [0, 0], maxWidth: tw * s, lineSpacing: 1, clip: [tw * s, th * s] });

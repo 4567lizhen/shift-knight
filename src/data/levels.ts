@@ -80,7 +80,8 @@ export const LEVELS: readonly LevelDef[] = [
   ...l,
   name: MAP.floors[l.floor].name,
   color: MAP.floors[l.floor].color,
-  boss: ['', 'serpent', 'boss', 'boss'][l.id],
+  // 每关的 BOSS（图鉴键）：第一关污泥巨蛇、第二关 MK II（2026-11-30 原来还写着 'boss' = 第三关的 Malvex，关卡选择里第二关的 BOSS 卡是 Malvex 的占位）、第三关 Malvex
+  boss: ['', 'serpent', 'mk2', 'boss'][l.id],
   ...LEVEL_LOOK[l.id],
   coverId: `ui_lvl_cover_${l.id}`,
   terrainId: `ui_lvl_terrain_${l.id}`,
@@ -120,6 +121,7 @@ export const BESTIARY: Record<string, { name: string; blurb: string }> = {
   mortar_beetle: { name: 'Mortar Beetle', blurb: 'Keeps its distance and lobs shells. Watch the ground for the warning ring.' },
   boss: { name: 'Malvex', blurb: 'The mad tinkerer who rebuilt the beasts. Flame cones, summons, and a brutal charge.' },
   serpent: { name: 'Sludge Serpent', blurb: 'A sewer snake mutated by radiation. Break its body ring by ring, then strike the head.' },
+  mk2: { name: 'MK II', blurb: "Malvex's walking war machine. Three phases: guns and missiles on legs, a dashing cockpit, then a spinning laser core." },
   // 第二关锻造室自己的机器（src/data/forgeEnemies.ts）
   ...FORGE_BESTIARY,
 };
@@ -159,6 +161,11 @@ export const LEVEL_UI = {
   scrollBar: { bar: 2, gap: 3, track: 0x140e0c, trackAlpha: 0.9, thumb: 0xc8913a, thumbHot: 0xffd27a, minThumb: 8, step: 8 },
   cardTextInset: [3, 2] as [number, number],
   /** 敌人图鉴用哪张图（默认 enemy_<种类>） */
-  enemyTex: { dummy: 'enemy_px_dummy', boss: 'boss_malvex', serpent: 'serpent_head' } as Record<string, string>,
+  enemyTex: { dummy: 'enemy_px_dummy', boss: 'boss_malvex', serpent: 'serpent_head', mk2: 'mk2_walker' } as Record<string, string>,
+  /**
+   * 图鉴里这一种的「打倒过几只 / 解锁没」记在存档的哪个键下：MK II 的内核被打掉时记在 'boss' 名下（它的部位都是 kind = 'boss' 的敌人，
+   * src/game/levels/mk2.ts），以前打倒过的次数照算。第三关的 Malvex 也是 'boss'，第三关封着、不会和它混
+   */
+  killKey: { mk2: 'boss' } as Record<string, string>,
   ink: 0xf0e2c0, dimInk: 0x8a7a68,
 };

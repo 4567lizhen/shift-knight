@@ -103,20 +103,31 @@ export class LevelSelectScene extends Phaser.Scene {
       .on('pointerdown', () => this.toMenu());
     // 右下角背包入口（和左下的返回键对称；docs/设计/模块化改造方案.md 第 4 步）：换背包、以后升级背包
     this.packPage = null;
+    // 有正式图（ui_bp_entry：小铜牌上一只背包，0 平常 / 1 悬停）就用图、鼠标停上去冒名字；没图退回写着 BACKPACK 的菜单按钮
     const E = BACKPACK_PAGE.entry;
-    const hasBtn = this.textures.exists(BACKPACK_PAGE.buttonId);
-    const ebw = hasBtn ? this.textures.get(BACKPACK_PAGE.buttonId).get(0).width : 112;
-    const ebh = hasBtn ? this.textures.get(BACKPACK_PAGE.buttonId).get(0).height : 27;
+    const icon = this.textures.exists(BACKPACK_PAGE.entryId);
+    const hasBtn = icon || this.textures.exists(BACKPACK_PAGE.buttonId);
+    const eid = icon ? BACKPACK_PAGE.entryId : BACKPACK_PAGE.buttonId;
+    const ebw = hasBtn ? this.textures.get(eid).get(0).width : 112;
+    const ebh = hasBtn ? this.textures.get(eid).get(0).height : 27;
     const ex = W - E.right - ebw;
     const ey = H - E.bottom - ebh;
     const eb = hasBtn
-      ? this.add.image(ex * s, ey * s, BACKPACK_PAGE.buttonId, 0).setOrigin(0).setScale(s).setDepth(2)
+      ? this.add.image(ex * s, ey * s, eid, 0).setOrigin(0).setScale(s).setDepth(2)
       : this.add.rectangle(ex * s, ey * s, ebw * s, ebh * s, 0x2a2228, 1).setOrigin(0).setDepth(2);
-    const et = new PxText(this, (ex + ebw / 2) * s, (ey + ebh / 2) * s, 'BACKPACK', { font: 'body', color: UI.pause.textColor, origin: [0.5, 0.5], capCenter: true });
-    et.setDepth(2.1);
+    const et = icon ? null : new PxText(this, (ex + ebw / 2) * s, (ey + ebh / 2) * s, 'BACKPACK', { font: 'body', color: UI.pause.textColor, origin: [0.5, 0.5], capCenter: true });
+    et?.setDepth(2.1);
     eb.setInteractive({ cursor: hoverCursor() })
-      .on('pointerover', () => { if (hasBtn) (eb as Phaser.GameObjects.Image).setFrame(1); et.color(UI.pause.textSel); })
-      .on('pointerout', () => { if (hasBtn) (eb as Phaser.GameObjects.Image).setFrame(0); et.color(UI.pause.textColor); })
+      .on('pointerover', () => {
+        if (hasBtn) (eb as Phaser.GameObjects.Image).setFrame(1);
+        et?.color(UI.pause.textSel);
+        if (icon) this.tip.show('BACKPACK', ex + ebw / 2, ey - 4);
+      })
+      .on('pointerout', () => {
+        if (hasBtn) (eb as Phaser.GameObjects.Image).setFrame(0);
+        et?.color(UI.pause.textColor);
+        this.tip.hide();
+      })
       .on('pointerdown', () => this.openPacks());
 
     const p = progress();

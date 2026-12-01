@@ -20,8 +20,8 @@ export interface BackpackLook {
   name: string;
   /** 背包界面上的一句话介绍（英文） */
   blurb: string;
-  /** 背包界面上的图：[贴图编号, 帧]；没有就画剪影 */
-  icon: [string, number] | null;
+  /** 背包界面上的图：大图（放进右边大舷窗）、小图（放进列表那一行的小舷窗）；没有就用没解锁的剪影（BACKPACK_PAGE.locked） */
+  art: { big: string; small: string } | null;
   /** 路线编号 → 样子 */
   routes: Record<string, RouteLook>;
 }
@@ -30,7 +30,7 @@ export const BACKPACK_LOOK: Record<string, BackpackLook> = {
   boiler: {
     name: 'BOILER',
     blurb: 'Shifting up builds heat. Run hot, hit harder, and blow up when it overheats.',
-    icon: ['ui_card_backpack', 0],
+    art: { big: 'ui_bp_pack_boiler', small: 'ui_bp_pack_boiler_s' },
     // 背包剖面图的帧：0 全暗、1 变速箱齿轮（金）、2 冷却散热片（蓝）、3 爆破阀门烟囱（红）、4 核心（琥珀）。
     // 徽章 6–8 是三条路线（2026-11-30 Jacky：「也换成徽章」）
     routes: {
@@ -43,27 +43,38 @@ export const BACKPACK_LOOK: Record<string, BackpackLook> = {
   pack2: {
     name: 'BACKPACK II',
     blurb: 'Coming soon.',
-    icon: null,
+    art: null,
     routes: {},
   },
 };
 
 /**
- * 背包界面（src/game/backpackPage.ts）的位置和颜色，单位美术像素。图全是现有的（和排行榜同一套：关卡选择的钢板、标题牌、返回键、菜单按钮），
- * 样子先行的版本，Jacky 点头后再出正式的图。list：左边一列背包（每行 rowH 高，小图 icon 见方）；detail：右边详情（大图 art 见方，
- * 升级栏从 upgradesY 开始）；entry：关卡选择右下角的入口（和左下的返回键对称）
+ * 背包界面（src/game/backpackPage.ts）的图、位置和颜色，单位美术像素。2026-12-01 Jacky 选 A「舷窗铭牌」，美术会话出的正式图 ui_bp_*
+ * （行框 / 大舷窗 / 升级槽 / 等级灯 / 入口按钮 / 背包大小图 / 没解锁剪影；行框里放图、写字的空位，大舷窗、升级槽的窗口都记在 manifest 里）。
+ * 钢板、标题牌、返回键、EQUIP 按钮沿用关卡选择那一套。素材缺一张就退回代码画的方块。
+ * list：左边一列（每行 = 行框的高，gap 行距；行框 0 平常 / 1 选中 / 2 没解锁）。detail：右边大舷窗的位置、它和字之间的空、按钮离舷窗底多远；
+ * upgrades：每个背包自己的局外升级（还没定内容，先画 slots 个空槽，每槽下面 lamps 颗灯，全灭）。entry：关卡选择右下角的入口（和左下返回键对称）
  */
 export const BACKPACK_PAGE = {
   sheetId: 'ui_lvl_sheet',
   titleId: 'ui_lvl_title',
   backId: 'ui_lvl_back',
   buttonId: 'ui_menu_button',
+  rowId: 'ui_bp_row',
+  portholeId: 'ui_bp_porthole',
+  slotId: 'ui_bp_slot',
+  lampId: 'ui_bp_lamp',
+  entryId: 'ui_bp_entry',
+  /** 没解锁 / 还没做出来的背包用的剪影 */
+  locked: { big: 'ui_bp_pack_locked', small: 'ui_bp_pack_locked_s' },
   dim: 0.82,
   sheetY: 44,
   titleDy: -22,
   back: [6, -24] as [number, number],
-  list: { y: 6, w: 170, rowH: 56, gap: 6, icon: 48, iconX: 4, textX: 58, nameY: 14, stateY: 32 },
-  detail: { x: 184, artY: 6, art: 80, gap: 10, blurbDy: 22, upgradesY: 112 },
+  /** 没有行框图时的行高、宽（代码画方块用） */
+  list: { y: 4, gap: 8, w: 171, rowH: 63 },
+  detail: { x: 184, y: 2, gap: 10, blurbDy: 22, buttonUp: 4 },
+  upgrades: { gapY: 8, headH: 14, slots: 5, slotGap: 14, lamps: 3, lampGap: 12, lampDy: 2 },
   entry: { right: 8, bottom: 8 },
   rowColor: 0x1c1416,
   rowSel: 0x2c1e18,

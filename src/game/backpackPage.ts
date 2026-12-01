@@ -10,7 +10,7 @@ import { progress, updateProgress } from './progress';
 
 type Box = [number, number, number, number];
 
-/** 素材清单里写的位置；没写就用默认的 */
+/** 素材清单里写的位置（行框里放图 / 写字的地方、舷窗的窗口）；没写就用默认的 */
 function slot<T>(id: string, key: string, def: T): T {
   const v = (ART.get(id) as Record<string, unknown> | undefined)?.[key];
   return (v as T | undefined) ?? def;
@@ -18,7 +18,8 @@ function slot<T>(id: string, key: string, def: T): T {
 
 interface Row {
   id: string;
-  frame: Phaser.GameObjects.Rectangle;
+  /** 行框（有图是 ui_bp_row 的 0 / 1 / 2 帧；没图是代码画的方块） */
+  frame: Phaser.GameObjects.Image | Phaser.GameObjects.Rectangle;
   name: PxText;
   state: PxText;
   icon: Phaser.GameObjects.Image | null;
@@ -26,10 +27,10 @@ interface Row {
 
 /**
  * 背包界面（docs/设计/模块化改造方案.md 第 4 步；从关卡选择右下角进）：换背包、以后在这里升级每个背包。
- * 全按数据画：背包的顺序和解锁条件在 BACKPACK_SLOTS（src/rules/backpack/），名字、介绍、图在 BACKPACK_LOOK，位置在 BACKPACK_PAGE。
- * 加一个背包不用改这里。左边一列背包（背着的 / 能背的 / 没解锁的写解锁条件），右边是选中那个的名字、介绍、背上按钮、它自己的升级栏
- * （每个背包的局外升级等 Jacky 定，现在是空位）。
- * 现在是样子先行的版本：图全是现有的（关卡选择的钢板、标题牌、返回键、菜单按钮、升级卡的背包剖面），Jacky 点头后再请美术会话出正式的。
+ * 2026-12-01 Jacky 选了 A「舷窗铭牌」：左边一列铆钉铁铭牌，每行前面一个圆舷窗放背包小图；右边一个大黄铜舷窗放选中背包的大图，
+ * 旁边写名字、介绍、EQUIP；下面一排小舷窗是这个背包自己的局外升级槽（内容还没定，先是空槽 + 全灭的等级灯）。
+ * 全按数据画：背包的顺序和解锁条件在 BACKPACK_SLOTS（src/rules/backpack/），名字、介绍、图在 BACKPACK_LOOK，图和位置在 BACKPACK_PAGE；
+ * 行框、舷窗里放东西的位置读 manifest 里记的空位。加一个背包不用改这里。
  * 键盘：↑↓ 选、回车背上、Esc 返回。
  */
 export class BackpackPage {
@@ -39,12 +40,10 @@ export class BackpackPage {
   private readonly title: PxText;
   private readonly blurb: PxText;
   private readonly status: PxText;
-  private readonly upgrades: PxText;
+  private readonly soon: PxText;
   private readonly equipBtn: Phaser.GameObjects.Image | Phaser.GameObjects.Rectangle;
   private readonly equipText: PxText;
   private readonly big: Phaser.GameObjects.Image | null;
-  private readonly bigBox: Phaser.GameObjects.Rectangle;
-  private readonly bigMark: PxText;
 
   constructor(private readonly scene: Phaser.Scene, private readonly o: { depth?: number; onBack: () => void; sfx?: (id: string) => void }) {
     const P = BACKPACK_PAGE;
@@ -53,6 +52,11 @@ export class BackpackPage {
     const W = width / s;
     const parts: Phaser.GameObjects.GameObject[] = [];
     const has = (id: string): boolean => scene.textures.exists(id);
+    const size = (id: string, fw: number, fh: number): [number, number] => {
+      if (!has(id)) return [fw, fh];
+      const f = scene.textures.get(id).get(0);
+      return [f.width, f.height];
+    };
     const img = (x: number, y: number, id: string, frame?: number): Phaser.GameObjects.Image => {
       const im = scene.add.image(x * s, y * s, id, frame).setOrigin(0).setScale(s);
       parts.push(im);
@@ -71,7 +75,7 @@ export class BackpackPage {
     const y0 = P.sheetY;
     if (has(P.sheetId)) img(x0, y0, P.sheetId);
     else parts.push(scene.add.rectangle(x0 * s, y0 * s, sheetW * s, 300 * s, 0x241a1c, 1).setOrigin(0).setStrokeStyle(4, 0x000000));
-    const [cx, cy, cw, ch] = slot<Box>(P.sheetId, 'content', [40, 24, 469, 231]);
+    const [cx, cy, cw] = slot<Box>(P.sheetId, 'content', [40, 24, 469, 231]);
     const left = x0 + cx;
     const top = y0 + cy;
 
@@ -95,16 +99,30 @@ export class BackpackPage {
     parts.push(backHit);
     if (!back) text(backAt[0], backAt[1], '<', UI.accent, { font: 'title' });
 
-    // 左边一列：每个背包一行（小图 + 名字 + 状态）
+    // 左边一列：每个背包一块铭牌（行框 + 舷窗里的小图 + 名字 + 状态）
     const L = P.list;
+    const [rw, rh] = size(P.rowId, L.w, L.rowH);
+    const [ix, iy, iw, ih] = slot<Box>(P.rowId, 'icon', [13, 13, 38, 38]);
+    const [tx0, ty0, , th0] = slot<Box>(P.rowId, 'text', [57, 14, 106, 34]);
     BACKPACK_SLOTS.forEach((sl, i) => {
       const look = BACKPACK_LOOK[sl.id];
-      const ry = top + L.y + i * (L.rowH + L.gap);
-      const frame = scene.add.rectangle(left * s, ry * s, L.w * s, L.rowH * s, P.rowColor, 1).setOrigin(0).setStrokeStyle(s, P.rowEdge);
-      parts.push(frame);
-      const icon = this.packIcon(left + L.iconX, ry + (L.rowH - L.icon) / 2, L.icon, look?.icon ?? null, parts);
-      const name = text(left + L.textX, ry + L.nameY, look?.name ?? sl.id.toUpperCase(), P.nameColor);
-      const state = text(left + L.textX, ry + L.stateY, '', P.dimColor);
+      const rx = left;
+      const ry = top + L.y + i * (rh + L.gap);
+      const frame = has(P.rowId)
+        ? img(rx, ry, P.rowId, 0)
+        : (() => {
+          const r = scene.add.rectangle(rx * s, ry * s, rw * s, rh * s, P.rowColor, 1).setOrigin(0).setStrokeStyle(s, P.rowEdge);
+          parts.push(r);
+          return r;
+        })();
+      // 小图：先画图，再盖行框（舷窗框压住图的边）
+      const icon = this.packImage(rx + ix + iw / 2, ry + iy + ih / 2, look?.art?.small ?? P.locked.small, parts);
+      if (icon && frame instanceof Phaser.GameObjects.Image) {
+        parts.splice(parts.indexOf(icon), 1);
+        parts.splice(parts.indexOf(frame), 0, icon);
+      }
+      const name = text(rx + tx0 + 2, ry + ty0 + th0 * 0.3, look?.name ?? sl.id.toUpperCase(), P.nameColor, { origin: [0, 0.5] });
+      const state = text(rx + tx0 + 2, ry + ty0 + th0 * 0.75, '', P.dimColor, { origin: [0, 0.5] });
       frame.setInteractive({ cursor: hoverCursor() }).on('pointerdown', () => {
         if (this.cursor !== i) this.o.sfx?.('sfx_ui_move');
         this.cursor = i;
@@ -113,33 +131,45 @@ export class BackpackPage {
       this.rows.push({ id: sl.id, frame, name, state, icon });
     });
 
-    // 右边：选中那个的大图、名字、介绍、背上按钮、它自己的升级栏
+    // 右边：大舷窗里的大图、名字、介绍、背上按钮
     const D = P.detail;
     const dx = left + D.x;
-    const dw = cw - D.x;
-    this.bigBox = scene.add.rectangle(dx * s, (top + D.artY) * s, D.art * s, D.art * s, P.rowColor, 1).setOrigin(0).setStrokeStyle(s, P.rowEdge);
-    parts.push(this.bigBox);
-    this.big = has('ui_card_backpack') ? img(dx, top + D.artY, 'ui_card_backpack', 0) : null;
-    this.bigMark = text(dx + D.art / 2, top + D.artY + D.art / 2, '?', P.dimColor, { origin: [0.5, 0.5], font: 'title' });
-    const tx = dx + D.art + D.gap;
-    this.title = text(tx, top + D.artY, '', P.nameColor, { font: 'title' });
-    this.blurb = text(tx, top + D.artY + D.blurbDy, '', P.textColor, { maxWidth: cw - D.x - D.art - D.gap });
-    this.status = text(tx, top + D.artY + D.art - 10, '', P.dimColor);
-    // 背上按钮
+    const dy = top + D.y;
+    const [pw, ph] = size(P.portholeId, 107, 108);
+    const [wx, wy, ww, wh] = slot<Box>(P.portholeId, 'window', [14, 14, 80, 81]);
+    this.big = this.packImage(dx + wx + ww / 2, dy + wy + wh / 2, P.locked.big, parts);
+    if (has(P.portholeId)) img(dx, dy, P.portholeId);
+    else parts.push(scene.add.rectangle(dx * s, dy * s, pw * s, ph * s, 0x000000, 0).setOrigin(0).setStrokeStyle(s * 2, P.selEdge));
+    const tx = dx + pw + D.gap;
+    const textW = left + cw - tx;
+    this.title = text(tx, dy + 4, '', P.nameColor, { font: 'title' });
+    this.blurb = text(tx, dy + D.blurbDy, '', P.textColor, { maxWidth: textW });
+    // 背上按钮：贴着舷窗底；背着的时候按钮那里写 EQUIPPED
     const bw = has(P.buttonId) ? scene.textures.get(P.buttonId).get(0).width : 112;
     const bh = has(P.buttonId) ? scene.textures.get(P.buttonId).get(0).height : 27;
-    const bx = left + cw - bw;
-    const by = top + D.artY + D.art - bh;
-    this.equipBtn = has(P.buttonId) ? img(bx, by, P.buttonId, 0) : scene.add.rectangle(bx * s, by * s, bw * s, bh * s, 0x2a2228, 1).setOrigin(0);
+    const by = dy + ph - bh - D.buttonUp;
+    this.equipBtn = has(P.buttonId) ? img(tx, by, P.buttonId, 0) : scene.add.rectangle(tx * s, by * s, bw * s, bh * s, 0x2a2228, 1).setOrigin(0);
     if (!has(P.buttonId)) parts.push(this.equipBtn);
-    this.equipText = text(bx + bw / 2, by + bh / 2, 'EQUIP', UI.pause.textColor, { origin: [0.5, 0.5] });
+    this.equipText = text(tx + bw / 2, by + bh / 2, 'EQUIP', UI.pause.textColor, { origin: [0.5, 0.5] });
     this.equipBtn.setInteractive({ cursor: hoverCursor() }).on('pointerdown', () => this.equip());
-    // 这个背包自己的升级（局外成长）：栏位先留着，内容等 Jacky 定
-    const uy = top + D.upgradesY;
-    parts.push(scene.add.rectangle(dx * s, uy * s, dw * s, s, P.rowEdge, 1).setOrigin(0));
-    text(dx, uy + 6, 'PACK UPGRADES', P.headColor);
-    this.upgrades = text(dx, uy + 22, '', P.dimColor, { maxWidth: dw });
-    void ch;
+    this.status = text(tx, by + bh / 2, '', P.equipColor, { origin: [0, 0.5] });
+
+    // 这个背包自己的升级（局外成长）：内容等 Jacky 定，先画空槽 + 全灭的等级灯
+    const U = P.upgrades;
+    const uy = dy + ph + U.gapY;
+    text(dx, uy, 'PACK UPGRADES', P.headColor);
+    this.soon = text(left + cw, uy, '', P.dimColor, { origin: [1, 0] });
+    const [sw, sh] = size(P.slotId, 30, 31);
+    const [lw] = size(P.lampId, 12, 12);
+    for (let k = 0; k < U.slots; k++) {
+      const sx = dx + k * (sw + U.slotGap);
+      const sy = uy + U.headH;
+      if (has(P.slotId)) img(sx, sy, P.slotId);
+      else parts.push(scene.add.rectangle(sx * s, sy * s, sw * s, sh * s, 0x0c0a0c, 1).setOrigin(0).setStrokeStyle(s, P.rowEdge));
+      if (!has(P.lampId)) continue;
+      const lx0 = sx + sw / 2 - ((U.lamps - 1) * U.lampGap + lw) / 2;
+      for (let j = 0; j < U.lamps; j++) img(lx0 + j * U.lampGap, sy + sh + U.lampDy, P.lampId, 0);
+    }
 
     this.container = scene.add.container(0, 0, parts).setDepth(o.depth ?? 60);
     const eq = equippedPack(progress());
@@ -147,33 +177,35 @@ export class BackpackPage {
     this.refresh();
   }
 
-  /** 背包的小图：有图画图（缩进 size 的框里，只缩成整数分之一，不糊），没图画一个暗框 + 问号 */
-  private packIcon(x: number, y: number, size: number, icon: [string, number] | null, parts: Phaser.GameObjects.GameObject[]): Phaser.GameObjects.Image | null {
+  /** 背包图：原样大小（美术按窗口画好的），中心放在 (x, y)；图没到就不画 */
+  private packImage(x: number, y: number, id: string, parts: Phaser.GameObjects.GameObject[]): Phaser.GameObjects.Image | null {
+    if (!this.scene.textures.exists(id)) return null;
     const s = PIXEL.scale;
-    if (icon && this.scene.textures.exists(icon[0])) {
-      const f = this.scene.textures.get(icon[0]).get(icon[1]);
-      const k = Math.max(1, Math.ceil(Math.max(f.width, f.height) / size));
-      const im = this.scene.add.image((x + size / 2) * s, (y + size / 2) * s, icon[0], icon[1]).setScale(s / k);
-      parts.push(im);
-      return im;
-    }
-    parts.push(this.scene.add.rectangle(x * s, y * s, size * s, size * s, 0x0c0a0c, 1).setOrigin(0).setStrokeStyle(s, BACKPACK_PAGE.rowEdge));
-    parts.push(new PxText(this.scene, (x + size / 2) * s, (y + size / 2) * s, '?', { font: 'title', color: BACKPACK_PAGE.dimColor, origin: [0.5, 0.5], capCenter: true }).obj);
-    return null;
+    const f = this.scene.textures.get(id).get(0);
+    // 落在美术像素格上：左上角取整
+    const im = this.scene.add.image(Math.round(x - f.width / 2) * s, Math.round(y - f.height / 2) * s, id).setOrigin(0).setScale(s);
+    parts.push(im);
+    return im;
   }
 
-  /** 按存档重画：每行的状态、选中框、右边详情、背上按钮 */
+  /** 按存档重画：每行的框和状态、右边详情、背上按钮 */
   private refresh(): void {
     const P = BACKPACK_PAGE;
     const p = progress();
     const eq = equippedPack(p);
+    const rowArt = this.scene.textures.exists(P.rowId);
     this.rows.forEach((r, i) => {
       const sl = BACKPACK_SLOTS.find((x) => x.id === r.id)!;
+      const look = BACKPACK_LOOK[r.id];
       const unlocked = packUnlocked(r.id, p);
       const sel = i === this.cursor;
-      r.frame.setStrokeStyle(PIXEL.scale, sel ? P.selEdge : P.rowEdge).setFillStyle(sel ? P.rowSel : P.rowColor, 1);
+      // 行框：选中 1（亮），没解锁 2（暗），其余 0
+      if (rowArt && r.frame instanceof Phaser.GameObjects.Image) r.frame.setFrame(sel ? 1 : unlocked ? 0 : 2);
+      else if (r.frame instanceof Phaser.GameObjects.Rectangle) r.frame.setStrokeStyle(PIXEL.scale, sel ? P.selEdge : P.rowEdge).setFillStyle(sel ? P.rowSel : P.rowColor, 1);
+      // 小图：解锁了、有图的放自己的图，其余放剪影
+      const small = unlocked && look?.art ? look.art.small : P.locked.small;
+      if (r.icon && this.scene.textures.exists(small) && r.icon.texture.key !== small) r.icon.setTexture(small);
       r.name.color(unlocked ? P.nameColor : P.dimColor);
-      r.icon?.setTint(unlocked ? 0xffffff : 0x3a3230);
       if (r.id === eq) r.state.set('EQUIPPED').color(P.equipColor);
       else if (!unlocked) r.state.set(sl.clearLevel !== null ? `CLEAR LEVEL ${sl.clearLevel}` : 'LOCKED').color(P.dimColor);
       else if (!packWearable(r.id, p)) r.state.set('COMING SOON').color(P.dimColor);
@@ -186,20 +218,21 @@ export class BackpackPage {
     const sl = BACKPACK_SLOTS.find((x) => x.id === r.id)!;
     this.title.set(look?.name ?? r.id.toUpperCase()).color(unlocked ? P.nameColor : P.dimColor);
     this.blurb.set(unlocked ? (look?.blurb ?? '') : sl.clearLevel !== null ? `Clear level ${sl.clearLevel} to unlock.` : 'Locked.');
-    const art = look?.icon ?? null;
-    if (this.big) {
-      const show = !!art && this.scene.textures.exists(art[0]);
-      this.big.setVisible(show);
-      if (show) this.big.setTexture(art![0], art![1]).setTint(unlocked ? 0xffffff : 0x3a3230);
-      this.bigMark.setVisible(!show);
+    const big = unlocked && look?.art ? look.art.big : P.locked.big;
+    if (this.big && this.scene.textures.exists(big) && this.big.texture.key !== big) {
+      const s = PIXEL.scale;
+      const f = this.scene.textures.get(big).get(0);
+      const cx = this.big.x / s + this.big.width / 2;
+      const cy = this.big.y / s + this.big.height / 2;
+      this.big.setTexture(big).setPosition(Math.round(cx - f.width / 2) * s, Math.round(cy - f.height / 2) * s);
     }
     const wearable = packWearable(r.id, p);
     const isOn = r.id === eq;
-    this.status.set(isOn ? 'EQUIPPED' : '').color(P.equipColor);
+    this.status.set(isOn ? 'EQUIPPED' : '');
     this.equipBtn.setVisible(wearable && !isOn);
     this.equipText.setVisible(wearable && !isOn);
-    // 局外升级：这个背包的升级表还没有（等 Jacky 定），先空着
-    this.upgrades.set(unlocked ? 'Coming soon.' : '');
+    // 局外升级：这个背包的升级表还没有（等 Jacky 定）
+    this.soon.set(unlocked ? 'COMING SOON' : '');
   }
 
   /** 背上选中的背包（存进存档，下一局开局就是它） */

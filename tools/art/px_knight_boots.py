@@ -30,7 +30,7 @@ CACHE = OUT / 'keypoints.json'
 TS = ROOT / 'src' / 'data' / 'knightBoots.ts'
 MAN = {a['id']: a for a in json.loads((ROOT / 'public/assets/manifest.art.json').read_text(encoding='utf-8'))['assets']}
 # 骑士在地上滑的那几套：直行、缓转、急转（开场、死亡、零档站姿不喷火）
-DEFAULT = r'^knight_px_(stride|bank_[lr]|drift_[lr])_'
+DEFAULT = r'^knight_px_(stride|bank_[lr]|drift_[lr]|cut_[fb]|stab)_'   # 2026-11-30 加了出刀的短动作；write 只写对得上这个的，单独跑新的一套会把别的冲掉
 REACH = 8
 
 

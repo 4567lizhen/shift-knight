@@ -47,3 +47,31 @@ export const BACKPACK_LOOK: Record<string, BackpackLook> = {
     routes: {},
   },
 };
+
+/**
+ * 背包界面（src/game/backpackPage.ts）的位置和颜色，单位美术像素。图全是现有的（和排行榜同一套：关卡选择的钢板、标题牌、返回键、菜单按钮），
+ * 样子先行的版本，Jacky 点头后再出正式的图。list：左边一列背包（每行 rowH 高，小图 icon 见方）；detail：右边详情（大图 art 见方，
+ * 升级栏从 upgradesY 开始）；entry：关卡选择右下角的入口（和左下的返回键对称）
+ */
+export const BACKPACK_PAGE = {
+  sheetId: 'ui_lvl_sheet',
+  titleId: 'ui_lvl_title',
+  backId: 'ui_lvl_back',
+  buttonId: 'ui_menu_button',
+  dim: 0.82,
+  sheetY: 44,
+  titleDy: -22,
+  back: [6, -24] as [number, number],
+  list: { y: 6, w: 170, rowH: 56, gap: 6, icon: 48, iconX: 4, textX: 58, nameY: 14, stateY: 32 },
+  detail: { x: 184, artY: 6, art: 80, gap: 10, blurbDy: 22, upgradesY: 112 },
+  entry: { right: 8, bottom: 8 },
+  rowColor: 0x1c1416,
+  rowSel: 0x2c1e18,
+  rowEdge: 0x5a4030,
+  selEdge: 0xe8a93a,
+  nameColor: 0xf0e2c0,
+  textColor: 0xe6e1d8,
+  dimColor: 0x8a7a68,
+  headColor: 0x8a7a68,
+  equipColor: 0xffd25a,
+};

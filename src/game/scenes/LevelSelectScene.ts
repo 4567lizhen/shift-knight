@@ -13,6 +13,8 @@ import { PxText } from '../pixelFont';
 import { hoverCursor, setCursorMode } from '../cursor';
 import { artBox } from '../hudLayout';
 import { MenuBackdrop } from '../menuBackdrop';
+import { BackpackPage } from '../backpackPage';
+import { BACKPACK_PAGE } from '../../data/backpacks';
 import { Tooltip } from '../tooltip';
 import { ScrollBox } from '../scrollBox';
 
@@ -63,6 +65,8 @@ export class LevelSelectScene extends Phaser.Scene {
   private bus!: AudioBus;
   private tip!: Tooltip;
   private backdrop: MenuBackdrop | null = null;
+  /** 背包界面开着时（右下角进）：键盘、Shift、手柄都交给它 */
+  private packPage: BackpackPage | null = null;
   private leaving = false;
   private shiftDownAt = -1;
   private padPrev = { left: false, right: false, a: false, b: false };
@@ -97,6 +101,23 @@ export class LevelSelectScene extends Phaser.Scene {
       .on('pointerover', () => { bk.setTint(0xfff0c0); this.tip.show('MENU', L.back.x + 14, H - L.back.bottom - 18); })
       .on('pointerout', () => { bk.clearTint(); this.tip.hide(); })
       .on('pointerdown', () => this.toMenu());
+    // 右下角背包入口（和左下的返回键对称；docs/设计/模块化改造方案.md 第 4 步）：换背包、以后升级背包
+    this.packPage = null;
+    const E = BACKPACK_PAGE.entry;
+    const hasBtn = this.textures.exists(BACKPACK_PAGE.buttonId);
+    const ebw = hasBtn ? this.textures.get(BACKPACK_PAGE.buttonId).get(0).width : 112;
+    const ebh = hasBtn ? this.textures.get(BACKPACK_PAGE.buttonId).get(0).height : 27;
+    const ex = W - E.right - ebw;
+    const ey = H - E.bottom - ebh;
+    const eb = hasBtn
+      ? this.add.image(ex * s, ey * s, BACKPACK_PAGE.buttonId, 0).setOrigin(0).setScale(s).setDepth(2)
+      : this.add.rectangle(ex * s, ey * s, ebw * s, ebh * s, 0x2a2228, 1).setOrigin(0).setDepth(2);
+    const et = new PxText(this, (ex + ebw / 2) * s, (ey + ebh / 2) * s, 'BACKPACK', { font: 'body', color: UI.pause.textColor, origin: [0.5, 0.5], capCenter: true });
+    et.setDepth(2.1);
+    eb.setInteractive({ cursor: hoverCursor() })
+      .on('pointerover', () => { if (hasBtn) (eb as Phaser.GameObjects.Image).setFrame(1); et.color(UI.pause.textSel); })
+      .on('pointerout', () => { if (hasBtn) (eb as Phaser.GameObjects.Image).setFrame(0); et.color(UI.pause.textColor); })
+      .on('pointerdown', () => this.openPacks());
 
     const p = progress();
     const sw = this.textures.get(L.scroll.id).getSourceImage().width as number;
@@ -124,7 +145,7 @@ export class LevelSelectScene extends Phaser.Scene {
       this.sheetT = Math.min(1, this.sheetT + dt / LEVEL_UI.sheet.openSec);
       this.drawSheetMask();
     }
-    this.pollPad();
+    if (!this.packPage) this.pollPad();
   }
 
   /** 标题牌（ui_lvl_title）：上沿中点在 (cx, y)，字写在牌子的深色区里 */
@@ -523,6 +544,23 @@ export class LevelSelectScene extends Phaser.Scene {
     cam.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => this.scene.start('game', { level, mode }));
   }
 
+  /** 打开背包界面（覆盖在关卡选择上面，和排行榜一样的做法） */
+  private openPacks(): void {
+    if (this.packPage || this.leaving) return;
+    if (this.card) this.closeCard();
+    if (this.sheet) this.closeSheet();
+    this.sfx('sfx_ui_confirm', 'sfx_ui_move', 0.8);
+    this.tip.hide();
+    this.packPage = new BackpackPage(this, { depth: 60, onBack: () => this.closePacks(), sfx: (id) => this.bus.sfx(id) });
+  }
+
+  private closePacks(): void {
+    if (!this.packPage) return;
+    this.packPage.destroy();
+    this.packPage = null;
+    this.sfx('sfx_ui_move', 'sfx_ui_move', 0.8);
+  }
+
   private toMenu(): void {
     if (this.leaving) return;
     this.leaving = true;
@@ -539,6 +577,10 @@ export class LevelSelectScene extends Phaser.Scene {
 
   private onKey(e: KeyboardEvent): void {
     const k = e.key;
+    if (this.packPage) {
+      this.packPage.key(e);
+      return;
+    }
     if (k === 'Shift') {
       if (!e.repeat && this.shiftDownAt < 0) this.shiftDownAt = this.time.now;
       return;
@@ -569,6 +611,10 @@ export class LevelSelectScene extends Phaser.Scene {
 
   /** Shift：短按换下一个卷轴 / 收起；长按打开 / 开打（游戏里 Shift 是唯一的功能键） */
   private onShiftUp(): void {
+    if (this.packPage) {
+      this.shiftDownAt = -1;
+      return;
+    }
     if (this.shiftDownAt < 0) return;
     const held = (this.time.now - this.shiftDownAt) / 1000;
     this.shiftDownAt = -1;

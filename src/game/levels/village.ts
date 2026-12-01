@@ -59,6 +59,8 @@ export class VillageMap implements Level {
   private benchArmed = true;
   /** 开进过改装台没有（开过就不再画指向它的地上箭头，TUTORIAL.benchGuide） */
   private benchVisited = false;
+  /** 地上箭头上方浮着的工作台小图标（TUTORIAL.benchGuide.icon）；第一次画箭头时建 */
+  private benchIcon: Phaser.GameObjects.Image | null = null;
   constructor(readonly g: GameScene) {}
 
   build(): void {
@@ -579,6 +581,18 @@ export class VillageMap implements Level {
       const w = B.headW * (1 - (al - neck) / B.headLen);
       for (let ac = -w, j = 0; ac <= w; ac += S, j++) put(al, ac, i, j);
     }
+    // 箭头上方的工作台小图标：立着（不压扁），底边离地 lift，一上一下慢慢浮
+    const I = B.icon;
+    if (!this.benchIcon) {
+      const real = this.g.textures.exists(I.id);
+      const id = real ? I.id : I.placeholder;
+      if (!this.g.textures.exists(id)) return;
+      this.benchIcon = this.g.add.image(0, 0, id).setOrigin(0.5, 1).setScale(displayScale(this.g, id) * (real ? 1 : I.placeholderScale));
+    }
+    const al = B.dist + B.len * I.at;
+    const gy = ky + uy * al * B.squash;
+    const bob = Math.round(Math.sin(this.g.elapsed * Math.PI * 2 * I.bobHz) * I.bob) * S;
+    this.benchIcon.setVisible(true).setPosition(snap(kx + ux * al), snap(gy - I.lift) + bob).setDepth(ysort(gy) + 0.5);
   }
 
   /**
@@ -592,6 +606,7 @@ export class VillageMap implements Level {
     const fl = this.tutFlags;
     gr.clear();
     fl.clear();
+    this.benchIcon?.setVisible(false);
     if (!this.tut || this.g.intro) {
       if (this.tutMarks.size) this.clearTutMarks();
       return;

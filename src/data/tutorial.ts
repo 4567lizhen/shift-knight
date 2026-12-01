@@ -57,7 +57,22 @@ export const TUTORIAL = {
    * shaft：杆子半宽；squash：贴地压扁（和白粉圈一样）；alpha：一闪一闪的两档。屏幕像素，数是假设。
    * （2026-11-30 加的三个机械改造练习点 2026-12-01 Jacky 拿掉了：「你那个教学没有任何意义」）
    */
-  benchGuide: { dist: 72, len: 136, headLen: 46, headW: 36, shaft: 7, squash: 0.8, hideR: 200, alpha: [0.75, 1] as [number, number] },
+  benchGuide: {
+    dist: 72,
+    len: 136,
+    headLen: 46,
+    headW: 36,
+    shaft: 7,
+    squash: 0.8,
+    hideR: 200,
+    alpha: [0.75, 1] as [number, number],
+    /**
+     * 箭头上方浮着的工作台小图标（2026-12-01 Jacky：「箭头上面带这个工作台的这么一个小的 logo，这样的话玩家才知道这个箭头是要干嘛的」）：
+     * 立在箭杆 at 处（0 = 箭尾、1 = 箭尖）的地面往上 lift 屏幕像素，一上一下浮 bob 个美术像素（bobHz 次 / 秒）。
+     * 图是美术会话画的 id；没到前用工作台本身的图缩小一半（placeholderScale）占位。数是假设
+     */
+    icon: { id: 'ui_tut_bench_icon', placeholder: 'village_px_workbench', placeholderScale: 0.5, at: 0.45, lift: 34, bob: 1, bobHz: 1.5 },
+  },
   /** ⑥ 从练武场北门出去：目标点在圆心往北 exitY（屏幕像素） */
   exitY: -1200,
   exitR: 90,

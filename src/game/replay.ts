@@ -26,6 +26,27 @@ interface ReplayState {
 
 const DT = 1000 / 60;
 
+/**
+ * 回放的时钟起点（毫秒）。加载阶段每一步都传这同一个时间（时间不走、只给 delta），游戏场景一建好就从这里一帧帧往后走。
+ * 不能用 performance.now()：游戏里有几处拿 time.now 的差去和「正好是整帧数」的间隔比（比如精英挨打的黑剪影每 0.5 秒最多一次 = 30 帧），
+ * 起点不同浮点舍入就不同，有时差一帧；黑剪影又会改死亡特效用掉的随机数，后面整局就跟着变了
+ * （2026-12-01 查到：同一份代码隔一会儿再跑，第一关在第 72 秒开始对不上）
+ */
+const T0 = 100000;
+
+/**
+ * 推进一帧。浏览器自己的帧循环停着，game.loop.time / delta 不会自己走，但页面一拿到焦点、一切显示 / 隐藏，
+ * Phaser 就把它们重设成真实时间；音效按 loop.time 限频（同一个声音太密不放），放了才用随机数挑变体、定音高，
+ * 所以真实时间一进来，随机数就跟着变、整局就变了。每帧先把它们拨回回放的时钟
+ */
+function stepAt(game: Phaser.Game, t: number): void {
+  const loop = game.loop as unknown as { time: number; delta: number; rawDelta: number };
+  loop.time = t;
+  loop.delta = DT;
+  loop.rawDelta = DT;
+  game.step(t, DT);
+}
+
 export function startReplay(game: Phaser.Game, name: string): void {
   const script = REPLAYS[name];
   const state: ReplayState = { name, phase: 'boot', frame: 0 };
@@ -49,16 +70,14 @@ export function startReplay(game: Phaser.Game, name: string): void {
   else game.events.once(Phaser.Core.Events.READY, go);
 }
 
-/** 加载阶段：照真实节奏一帧帧推进（等网络），游戏场景一建好就转到回放 */
+/** 加载阶段：照真实节奏一步步推进（等网络；时钟停在 T0），游戏场景一建好就转到回放 */
 function bootLoop(game: Phaser.Game, script: ReplayScript, state: ReplayState): void {
-  let t = performance.now();
   const timer = setInterval(() => {
-    t += DT;
-    game.step(t, DT);
+    stepAt(game, T0);
     const gs = game.scene.getScene('game') as AnyScene;
     if (gs && gs.sys.isActive() && gs.stats && gs.knight) {
       clearInterval(timer);
-      runLoop(game, gs, script, state, t);
+      runLoop(game, gs, script, state, T0);
     }
   }, 8);
 }
@@ -101,7 +120,7 @@ function runLoop(game: Phaser.Game, gs: AnyScene, script: ReplayScript, state: R
       const now = frame / 60;
       while (next < events.length && events[next].t <= now) apply(events[next++]);
       t += DT;
-      game.step(t, DT);
+      stepAt(game, t);
       frame++;
       if (frame % every === 0) checkpoints.push(snapshot(gs, frame));
       if (!gs.sys.isActive() || gs.ended) {

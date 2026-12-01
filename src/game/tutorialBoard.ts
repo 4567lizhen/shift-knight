@@ -11,14 +11,19 @@ export interface BoardStep {
   key: string | null;
   label: string;
   id: string;
-  index: number;
+  /**
+   * 这一步要做几件事、已经做了几件（木牌下面那排宝石）：转向 = 穿过几面旗，攻击 = 打倒几个木头人，升档 / 降档 = 换几次档。
+   * total = 0 不画宝石（只有一件事的步骤）。2026-12-01 起；原来是整个教学的第几步 / 共几步，玩家转向时看着五个点一直不动，不知道怎么填满。
+   * 不能叫 done：HUD 靠 'done' in 消息 认「这一步做完了，盖章」
+   */
+  count: number;
   total: number;
 }
 
 /**
  * 教学关屏幕上方那块木牌（2026-11-25 Jacky：教学关「根本没法看……多维度的提升一下这个质感」）：
  * 一块挂着的木牌（几道木板缝、深色描边、黄铜包角和铆钉，和档位表剑格同一套黄铜），左边一个像素键位图标（Shift 键 / 鼠标 + WASD / 剑 / 城门箭头），
- * 右边一两个词；下面一排进度宝石（做完的金、正在做的闪、没到的暗）；每完成一步，牌子上盖一个勾的印章（几步缩回去，不淡入）。
+ * 右边一两个词；下面一排进度宝石：这一步要做的几件事（做完的金、正在做的闪、没到的暗，见 BoardStep.count）；每完成一步，牌子上盖一个勾的印章（几步缩回去，不淡入）。
  * 美术的木牌和图标（ui_tut_*）到了再换；没到前这里全用整格方块画（完美像素，1 格 = 2 屏幕像素）。
  */
 export class TutorialBoard {
@@ -77,7 +82,7 @@ export class TutorialBoard {
 
   show(st: BoardStep): void {
     this.step = st;
-    this.done = st.index;
+    this.done = st.count;
     this.stampT = -1;
     this.dropT = TUTORIAL_UI.dropSec;
     this.label.set(st.label);
@@ -85,11 +90,17 @@ export class TutorialBoard {
     this.setVisible(true);
   }
 
-  /** 这一步完成：盖章 */
+  /** 这一步又做完了一件（穿过一面旗、打倒一个木头人、换了一次档）：亮一颗宝石。盖过章的牌子不管（下一步的牌子还没出来） */
+  progress(done: number): void {
+    if (!this.step || this.stampT >= 0) return;
+    this.done = Math.min(done, this.step.total);
+  }
+
+  /** 这一步完成：盖章，宝石全亮 */
   complete(): void {
     if (!this.step) return;
     this.stampT = 0;
-    this.done = this.step.index + 1;
+    this.done = this.step.total;
     // 美术的印章：5 帧砸下去、回弹、停在最后一帧
     if (this.art && this.scene.anims.exists('ui_tut_stamp:loop')) this.art.stamp.setVisible(true).play({ key: 'ui_tut_stamp:loop', repeat: 0 });
   }
@@ -141,14 +152,7 @@ export class TutorialBoard {
     this.label.at(ix + iconW + iconGap, iy);
     this.keyText.obj.setVisible(!!st.key?.includes('SHIFT'));
     // 进度宝石
-    const pipY = y + h + 14;
-    for (let i = 0; i < st.total; i++) {
-      const px = g2(width / 2 + (i - (st.total - 1) / 2) * 22);
-      const cur = i === this.done && this.stampT < 0;
-      const color = i < this.done ? U.pip.done : cur ? (Math.floor(this.t * 4) % 2 ? U.pip.cur : U.pip.dim) : U.pip.dim;
-      g.fillStyle(0x1a1008, 1).fillRect(px - 6, pipY - 2, 12, 8).fillRect(px - 2, pipY - 6, 4, 16);
-      g.fillStyle(color, 1).fillRect(px - 4, pipY, 8, 4).fillRect(px - 2, pipY - 4, 4, 12);
-    }
+    this.pips(g, st, width, y + h + 14);
     // 盖章：一个勾，三步从大缩到正常，停一会儿
     if (this.stampT >= 0) {
       this.stampT += dt;
@@ -214,16 +218,20 @@ export class TutorialBoard {
     // 印章盖在图标上（没图标的盖在字中间）
     A.stamp.setPosition(g2(x0 + (noIcon ? textW / 2 : Math.min(iconW, 80) / 2)), g2(cy));
     // 进度宝石：木牌下面一排
-    const pipY = by + A.board.displayHeight + 10;
+    this.pips(g, st, width, by + A.board.displayHeight + 10);
+    if (this.stampT >= 0) this.stampT += 1 / 60;
+  }
+
+  /** 进度宝石：这一步要做的几件事一排（做完的金、下一件闪、没到的暗）；total = 0 不画 */
+  private pips(g: Phaser.GameObjects.Graphics, st: BoardStep, width: number, pipY: number): void {
+    const U = TUTORIAL_UI;
     for (let i = 0; i < st.total; i++) {
       const px = g2(width / 2 + (i - (st.total - 1) / 2) * 22);
       const cur = i === this.done && this.stampT < 0;
-      const U = TUTORIAL_UI;
       const color = i < this.done ? U.pip.done : cur ? (Math.floor(this.t * 4) % 2 ? U.pip.cur : U.pip.dim) : U.pip.dim;
       g.fillStyle(0x1a1008, 1).fillRect(px - 6, pipY - 2, 12, 8).fillRect(px - 2, pipY - 6, 4, 16);
       g.fillStyle(color, 1).fillRect(px - 4, pipY, 8, 4).fillRect(px - 2, pipY - 4, 4, 12);
     }
-    if (this.stampT >= 0) this.stampT += 1 / 60;
   }
 
   /**

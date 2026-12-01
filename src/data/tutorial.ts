@@ -73,6 +73,14 @@ export const TUTORIAL = {
   exitR: 90,
   /** 每完成一步：停多久再出下一步（秒） */
   stepPause: 0.6,
+  /**
+   * 骑士头顶的按键提示（2026-12-01 Jacky：「教学关在每一步都在玩家的屏幕，人物头顶显示当前玩家应该按什么键，怎么按（长按，短按）」）：
+   * 转向（还有自动攻击、出口这两步，要做的也是开过去）画鼠标 + WASD；升档、降档、技能练习画 Shift 键帽，旁边写 HOLD / TAP：
+   * 长按 = 键帽按下去停住、下面的条灌满（玩家没在按时自己演示：按下 holdDemo[0] 秒、松开 holdDemo[1] 秒）；
+   * 短按 = 键帽一下一下快点（每秒 tapHz 下，每下按住 tapDownSec 秒）。
+   * gap：提示的底边离骑士贴图顶边多远（屏幕像素，负数 = 往下压，贴图上面有空白）；wordGap：键帽和字之间；barH：长按条多高；depth：世界里的层级。数是假设
+   */
+  head: { gap: 10, wordGap: 8, tapHz: 2.5, tapDownSec: 0.14, holdDemo: [1.1, 0.5] as [number, number], barH: 4, depth: 40, word: { hold: 'HOLD', tap: 'TAP' } },
   /** 地上的目标圈：颜色、一圈几个点、闪的频率 */
   /** 地上的目标：白灰圈的颜色、旗子（现在要去的 / 后面的）、指路箭头的颜色、闪的频率 */
   marker: { color: 0xffe6a0, chalk: 0xf4efe0, flag: 0xd8402a, flagDim: 0x7a4a3a, dots: 28, blinkHz: 3 },

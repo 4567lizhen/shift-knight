@@ -4,7 +4,7 @@ import { PIXEL } from '../data/pixel';
 import { makeFogNoise } from '../rules/fogFluid';
 import type { FloorSocket } from '../rules/forgeSocket';
 import { Rng } from '../rules/rng';
-import { cloudDone, cloudReach, stampCloud, type SteamCloud } from '../rules/steamCloud';
+import { cloudDone, cloudReach, cloudRelax, stampCloud, type SteamCloud } from '../rules/steamCloud';
 import { ART, displayScale, originOf } from './assets';
 import type { ForgeFabs } from './forgeFabs';
 import type { ForgeLevel } from './forgeLevel';
@@ -49,8 +49,8 @@ export class ForgeTraps {
   /** 离下一台还有多久 */
   private wait: number = FORGE.trap.firstSec;
   private t = 0;
-  /** 场上的蒸汽团（机关缩回去、打坏以后还在，散完才拿掉）和它们在流体雾里的源 */
-  private readonly clouds: { c: SteamCloud; src: FogSource }[] = [];
+  /** 场上的蒸汽团（机关缩回去、打坏以后还在，散完才拿掉）和它们在流体雾里的源：src = 整团，nozzle = 喷嘴周围一直快补的那一小圈 */
+  private readonly clouds: { c: SteamCloud; src: FogSource; nozzle: FogSource }[] = [];
   private readonly noise = makeFogNoise(CLOUD_NOISE, new Rng(4242));
   /** 骑士进了蒸汽，屏幕上那层（有流体雾才建） */
   private veil: ForgeSteamVeil | null = null;
@@ -178,9 +178,10 @@ export class ForgeTraps {
       stamp: (base, w, h, ox, oy, cellPx) => stampCloud(base, w, h, ox, oy, cellPx, c, C, this.noise, CLOUD_NOISE, this.t),
       relax: { x, y, r: 0, rate: C.relax },
     };
+    const nozzle: FogSource = { stamp: () => {}, relax: { x, y, r: 0, rate: C.relax } };
     q.cloud = c;
-    this.clouds.push({ c, src });
-    fog.sources.push(src);
+    this.clouds.push({ c, src, nozzle });
+    fog.sources.push(src, nozzle);
   }
 
   /** 这团蒸汽开始散（sec 秒散完；已经在散、剩下的比这短就不管） */
@@ -200,18 +201,27 @@ export class ForgeTraps {
     const C = FORGE.trap.cloud;
     const fog = this.g.atmosphere.fluid;
     for (let i = this.clouds.length - 1; i >= 0; i--) {
-      const { c, src } = this.clouds[i];
+      const { c, src, nozzle } = this.clouds[i];
       c.age += dt;
       if (c.fade !== null) c.fade += dt;
+      // 长满一会儿以后整团慢慢补（被推开的地方像第一关的雾那样流回来），喷嘴周围一直快补
+      const R = cloudRelax(c, C);
+      const reach = cloudReach(c, C);
       if (src.relax) {
-        src.relax.r = cloudReach(c, C) + 24;
-        src.relax.rate = c.fade === null ? C.relax : C.fadeRelax;
+        src.relax.r = reach + 24;
+        src.relax.rate = R.rate;
+      }
+      if (nozzle.relax) {
+        nozzle.relax.r = Math.min(C.nozzleR, reach);
+        nozzle.relax.rate = R.nozzle;
       }
       if (cloudDone(c, C)) {
         this.clouds.splice(i, 1);
         if (fog) {
-          const k = fog.sources.indexOf(src);
-          if (k >= 0) fog.sources.splice(k, 1);
+          for (const s of [src, nozzle]) {
+            const k = fog.sources.indexOf(s);
+            if (k >= 0) fog.sources.splice(k, 1);
+          }
         }
         for (const q of this.traps) if (q.cloud === c) q.cloud = null;
       }
@@ -219,14 +229,15 @@ export class ForgeTraps {
     if (!fog) return;
     const g = this.g;
     if (!this.veil && this.clouds.length > 0) {
-      this.veil = new ForgeSteamVeil(g);
+      this.veil = new ForgeSteamVeil(g, fog);
       g.gradeCover(this.veil.image);
     }
     if (!this.veil) return;
     const V = FORGE.steam.veil;
-    const inside = g.intro || g.dying ? 0 : fog.densityNear(g.kx, g.ky, V.sample);
+    // 在不在蒸汽里看这团蒸汽本来有多浓（骑士自己推开的那一圈不算，不然一跑起来遮盖就退了）；推开的地方遮盖自己会开（读雾网格）
+    const inside = g.intro || g.dying ? 0 : fog.densityNear(g.kx, g.ky, V.sample, true);
     const k = Math.max(0, Math.min(1, (inside - V.enter[0]) / (V.enter[1] - V.enter[0])));
-    this.veil.update(dt, k * k * (3 - 2 * k), g.kx, g.ky - 40);
+    this.veil.update(dt, k * k * (3 - 2 * k));
   }
 
   /** 在骑士附近挑一块空地升一台：地板好好的、不压水渠 / 圆池 / 拉杆 / 制造仓 / 别的陷阱，离骑士不太近 */
@@ -350,6 +361,8 @@ export class ForgeTraps {
 
   /** 每帧（GameScene 画完怪以后）：按在干什么换帧（站着 / 蓄压循环 / 喷那段），不跟着骑士左右翻 */
   render(): void {
+    // 屏幕上那层按镜头、骑士、雾网格这一帧最后的位置摆（关卡 update 在镜头和雾之前跑）
+    this.veil?.render(this.g.kx, this.g.ky - 40);
     this.renderHalos();
     if (!this.g.textures.exists(ART_TEX)) return;
     const T = FORGE.trap;

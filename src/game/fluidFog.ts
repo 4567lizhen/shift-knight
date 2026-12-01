@@ -52,6 +52,9 @@ uniform vec4 uLit;
 uniform vec3 uDark;
 uniform float uLightFlip;
 uniform vec3 uRise;
+uniform float uFront;
+uniform vec3 uWhiten;
+uniform vec3 uWhiteCol;
 uniform sampler2D uOcc;
 uniform float uOccOn;
 uniform float uGasMax;
@@ -79,8 +82,11 @@ void main() {
   }
   // 浓淡（被挤到一起会比 1 浓）+ 刚被推过的那部分再加厚 uMark 倍（挥刀、跑过的痕迹）
   // 往下看的那一段从脚底（站着的东西身上）或这个像素自己开始，均匀分 uRise.y 步——第一版从像素往下固定步长看、身上的跳过，
-  // 骑士身上跟着步长出一道道横纹（脚边的雾被他推开时最明显）
+  // 骑士身上跟着步长出一道道横纹（脚边的雾被他推开时最明显）。
+  // uFront > 0：这一段一路叠起来（加权平均，越靠近这个像素 / 脚底分量越重，权 = (1 - k)^uFront）——推薄的那一截叠起来就薄；
+  // uFront = 0：只看最浓的一点（前面一堵蒸汽就把后面推开的沟整个挡住）
   float dens = 0.0;
+  float wsum = 0.0;
   float g0 = max(px.y, feet - 1.0);
   float g1 = px.y + uRise.x;
   for (int i = 0; i <= RISE_MAX; i++) {
@@ -89,8 +95,14 @@ void main() {
     float gy = g0 + (g1 - g0) * fi / max(uRise.y, 1.0);
     float k = (gy - px.y) / max(uRise.x, 1.0);
     vec4 t = texture2D(uFog, (vec2(px.x, gy) + 0.5 + uOrigin) / (uCell * uGrid));
-    dens = max(dens, (t.r + t.g * uMark) * uDMax * (1.0 - (1.0 - uRise.z) * k * k));
+    float v = (t.r + t.g * uMark) * uDMax * (1.0 - (1.0 - uRise.z) * k * k);
+    if (uFront > 0.0) {
+      float w = pow(max(1.0 - k, 0.0), uFront) + 0.001;
+      dens += v * w;
+      wsum += w;
+    } else dens = max(dens, v);
   }
+  if (uFront > 0.0) dens = wsum > 0.0 ? dens / wsum : 0.0;
   // 厚雾压一下：knee 以下照旧，往上越涨越慢（最多 knee + room），再浓也会被细纹切成几档
   float dc = dens <= uThick.x ? dens : uThick.x + uThick.y * (1.0 - exp(-(dens - uThick.x) / uThick.y));
   vec2 wp = px + uWorld;
@@ -123,6 +135,8 @@ void main() {
     a = min(a * (uLit.y + uLit.z * lit), uThick.z) * gm;
     // 雾丝多接光、缝隙少接光
     vec3 col = min(mix(uDark, uColor, clamp(lit * gm, 0.0, 1.0)) + lg * uLit.w * gm, vec3(1.0));
+    // 堆起来的更白（uWhiten = 从多浓、到多浓、最多靠多少；暗处只靠一半）
+    if (uWhiten.z > 0.0) col = mix(col, uWhiteCol, uWhiten.z * smoothstep(uWhiten.x, uWhiten.y, dens) * (0.5 + 0.5 * lit));
     o = vec4(col * a, a);
   }
   if (gas > 0.0) {
@@ -243,6 +257,7 @@ export class FluidFog {
     const c = Phaser.Display.Color.IntegerToColor(L.color);
     const LT = L.lit;
     const dark = Phaser.Display.Color.IntegerToColor(LT.dark);
+    const white = Phaser.Display.Color.IntegerToColor(L.whiten.color);
     const GS = F.gas;
     const gc = Phaser.Display.Color.IntegerToColor(GS.color);
     const gdk = Phaser.Display.Color.IntegerToColor(GS.dark);
@@ -279,6 +294,9 @@ export class FluidFog {
       uDark: { type: '3f', value: { x: dark.red / 255, y: dark.green / 255, z: dark.blue / 255 } },
       uLightFlip: { type: '1f', value: LT.flipY ? 1 : 0 },
       uRise: { type: '3f', value: { x: L.rise.height, y: L.rise.steps, z: L.rise.top } },
+      uFront: { type: '1f', value: L.rise.front },
+      uWhiten: { type: '3f', value: { x: L.whiten.from, y: L.whiten.full, z: L.whiten.k } },
+      uWhiteCol: { type: '3f', value: { x: white.red / 255, y: white.green / 255, z: white.blue / 255 } },
       uOcc: { type: 'sampler2D', value: null },
       uOccOn: { type: '1f', value: 0 },
       uGasMax: { type: '1f', value: GS.max },
@@ -347,19 +365,22 @@ export class FluidFog {
     return cx > -pad && cy > -pad && cx < this.gw + pad && cy < this.gh + pad;
   }
 
-  /** (x, y) 周围 r 以内（世界像素）雾的平均浓淡（窗口外的格子不算；一格都不在窗口里 = 0） */
-  densityNear(x: number, y: number, r: number): number {
+  /**
+   * (x, y) 周围 r 以内（世界像素）雾的平均浓淡（窗口外的格子不算；一格都不在窗口里 = 0）。
+   * base = true：看原始浓淡（这里本来该有多浓，不算刚被推开、堆起来的）
+   */
+  densityNear(x: number, y: number, r: number, base = false): number {
     const c = this.cellPx;
     const cx = this.cx(x);
     const cy = this.cy(y);
     const rr = r / c;
-    const sim = this.sim;
+    const field = base ? this.sim.base : this.sim.d;
     let sum = 0;
     let n = 0;
     for (let gy = Math.max(0, Math.floor(cy - rr)); gy <= Math.min(this.gh - 1, Math.ceil(cy + rr)); gy++) {
       for (let gx = Math.max(0, Math.floor(cx - rr)); gx <= Math.min(this.gw - 1, Math.ceil(cx + rr)); gx++) {
         if ((gx + 0.5 - cx) ** 2 + (gy + 0.5 - cy) ** 2 > rr * rr) continue;
-        sum += sim.d[gy * this.gw + gx];
+        sum += field[gy * this.gw + gx];
         n++;
       }
     }
@@ -395,7 +416,7 @@ export class FluidFog {
     const cy = this.cy(y);
     if (!this.inWindow(cx, cy, 0)) return;
     const c = this.cellPx;
-    const r = radius / c;
+    const r = (radius * this.look.stir.radiusMul) / c;
     this.sim.dragAlong(cx, cy, r, vx / c, vy / c, P.k);
     const S = P.shove;
     this.sim.shove(cx, cy, r * S.radiusMul, vx / sp, vy / sp, Math.min(S.sideMax, sp * S.side) / c, S.fwd, S.k);
@@ -404,10 +425,12 @@ export class FluidFog {
   /** 挥刀：以 (x, y) 为圆心、朝 dir、半径 reach、张角 arcDeg 的扇形里，雾被往外扇 */
   gust(x: number, y: number, dir: number, reach: number, arcDeg: number): void {
     const S = FOG_FLUID.slash;
+    const ST = this.look.stir;
     const c = this.cellPx;
     const half = arcDeg / 2;
+    const rad0 = (S.radius * ST.radiusMul) / c;
     // 推出 travel 像素：推的速度 × 推停下来要的时间（1 / pushDecay）
-    const out = (S.travel / c) * (FOG_FLUID.sim.pushDecay ?? 8);
+    const out = ((S.travel * ST.travelMul) / c) * (FOG_FLUID.sim.pushDecay ?? 8);
     for (let a = -half; a <= half + 0.01; a += S.stepDeg) {
       const rad = dir + a * DEG;
       const ux = Math.cos(rad);
@@ -415,8 +438,8 @@ export class FluidFog {
       for (const k of S.rings) {
         const cx = this.cx(x + ux * reach * k);
         const cy = this.cy(y + uy * reach * k);
-        this.sim.impulse(cx, cy, S.radius / c, (ux * S.speed) / c, (uy * S.speed) / c);
-        this.sim.push(cx, cy, S.radius / c, ux * out, uy * out, 1);
+        this.sim.impulse(cx, cy, rad0, (ux * S.speed) / c, (uy * S.speed) / c);
+        this.sim.push(cx, cy, rad0, ux * out, uy * out, 1);
       }
     }
   }
@@ -425,6 +448,7 @@ export class FluidFog {
   shot(x0: number, y0: number, x1: number, y1: number): void {
     const S = FOG_FLUID.shot;
     const c = this.cellPx;
+    const rad = (S.radius * this.look.stir.radiusMul) / c;
     const len = Math.hypot(x1 - x0, y1 - y0);
     if (len < 1) return;
     const ux = (x1 - x0) / len;
@@ -433,8 +457,8 @@ export class FluidFog {
     for (let i = 1; i <= n; i++) {
       const cx = this.cx(x0 + ((x1 - x0) * i) / n);
       const cy = this.cy(y0 + ((y1 - y0) * i) / n);
-      this.sim.impulse(cx, cy, S.radius / c, (ux * S.speed) / c, (uy * S.speed) / c);
-      this.sim.shove(cx, cy, S.radius / c, ux, uy, S.side / c, S.fwd, S.k);
+      this.sim.impulse(cx, cy, rad, (ux * S.speed) / c, (uy * S.speed) / c);
+      this.sim.shove(cx, cy, rad, ux, uy, S.side / c, S.fwd, S.k);
     }
   }
 

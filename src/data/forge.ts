@@ -381,10 +381,15 @@ export const FORGE = {
      * radius 750 = 250 的三倍（按半径）；peak = 中间多浓（平常的雾最浓 0.7）。机关立着时一直在，自己缩回去以后 fadeSec 秒散完（和原来差不多），
      * 被打坏 brokenFadeSec 秒散完。边按噪声起伏 lumps 倍（噪声一格 noisePx 像素，最大的起伏约 32 格）。
      * relax：雾往这团蒸汽靠多快（长、被推开后补回来）；散的时候换成 fadeRelax（快一点跟上，不然打坏以后还要多等一秒多才散）。数都是假设
+     * 第二版（2026-11-30 Jacky：「蒸汽机关的雾气应该受到角色的影响，和第一关的雾气一样和角色，场景产生互动」，看了原因和改法回「可以，这么改」）：
+     *   实测第一版骑士一档跑过长满的蒸汽（浓 1.43），身后 0.1 秒压到 0.45、0.5 秒就补回 1.05（过了画面最浓那档 0.95，看着跟没推一样）。
+     *   peak 1.3 → 1.0：别远远浓过画面最浓那档，推薄的、堆起来的才分得出；
+     *   长满 holdAfter 秒以后整团只按 hold 往回靠（推开的地方主要靠两边堆起来的雾流回来，和第一关一样一两秒），喷嘴周围 nozzleR 以内照旧 relax
      */
     cloud: {
-      radius: 750, peak: 1.3, growSec: 2.5, fadeSec: 7, brokenFadeSec: 1.5, linger: 1.5,
+      radius: 750, peak: 1.0, growSec: 2.5, fadeSec: 7, brokenFadeSec: 1.5, linger: 1.5,
       edge: 0.4, lumps: 0.45, inner: 0.2, noisePx: 16, noiseDrift: 1.5, relax: 1.2, fadeRelax: 3.5,
+      hold: 0.25, holdAfter: 1, nozzleR: 160,
     } satisfies SteamCloudCfg,
   },
   /**
@@ -393,14 +398,17 @@ export const FORGE = {
    * look：这一关的流体雾整套换掉（src/data/levels.ts 的 fogLook）——画在所有角色上面，按谁在前谁在后盖（occlude：人背后的蒸汽不盖他）；
    *   depth 在光照图和怪的发光层上面（第一版画在光照图下面，骑士那盏灯一乘，蒸汽成了一团发黄的光球）：明暗、灯色都由雾自己的着色器读光照图算（lit）；
    *   地上的蒸汽往上盖 rise.height 个美术像素（120 = 240 屏幕像素：最高的制造仓 196、骑士 102，再留出骑士跑过推开的那一圈），越往上越淡到 rise.top；
+   *   第二版 rise.front：这一列一路叠起来（原来只看最浓的一点，前面一堵没被推的蒸汽把推开的沟整个挡住）；stir：推开的范围、刀扇出去的距离放大（蒸汽一人多高）；
    *   比第一关的雾浓得多（alphas、封顶 maxAlpha 0.88：最浓的地方还隐约看得到骑士的影子），暗处也不怎么变淡（darkMul）；灯下偏白（color）、暗处灰（dark），灯色染一点（glowTint）。
    *   颜色都是调色之前的：第二关的调色表（forge_lut）很暖，中灰 0x808080 调完是 #ac936f（沙色），所以这里挑偏蓝的，调完才是偏暖的白灰
    *   （0xa0b4d8 → #c9c5bc、0x687484 → #7f7c71；遮盖三档调完是 #afaa9e / #c9c5bc / #ded8ca，2026-11-30 按调色表算的）。
    * veil：骑士进了蒸汽，整个屏幕盖一层蒸汽（调研见 docs/调研/锻造室-蒸汽遮挡视线.md；画面 src/game/forgeSteamVeil.ts）：
-   *   骑士脚边 sample 像素以内雾的平均浓淡从 enter[0] 到 enter[1]，遮盖从 0 到满；进去每秒 rateIn、出来每秒 rateOut 往目标靠。
+   *   骑士脚边 sample 像素以内蒸汽本来有多浓（原始浓淡，第二版起不算骑士自己推开的那一圈，不然一跑起来遮盖就退了）从 enter[0] 到 enter[1]，遮盖从 0 到满；进去每秒 rateIn、出来每秒 rateOut 往目标靠。
    *   满的时候：离骑士 clear 像素以内只盖 near，到 far 像素盖到 alpha（再往外不变），屏幕四边再加 edge；
    *   没满的时候不是整屏一起变淡（第一版那样，淡到一半满屏都是稀稀拉拉的网点），而是看得见的那一圈从屏幕外缩进来 / 退出去（像视野变小、变大）；
    *   三档颜色（薄到厚）colors，档和档之间 4×4 网点；纹路钉在世界上、按 drift（美术像素 / 秒）慢慢飘。
+   *   fog（第二版，Jacky 要蒸汽和角色、场景互动）：每一点还要看那里地上的蒸汽有多浓——浓淡 fog[0] 以下不盖、fog[1] 以上盖满：
+   *   骑士跑过、挥刀扇开、爆炸掀开的地方，屏幕上这层也跟着开，过一两秒蒸汽流回来又合上；蒸汽团外面也不盖。
    *   depth：光照和暗角上面、靴子火和方向圈下面（玩家还能看到自己在哪、往哪跑）。数都是假设
    */
   steam: {
@@ -414,12 +422,14 @@ export const FORGE = {
         base: 0.45, amount: 1.1, drift1: [3.2, -4.1] as [number, number], drift2: [-1.9, -3.4] as [number, number], scale2: 0.71,
       },
       dMax: 2,
-      markBoost: 1,
+      markBoost: 0,
       thick: { knee: 1.0, room: 0.5, maxAlpha: 0.88, grain: 0.15, grainFrom: 0.6, grainFull: 1.4 },
       top: { level: 1.1, alpha: 0.88, gate: 1.0 },
       depth: LIGHTING.depth + 0.25,
       lit: { ambient: 0x8c8ea0, darkMul: 1.0, litMul: 0.15, glowTint: 0.12, dark: 0x687484, flipY: false },
-      rise: { height: 120, steps: 16, top: 0.45 },
+      rise: { height: 120, steps: 16, top: 0.45, front: 3 },
+      stir: { radiusMul: 3, travelMul: 2 },
+      whiten: { from: 1.15, full: 1.6, k: 0.55, color: 0xd0dcf8 },
       occlude: true,
     } satisfies FogLook,
     veil: {
@@ -427,6 +437,7 @@ export const FORGE = {
       clear: 70, near: 0.2, far: 280, alpha: 0.9, edge: 0.06,
       colors: [0x8c9cb8, 0xa0b4d8, 0xb0c4e8] as [number, number, number],
       drift: [6, -9] as [number, number],
+      fog: [0.3, 0.9] as [number, number],
       depth: LIGHTING.depth + 0.8,
     },
   },

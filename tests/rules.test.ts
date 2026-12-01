@@ -10,7 +10,7 @@ import { baseStats, type PlayerStats } from '../src/rules/stats';
 import { facingSector, inSector, steer, wrapAngle, DEG } from '../src/rules/geometry';
 import { Progression, Combo, comboTier, comboHeat } from '../src/rules/progression';
 import { NoiseFire } from '../src/rules/noiseFire';
-import { attackIntervalMul, chainNext, inChainZone, recallAt, zeroRange, zeroShotsDue } from '../src/rules/mods';
+import { attackIntervalMul, capToView, chainNext, inChainZone, recallAt, zeroRange, zeroShotsDue } from '../src/rules/mods';
 import { buildRunMap } from '../src/rules/runMap';
 import { picksForLevel } from '../src/rules/upgrades';
 import { UpgradeBook, UPGRADES } from '../src/rules/upgrades';
@@ -1618,6 +1618,18 @@ describe('机械改造', () => {
     expect(attackIntervalMul(2, 0.2, true, 0.65, 0.55)).toBe(0.55);
   });
 
+  it('零档射程封顶到画面里：骑士离最近那条边的距离减边距（2026-11-30）', () => {
+    const view = { x: 0, y: 0, width: 1280, height: 720 };
+    // 骑士在画面正中：上下边最近 360，减 24 = 336；射程 260 没超，照旧
+    expect(capToView(260, 640, 360, view, 24)).toBe(260);
+    // 火力倾斜撑到 520：封到 336
+    expect(capToView(520, 640, 360, view, 24)).toBe(336);
+    // 骑士靠右边：离右边 100 → 76
+    expect(capToView(520, 1180, 360, view, 24)).toBe(76);
+    // 贴边：不会成负的
+    expect(capToView(520, 10, 360, view, 24)).toBe(0);
+  });
+
   it('冲击波回收：先扩、停、再缩回 0，然后结束', () => {
     const L = { expandMul: 1.35, expandSec: 0.16, holdSec: 0.22, returnSec: 0.3 };
     expect(recallAt(0, 200, L)?.r).toBeCloseTo(200);
@@ -1828,7 +1840,7 @@ describe('零档射击（2026-11-27 改：40/60/100 发、射速线性涨、冷�
     expect(d.heat).toBeLessThan(40);
   });
 
-  it('打完一轮冷却 6 秒，期间 1 档降不到 0 档', () => {
+  it('打完一轮进冷却（MODS.zero.cooldownSec，2026-11-30 起 8 秒），期间 1 档降不到 0 档', () => {
     const d = new Drivetrain(zeroStats);
     d.shiftDown();
     d.shiftUp();
@@ -1836,7 +1848,7 @@ describe('零档射击（2026-11-27 改：40/60/100 发、射速线性涨、冷�
     expect(d.zeroDenied()).toBe(true);
     expect(d.shiftDown()).toBe(false);
     expect(d.gear).toBe(1);
-    expect(d.tickZero(5.9)).toBe(false);
+    expect(d.tickZero(MODS.zero.cooldownSec - 0.1)).toBe(false);
     expect(d.tickZero(0.2)).toBe(true);
     expect(d.zeroDenied()).toBe(false);
     expect(d.shiftDown()).toBe(true);

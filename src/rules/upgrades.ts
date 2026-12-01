@@ -57,7 +57,7 @@ export const UPGRADES: readonly UpgradeDef[] = [
     id: 'zero',
     route: 'mod',
     levels: [
-      { title: 'Zero Gear', desc: 'Tap Shift in gear 1 to coast into gear 0: it charges for 2s, then fires at everything nearby', apply: (s) => { s.zeroLv = 1; } },
+      { title: 'Zero Gear', desc: 'Tap Shift in gear 1 to coast into gear 0: it charges for 1.2s, then fires at everything nearby', apply: (s) => { s.zeroLv = 1; } },
       { title: 'Spreading Fire', desc: 'Zero Gear range keeps growing while you fire, up to double', apply: (s) => { s.zeroLv = 2; } },
       { title: 'Bullet Time', desc: 'While Zero Gear charges and fires, everything but you slows down 5x', apply: (s) => { s.zeroLv = 3; } },
     ],

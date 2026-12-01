@@ -60,6 +60,14 @@ export function zeroRange(base: number, fireT: number, fireSec: number, lv: numb
 }
 
 /**
+ * 射程封顶到画面里（MODS.zero.screenMargin）：(x, y) 离 view 最近那条边的距离减 margin，和 range 取小的；不会小于 0
+ */
+export function capToView(range: number, x: number, y: number, view: { x: number; y: number; width: number; height: number }, margin: number): number {
+  const edge = Math.min(x - view.x, view.x + view.width - x, y - view.y, view.y + view.height - y) - margin;
+  return Math.max(0, Math.min(range, edge));
+}
+
+/**
  * 零档扫射到 t 秒时一共该打出几发（2026-11-27 Jacky：「在 3 秒钟内完成射击，射击的速度线性提升」）：
  * 射速从 r0 线性涨到 r1 = rampMul × r0，fireSec 秒内正好打完 total 发 → r0 = 2·total / ((1 + rampMul)·fireSec)，
  * 累计 = r0·t + (r1 − r0)·t² / (2·fireSec)。t ≥ fireSec 时就是 total

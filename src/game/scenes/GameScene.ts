@@ -17,7 +17,7 @@ import { Serpent } from '../../rules/serpent';
 import { recordBest } from '../../rules/levels';
 import { updateProgress } from '../progress';
 import type { MapNode } from '../../rules/runMap';
-import { attackIntervalMul, chainNext, inChainZone, recallAt, zeroRange, zeroShotsDue } from '../../rules/mods';
+import { attackIntervalMul, capToView, chainNext, inChainZone, recallAt, zeroRange, zeroShotsDue } from '../../rules/mods';
 import { DEG, TAU, facingSector, inSector, steer, wrapAngle } from '../../rules/geometry';
 import { lightDirIndex, torchFlicker } from '../../rules/lightBands';
 import { Combo, Progression } from '../../rules/progression';
@@ -2157,7 +2157,7 @@ export class GameScene extends Phaser.Scene {
         this.zeroCharging = true;
         this.sfxOr('sfx_zero_charge', 'sfx_heat_warning', { volume: 0.8 });
       }
-      if (this.zeroHoldT >= Z.chargeSec) {
+      if (this.zeroHoldT >= this.zeroChargeSec()) {
         this.zeroCharging = false;
         this.zeroFireT = 0;
         this.level.onSkill?.('zero');
@@ -2210,7 +2210,7 @@ export class GameScene extends Phaser.Scene {
    */
   private zeroShoot(): void {
     const Z = MODS.zero;
-    const range = zeroRange(Z.range * this.stats.rangeMul, this.zeroFireT, Z.fireSec, this.stats.zeroLv, Z.maxRangeMul);
+    const range = this.zeroReach();
     const near: Enemy[] = [];
     this.grid.forEachNear(this.kx, this.ky, range + MAX_ENEMY_R, (e) => {
       if (e.active && !e.entering && Math.hypot(e.x - this.kx, e.y - this.ky) <= range) near.push(e);
@@ -2551,7 +2551,7 @@ export class GameScene extends Phaser.Scene {
     }
     // 零档蓄力：一圈环从外往里收，收到身上就开火
     if (this.zeroCharging) {
-      const k = Math.min(1, this.zeroHoldT / MODS.zero.chargeSec);
+      const k = Math.min(1, this.zeroHoldT / this.zeroChargeSec());
       const RL = FEEL.overheatFx.ring;
       const r = (1 - k) * 46 + 8;
       const runs = ringRuns({ r, seed: 7 + Math.floor(this.zeroHoldT * 12), squash: 0.8 }, k > 0.8 ? 0 : 1, RL.look);
@@ -4441,9 +4441,25 @@ export class GameScene extends Phaser.Scene {
   private ringTarget(): number {
     const Z = MODS.zero;
     if (this.drive.gear === 0 && (this.zeroCharging || (this.zeroFireT >= 0 && this.zeroFireT < Z.fireSec))) {
-      return zeroRange(Z.range * this.stats.rangeMul, Math.max(0, this.zeroFireT), Z.fireSec, this.stats.zeroLv, Z.maxRangeMul);
+      return this.zeroReach();
     }
     return gearSpec(Math.max(1, this.drive.gear)).attack.radius * this.stats.rangeMul;
+  }
+
+  /** 零档蓄力几秒：按改造等级（MODS.zero.chargeSec，1 级 1.2、2 / 3 级 1.5） */
+  private zeroChargeSec(): number {
+    const C = MODS.zero.chargeSec;
+    return C[Math.max(0, Math.min(C.length, this.stats.zeroLv) - 1)];
+  }
+
+  /**
+   * 零档射程：火力倾斜撑大的射程，再封顶到画面里（MODS.zero.screenMargin；2026-11-30 Jacky：「射击的最大范围现在不会超过玩家的屏幕视野」）。
+   * 方向圈和能打到的怪都按这个
+   */
+  private zeroReach(): number {
+    const Z = MODS.zero;
+    const r = zeroRange(Z.range * this.stats.rangeMul, Math.max(0, this.zeroFireT), Z.fireSec, this.stats.zeroLv, Z.maxRangeMul);
+    return capToView(r, this.kx, this.ky, this.cameras.main.worldView, Z.screenMargin);
   }
 
   /** 现在长按 Shift 真能升档吗（方向圈的蓄力抖动只在能升的时候出）：没锁档、没到顶、不在冲刺里，或者能放导弹冲刺 */

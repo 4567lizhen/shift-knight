@@ -9,11 +9,17 @@ import { ComicScene } from './game/scenes/ComicScene';
 import { resetProgress } from './game/progress';
 import { PIXEL } from './data/pixel';
 import { installBrowserGuard } from './game/browserGuard';
+import { hashSeed, mulberry32 } from './rules/replay';
 
 const WIDTH = 1280;
 const HEIGHT = 720;
 
+// 回放对照（src/game/replay.ts，只在开发服务器上）：网址带 ?replay=<名字> 时，随机数从一开始就按名字定种子
+const REPLAY = import.meta.env.DEV ? new URLSearchParams(window.location.search).get('replay') : null;
+if (REPLAY) Math.random = mulberry32(hashSeed(REPLAY));
+
 const game = new Phaser.Game({
+  seed: REPLAY ? [REPLAY] : undefined,
   type: Phaser.WEBGL,
   parent: 'game',
   width: WIDTH,
@@ -80,3 +86,5 @@ if (import.meta.env.DEV) {
     },
   };
 }
+
+if (REPLAY) void import('./game/replay').then((m) => m.startReplay(game, REPLAY));

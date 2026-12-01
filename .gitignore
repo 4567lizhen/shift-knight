@@ -15,3 +15,6 @@ _reference/
 # 排行榜部署用的本地配置（里面有真实的 D1 database_id，不进公开仓库）和 wrangler 的本地缓存
 server/leaderboard/wrangler.local.toml
 .wrangler/
+
+# 回放对照每次跑出来的结果（基准在 tests/replays/baseline/，进仓库）
+tests/replays/out/

@@ -27,6 +27,9 @@ import { LEVELS } from '../../data/levels';
 import { comicReady } from './ComicScene';
 import { LiquidFill } from '../liquidFill';
 
+/** 回放对照（src/game/replay.ts）：回放自己选升级卡、关改装台，HUD 不弹；浏览器面板在后台一直失焦，不能自动暂停 */
+const REPLAY = import.meta.env.DEV && new URLSearchParams(window.location.search).has('replay');
+
 const ROUTE_COLOR: Record<string, number> = { gearbox: 0xe8a93a, cooler: 0x5fb8ff, blast: 0xff4a1c, base: 0x9aa3ae, mod: 0x7cff4f };
 const ROUTE_LABEL: Record<string, string> = { gearbox: 'GEARBOX', cooler: 'COOLER', blast: 'BLAST', base: 'CORE', mod: 'MECH MOD' };
 
@@ -133,7 +136,9 @@ export class HudScene extends Phaser.Scene {
     this.bossLabel = new PxText(this, width / 2, height - UI.boss.bottom - UI.boss.labelGap, '', { color: COLORS.danger, origin: [0.5, 0.5], shadow: true });
 
     const ev = this.game_.events;
-    const onLevel = (choices: UpgradeChoice[]) => this.showCards(choices);
+    const onLevel = (choices: UpgradeChoice[]) => {
+      if (!REPLAY) this.showCards(choices);
+    };
     const onAnnounce = (text: string, color: number, size: number) => this.announce(text, color, size);
     const onEnd = (s: RunSummary) => this.showEnd(s);
     // 骑士每出一刀，表上的剑亮一下 / 枪开一枪
@@ -150,7 +155,9 @@ export class HudScene extends Phaser.Scene {
     this.events.once('shutdown', () => ev.off('gaugedeny', onDeny));
     ev.on('levelup', onLevel);
     // 练武场改装台：开进圈时弹改装面板
-    const onWorkbench = () => this.showWorkbench();
+    const onWorkbench = () => {
+      if (!REPLAY) this.showWorkbench();
+    };
     ev.on('workbench', onWorkbench);
     this.events.once('shutdown', () => {
       ev.off('workbench', onWorkbench);
@@ -197,6 +204,7 @@ export class HudScene extends Phaser.Scene {
     // 游戏进行中被浏览器强制解锁（Esc、切出窗口），或者网页失去焦点（点到 itch 页面别处、切出窗口、按了 Windows 键）：
     // 自动暂停、放出鼠标，不然鼠标又能跑出画面、转向乱掉，按键也进不来；点一下画面回来（2026-11-30 Jacky：误按 Tab 翻页后回不到游戏）
     const autoPause = (): void => {
+      if (REPLAY) return;
       if (!this.paused && !this.endShown && this.choices.length === 0 && !this.workbench && this.scene.isActive('game')) this.togglePause();
     };
     pointerLock.onLost = autoPause;

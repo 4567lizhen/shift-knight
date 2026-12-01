@@ -15,11 +15,14 @@ export interface TutorialStep {
 export const TUTORIAL = {
   /** 练过一次就记在浏览器里，下次 START 直接进地图 */
   storageKey: 'sk_tutorial_done',
+  // 2026-12-01 Jacky：木牌原来只写在教什么（Steer / Auto Attack…），没说玩家要做什么——很多人不知道要去碰旗、去砍稻草人。
+  // 改成直接写要做的事（原来的课名：Steer / Auto Attack / Gear Up / Gear Down）。木牌按句子拉长，最宽约 600 屏幕像素，
+  // 再宽左端就压到血条（血条右边到 336、右上角表盘从 1052 起）：所以句子要短，升降档不再写 Shift（左边键帽图、头顶提示都写着）
   steps: [
-    { id: 'steer', key: 'MOUSE / WASD', label: 'Steer' },
-    { id: 'attack', key: null, label: 'Auto Attack' },
-    { id: 'upshift', key: 'HOLD SHIFT', label: 'Gear Up' },
-    { id: 'downshift', key: 'TAP SHIFT', label: 'Gear Down' },
+    { id: 'steer', key: 'MOUSE / WASD', label: 'Pass the flags' },
+    { id: 'attack', key: null, label: 'Hit the dummies' },
+    { id: 'upshift', key: 'HOLD SHIFT', label: 'Hold to gear up' },
+    { id: 'downshift', key: 'TAP SHIFT', label: 'Tap to gear down' },
     // 2026-11-28 Jacky：过热这一步去掉（过热两遍也过不了关；过热留给正式关卡里自己体会）
     // 2026-11-28 Jacky：教完以后木牌写「准备好了就去城堡」，练武场里不停刷木头人给还不熟的人接着练（见 practice）
     // 2026-11-28 Jacky：原来那句太长，改成「Start your adventure」
@@ -81,6 +84,12 @@ export const TUTORIAL = {
   exitR: 90,
   /** 每完成一步：停多久再出下一步（秒） */
   stepPause: 0.6,
+  /**
+   * 目标头顶上下跳的箭头（2026-12-01 Jacky：要有更显眼的提示告诉玩家现在该做什么）：转向那一步在现在要去的红旗上方，
+   * 攻击那一步在每个还站着的稻草人头上。箭尖离目标贴图顶边 gap 屏幕像素，上下跳 bob 个美术像素（bobHz 次 / 秒）。
+   * 图是美术会话画的 id（朝下的箭头、带黑边、锚点底边中点 = 箭尖）；没到前代码画一个奶白箭头 + 黑边占位。数是假设
+   */
+  targetArrow: { id: 'ui_tut_target_arrow', gap: 6, bob: 2, bobHz: 2.5 },
   /**
    * 骑士头顶的按键提示（2026-12-01 Jacky：「教学关在每一步都在玩家的屏幕，人物头顶显示当前玩家应该按什么键，怎么按（长按，短按）」）：
    * 转向那一步画鼠标 + WASD（做完就不画了，2026-12-01 Jacky：「第一步方向操作……完成之后，就应该从骑士的头上去掉」）；

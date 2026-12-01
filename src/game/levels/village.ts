@@ -59,6 +59,8 @@ export class VillageMap implements Level {
   private benchArmed = true;
   /** 开进过改装台没有（开过就不再画指向它的地上箭头，TUTORIAL.benchGuide） */
   private benchVisited = false;
+  /** 目标头顶上下跳的箭头（TUTORIAL.targetArrow）：图到了用图，每个目标一张，按需加 */
+  private targetArrows: Phaser.GameObjects.Image[] = [];
   /** 地上箭头箭杆中间的白粉工作台图案（TUTORIAL.benchGuide.chalk）；图到了、第一次画箭头时建 */
   private benchChalk: Phaser.GameObjects.Image | null = null;
   constructor(readonly g: GameScene) {}
@@ -217,6 +219,7 @@ export class VillageMap implements Level {
   /** 地上的目标圈、旗子、指路箭头 */
   drawFx(g: Phaser.GameObjects.Graphics): void {
     this.drawTutorial(g);
+    this.drawTargetArrows(g);
     this.drawWorkbenchRing();
   }
 
@@ -547,6 +550,65 @@ export class VillageMap implements Level {
     // 帧的 index 从 1 数，startFrame 从 0 数：减 1（原来直接传 index，暗旗正好停在最后一帧时越界，Phaser 报错、整个游戏停住）
     if (m.flag.texture.key !== id && this.g.anims.exists(`${id}:loop`)) m.flag.play({ key: `${id}:loop`, startFrame: Math.max(0, (m.flag.anims.currentFrame?.index ?? 1) - 1) });
   }
+  /**
+   * 目标头顶上下跳的箭头（TUTORIAL.targetArrow）：转向那一步在现在要去的红旗上方，攻击那一步在每个还站着的稻草人头上；
+   * 两步之间停顿时、开场时不画。图没到时在 g 上画占位
+   */
+  private drawTargetArrows(g: Phaser.GameObjects.Graphics): void {
+    for (const a of this.targetArrows) a.setVisible(false);
+    const T = this.tut;
+    const st = this.tutStep;
+    if (!T || !st || T.pause > 0 || this.g.intro) return;
+    const A = TUTORIAL.targetArrow;
+    const spots: { x: number; top: number }[] = [];
+    if (st.id === 'steer') {
+      const w = TUTORIAL.waypoints[T.wp];
+      if (w) {
+        const x = WORLD.cx + w[0];
+        const y = WORLD.cy + w[1];
+        const f = this.tutMarks.get(`wp${T.wp}`)?.flag;
+        spots.push({ x, top: f ? f.y - f.displayHeight * f.originY : y - 44 });
+      }
+    } else if (st.id === 'attack') {
+      for (const e of this.g.active) {
+        if (!e.active || e.kind !== 'dummy') continue;
+        const sp = e.sprite;
+        spots.push({ x: e.x, top: sp.y - sp.displayHeight * sp.originY });
+      }
+    }
+    if (!spots.length) return;
+    const S = PIXEL.scale;
+    const bob = Math.round(Math.sin(this.g.elapsed * Math.PI * 2 * A.bobHz) * A.bob) * S;
+    const art = this.g.textures.exists(A.id);
+    spots.forEach((p, i) => {
+      const x = snap(p.x);
+      const tip = snap(p.top - A.gap) + bob;
+      if (!art) {
+        this.placeholderArrow(g, x, tip);
+        return;
+      }
+      let im = this.targetArrows[i];
+      if (!im) {
+        im = this.g.add.image(0, 0, A.id).setOrigin(...originOf(A.id)).setScale(displayScale(this.g, A.id)).setDepth(TUTORIAL.head.depth);
+        this.targetArrows[i] = im;
+      }
+      im.setVisible(true).setPosition(x, tip);
+    });
+  }
+
+  /** 占位的朝下箭头：箭尖在 (x, tip)，奶白 + 一圈黑边，整格像素（美术的 ui_tut_target_arrow 到了就不画） */
+  private placeholderArrow(g: Phaser.GameObjects.Graphics, x: number, tip: number): void {
+    const S = PIXEL.scale;
+    // 从箭尖往上数第几行、这一行的半宽（美术像素）：箭头 7 行越来越宽（最宽 13），箭杆 5 行宽 5
+    const rows: [number, number][] = [];
+    for (let k = 0; k < 7; k++) rows.push([k, k]);
+    for (let k = 7; k < 12; k++) rows.push([k, 2]);
+    g.fillStyle(0x000000, 1);
+    for (const [k, h] of rows) g.fillRect(x - (h + 1) * S, tip - (k + 2) * S, (2 * h + 3) * S, 3 * S);
+    g.fillStyle(TUTORIAL.marker.color, 1);
+    for (const [k, h] of rows) g.fillRect(x - h * S, tip - (k + 1) * S, (2 * h + 1) * S, S);
+  }
+
   /**
    * 教完以后地上一个白粉箭头，从骑士脚边指向场地正中的改装台（TUTORIAL.benchGuide）：杆子 + 三角头，贴地压扁，
    * 一格格的白粉点（随机缺几个，像手画的），和地上的目标圈一样一闪一闪。离台子很近了就不画

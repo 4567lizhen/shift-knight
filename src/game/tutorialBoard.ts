@@ -171,18 +171,6 @@ export class TutorialBoard {
     const bx = g2(width / 2);
     const by = g2(TUTORIAL_UI.y + drop);
     const [sx0, sy0, sw0, sh0] = A.slot;
-    // 一行放不下（两边留够边）：木牌在冠饰两边各插几段木板拉长（TUTORIAL_UI.boardStretch）
-    const BS = TUTORIAL_UI.boardStretch;
-    const needW = st.id === 'exit' ? Math.ceil(this.label.width) : 0;
-    const n = stretchPeriods(needW, sw0 * S, BS.pad, BS.period * S);
-    const tex = this.boardKey(n);
-    if (A.board.texture.key !== tex) A.board.setTexture(tex);
-    A.board.setPosition(bx, by);
-    const left = bx - A.board.displayWidth * A.board.originX;
-    const sx = left + sx0 * S;
-    const sy = by + sy0 * S;
-    const sw = (sw0 + 2 * n * BS.period) * S;
-    const cy = sy + (sh0 * S) / 2;
     const key = st.key;
     const shift = !!key?.includes('SHIFT');
     const steer = !!key && !shift;
@@ -193,6 +181,18 @@ export class TutorialBoard {
     const textW = Math.ceil(this.label.width);
     const gap = noIcon ? 0 : 14;
     const contentW = iconW + gap + textW;
+    // 一行（图标 + 字）放不下（两边留够边）：木牌在冠饰两边各插几段木板拉长（TUTORIAL_UI.boardStretch）。
+    // 2026-12-01 起每一步都写要做的事（句子比原来的课名长），所以每一步都按整行算，不只是最后一步
+    const BS = TUTORIAL_UI.boardStretch;
+    const n = stretchPeriods(contentW, sw0 * S, BS.pad, BS.period * S);
+    const tex = this.boardKey(n);
+    if (A.board.texture.key !== tex) A.board.setTexture(tex);
+    A.board.setPosition(bx, by);
+    const left = bx - A.board.displayWidth * A.board.originX;
+    const sx = left + sx0 * S;
+    const sy = by + sy0 * S;
+    const sw = (sw0 + 2 * n * BS.period) * S;
+    const cy = sy + (sh0 * S) / 2;
     const x0 = g2(sx + Math.max(0, (sw - contentW) / 2));
     this.label.at(x0 + iconW + gap, cy);
     A.shift.setVisible(shift);

@@ -13,7 +13,11 @@ import { NoiseFire } from '../src/rules/noiseFire';
 import { attackIntervalMul, capToView, chainNext, inChainZone, recallAt, zeroRange, zeroShotsDue } from '../src/rules/mods';
 import { buildRunMap } from '../src/rules/runMap';
 import { picksForLevel } from '../src/rules/upgrades';
-import { UpgradeBook, UPGRADES } from '../src/rules/upgrades';
+import { UpgradeBook, upgradePool } from '../src/rules/upgrades';
+import { BOILER } from '../src/rules/backpack/boiler';
+
+/** 锅炉背包（背包一号）一局能拿的升级 */
+const UPGRADES = upgradePool(BOILER);
 import { Rng } from '../src/rules/rng';
 import { TurnTracker } from '../src/rules/turning';
 import { slashFrameAt, slashRuns, slashTotalFrames, type SlashLook, type SlashSpec } from '../src/rules/slashRaster';
@@ -295,7 +299,7 @@ describe('Progression / Combo', () => {
 
 describe('UpgradeBook', () => {
   it('三选一不重复，满级的不再出现', () => {
-    const book = new UpgradeBook();
+    const book = new UpgradeBook(UPGRADES);
     const stats = baseStats();
     const rng = new Rng(1);
     book.take('gearbox', stats);
@@ -320,7 +324,7 @@ describe('UpgradeBook', () => {
   });
 
   it('全部满级后没有选项', () => {
-    const book = new UpgradeBook();
+    const book = new UpgradeBook(UPGRADES);
     const stats = baseStats();
     for (const u of UPGRADES) for (let i = 0; i < u.levels.length; i++) book.take(u.id, stats);
     expect(book.roll(new Rng(2))).toEqual([]);
@@ -1565,7 +1569,7 @@ describe('连击：挨打才清零', () => {
 
 describe('机械改造', () => {
   it('每 3 级只抽机械改造；平时不抽；满级不再出', () => {
-    const book = new UpgradeBook();
+    const book = new UpgradeBook(UPGRADES);
     const rng = new Rng(3);
     for (let i = 0; i < 30; i++) {
       expect(book.roll(rng, 3, true).every((c) => c.route === 'mod')).toBe(true);

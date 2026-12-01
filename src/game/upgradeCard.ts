@@ -4,6 +4,7 @@ import { UI } from '../data/hud';
 import { ART } from './assets';
 import { PxText } from './pixelFont';
 import type { UpgradeChoice } from '../rules/upgrades';
+import type { UpgradeLook } from './backpacks/look';
 
 /** [左, 上, 宽, 高]，美术像素，相对卡框左上 */
 type Box = [number, number, number, number];
@@ -93,12 +94,14 @@ export class UpgradeCard {
     x: number,
     y: number,
     private readonly choice: UpgradeChoice,
+    /** 类别色、类别名、徽章（按背包查，src/game/backpacks/look.ts） */
+    look: UpgradeLook,
   ) {
     const C = UI.card;
     const s = PIXEL.scale;
     const art = ART.get(C.frameId) as unknown as Partial<FrameSlots> | undefined;
     this.slots = { ...DEFAULT_SLOTS, ...(art ?? {}) };
-    this.color = C.color[choice.route];
+    this.color = look.color;
     this.baseY = y;
     this.angle = C.needle.rest;
     const parts: Phaser.GameObjects.GameObject[] = [];
@@ -126,7 +129,7 @@ export class UpgradeCard {
       }
       parts.push(scene.add.image(wcx * s, iconCy * s, modIcon).setScale(k));
     } else {
-      const g = C.glyphFrame[choice.id as keyof typeof C.glyphFrame];
+      const g = look.glyph;
       if (g !== undefined && scene.textures.get(C.glyphId).has(String(g))) {
         // 核心属性（伤害 / 范围 / 血量 / 拾取 / 回血 / 攻速）和变速箱 / 冷却 / 爆破三条路线：只放这一条的徽章，放大到和改造卡图标一样大
         // （2026-11-30 Jacky：「升级选择界面这些东西的升级并不直观，不如直接把背包去掉，然后只展示他们这些升级对应的这个标识」，三条路线「也换成徽章」；
@@ -135,13 +138,13 @@ export class UpgradeCard {
         parts.push(scene.add.image(wcx * s, iconCy * s, C.glyphId, g).setScale(s * C.modIconScale));
       } else {
         // 徽章图里还没有这一帧（三条路线的图没到之前）：背包剖面，按类别点亮那一块
-        const frame = C.backpackFrame[choice.route as keyof typeof C.backpackFrame] ?? 0;
+        const frame = look.cutaway ?? 0;
         parts.push(scene.add.image(wcx * s, iconCy * s, C.backpackId, frame).setScale(s));
       }
     }
     // 窗口顶上：升级名；窗口底下：类别名（类别色）
     parts.push(new PxText(scene, wcx * s, (wy + C.titleDy) * s, choice.title, { font: 'body', color: C.titleColor, origin: [0.5, 0], maxWidth: (ww - 6) * s, align: 1, edge: true }).obj);
-    parts.push(new PxText(scene, wcx * s, (wy + wh - C.labelDy) * s, C.label[choice.route], { font: 'body', color: this.color, origin: [0.5, 1], edge: true }).obj);
+    parts.push(new PxText(scene, wcx * s, (wy + wh - C.labelDy) * s, look.label, { font: 'body', color: this.color, origin: [0.5, 1], edge: true }).obj);
     // 下面的面板：说明
     const [tx, ty, tw, th] = this.slots.text;
     parts.push(new PxText(scene, (tx + tw / 2) * s, (ty + th / 2) * s, choice.desc, { font: 'body', color: C.descColor, origin: [0.5, 0.5], maxWidth: (tw - C.descPad * 2) * s, align: 1, edge: true, lineSpacing: C.descLineSpacing }).obj);

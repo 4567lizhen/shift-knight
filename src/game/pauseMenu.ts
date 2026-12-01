@@ -3,7 +3,8 @@ import { PIXEL } from '../data/pixel';
 import { UI } from '../data/hud';
 import { ART } from './assets';
 import { PxText } from './pixelFont';
-import { UPGRADES, type UpgradeBook } from '../rules/upgrades';
+import type { UpgradeBook } from '../rules/upgrades';
+import { upgradeLook } from './backpacks/look';
 import { SETTING_ROWS, settings, updateSettings, type Settings } from './settings';
 import { hoverCursor } from './cursor';
 import { dot, lamp, line, needle } from './pixelDraw';
@@ -91,6 +92,8 @@ export class PauseMenu {
   constructor(
     private readonly scene: Phaser.Scene,
     book: UpgradeBook,
+    /** 这一局的背包（升级的颜色、类别名按背包查） */
+    packId: string,
     private readonly act: PauseActions,
   ) {
     const P = UI.pause;
@@ -132,8 +135,10 @@ export class PauseMenu {
     const packX = sx + ix + Math.round((iw - pk.width) / 2);
     const packY = sy + iy + P.packDy;
     const lv = (id: string) => book.levelOf(id);
-    const coreLv = UPGRADES.filter((u) => u.route === 'base').reduce((n, u) => n + lv(u.id), 0);
+    const coreLv = book.pool.filter((u) => u.route === 'base').reduce((n, u) => n + lv(u.id), 0);
     const levelOf = (key: string) => (key === 'core' ? coreLv : lv(key));
+    /** 铭牌的颜色、名字：核心 = 共用属性，其余是背包的路线 */
+    const partLook = (key: string) => (key === 'core' ? upgradeLook(packId, 'base', '') : upgradeLook(packId, key, key));
     img(packX, packY, P.packId, 0);
     // 点亮层：核心先叠（它那层边上带一点被照暖的壳），别的盖在上面
     for (const p of [...PARTS].sort((a, b) => (a.key === 'core' ? -1 : b.key === 'core' ? 1 : 0))) {
@@ -149,7 +154,7 @@ export class PauseMenu {
     for (const p of PARTS) {
       const x = sx + (p.side === 'left' ? ix + 3 : ix + iw - 3 - pl.width);
       const y = sy + plateYs[p.row];
-      const u = UPGRADES.find((d) => d.id === p.key);
+      const u = book.pool.find((d) => d.id === p.key);
       plates.push({ x, y, key: p.key, level: levelOf(p.key), max: u ? u.levels.length : 0, side: p.side });
     }
     // 先画引线（压在铭牌下面）
@@ -175,7 +180,7 @@ export class PauseMenu {
       const icon = scene.add.image((q.x + sox + sow / 2) * s, (q.y + soy + soh / 2) * s, P.iconsId, PARTS.find((p) => p.key === q.key)!.icon).setScale(s);
       if (q.level === 0) icon.setTint(0x4a4038);
       parts.push(icon);
-      const color = UI.card.color[q.key === 'core' ? 'base' : q.key] ?? 0xffffff;
+      const color = partLook(q.key).color;
       if (q.key === 'core') {
         parts.push(new PxText(scene, (q.x + pix + 4) * s, (q.y + piy + pih / 2) * s, `LV ${q.level}`, { font: 'body', color: q.level > 0 ? color : 0x8a8078, origin: [0, 0.5], edge: true, capCenter: true }).obj);
       } else {
@@ -187,7 +192,7 @@ export class PauseMenu {
     // 铭牌悬停：写这是哪个部件、几级
     this.tip = new Tooltip(scene, 0);
     for (const q of plates) {
-      const name = UI.card.label[q.key === 'core' ? 'base' : q.key] ?? q.key.toUpperCase();
+      const name = partLook(q.key).label;
       const label = q.key === 'core' ? `${name}  LV ${q.level}` : `${name}  ${q.level}/${q.max}`;
       parts.push(scene.add.rectangle(q.x * s, q.y * s, pl.width * s, pl.height * s, 0xffffff, 0.001).setOrigin(0).setInteractive()
         .on('pointerover', () => this.tip.show(label, q.x + pl.width / 2, q.y))
@@ -198,11 +203,11 @@ export class PauseMenu {
     // 2026-11-27 Jacky：小灯跑到框外、图标压在框上；以后技能多了要能横着滚。所以这一排装在一个裁到框内腔的条里，
     // 放不下时滚轮 / 拖动横着滚，滚出去的部分被裁掉（看着就是滑进框下面）；鼠标停上去冒名牌
     const strip: { key: string; frame?: number; level: number; max: number; color: number; name: string }[] = [];
-    UPGRADES.filter((u) => u.route === 'base').forEach((u) => {
-      const f = UI.card.glyphFrame[u.id as keyof typeof UI.card.glyphFrame];
+    book.pool.filter((u) => u.route === 'base').forEach((u) => {
+      const f = UI.card.glyphFrame[u.id];
       if (f !== undefined && this.scene.textures.get(UI.card.glyphId).has(String(f))) strip.push({ key: UI.card.glyphId, frame: f, level: lv(u.id), max: u.levels.length, color: UI.card.color.base, name: u.levels[0].title });
     });
-    UPGRADES.filter((u) => u.route === 'mod').forEach((u) => strip.push({
+    book.pool.filter((u) => u.route === 'mod').forEach((u) => strip.push({
       key: `ui_mod_${u.id}_${Math.max(1, lv(u.id))}`, level: lv(u.id), max: u.levels.length, color: UI.card.color.mod,
       name: u.levels[Math.max(0, lv(u.id) - 1)].title,
     }));

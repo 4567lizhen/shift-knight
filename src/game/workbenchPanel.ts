@@ -1,13 +1,16 @@
 import Phaser from 'phaser';
 import { UI } from '../data/hud';
 import { PIXEL } from '../data/pixel';
-import { UPGRADES } from '../rules/upgrades';
+import type { UpgradeDef } from '../rules/upgrades';
+import { upgradeLook } from './backpacks/look';
 import { hoverCursor } from './cursor';
 import { PxText } from './pixelFont';
 import { lamp, line, dot } from './pixelDraw';
 
-/** 面板要用到的：现在每条几级、调一条、关掉、放个音效 */
+/** 面板要用到的：这一局能拿的升级和背包、现在每条几级、调一条、关掉、放个音效 */
 export interface WorkbenchHooks {
+  pool: readonly UpgradeDef[];
+  packId: string;
   levels: () => Record<string, number>;
   set: (id: string, lv: number) => void;
   done: () => void;
@@ -15,9 +18,6 @@ export interface WorkbenchHooks {
 }
 
 type Route = 'gearbox' | 'cooler' | 'blast';
-const ROUTE_FRAME: Record<Route, number> = { gearbox: 1, cooler: 2, blast: 3 };
-const MODS = ['rocket', 'zero', 'slash'] as const;
-const CORE = ['damage', 'range', 'maxhp', 'pickup', 'regen', 'atkspeed'] as const;
 
 /** 一组控件：等级灯一排 + 加减一对（美术像素坐标） */
 interface Group {
@@ -63,6 +63,13 @@ export class WorkbenchPanel {
     const s = this.s;
     const W = UI.workbench;
     const C = UI.card.color;
+    /** 锅炉三条路线的颜色、类别名（左边这一块还是锅炉的背包剖面） */
+    const R = (r: Route) => upgradeLook(hooks.packId, r, r);
+    // 机械改造、核心属性两栏按这一局的升级池排：改造照池里的顺序，核心属性按徽章帧号（伤害、范围、血量、拾取、回血、攻速）
+    const MODS = hooks.pool.filter((u) => u.route === 'mod').map((u) => u.id);
+    const CORE = hooks.pool.filter((u) => u.route === 'base')
+      .sort((a, b) => (UI.card.glyphFrame[a.id] ?? 99) - (UI.card.glyphFrame[b.id] ?? 99))
+      .map((u) => u.id);
     const { width, height } = scene.scale;
     const hasFrame = scene.textures.exists(W.frameId);
     const fw = hasFrame ? scene.textures.get(W.frameId).getSourceImage().width : 360;
@@ -123,13 +130,13 @@ export class WorkbenchPanel {
     parts.push(this.gl);
     const A = W.anchor;
     const GY = IY0 + W.lowerY;
-    const blast = this.group('blast', C.blast, 3, bx + 40 - 13, IY0 + 14, null, 'left', text);
-    text(bx + 40 + 17, IY0 + 15, 'BLAST', C.blast);
-    this.leader([[bx + A.blast[0], by + A.blast[1]], [bx + A.blast[0], blast.bottom + 2]], C.blast);
-    this.group('gearbox', C.gearbox, 3, IX0 + 4, GY, 'GEARBOX', 'left', text);
-    this.leader([[bx + A.gearbox[0], by + A.gearbox[1]], [IX0 + 16, by + A.gearbox[1]], [IX0 + 16, GY - 2]], C.gearbox);
-    this.group('cooler', C.cooler, 3, IX0 + LW - 8, GY, 'COOLER', 'right', text);
-    this.leader([[bx + A.cooler[0], by + A.cooler[1]], [IX0 + LW - 20, by + A.cooler[1]], [IX0 + LW - 20, GY - 2]], C.cooler);
+    const blast = this.group('blast', R('blast').color, 3, bx + 40 - 13, IY0 + 14, null, 'left', text);
+    text(bx + 40 + 17, IY0 + 15, R('blast').label, R('blast').color);
+    this.leader([[bx + A.blast[0], by + A.blast[1]], [bx + A.blast[0], blast.bottom + 2]], R('blast').color);
+    this.group('gearbox', R('gearbox').color, 3, IX0 + 4, GY, R('gearbox').label, 'left', text);
+    this.leader([[bx + A.gearbox[0], by + A.gearbox[1]], [IX0 + 16, by + A.gearbox[1]], [IX0 + 16, GY - 2]], R('gearbox').color);
+    this.group('cooler', R('cooler').color, 3, IX0 + LW - 8, GY, R('cooler').label, 'right', text);
+    this.leader([[bx + A.cooler[0], by + A.cooler[1]], [IX0 + LW - 20, by + A.cooler[1]], [IX0 + LW - 20, GY - 2]], R('cooler').color);
     // 背包部件上的悬停区
     this.hoverZone(parts, 'gearbox', bx + A.gearbox[0] - 14, by + A.gearbox[1] - 16, 28, 30);
     this.hoverZone(parts, 'cooler', bx + A.cooler[0] - 12, by + A.cooler[1] - 18, 26, 34);
@@ -154,13 +161,13 @@ export class WorkbenchPanel {
       // 一行多高：原来 5 条每行 coreRow；2026-11-30 加了攻速是 6 条，按条数压到放得进框里（不超过 coreRow）
       const row = Math.min(W.coreRow, Math.floor((IY1 - IY0 - 15) / CORE.length));
       const y = IY0 + 15 + i * row;
-      const gf = UI.card.glyphFrame[id as keyof typeof UI.card.glyphFrame] ?? i;
+      const gf = UI.card.glyphFrame[id] ?? i;
       if (scene.textures.exists(UI.card.glyphId) && scene.textures.get(UI.card.glyphId).has(String(gf))) {
         const img = scene.add.image(x * s, y * s, UI.card.glyphId, gf).setOrigin(0).setScale(s);
         this.coreIcons.set(id, img);
         parts.push(img);
       }
-      const max = UPGRADES.find((u) => u.id === id)?.levels.length ?? 5;
+      const max = hooks.pool.find((u) => u.id === id)?.levels.length ?? 5;
       this.group(id, C.base, max, x + 35, y + 3, null, 'left', text, 7, 2);
       this.hoverZone(parts, id, x, y, 32, 32);
     });
@@ -215,7 +222,7 @@ export class WorkbenchPanel {
       return ctx.getImageData(0, 0, n, n);
     };
     const base = grab(0);
-    const lit = grab(ROUTE_FRAME[r]);
+    const lit = grab(upgradeLook(this.hooks.packId, r, r).cutaway ?? 0);
     if (!base || !lit) return null;
     const out = new ImageData(n, n);
     for (let k = 0; k < n * n * 4; k += 4) {
@@ -275,7 +282,7 @@ export class WorkbenchPanel {
 
   private bump(id: string, d: number): void {
     const lv = this.hooks.levels()[id] ?? 0;
-    const max = UPGRADES.find((u) => u.id === id)?.levels.length ?? 0;
+    const max = this.hooks.pool.find((u) => u.id === id)?.levels.length ?? 0;
     const next = Math.max(0, Math.min(max, lv + d));
     if (next === lv) return;
     this.hooks.set(id, next);
@@ -284,7 +291,7 @@ export class WorkbenchPanel {
   }
 
   private setAll(max: boolean): void {
-    for (const u of UPGRADES) this.hooks.set(u.id, max ? u.levels.length : 0);
+    for (const u of this.hooks.pool) this.hooks.set(u.id, max ? u.levels.length : 0);
     this.hooks.sfx('sfx_ui_confirm');
     this.refresh();
   }
@@ -333,13 +340,13 @@ export class WorkbenchPanel {
 
   /** 悬停说明：挂在 (x, y, w, h) 那块的右边（放不下就放左边），可以伸出面板 */
   private showTip(id: string, x: number, y: number, w: number, h: number): void {
-    const u = UPGRADES.find((q) => q.id === id);
+    const u = this.hooks.pool.find((q) => q.id === id);
     if (!u) return;
     const W = UI.workbench;
     const s = this.s;
     const n = this.hooks.levels()[id] ?? 0;
     const def = u.levels[Math.max(0, n - 1)];
-    const color = (UI.card.color as Record<string, number>)[u.route === 'base' ? 'base' : u.route] ?? 0xffffff;
+    const color = upgradeLook(this.hooks.packId, u.route, u.id).color;
     this.tipTitle.set(`${def.title.toUpperCase()}  ${n}/${u.levels.length}`).color(color);
     this.tipDesc.set(def.desc);
     const tw = W.tipW;

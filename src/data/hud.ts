@@ -512,16 +512,19 @@ export const UI = {
     modIconScale: 2,
     titleColor: 0xffffff,
     descColor: 0xe8e2d6,
-    /** 背包剖面图第几帧：0 全暗、1 变速箱齿轮（金）、2 冷却散热片（蓝）、3 爆破阀门烟囱（红）、4 核心（琥珀） */
-    backpackFrame: { gearbox: 1, cooler: 2, blast: 3, base: 4 },
     /**
-     * 升级徽章第几帧：核心属性 0–5（攻速 atkspeed 是 2026-11-30 加的第 6 帧）；变速箱 / 冷却 / 爆破三条路线 6–8（2026-11-30 Jacky：「也换成徽章」）。
-     * 图里还没有这一帧时：核心属性不画徽章，三条路线照旧画背包剖面
+     * 背包剖面图 ui_card_backpack 第几帧：4 核心（琥珀），徽章图里还没有某项属性那一帧时退回用。
+     * 背包自己路线的帧、颜色、类别名在 src/data/backpacks.ts（BACKPACK_LOOK）
      */
-    glyphFrame: { damage: 0, range: 1, maxhp: 2, pickup: 3, regen: 4, atkspeed: 5, gearbox: 6, cooler: 7, blast: 8 },
-    /** 类别色（宝石、等级灯、类别名） */
-    color: { gearbox: 0xe8a93a, cooler: 0x5fb8ff, blast: 0xff4a1c, base: 0xffb347, mod: 0x7cff4f } as Record<string, number>,
-    label: { gearbox: 'GEARBOX', cooler: 'COOLER', blast: 'BLAST', base: 'CORE', mod: 'MECH MOD' } as Record<string, string>,
+    backpackFrame: { base: 4 },
+    /**
+     * 共用属性的升级徽章是 ui_card_glyphs 第几帧（攻速 atkspeed 是 2026-11-30 加的第 6 帧；6–8 是锅炉三条路线，见 BACKPACK_LOOK）。
+     * 图里还没有这一帧时不画徽章。改装台的核心属性一栏按这个帧号排顺序
+     */
+    glyphFrame: { damage: 0, range: 1, maxhp: 2, pickup: 3, regen: 4, atkspeed: 5 } as Record<string, number>,
+    /** 共用属性（base）、机械改造（mod）的类别色（宝石、等级灯、类别名）；背包路线的在 BACKPACK_LOOK */
+    color: { base: 0xffb347, mod: 0x7cff4f },
+    label: { base: 'CORE', mod: 'MECH MOD' },
     /** 等级灯：已有的常亮，这次拿到的那颗闪（每秒几次，选中时快一点）；off 灭着的颜色；5 级的属性重排成 5 颗半径 smallR 的小灯，socket 是小灯的灯座圈 */
     lamp: { off: 0x2a2228, socket: 0x0c080a, blinkHz: 1.5, blinkHzSelected: 4, smallR: 1.5 },
     /**

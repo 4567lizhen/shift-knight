@@ -13,6 +13,7 @@ import { TutorialBoard, type BoardStep } from '../tutorialBoard';
 import { PxText } from '../pixelFont';
 import { WorkbenchPanel } from '../workbenchPanel';
 import type { UpgradeChoice } from '../../rules/upgrades';
+import { upgradeLook } from '../backpacks/look';
 import type { GameScene, RunSummary } from './GameScene';
 import { SettingsPanel } from '../settingsPanel';
 import { applyAudioSettings } from '../audioSettings';
@@ -30,8 +31,8 @@ import { LiquidFill } from '../liquidFill';
 /** 回放对照（src/game/replay.ts）：回放自己选升级卡、关改装台，HUD 不弹；浏览器面板在后台一直失焦，不能自动暂停 */
 const REPLAY = import.meta.env.DEV && new URLSearchParams(window.location.search).has('replay');
 
-const ROUTE_COLOR: Record<string, number> = { gearbox: 0xe8a93a, cooler: 0x5fb8ff, blast: 0xff4a1c, base: 0x9aa3ae, mod: 0x7cff4f };
-const ROUTE_LABEL: Record<string, string> = { gearbox: 'GEARBOX', cooler: 'COOLER', blast: 'BLAST', base: 'CORE', mod: 'MECH MOD' };
+/** 代码画的旧升级卡（卡面美术缺一张时才用）：共用属性那条色带是灰的，别的照 upgradeLook */
+const FALLBACK_BASE_BAND = 0x9aa3ae;
 
 
 /**
@@ -458,8 +459,9 @@ export class HudScene extends Phaser.Scene {
       // 最外面一圈纯黑（UI 统一黑边，2026-11-27）；选中时上面那圈边换成金色，外面还是黑的
       const edge = this.add.rectangle(-4, -4, cw + 8, ch + 8, 0x000000).setOrigin(0);
       const bg = this.add.rectangle(0, 0, cw, ch, 0x241f2a).setOrigin(0);
-      const band = this.add.rectangle(0, 0, cw, 40, ROUTE_COLOR[c.route]).setOrigin(0);
-      const route = new PxText(this, 14, 20, `${ROUTE_LABEL[c.route]}${c.route === 'base' ? '' : `  LV ${c.nextLevel}`}`, { color: 0x1a1420, origin: [0, 0.5] }).obj;
+      const look = upgradeLook(this.game_.pack.id, c.route, c.id);
+      const band = this.add.rectangle(0, 0, cw, 40, c.route === 'base' ? FALLBACK_BASE_BAND : look.color).setOrigin(0);
+      const route = new PxText(this, 14, 20, `${look.label}${c.route === 'base' ? '' : `  LV ${c.nextLevel}`}`, { color: 0x1a1420, origin: [0, 0.5] }).obj;
       const icon = `ui_mod_${c.id}_${c.nextLevel}`;
       const hasIcon = mod && this.textures.exists(icon);
       const name = new PxText(this, cw / 2, hasIcon ? 200 : 100, c.title, { size: 2, color: 0xffffff, origin: [0.5, 0.5], maxWidth: cw - 30, align: 1, edge: true }).obj;
@@ -500,7 +502,7 @@ export class HudScene extends Phaser.Scene {
     const x0 = Math.round((width / s - total) / 2);
     choices.forEach((c, i) => {
       const x = (x0 + i * (w + C.gap)) * s;
-      const view = new UpgradeCard(this, x, C.top * s, c);
+      const view = new UpgradeCard(this, x, C.top * s, c, upgradeLook(this.game_.pack.id, c.route, c.id));
       view.hit
         .setInteractive({ cursor: hoverCursor() })
         .on('pointerover', () => { this.cursor = i; this.highlight(); })
@@ -562,6 +564,8 @@ export class HudScene extends Phaser.Scene {
     this.workbench?.destroy();
     const game = this.game_;
     this.workbench = new WorkbenchPanel(this, {
+      pool: game.book.pool,
+      packId: game.pack.id,
       levels: () => game.upgradeLevels(),
       set: (id, lv) => game.setUpgradeLevel(id, lv),
       done: () => {
@@ -581,7 +585,7 @@ export class HudScene extends Phaser.Scene {
       this.game_.setDucked(true);
       this.scene.pause('game');
       if (pauseArtReady(this)) {
-        this.pauseMenu = new PauseMenu(this, this.game_.book, {
+        this.pauseMenu = new PauseMenu(this, this.game_.book, this.game_.pack.id, {
           resume: () => this.togglePause(),
           restart: () => this.restart(),
           menu: () => this.toMenu(),

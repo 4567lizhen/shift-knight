@@ -26,7 +26,8 @@ import { slashFrameAt, slashRuns, slashTotalFrames, type SlashRun, type SlashSpe
 import { SpatialGrid } from '../../rules/spatialGrid';
 import { SpawnDirector, type SpawnCurve } from '../../rules/spawn';
 import { baseStats, type PlayerStats } from '../../rules/stats';
-import { UPGRADES, UpgradeBook, picksForLevel, statsFor, type UpgradeChoice } from '../../rules/upgrades';
+import { UpgradeBook, picksForLevel, statsFor, upgradePool, type UpgradeChoice } from '../../rules/upgrades';
+import { DEFAULT_BACKPACK, backpackById, type BackpackDef } from '../../rules/backpack';
 import { BLOOD, BOSS_CAM, FEEL, type BloodKind } from '../../data/feel';
 import { BloodFx } from '../bloodFx';
 import { BOSS_POINTER, type SteerColorKey, UI } from '../../data/hud';
@@ -286,6 +287,8 @@ export class GameScene extends Phaser.Scene {
   combo!: Combo;
   /** 最近杀的那只流什么血（界面上档位表那把剑沾的血用） */
   killBlood: BloodKind = 'red';
+  /** 这一局背的背包（src/rules/backpack/）：决定升级路线、机械改造；存档 v2 之后由开局传进来 */
+  pack: BackpackDef = backpackById(DEFAULT_BACKPACK);
   book!: UpgradeBook;
   rng!: Rng;
   private director!: SpawnDirector;
@@ -617,10 +620,11 @@ export class GameScene extends Phaser.Scene {
     this.drive = new Drivetrain(() => this.stats);
     this.progression = new Progression();
     this.combo = new Combo(PLAYER.comboWindowSec);
-    this.book = new UpgradeBook();
+    this.pack = backpackById(DEFAULT_BACKPACK);
+    this.book = new UpgradeBook(upgradePool(this.pack));
     // BOSS 试打：所有升级、改造一开局就全满（血量在下面按满的上限给）
     if (DEBUG.bossOnly) {
-      for (const u of UPGRADES) this.book.set(u.id, u.levels.length);
+      for (const u of this.book.pool) this.book.set(u.id, u.levels.length);
       Object.assign(this.stats, statsFor(this.book));
     }
     this.rng = new Rng(DEBUG.seed);

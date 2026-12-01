@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { REPLAYS } from '../data/replays';
-import { UPGRADES } from '../rules/upgrades';
+import type { UpgradeBook } from '../rules/upgrades';
 import { hashSeed, mulberry32, type Checkpoint, type ReplayEvent, type ReplayResult, type ReplayScript } from '../rules/replay';
 
 /**
@@ -87,7 +87,7 @@ function runLoop(game: Phaser.Game, gs: AnyScene, script: ReplayScript, state: R
   const controls = gs.controls as AnyScene;
   // 开局升级（'max' = 满级）
   for (const [id, lv] of Object.entries(script.upgrades ?? {})) {
-    const def = UPGRADES.find((u) => u.id === id);
+    const def = (gs.book as UpgradeBook).pool.find((u) => u.id === id);
     if (def) gs.setUpgradeLevel(id, lv === 'max' ? def.levels.length : lv);
   }
   // 升级弹卡：选第一张；改装台：一打开就关

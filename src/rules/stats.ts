@@ -1,7 +1,8 @@
 import { BASE_MAX_GEAR, PLAYER, SHIFT } from '../data/balance';
+import { packStatDefaults, type PackStats } from './backpack';
 
-/** 玩家当前的派生属性：基础值 + 升级。规则层和场景都从这里读。 */
-export interface PlayerStats {
+/** 所有背包共用的属性：6 项共用升级改的那些 + 换挡（最高档、长按多久算升档） */
+export interface CoreStats {
   damageMul: number;
   rangeMul: number;
   /** 攻速：自动出刀间隔 ÷ attackSpeedMul（2026-11-30 Jacky 加的升级，每级 +15%） */
@@ -12,19 +13,10 @@ export interface PlayerStats {
   regenPerSec: number;
   maxGear: number;
   holdThresholdSec: number;
-  /** 机械改造各几级（0 = 没有） */
-  rocketLv: number;
-  zeroLv: number;
-  slashLv: number;
-  /** 降档保护时长倍数（变速箱 2 级） */
-  graceMul: number;
-  heatMul: number;
-  gear1CoolMul: number;
-  lockCoolMul: number;
-  blastRadiusMul: number;
-  selfDamageMul: number;
-  burnZone: boolean;
 }
+
+/** 玩家当前的派生属性：基础值 + 升级。共用属性 + 各背包自己的属性（src/rules/backpack/）。规则层和场景都从这里读。 */
+export type PlayerStats = CoreStats & PackStats;
 
 export function baseStats(): PlayerStats {
   return {
@@ -36,15 +28,6 @@ export function baseStats(): PlayerStats {
     regenPerSec: 0,
     maxGear: BASE_MAX_GEAR,
     holdThresholdSec: SHIFT.holdThresholdSec,
-    rocketLv: 0,
-    zeroLv: 0,
-    slashLv: 0,
-    graceMul: 1,
-    heatMul: 1,
-    gear1CoolMul: 1,
-    lockCoolMul: 1,
-    blastRadiusMul: 1,
-    selfDamageMul: 1,
-    burnZone: false,
+    ...packStatDefaults(),
   };
 }

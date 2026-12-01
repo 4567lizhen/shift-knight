@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { BACKPACKS, DEFAULT_BACKPACK, backpackById, packStatDefaults } from '../src/rules/backpack';
+import { BACKPACKS, BACKPACK_SLOTS, DEFAULT_BACKPACK, backpackById, equippedPack, packStatDefaults, packUnlocked, packWearable } from '../src/rules/backpack';
+import { PROGRESS_VERSION, emptyProgress, sanitizeProgress } from '../src/rules/levels';
 import { BASE_UPGRADES, upgradePool } from '../src/rules/upgrades';
 import { baseStats } from '../src/rules/stats';
 import { BACKPACK_LOOK } from '../src/data/backpacks';
@@ -49,5 +50,46 @@ describe('背包注册表', () => {
     expect(s.heatMul).toBe(1);
     expect(s.rocketLv).toBe(0);
     expect(s.burnZone).toBe(false);
+  });
+});
+
+describe('存档 v2（背包）', () => {
+  it('比赛版的 v1 老存档读进来：原来的进度一样不丢，补上背包（锅炉、背着锅炉）和货币 0', () => {
+    const v1 = { v: 1, entered: [0, 1], cleared: [0, 1], kills: { rat: 12 }, best: { '1:normal': 500 }, comics: [1], name: 'JACKY' };
+    const p = sanitizeProgress(v1);
+    expect(p.v).toBe(PROGRESS_VERSION);
+    expect(p.cleared).toEqual([0, 1]);
+    expect(p.kills).toEqual({ rat: 12 });
+    expect(p.best).toEqual({ '1:normal': 500 });
+    expect(p.name).toBe('JACKY');
+    expect(p.packs).toEqual({ owned: ['boiler'], equipped: 'boiler', levels: {} });
+    expect(p.currency).toBe(0);
+  });
+
+  it('v2 存档原样读回；坏掉的字段补成默认', () => {
+    const p = sanitizeProgress({ v: 2, packs: { owned: ['boiler', 'pack2', 7], equipped: 'pack2', levels: { boiler: { a: 2, b: -1, c: 1.5 } } }, currency: 42.7 });
+    expect(p.packs.owned).toEqual(['boiler', 'pack2']);
+    expect(p.packs.equipped).toBe('pack2');
+    expect(p.packs.levels).toEqual({ boiler: { a: 2 } });
+    expect(p.currency).toBe(42);
+    expect(sanitizeProgress({ packs: 'x', currency: -3 }).packs.equipped).toBe('boiler');
+    expect(sanitizeProgress({ packs: 'x', currency: -3 }).currency).toBe(0);
+  });
+
+  it('背包二打通第一关解锁；内容没做出来之前背不上，背着它的存档退回锅炉', () => {
+    const p = emptyProgress();
+    expect(packUnlocked('boiler', p)).toBe(true);
+    expect(packUnlocked('pack2', p)).toBe(false);
+    p.cleared.push(1);
+    expect(packUnlocked('pack2', p)).toBe(true);
+    expect(packWearable('pack2', p)).toBe('pack2' in BACKPACKS);
+    p.packs.equipped = 'pack2';
+    expect(equippedPack(p)).toBe('pack2' in BACKPACKS ? 'pack2' : 'boiler');
+    p.packs.equipped = 'nope';
+    expect(equippedPack(p)).toBe('boiler');
+  });
+
+  it('背包界面上的每个背包都有样子（名字）', () => {
+    for (const s of BACKPACK_SLOTS) expect(BACKPACK_LOOK[s.id]?.name).toBeTruthy();
   });
 });

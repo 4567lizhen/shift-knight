@@ -13,7 +13,7 @@ import { SCORE, ENDLESS } from '../../data/score';
 import { ScoreKeeper, endlessScale } from '../../rules/score';
 import { Serpent } from '../../rules/serpent';
 import { recordBest } from '../../rules/levels';
-import { updateProgress } from '../progress';
+import { progress, updateProgress } from '../progress';
 import type { MapNode } from '../../rules/runMap';
 import { DEG, TAU, facingSector, inSector, steer, wrapAngle } from '../../rules/geometry';
 import { lightDirIndex, torchFlicker } from '../../rules/lightBands';
@@ -24,7 +24,7 @@ import { SpatialGrid } from '../../rules/spatialGrid';
 import { SpawnDirector, type SpawnCurve } from '../../rules/spawn';
 import { baseStats, type PlayerStats } from '../../rules/stats';
 import { UpgradeBook, picksForLevel, statsFor, upgradePool, type UpgradeChoice } from '../../rules/upgrades';
-import { DEFAULT_BACKPACK, backpackById, type BackpackDef } from '../../rules/backpack';
+import { DEFAULT_BACKPACK, backpackById, equippedPack, type BackpackDef } from '../../rules/backpack';
 import { makeKit, type PackKit } from '../backpacks';
 import { BLOOD, BOSS_CAM, FEEL, type BloodKind } from '../../data/feel';
 import { BloodFx } from '../bloodFx';
@@ -288,6 +288,8 @@ export class GameScene extends Phaser.Scene {
   killBlood: BloodKind = 'red';
   /** 这一局背的背包（src/rules/backpack/）：决定升级路线、机械改造；存档 v2 之后由开局传进来 */
   pack: BackpackDef = backpackById(DEFAULT_BACKPACK);
+  /** 这一局背哪个背包（开局时给的，没给就是存档里背着的） */
+  private packId: string = DEFAULT_BACKPACK;
   /** 这一局背包在场景里的那一半（src/game/backpacks/）：每一局开局新建 */
   kit!: PackKit;
   book!: UpgradeBook;
@@ -534,7 +536,8 @@ export class GameScene extends Phaser.Scene {
     super('game');
   }
 
-  create(data?: { node?: MapNode; level?: number; mode?: 'normal' | 'endless' }): void {
+  create(data?: { node?: MapNode; level?: number; mode?: 'normal' | 'endless'; pack?: string }): void {
+    this.packId = data?.pack ?? equippedPack(progress());
     this.levelId = data?.level ?? null;
     this.mode = data?.mode ?? 'normal';
     this.startMode = this.mode;
@@ -577,7 +580,7 @@ export class GameScene extends Phaser.Scene {
     this.drive = new Drivetrain(() => this.stats);
     this.progression = new Progression();
     this.combo = new Combo(PLAYER.comboWindowSec);
-    this.pack = backpackById(DEFAULT_BACKPACK);
+    this.pack = backpackById(this.packId);
     this.book = new UpgradeBook(upgradePool(this.pack));
     // 这一局背包在场景里的那一半（零档、连斩、导弹、过热……都在里面，src/game/backpacks/）
     this.kit = makeKit(this.pack.id, this);

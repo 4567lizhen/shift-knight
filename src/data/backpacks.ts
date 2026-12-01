@@ -18,6 +18,10 @@ export interface RouteLook {
 export interface BackpackLook {
   /** 背包名（英文，游戏里显示） */
   name: string;
+  /** 背包界面上的一句话介绍（英文） */
+  blurb: string;
+  /** 背包界面上的图：[贴图编号, 帧]；没有就画剪影 */
+  icon: [string, number] | null;
   /** 路线编号 → 样子 */
   routes: Record<string, RouteLook>;
 }
@@ -25,6 +29,8 @@ export interface BackpackLook {
 export const BACKPACK_LOOK: Record<string, BackpackLook> = {
   boiler: {
     name: 'BOILER',
+    blurb: 'Shifting up builds heat. Run hot, hit harder, and blow up when it overheats.',
+    icon: ['ui_card_backpack', 0],
     // 背包剖面图的帧：0 全暗、1 变速箱齿轮（金）、2 冷却散热片（蓝）、3 爆破阀门烟囱（红）、4 核心（琥珀）。
     // 徽章 6–8 是三条路线（2026-11-30 Jacky：「也换成徽章」）
     routes: {
@@ -32,5 +38,12 @@ export const BACKPACK_LOOK: Record<string, BackpackLook> = {
       cooler: { color: 0x5fb8ff, label: 'COOLER', glyph: 7, cutaway: 2 },
       blast: { color: 0xff4a1c, label: 'BLAST', glyph: 8, cutaway: 3 },
     },
+  },
+  // 背包二：名字、介绍、图等 Jacky 的设计档案（现在是占位）
+  pack2: {
+    name: 'BACKPACK II',
+    blurb: 'Coming soon.',
+    icon: null,
+    routes: {},
   },
 };

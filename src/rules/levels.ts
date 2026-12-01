@@ -17,10 +17,31 @@ export interface ProgressData {
   comics: number[];
   /** 上传排行榜用的名字（玩家自己填，空 = 还没填） */
   name: string;
+  /** 背包（v2 起，局外成长「背包更换」；规则在 src/rules/backpack/） */
+  packs: PackProgress;
+  /** 局外货币（v2 起留的位置，还没接任何玩法：怎么挣、花在哪等 Jacky 定） */
+  currency: number;
 }
 
+/** 存档里的背包：买到 / 送的（owned；打关解锁的不用记，按 cleared 算）、正在背的、每个背包自己的局外升级几级 */
+export interface PackProgress {
+  owned: string[];
+  equipped: string;
+  /** 背包编号 → 升级编号 → 几级 */
+  levels: Record<string, Record<string, number>>;
+}
+
+/** 存档现在的版本：1 = 比赛版（没有背包）；2 = 加了背包和局外货币 */
+export const PROGRESS_VERSION = 2;
+
+/** 新存档一开始背的背包（和 src/rules/backpack 的 DEFAULT_BACKPACK 一样；这里不引用它，存档规则不依赖背包表） */
+const FIRST_PACK = 'boiler';
+
 export function emptyProgress(): ProgressData {
-  return { v: 1, entered: [], cleared: [], kills: {}, best: {}, comics: [], name: '' };
+  return {
+    v: PROGRESS_VERSION, entered: [], cleared: [], kills: {}, best: {}, comics: [], name: '',
+    packs: { owned: [FIRST_PACK], equipped: FIRST_PACK, levels: {} }, currency: 0,
+  };
 }
 
 /** 读进来的存档缺字段、格式不对都补成空的（存档是玩家浏览器里的，可能被改坏） */
@@ -40,7 +61,29 @@ export function sanitizeProgress(raw: unknown): ProgressData {
   p.best = rec(r.best);
   p.comics = nums(r.comics);
   p.name = typeof r.name === 'string' ? cleanName(r.name) : '';
+  // v1（比赛版）没有背包和货币：照新存档的默认值补上，原来的进度一样不丢
+  p.packs = sanitizePacks(r.packs);
+  p.currency = typeof r.currency === 'number' && Number.isFinite(r.currency) && r.currency >= 0 ? Math.floor(r.currency) : 0;
   return p;
+}
+
+function sanitizePacks(raw: unknown): PackProgress {
+  const out: PackProgress = { owned: [FIRST_PACK], equipped: FIRST_PACK, levels: {} };
+  if (!raw || typeof raw !== 'object') return out;
+  const r = raw as Record<string, unknown>;
+  if (Array.isArray(r.owned)) {
+    for (const id of r.owned) if (typeof id === 'string' && id && !out.owned.includes(id)) out.owned.push(id);
+  }
+  if (typeof r.equipped === 'string' && r.equipped) out.equipped = r.equipped;
+  if (r.levels && typeof r.levels === 'object') {
+    for (const [pack, ups] of Object.entries(r.levels as Record<string, unknown>)) {
+      if (!ups || typeof ups !== 'object') continue;
+      const lv: Record<string, number> = {};
+      for (const [id, n] of Object.entries(ups as Record<string, unknown>)) if (Number.isInteger(n) && (n as number) > 0) lv[id] = n as number;
+      out.levels[pack] = lv;
+    }
+  }
+  return out;
 }
 
 /** 排行榜名字：只留大写字母、数字、空格、- 和 _，最长 12 个 */

@@ -17,6 +17,8 @@ export interface LevelDef {
   color: number;
   floor: number;
   tutorial: boolean;
+  /** 打完直接接着开哪一关（关卡选择开的局；只有教学关练完接第一关）；不写 = 打完就结算 */
+  next?: number;
   /**
    * 封起来了（2026-11-29 Jacky：「把第三关封起来，不要拿第一关的内容放到第三关」）：关卡选择里一直锁着、点不开，
    * 游戏里也不建（没有场地模块，map = null）。有了自己的场地再打开
@@ -72,7 +74,7 @@ const LEVEL_LOOK: Record<number, Pick<LevelDef, 'map' | 'music' | 'lit' | 'fog' 
 };
 
 export const LEVELS: readonly LevelDef[] = [
-  { id: 0, floor: 0, tutorial: true, sealed: false, comicAfter: null, terrain: 'A village at the edge of the castle. Training dummies only - learn to shift.' },
+  { id: 0, floor: 0, tutorial: true, next: 1, sealed: false, comicAfter: null, terrain: 'A village at the edge of the castle. Training dummies only - learn to shift.' },
   { id: 1, floor: 1, tutorial: false, sealed: false, comicAfter: 2, terrain: 'An abandoned dungeon in the dark. Glowing acid pools burn anyone who wades through.' },
   { id: 2, floor: 2, tutorial: false, sealed: false, comicAfter: 3, terrain: 'The forge: five steel halls over molten iron, falling pillars and floors that sink into it. Only machines here.' },
   { id: 3, floor: 3, tutorial: false, sealed: true, comicAfter: 4, terrain: 'The top of the spire, where Malvex waits. Only the strongest machines remain.' },

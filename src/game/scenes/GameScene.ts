@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
-import { BREAK, MODS, gearSpec, ARENA, BOSS, CHARGER, ORBIT_WALL, ELITE, ENEMIES, PLAYER, RANGED, SERPENT, SHELL_FLIGHT, MORTAR_SHELL, SHIFT, SHOVE, SPAWN, WORLD, POTION, type AttackSpec, type EnemyId, type EnemySpec } from '../../data/balance';
+import { BREAK, MODS, gearSpec, ARENA, BOSS, CHARGER, ELITE, ENEMIES, PLAYER, RANGED, SERPENT, SHELL_FLIGHT, MORTAR_SHELL, SHIFT, SHOVE, SPAWN, WORLD, POTION, type AttackSpec, type EnemySpec } from '../../data/balance';
 import { COLORS, ENEMY_TEXTURE } from '../../data/placeholders';
-import { inwardNormal, type ArenaShape } from '../../rules/arenaShape';
+import { type ArenaShape } from '../../rules/arenaShape';
 import { Drivetrain } from '../../rules/drivetrain';
 import { MAP } from '../../data/map';
 import { RUN, advance } from '../runState';
@@ -11,7 +11,6 @@ import { makeLevel, type Level } from '../levels';
 import { Rumble } from '../rumble';
 import { SCORE, ENDLESS } from '../../data/score';
 import { ScoreKeeper, endlessScale } from '../../rules/score';
-import { Serpent } from '../../rules/serpent';
 import { recordBest } from '../../rules/levels';
 import { progress, updateProgress } from '../progress';
 import type { MapNode } from '../../rules/runMap';
@@ -26,6 +25,8 @@ import { baseStats, type PlayerStats } from '../../rules/stats';
 import { UpgradeBook, picksForLevel, statsFor, upgradePool, type UpgradeChoice } from '../../rules/upgrades';
 import { DEFAULT_BACKPACK, backpackById, equippedPack, type BackpackDef } from '../../rules/backpack';
 import { makeKit, type PackKit } from '../backpacks';
+import { makeBoss, type BossModule } from '../bosses';
+import { ENEMY_MOVES } from '../enemies/moves';
 import { BLOOD, BOSS_CAM, FEEL, type BloodKind } from '../../data/feel';
 import { BloodFx } from '../bloodFx';
 import { BOSS_POINTER, type SteerColorKey, UI } from '../../data/hud';
@@ -35,7 +36,7 @@ import { NORMAL_LIGHT } from '../../data/normalLight';
 import { setNormalLights, useNormalLight } from '../normalLight';
 import { hitPush } from '../../rules/feel';
 import { ENEMY_ACTIONS, ENEMY_DEATH, ENEMY_SHADOW, KNIGHT_DIRS, ORB_SPRITE, PICKUPS } from '../../data/sprites';
-import { ATMOSPHERE, DEPTH, ENEMY_GLOW, LIGHTING, PIXEL, PROPS, VENOM_POOL } from '../../data/pixel';
+import { ATMOSPHERE, DEPTH, ENEMY_GLOW, LIGHTING, PIXEL, PROPS } from '../../data/pixel';
 import { Lighting, OLD_LIGHT, snap, ysort } from '../lighting';
 import { CastShadows, type Caster } from '../castShadows';
 import { bootPoints } from '../knightBoots';
@@ -45,7 +46,6 @@ import { TurnTracker, type TurnSnapshot } from '../../rules/turning';
 import { BreakProps, type Prop } from '../breakProps';
 import { MortarShells } from '../mortarShells';
 import { shellAt } from '../../rules/mortarShell';
-import { keepOffWall, shouldFlipOrbit, wallAllowance } from '../../rules/wallKeep';
 import { RasterFx } from '../rasterFx';
 import { DeathFx } from '../deathFx';
 import { launchFor, ringArrival, shoveAt, shoveFor, staggerDelay, type Shove } from '../../rules/deaths';
@@ -64,8 +64,6 @@ import { AudioBus } from '../audioBus';
 import { Controls } from '../controls';
 import { Grade, type GradeActor } from '../grade';
 import { BurrowFx } from '../burrowFx';
-import { BURROW } from '../../data/burrow';
-import { holeDist, lockHole, shakeFloor, sinkAt } from '../../rules/burrow';
 import { FeelDirector } from '../feel';
 import { settings } from '../settings';
 import { MusicEngine } from '../music';
@@ -223,17 +221,6 @@ interface Orb {
   tint: number;
 }
 
-interface BossBrain {
-  e: Enemy;
-  phase2: boolean;
-  mode: 'chase' | 'aimCone' | 'aimCharge' | 'charge';
-  modeT: number;
-  aimDir: number;
-  coneT: number;
-  summonT: number;
-  chargeT: number;
-}
-
 export interface RunSummary {
   victory: boolean;
   time: number;
@@ -343,7 +330,9 @@ export class GameScene extends Phaser.Scene {
   private knightClip: string | null = null;
   private knightDirLen = 0;
   /** 这一帧死了几只（击杀声一帧只放一次，按只数选档） */
-  private frameKills = { n: 0, big: false };
+  frameKills = { n: 0, big: false };
+  /** 怪的动法算出来的速度（每只每帧复用这一个，不新建对象） */
+  private readonly moveOut = { vx: 0, vy: 0 };
   knight!: Phaser.GameObjects.Sprite;
   private knightBaseScale = 1;
   /** 有 8 朝向像素骑士时 = 当前扇区号（见 KNIGHT_DIRS）；没有时 = null，退回单张 + 左右翻转 */
@@ -374,8 +363,7 @@ export class GameScene extends Phaser.Scene {
   /** 地上的血瓶（POTION）：怪死时按概率掉，骑士走过去捡起来回血 */
   private potions: { x: number; y: number; t: number; img: Phaser.GameObjects.Sprite }[] = [];
   private fx: Fx[] = [];
-  private hazards: Hazard[] = [];
-  private boss: BossBrain | null = null;
+  hazards: Hazard[] = [];
   /** 在液里跑：下次荡波纹的倒计时，荡开的波纹 */
   wadeT = 0;
   /** 吹雾：离上次在雾里留洞过了多久 */
@@ -385,8 +373,6 @@ export class GameScene extends Phaser.Scene {
   /** 代码画的图形落到像素格上（见 PixelLayer） */
   private groundLayer!: PixelLayer;
   private fxLayer!: PixelLayer;
-  private serpentShadowG!: Phaser.GameObjects.Graphics;
-  private serpentShadow!: PixelLayer;
   flamesBehind!: PixelLayer;
   private trailFx!: SkateTrailFx;
   /** 按像素算的升档 / 爆炸 / 焦痕 / 烧地特效，和它们自己的两层（骑士正下面、角色下面） */
@@ -420,39 +406,22 @@ export class GameScene extends Phaser.Scene {
   private timelineShift = 0;
   /** 这一局杀了哪些怪（结束时并进图鉴存档，src/game/progress.ts） */
   private killKinds: Record<string, number> = {};
-  /** 第一关 BOSS 污泥巨蛇（src/rules/serpent.ts）：规则、蛇头和每一节的敌人对象；钻出来之前地面震动的那几秒（洞的位置） */
   /** 血（src/game/bloodFx.ts） */
   private blood!: BloodFx;
-  private serpent: Serpent | null = null;
-  private serpentHead: Enemy | null = null;
-  private serpentSegs: Enemy[] = [];
-  /** 破土前的地面震：还剩几秒、洞口在哪；locked = 洞口定下来了（地面在裂）；kx, ky, speed = 骑士上一帧在哪、现在跑多快 */
+  /** 这一层场景自己管的 BOSS（第一关的污泥巨蛇；src/game/bosses/）：开局建好，到点出场；没有 = null */
+  private bossMod: BossModule | null = null;
   /** 方向圈的样子：UI.steerRing，这一关有 LEVEL_LOOK.steer 就换上那几种颜色（create 里定） */
   private steerLook: Omit<typeof UI.steerRing, SteerColorKey> & Record<SteerColorKey, number> = UI.steerRing;
   /** 骑士装上法线打光了没有（有光照的关才装，src/game/normalLight.ts） */
   private normalLit = false;
   /** BOSS 指针根部的 BOSS 记号图（BOSS_POINTER.iconId；有图才建） */
   private bossMark: Phaser.GameObjects.Image | null = null;
-  private serpentRumble: { t: number; x: number; y: number; dustT: number; locked: boolean; kx: number; ky: number; speed: number } | null = null;
   /** 破土出场的画面：洞、裂纹、抛土、天花板落石（src/game/burrowFx.ts） */
   burrow!: BurrowFx;
-  /** 破土后过了几秒（整屏晃动按它收）；每一节出过洞没有（出洞那一下喷一把土） */
-  private serpentEmergeT = 0;
-  private serpentOut: boolean[] = [];
-  private serpentHeadOut = false;
-  /** 蛇身的路比洞心高多少（= 体节贴地的那一点在球心下面多远）：洞画在蛇身贴地的地方，不是球心的地方 */
-  private serpentLift = 0;
-  /** 出场时每个部件还沉多深：只减不增（升上来以后再游过洞口不会又沉下去） */
-  private serpentSink: { head: number; segs: number[]; tail: number } = { head: 0, segs: [], tail: 0 };
-  /** 尾巴尖（只做样子，跟在最后一节后面，打不到）；张嘴还要张几秒 */
-  private serpentTail: Phaser.GameObjects.Sprite | null = null;
-  private serpentMouthT = 0;
-  /** 打废的那几节：留在身上的空壳（按节号；还活着的是 null） */
-  private serpentWrecks: (Phaser.GameObjects.Image | null)[] = [];
   /** 打蛇头「当」一声的节流（秒，真实时间） */
   private clangAt = -1;
   /** 这一层的难度（MAP.difficulty）；null = 调试直接开局的老规矩 */
-  private floorDiff: (typeof MAP.difficulty)[number] | null = null;
+  floorDiff: (typeof MAP.difficulty)[number] | null = null;
   clearing: { t: number; rewarded: boolean } | null = null;
   intro: { t: number; dashed: boolean; art: boolean } | null = null;
   /** 骑士平滑灯的闪烁（追着 torchFlicker 的目标值走，见 renderLights） */
@@ -460,7 +429,7 @@ export class GameScene extends Phaser.Scene {
   private lampR = 0;
   /** 骑士正在死（FEEL.playerDeath）：往前扑、打滚、咽气，播完才真正结束这一局 */
   dying: { t: number; x0: number; y0: number; dir: number; art: boolean; spin: number; breathed: boolean; oy: number } | null = null;
-  private breakProps!: BreakProps;
+  breakProps!: BreakProps;
   /** 爆炸的闪光：亮一下就灭 */
   /** 爆炸的闪光；life / r / color / k 不写 = 油桶爆炸那一种（BREAK.explosion） */
   blastLights: { x: number; y: number; t: number; life?: number; r?: number; color?: number; k?: number }[] = [];
@@ -565,13 +534,6 @@ export class GameScene extends Phaser.Scene {
     this.endlessAt = 0;
     this.endlessHpMul = 1;
     this.timelineShift = 0;
-    this.serpent = null;
-    this.serpentHead = null;
-    this.serpentSegs = [];
-    this.serpentRumble = null;
-    this.serpentTail = null;
-    this.serpentMouthT = 0;
-    this.serpentWrecks = [];
     this.markEntered();
     this.clearing = null;
     this.intro = null;
@@ -600,7 +562,6 @@ export class GameScene extends Phaser.Scene {
     this.fx = [];
     this.hazards = [];
     this.pendingHits = [];
-    this.boss = null;
     this.elapsed = DEBUG.startAt;
     this.kills = 0;
     this.maxCombo = 0;
@@ -630,8 +591,8 @@ export class GameScene extends Phaser.Scene {
     this.groundG = this.add.graphics().setDepth(-5);
     this.groundLayer = new PixelLayer(this, this.groundG, -5);
     // 整条巨蛇的影子：每个部件一个扁圆画进这一层，再整层压暗一次（叠的地方不会越叠越黑）
-    this.serpentShadowG = this.add.graphics();
-    this.serpentShadow = new PixelLayer(this, this.serpentShadowG, SERPENT.bodyShadow.depth).setAlpha(SERPENT.bodyShadow.alpha);
+    // 这一层场景自己管的 BOSS（第一关：污泥巨蛇），开局建好、到点出场（src/game/bosses/）
+    this.bossMod = makeBoss(this.floorBoss(), this);
 
     this.knightPrefix = KNIGHT_DIRS.prefixes.find((p) => this.textures.exists(p + 'east')) ?? null;
     this.knightFacing = this.knightPrefix ? facingSector(this.heading, KNIGHT_DIRS.names.length, null, 0) : null;
@@ -771,7 +732,7 @@ export class GameScene extends Phaser.Scene {
       this.feel.drawMarks(realDt);
       this.feel.renderParticles();
       this.groundLayer.render();
-      this.serpentShadow.render();
+      this.bossMod?.render();
       this.fxLayer.render();
       this.level.render(realDt);
       this.renderLights(realDt);
@@ -792,8 +753,7 @@ export class GameScene extends Phaser.Scene {
     if (this.ended) return;
     this.rebuildGrid();
     this.updateEnemies(dt);
-    if (this.boss) this.updateBoss(dt);
-    if (this.serpent || this.serpentRumble) this.updateSerpent(dt);
+    if (this.bossMod?.active()) this.bossMod.update(dt);
     if (!this.dying) this.updateAttack(dt);
     this.breakProps.update(dt, this.elapsed, this.kx, this.ky);
     this.updateHazards(dt);
@@ -825,7 +785,7 @@ export class GameScene extends Phaser.Scene {
     this.feel.drawMarks(realDt);
     this.feel.renderParticles();
     this.groundLayer.render();
-    this.serpentShadow.render();
+    this.bossMod?.render();
     this.fxLayer.render();
     this.level.render(dt);
     this.trailFx.layer.render();
@@ -1582,7 +1542,6 @@ export class GameScene extends Phaser.Scene {
     this.skidPrev = null;
     this.lastShiftVoiceAt = -999;
     this.bossSpawned = false;
-    this.boss = null;
     this.winning = false;
     // 普通模式用 SPAWN.normal 的曲线（每关从低速起刷、同屏上限、大怪限量）；关卡选择直接开的无尽照原来那套
     this.director = new SpawnDirector(
@@ -1734,9 +1693,11 @@ export class GameScene extends Phaser.Scene {
     if (this.leaving) return;
     let data: { level: number; mode: 'normal' | 'endless' } | { node: MapNode };
     if (this.levelId !== null) {
-      if (this.levelId !== 0) return;
+      // 打完接着开哪一关写在关卡数据里（LevelDef.next：只有教学关接第一关）
+      const next = this.levelDef.next;
+      if (next === undefined) return;
       this.flushKills(true);
-      data = { level: 1, mode: this.startMode };
+      data = { level: next, mode: this.startMode };
     } else {
       const next = advance();
       if (!next) return;
@@ -2075,104 +2036,13 @@ export class GameScene extends Phaser.Scene {
       // 锻造室：看不到骑士（隔着拐角）就先往拐角走（流场，src/rules/flowField.ts）；d 照旧是到骑士的直线距离
       const st = this.level.steer?.(e.x, e.y) ?? null;
       const toK = st && !st.direct ? Math.atan2(st.y - e.y, st.x - e.x) : Math.atan2(dy, dx);
-      let vx = 0;
-      let vy = 0;
-      switch (spec.move) {
-        case 'chase':
-          vx = Math.cos(toK) * e.speed;
-          vy = Math.sin(toK) * e.speed;
-          break;
-        case 'wobble': {
-          const a = toK + Math.sin(t * 3 + e.phase) * 0.6;
-          vx = Math.cos(a) * e.speed;
-          vy = Math.sin(a) * e.speed;
-          break;
-        }
-        case 'orbit': {
-          // 锻造室绕路时（看不到骑士）不侧着绕圈，免得被侧偏推进墙里
-          let off = st && !st.direct ? 0 : Phaser.Math.Clamp((d - 60) / 300, 0, 1) * 1.2 * (e.phase > Math.PI ? 1 : -1) * (e.orbitFlip ? -1 : 1);
-          // 离墙保持距离（ORBIT_WALL）：原来绕圈的那一偏把蝙蝠推进墙里，一只只贴在墙上蹭。
-          // 进了离墙那一圈：这一偏正往墙里带就换个方向绕（之后一直反着绕），再把朝墙的速度去掉、往里推一把
-          const allow = wallAllowance(ORBIT_WALL, d);
-          const clear = allow > 0 ? this.arena.clearance(e.x, e.y) : Infinity;
-          const wn = clear < allow ? inwardNormal(this.arena, e.x, e.y) : null;
-          if (wn && shouldFlipOrbit(toK, off, wn.nx, wn.ny)) {
-            e.orbitFlip = !e.orbitFlip;
-            off = -off;
-          }
-          const a = toK + off;
-          const s = e.speed * (0.7 + 0.5 * Math.sin(t * 4 + e.phase));
-          // 忽快忽慢：扇翅膀的快慢跟着飞行速度
-          e.sprite.anims.timeScale = s / e.speed;
-          vx = Math.cos(a) * s;
-          vy = Math.sin(a) * s;
-          if (wn) ({ vx, vy } = keepOffWall(vx, vy, clear, wn.nx, wn.ny, allow, e.speed, ORBIT_WALL.push));
-          break;
-        }
-        case 'charger':
-          e.stateT -= dt;
-          if (e.state === 'walk') {
-            vx = Math.cos(toK) * e.speed;
-            vy = Math.sin(toK) * e.speed;
-            if (d < CHARGER.triggerRange && (!st || st.direct)) {
-              e.state = 'aim';
-              e.stateT = CHARGER.aimSec;
-              e.dir = toK;
-            }
-          } else if (e.state === 'aim') {
-            e.dir = toK; // 瞄准期间一直跟着转，冲锋那一刻锁定
-            if (e.stateT <= 0) {
-              e.state = 'charge';
-              e.stateT = CHARGER.chargeSec;
-              this.enemyAction(e, ENEMY_ACTIONS.charge, CHARGER.chargeSec);
-              this.audio.sfx('sfx_boar_charge');
-            }
-          } else if (e.state === 'charge') {
-            vx = Math.cos(e.dir) * CHARGER.chargeSpeed;
-            vy = Math.sin(e.dir) * CHARGER.chargeSpeed;
-            // 冲锋烟尘：从后脚往身后散
-            e.dustT += FEEL.chargeDust.perSec * dt;
-            const puffs = Math.floor(e.dustT);
-            e.dustT -= puffs;
-            if (puffs > 0) this.feel.chargeDust(e.x - Math.cos(e.dir) * e.r * 0.6, e.y + e.r * 0.3, e.dir, puffs);
-            if (e.stateT <= 0) {
-              e.state = 'recover';
-              e.stateT = CHARGER.recoverSec;
-            }
-          } else if (e.stateT <= 0) {
-            e.state = 'walk';
-          }
-          break;
-        case 'still':
-          break;
-        case 'level':
-          // 这一关自己的动法（锻造室的滚轮、焊工、无人机、锅炉）
-          ({ vx, vy } = this.level.moveEnemy?.(e, dt, toK, d, !st || st.direct) ?? { vx: 0, vy: 0 });
-          break;
-        case 'ranged': {
-          const want = d > RANGED.keepDistance + 40 ? 1 : d < RANGED.keepDistance - 40 ? -1 : 0;
-          const side = toK + Math.PI / 2;
-          vx = Math.cos(toK) * e.speed * want + Math.cos(side) * e.speed * 0.4;
-          vy = Math.sin(toK) * e.speed * want + Math.sin(side) * e.speed * 0.4;
-          e.fireT -= dt;
-          // 开炮动画提前开始，炮弹在动画最亮的那一帧出膛
-          if (e.fireT <= ENEMY_ACTIONS.fireLeadSec && e.fireT + dt > ENEMY_ACTIONS.fireLeadSec && d < 700) this.enemyAction(e, ENEMY_ACTIONS.fire);
-          if (e.fireT <= 0 && d < 700) {
-            e.fireT = RANGED.fireEverySec;
-            // 有炮弹图的（MORTAR_SHELL）从炮口打出去：图朝右，骑士在左边时整只翻过来，炮口也跟着到左边
-            const look = MORTAR_SHELL[e.kind];
-            const mz = !look ? [0, 0] : !e.elite ? look.muzzle : (look.eliteMuzzle ?? [look.muzzle[0] * ELITE.scale, look.muzzle[1] * ELITE.scale]);
-            const mx = mz[0] * (this.kx < e.x ? -1 : 1);
-            this.hazards.push({
-              kind: 'shell', x: kx, y: ky, r: RANGED.blastRadius, t: RANGED.telegraphSec, life: RANGED.telegraphSec, damage: RANGED.blastDamage * (this.floorDiff?.dmgMul ?? 1), from: e.kind,
-              ...(look ? { ox: e.x + mx, oy: e.y, lift: -mz[1], arc: SHELL_FLIGHT.arc } : {}),
-            });
-            this.audio.sfx('sfx_mortar_fire');
-            if (e.actionT <= 0) this.enemyAction(e, ENEMY_ACTIONS.fire);
-          }
-          break;
-        }
-      }
+      // 这种怪怎么动（src/game/enemies/moves.ts 的 ENEMY_MOVES；'level' = 这一关自己的动法）
+      const mv = this.moveOut;
+      mv.vx = 0;
+      mv.vy = 0;
+      ENEMY_MOVES[spec.move]?.({ g: this, e, dt, t, toK, d, sees: !st || st.direct, detour: !!st && !st.direct }, mv);
+      let vx = mv.vx;
+      let vy = mv.vy;
       // 挨刀踉跄（FEEL.target.staggerSec）：这一小会儿不追骑士，只被击退推着走；冲锋中的野猪不停
       if ((e.staggerT ?? 0) > 0) {
         e.staggerT! -= dt;
@@ -2273,7 +2143,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** 发光件跟着本体：同一张图的同一帧、同位置、同缩放和翻转；闪白时先藏起来 */
-  private syncGlow(e: Enemy): void {
+  syncGlow(e: Enemy): void {
     const s = e.sprite;
     const base = s.texture.key;
     let key = this.glowKeys.get(base);
@@ -2302,16 +2172,8 @@ export class GameScene extends Phaser.Scene {
 
   /** 挨打的声音是肉还是铁：巨蛇半血以上的体节是铁；怪表写了按怪表，没写看血（黑油 = 铁） */
   hitMaterial(e: Enemy): 'flesh' | 'metal' {
-    if (this.serpentArmored(e)) return 'metal';
+    if (this.bossMod?.armored(e)) return 'metal';
     return e.spec?.hitSound ?? (this.bloodKind(e) === 'oil' ? 'metal' : 'flesh');
-  }
-
-  /**
-   * 巨蛇的体节血量还在一半以上（SERPENT.segStates.half）：外壳还硬，挨打不喷血，冒火星、当一声（2026-11-30 Jacky：
-   * 「体节的前 50% 生命值不应该喷血，而是打铁的声音和特效」）；打到一半以下换半血图，才开始喷绿血
-   */
-  private serpentArmored(e: Enemy): boolean {
-    return e.scoreKind === 'serpent_seg' && e.hp > e.maxHp * SERPENT.segStates.half;
   }
 
   /** 命中一个敌人。返回是否打死。 */
@@ -2328,7 +2190,7 @@ export class GameScene extends Phaser.Scene {
       }
       return false;
     }
-    const armored = this.serpentArmored(e);
+    const armored = this.bossMod?.armored(e) ?? false;
     e.hp -= dmg;
     e.flashT = FEEL.target.flash;
     e.squashT = FEEL.target.squashSec;
@@ -2445,7 +2307,7 @@ export class GameScene extends Phaser.Scene {
     // 这一关自己的 BOSS 的部位（MK II 的脚、驾驶舱）：关卡模块处理，不算整只 BOSS 倒下
     if (e.kind === 'boss' && this.level.bossPartKilled?.(e, dir)) return;
     // 巨蛇的一节身体：断开、补位、掉零件（蛇头死了照下面 BOSS 的死法走）
-    if (this.serpent && this.serpentPartKilled(e, dir)) return;
+    if (this.bossMod?.partKilled(e, dir)) return;
     if (e.kind === 'boss') {
       this.feel.burst(e.x, e.y, 120, [0xffffff, COLORS.heat0, COLORS.toxic]);
       this.feel.death(e.x, e.y, dir, true);
@@ -3090,7 +2952,7 @@ export class GameScene extends Phaser.Scene {
       // 这一关自己出 BOSS（锻造室的 MK II）；第一关是污泥巨蛇（MAP.bosses），其余照旧是机械狂人
       if (this.level.startBoss?.()) {
         // 关卡模块接管
-      } else if (this.floorBoss() === 'serpent') this.startSerpent();
+      } else if (this.bossMod) this.bossMod.start();
       else this.spawnAtEdge('boss', false);
     }
     // BOSS 试打（?bossonly）：BOSS 出场前也不刷小怪
@@ -3113,7 +2975,7 @@ export class GameScene extends Phaser.Scene {
   /**
    * 在场地边缘随机一点冒出一只怪（2026-11-27 去掉了下水道出入口）：SPAWN.appear 秒内一格格显形、往场内慢慢走，显形完才算进场
    */
-  private spawnAtEdge(id: string, elite: boolean): Enemy {
+  spawnAtEdge(id: string, elite: boolean): Enemy {
     const A = SPAWN.appear;
     const p = this.arena.edgeSpawn(this.kx, this.ky, this.rng, ARENA.edgeInset, ARENA.avoidNearPlayer);
     const e = this.spawnEnemy(id, elite, p.x, p.y);
@@ -3123,7 +2985,7 @@ export class GameScene extends Phaser.Scene {
     e.appearT = e.appearSec;
     e.sprite.setAlpha(this.appearAlpha(e));
     if (id === 'boss') {
-      this.boss = { e, phase2: false, mode: 'chase', modeT: 0, aimDir: 0, coneT: BOSS.coneEverySec, summonT: BOSS.summonEverySec, chargeT: BOSS.chargeEverySec };
+      this.bossMod?.adopt?.(e);
       if (AUDIO.has('music_boss')) {
         this.music.stop(MUSIC_FADE.toBoss);
         this.music.start('music_boss');
@@ -3142,84 +3004,13 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** 显形中：往场内慢慢走，显形完转为正常行为 */
-  private moveEntering(e: Enemy, dt: number): void {
+  moveEntering(e: Enemy, dt: number): void {
     const s = e.speed * SPAWN.appear.speedMul;
     e.x += Math.cos(e.enterDir) * s * dt;
     e.y += Math.sin(e.enterDir) * s * dt;
     e.appearT = Math.max(0, e.appearT - dt);
     if (e.appearT <= 0) e.entering = false;
     e.sprite.setAlpha(this.appearAlpha(e));
-  }
-
-  private updateBoss(dt: number): void {
-    const b = this.boss!;
-    const e = b.e;
-    if (!e.active) return;
-    if (e.entering) {
-      this.moveEntering(e, dt);
-      return;
-    }
-    if (!b.phase2 && e.hp <= e.maxHp * 0.5) {
-      b.phase2 = true;
-      e.speed = BOSS.phase2Speed;
-      this.announce('MALVEX IS ENRAGED!', COLORS.danger, 40);
-    }
-    const toK = Math.atan2(this.ky - e.y, this.kx - e.x);
-    b.modeT -= dt;
-    switch (b.mode) {
-      case 'chase': {
-        e.x += Math.cos(toK) * e.speed * dt;
-        e.y += Math.sin(toK) * e.speed * dt;
-        b.coneT -= dt;
-        b.summonT -= dt;
-        b.chargeT -= dt;
-        if (b.summonT <= 0) {
-          b.summonT = BOSS.summonEverySec;
-          const kind: EnemyId = b.phase2 ? 'iron_boar' : 'cog_rat';
-          const n = b.phase2 ? 2 : BOSS.summonCount;
-          for (let i = 0; i < n; i++) {
-            const a = (i / n) * Math.PI * 2;
-            this.spawnEnemy(kind, false, e.x + Math.cos(a) * (e.r + 40), e.y + Math.sin(a) * (e.r + 40));
-          }
-          this.audio.sfx('sfx_boss_summon');
-          this.enemyAction(e, ENEMY_ACTIONS.summon);
-        } else if (b.phase2 && b.chargeT <= 0) {
-          b.chargeT = BOSS.chargeEverySec;
-          b.mode = 'aimCharge';
-          b.modeT = BOSS.chargeTelegraphSec;
-          b.aimDir = toK;
-        } else if (b.coneT <= 0) {
-          b.coneT = BOSS.coneEverySec;
-          b.mode = 'aimCone';
-          b.modeT = BOSS.coneTelegraphSec;
-          this.enemyAction(e, ENEMY_ACTIONS.breath, BOSS.coneTelegraphSec + ENEMY_ACTIONS.breathAfterSec);
-          b.aimDir = toK;
-        }
-        break;
-      }
-      case 'aimCone':
-        if (b.modeT <= 0) {
-          if (inSector(this.kx, this.ky, PLAYER.radius, e.x, e.y, b.aimDir, BOSS.coneRadius, (BOSS.coneArcDeg / 2) * DEG)) this.damageKnight(BOSS.coneDamage);
-          this.addFx({ kind: 'arc', x: e.x, y: e.y, dir: b.aimDir, r: BOSS.coneRadius, half: (BOSS.coneArcDeg / 2) * DEG, life: 0.3, color: COLORS.heat1 });
-          this.audio.sfx('sfx_boss_flame');
-          b.mode = 'chase';
-        }
-        break;
-      case 'aimCharge':
-        if (b.modeT <= 0) {
-          b.mode = 'charge';
-          b.modeT = BOSS.chargeSec;
-        }
-        break;
-      case 'charge':
-        e.x += Math.cos(b.aimDir) * BOSS.chargeSpeed * dt;
-        e.y += Math.sin(b.aimDir) * BOSS.chargeSpeed * dt;
-        if (b.modeT <= 0) b.mode = 'chase';
-        break;
-    }
-    const c = this.arena.clamp(e.x, e.y, e.r);
-    e.x = c.x;
-    e.y = c.y;
   }
 
   // ———————————————————————————— 结束 ————————————————————————————
@@ -3336,7 +3127,7 @@ export class GameScene extends Phaser.Scene {
     return true;
   }
 
-  private addFx(f: Partial<Fx> & Pick<Fx, 'kind' | 'x' | 'y' | 'r' | 'life' | 'color'>): void {
+  addFx(f: Partial<Fx> & Pick<Fx, 'kind' | 'x' | 'y' | 'r' | 'life' | 'color'>): void {
     this.fx.push({ dir: 0, half: 0, t: f.life, len: 0, side: 1, tone: 0, width: 0, seed: 0, runsFrame: -1, runs: [], ...f });
   }
 
@@ -3384,7 +3175,7 @@ export class GameScene extends Phaser.Scene {
       const w = Math.max(4, e.r * AS.widthMul * (1 - Math.min(0.6, e.hop / 160)));
       gg.fillStyle(0x000000, AS.alpha).fillEllipse(snap(e.x), snap(e.y), snap(w * 2), snap(w * 0.7));
     }
-    this.drawSerpentShadow();
+    this.bossMod?.drawShadow();
     this.kit.drawUnder(dt, this.realDt, g);
     this.drawSteerRing(g);
     this.drawBossPointer(g);
@@ -3451,23 +3242,8 @@ export class GameScene extends Phaser.Scene {
       }
       // 精英怪脚下不画圈（2026-11-24 Jacky：「精英怪不放特殊提示」），只靠体型和大图认
     }
-    // 巨蛇：扑咬预警（往后缩时沿冲的方向一道虚线箭头）、钻出来之前洞口的预警圈
-    const sp = this.serpent;
-    if (sp && sp.mode === 'aimLunge') this.dashedArrow(gg, sp.x, sp.y, sp.heading, SERPENT.lunge.dashSpeed * SERPENT.lunge.dashSec, COLORS.danger, 0.9 * TG, 2);
-    const rb = this.serpentRumble;
-    if (rb) {
-      const p = 1 - rb.t / SERPENT.rumbleSec;
-      this.dashedCircle(gg, rb.x, rb.y, 120, COLORS.danger, (0.5 + 0.5 * p) * TG);
-      gg.lineStyle(2, COLORS.danger, 0.7 * TG).strokeCircle(rb.x, rb.y, Math.max(2, 120 * p));
-    }
-    const b = this.boss;
-    if (b && b.e.active) {
-      if (b.mode === 'aimCone') {
-        this.sector(gg, b.e.x, b.e.y, b.aimDir, BOSS.coneRadius, (BOSS.coneArcDeg / 2) * DEG, COLORS.danger, (0.15 + 0.3 * (1 - b.modeT / BOSS.coneTelegraphSec)) * TG);
-      } else if (b.mode === 'aimCharge') {
-        this.dashedArrow(gg, b.e.x, b.e.y, b.aimDir, BOSS.chargeSpeed * BOSS.chargeSec, COLORS.danger, 0.9 * TG, 2);
-      }
-    }
+    // 场景自己管的 BOSS 的预警（巨蛇：扑咬方向、洞口圈；机械狂人：喷火扇形、冲撞箭头）
+    this.bossMod?.drawTelegraph(gg, TG);
 
     // 脚下阴影 + 动力核心（颜色跟热量）
     // 固定的椭圆影子只在没有正式图（灰盒）、关了剪影影子（?noshadows）或者对比开关 ?oldshadow 时画；
@@ -3845,9 +3621,8 @@ export class GameScene extends Phaser.Scene {
   /** BOSS 在哪（BOSS 指针用）：这一关自己的 BOSS 先问关卡；没有就看巨蛇（还在地下鼓包时指着鼓包）/ 机械狂人；都没有 = null */
   private bossPos(): { x: number; y: number } | null {
     if (this.level.bossPos) return this.level.bossPos();
-    if (this.serpent) return { x: this.serpent.x, y: this.serpent.y };
-    if (this.serpentRumble) return { x: this.serpentRumble.x, y: this.serpentRumble.y };
-    if (this.boss && this.boss.e.active) return { x: this.boss.e.x, y: this.boss.e.y };
+    const bp = this.bossMod?.pos();
+    if (bp) return bp;
     return null;
   }
 
@@ -4141,17 +3916,8 @@ export class GameScene extends Phaser.Scene {
    * 别的 BOSS（第二关的步行机等，都是 kind 'boss' 的敌人）看最大的那一块
    */
   private bossFocus(): { x: number; y: number } | null {
-    const rb = this.serpentRumble;
-    if (rb) return { x: rb.x, y: rb.y };
-    const hole = this.burrow.hole;
-    const head = this.serpentHead;
-    if (this.serpent && hole && head) {
-      const dx = head.x - hole.x;
-      const dy = head.y - hole.y;
-      const d = Math.hypot(dx, dy);
-      const k = d > BOSS_CAM.lead ? BOSS_CAM.lead / d : 1;
-      return { x: hole.x + dx * k, y: hole.y + dy * k };
-    }
+    const bf = this.bossMod?.focus();
+    if (bf) return bf;
     let best: Enemy | null = null;
     for (const e of this.active) {
       if (e.active && e.kind === 'boss' && (!best || e.r > best.r)) best = e;
@@ -4161,8 +3927,8 @@ export class GameScene extends Phaser.Scene {
 
   /** BOSS 的出场演完了没有：巨蛇 = 整条身子都出了洞；别的 BOSS = 没有一块还在出场（entering） */
   private bossShown(): boolean {
-    if (this.serpentRumble) return false;
-    if (this.serpent) return this.serpentOut.length > 0 && this.serpentOut.every(Boolean);
+    const shown = this.bossMod?.shown() ?? null;
+    if (shown !== null) return shown;
     for (const e of this.active) if (e.active && e.kind === 'boss' && e.entering) return false;
     return true;
   }
@@ -4178,7 +3944,7 @@ export class GameScene extends Phaser.Scene {
 
 
   /** 虚线圈（预警用，画在半分辨率图层上，段落在美术像素格上） */
-  private dashedCircle(g: Phaser.GameObjects.Graphics, x: number, y: number, r: number, color: number, alpha: number): void {
+  dashedCircle(g: Phaser.GameObjects.Graphics, x: number, y: number, r: number, color: number, alpha: number): void {
     const T = FEEL.telegraph;
     const n = Math.max(6, Math.round((TAU * r) / (T.dash + T.gap)));
     const seg = TAU / n;
@@ -4192,7 +3958,7 @@ export class GameScene extends Phaser.Scene {
   }
 
   /** 虚线箭头：从 (x, y) 朝 dir 画 len 长，末端一个实心箭头。wide = 线宽倍数（BOSS 用 2） */
-  private dashedArrow(g: Phaser.GameObjects.Graphics, x: number, y: number, dir: number, len: number, color: number, alpha: number, wide = 1): void {
+  dashedArrow(g: Phaser.GameObjects.Graphics, x: number, y: number, dir: number, len: number, color: number, alpha: number, wide = 1): void {
     const T = FEEL.telegraph;
     const cx = Math.cos(dir);
     const cy = Math.sin(dir);
@@ -4209,7 +3975,7 @@ export class GameScene extends Phaser.Scene {
     g.fillStyle(color, alpha).fillTriangle(tx, ty, bx - cy * head * 0.6, by + cx * head * 0.6, bx + cy * head * 0.6, by - cx * head * 0.6);
   }
 
-  private sector(g: Phaser.GameObjects.Graphics, x: number, y: number, dir: number, r: number, half: number, color: number, alpha: number): void {
+  sector(g: Phaser.GameObjects.Graphics, x: number, y: number, dir: number, r: number, half: number, color: number, alpha: number): void {
     g.fillStyle(color, alpha);
     g.slice(x, y, r, dir - half, dir + half, false);
     g.fillPath();
@@ -4226,25 +3992,17 @@ export class GameScene extends Phaser.Scene {
   get bossFrac(): number | null {
     const lb = this.level.bossBar?.();
     if (lb) return lb.frac;
-    if (this.serpent && this.serpentHead) {
-      const parts = [this.serpentHead, ...this.serpentSegs];
-      const max = parts.reduce((n, e) => n + e.maxHp, 0);
-      const hp = parts.reduce((n, e) => n + (e.active ? Math.max(0, e.hp) : 0), 0);
-      return max > 0 ? hp / max : 0;
-    }
-    return this.boss && this.boss.e.active ? Math.max(0, this.boss.e.hp / this.boss.e.maxHp) : null;
+    const bb = this.bossMod?.bar();
+    if (bb) return bb.frac;
+    return null;
   }
 
   /** BOSS 血条：名字；巨蛇还给每一节一格（true = 还在），最后一格是蛇头（头能打了才算亮） */
   get bossInfo(): { name: string; cells: { alive: boolean; head: boolean; open: boolean }[] | null } | null {
     const lb = this.level.bossBar?.();
     if (lb) return { name: lb.name, cells: null };
-    if (this.serpent && this.serpentHead) {
-      const cells = this.serpentSegs.map((e) => ({ alive: e.active, head: false, open: true }));
-      cells.push({ alive: this.serpentHead.active, head: true, open: !this.serpentHead.invuln });
-      return { name: 'SLUDGE SERPENT', cells };
-    }
-    if (this.boss && this.boss.e.active) return { name: 'MALVEX', cells: null };
+    const bb = this.bossMod?.bar();
+    if (bb) return { name: bb.name, cells: bb.cells };
     return null;
   }
 
@@ -4254,356 +4012,6 @@ export class GameScene extends Phaser.Scene {
   private floorBoss(): string {
     const f = this.stage?.floor;
     return f !== undefined ? MAP.bosses[f] ?? 'malvex' : 'malvex';
-  }
-
-  /** 时间到：地面先震 SERPENT.rumbleSec 秒（洞口预警圈），再钻出来。洞在骑士前面 holeDy 处（不在脚下），夹在场地里 */
-  private startSerpent(): void {
-    const S = SERPENT;
-    let hx = this.kx + Math.cos(this.heading) * S.holeDy;
-    let hy = this.ky + Math.sin(this.heading) * S.holeDy;
-    const c = this.arena.clamp(hx, hy, 400);
-    hx = c.x;
-    hy = c.y;
-    this.serpentRumble = { t: S.rumbleSec, x: hx, y: hy, dustT: 0, locked: false, kx: this.kx, ky: this.ky, speed: 0 };
-    this.burrow.begin(S.rumbleSec);
-    this.sfxOr('sfx_serpent_rumble', 'sfx_boss_intro', { volume: 0.9 });
-  }
-
-  /** 钻出来：建规则和一个个敌人对象（蛇头 + 每一节），吼一声把场上的小怪全震死，换 BOSS 曲 */
-  private emergeSerpent(hx: number, hy: number): void {
-    const S = SERPENT;
-    const toK = Math.atan2(this.ky - hy, this.kx - hx);
-    // 巨蛇是第一关的 BOSS：血量按这一层的 bossHpMul（2026-11-29 原来按小怪的 hpMul）
-    const hpMul = this.floorDiff?.bossHpMul ?? 1;
-    const make = (tex: string, r: number, hp: number, contact: number, kind: string): Enemy => {
-      const e = this.spawnEnemy('boss', false, hx, hy);
-      const t = this.textures.exists(tex) ? tex : 'boss_malvex';
-      e.sprite.anims.stop();
-      e.sprite.setTexture(t).setOrigin(...originOf(t)).setVisible(false);
-      e.baseTex = t;
-      e.baseScale = this.serpentScale(t, tex === 'serpent_head' ? S.drawPx.head : S.drawPx.seg);
-      e.sprite.setScale(e.baseScale);
-      e.r = r;
-      e.maxHp = e.hp = hp;
-      e.contact = contact;
-      e.energy = 0;
-      e.entering = true;
-      e.scoreKind = kind;
-      e.invuln = false;
-      e.bodyShadow = true;
-      // 蛇头的帧是「朝向 × 2 + 张嘴」，由 updateSerpent 按朝向选，不当循环动画播
-      e.sprite.setFrame(0);
-      return e;
-    };
-    this.serpentHead = make('serpent_head', S.headR, S.headHp * hpMul, S.contactHead, 'serpent');
-    this.serpentHead.invuln = true;
-    this.serpentSegs = Array.from({ length: S.segs }, () => make('serpent_seg', S.segR, S.segHp * hpMul, S.contactSeg, 'serpent_seg'));
-    this.serpentWrecks = this.serpentSegs.map(() => null);
-    if (this.textures.exists('serpent_tail')) {
-      this.serpentTail = this.add.sprite(hx, hy, 'serpent_tail', 0).setOrigin(...originOf('serpent_tail')).setScale(this.serpentScale('serpent_tail', S.drawPx.tail)).setVisible(false);
-    }
-    // 洞画在蛇身「贴地」的地方：蛇的图锚点在球心，球底在球心下面一个半径，所以蛇身的路从洞心往上抬这么多开始。
-    // （原来路从洞心开始 = 球心在洞心，球底已经越过前洞沿 22 像素：横着出洞的体节一直有小半个球压在洞沿外面，
-    //   怎么裁都不对——2026-11-29 Jacky：「球出土的时候……一个球体的下半部分看不见」）
-    this.serpentLift = this.burrow.contact(this.serpentSegs[0].sprite);
-    // 出场不直接冲向骑士：先绕整个场地一圈，再回来找他（rules/serpent.ts 的 lap）
-    this.serpent = new Serpent(S, { x: hx, y: hy - this.serpentLift }, toK, { cx: WORLD.cx, cy: WORLD.cy, r: ARENA.radius - 60 }, true);
-    this.serpentSink = { head: BURROW.rise.head.depth, segs: this.serpentSegs.map(() => BURROW.rise.seg.depth), tail: BURROW.rise.seg.depth };
-    // 吼一声：场上的小怪全震死（Jacky：「其他的小怪就不再生成了，或者直接被 boss 打死就可以了」）
-    this.feel.massKill('blast', this.bossClear(hx, hy));
-    // 这一帧震死的小怪不放击杀声：破土那一声已经是最响的（音频会话 2026-11-27 提醒）
-    this.frameKills.n = 0;
-    this.frameKills.big = false;
-    // 破土（2026-11-29 Jacky：「应该整个屏幕出现巨大的晃动」）：地面炸成一个洞、往外抛土块碎石，震到比平时的上限还高一档，整个世界顿几帧
-    this.burrow.open(hx, hy);
-    // 洞口上的箱子、油桶、残渣直接没了（被顶飞，混在抛出去的碎块里；不然悬在洞上，过一会儿还会在洞上刷新回来）。
-    // 不走「打碎」那一套：油桶会炸、会在洞里留一片火（2026-11-29 实拍）。这一关立着的小件（蜡烛、火盆）也收掉
-    const hole = this.burrow.hole!;
-    // 范围按洞沿的石头算（比洞口大一圈）：站在洞沿上的也拿掉
-    const clearX = hole.rx + BURROW.clear[0];
-    const clearY = hole.ry + BURROW.clear[1];
-    for (const p of [...this.breakProps.all]) {
-      if (((p.x - hx) / clearX) ** 2 + ((p.y - hy) / clearY) ** 2 < 1) this.breakProps.remove(p);
-    }
-    this.level.holeOpened?.(hx, hy, clearX, clearY);
-    this.serpentEmergeT = 0;
-    this.serpentOut = this.serpentSegs.map(() => false);
-    this.serpentHeadOut = false;
-    this.feel.rumble(BURROW.shake.peak);
-    this.feel.hitstop('burrow', true);
-    this.feel.burst(hx, hy, 40, [0x5a4a3a, 0x8a7a5a, COLORS.toxic]);
-    this.atmosphere.blow(hx, hy, 700, 1, 1.5);
-    this.flash(120, 124, 255, 79);
-    this.sfxOr('sfx_serpent_emerge', 'sfx_boss_intro');
-    this.rumble.play('bossEmerge');
-    this.musicDuck();
-    this.announce('SLUDGE SERPENT', COLORS.toxic, 48);
-    const music = AUDIO.has('music_boss_serpent') ? 'music_boss_serpent' : AUDIO.has('music_boss') ? 'music_boss' : null;
-    if (music) {
-      this.music.stop(MUSIC_FADE.toBoss);
-      if (!this.music.start(music)) this.audio.playMusic(music);
-    }
-    this.events.emit('boss', this.serpentHead);
-  }
-
-  private updateSerpent(dt: number): void {
-    const R = this.serpentRumble;
-    if (R) {
-      // 骑士现在跑多快（定洞口的时候要往前多放这一段）
-      if (dt > 0) {
-        const v = Math.hypot(this.kx - R.kx, this.ky - R.ky) / dt;
-        if (v < 2000) R.speed += (v - R.speed) * Math.min(1, dt * 8);
-      }
-      R.kx = this.kx;
-      R.ky = this.ky;
-      if (!R.locked) {
-        // 地面震：洞口先跟着骑士走（在骑士前方 holeDy），钻出来时在画面里……
-        const hc = this.arena.clamp(this.kx + Math.cos(this.heading) * SERPENT.holeDy, this.ky + Math.sin(this.heading) * SERPENT.holeDy, 400);
-        R.x = hc.x;
-        R.y = hc.y;
-        // ……最后 BURROW.lockSec 秒定下来：地面在那里裂开（裂纹不能在地上滑），往前多放骑士这段时间会跑的路
-        if (R.t <= BURROW.lockSec) {
-          const lp = lockHole(this.kx, this.ky, this.heading, R.speed, SERPENT.holeDy, Math.max(0, R.t));
-          const lc = this.arena.clamp(lp.x, lp.y, 400);
-          R.x = lc.x;
-          R.y = lc.y;
-          R.locked = true;
-          this.burrow.lock(R.x, R.y, Math.max(0, R.t));
-        }
-      }
-      R.t -= dt;
-      // 整屏晃动：越来越强（原来是每 0.25 秒一下很小的，位移不到 2 像素，看不出来）
-      this.feel.rumble(shakeFloor(-R.t, SERPENT.rumbleSec, BURROW.shake));
-      R.dustT -= dt;
-      if (R.dustT <= 0) {
-        R.dustT = 0.25;
-        const a = this.rng.range(0, Math.PI * 2);
-        this.feel.burst(R.x + Math.cos(a) * 60, R.y + Math.sin(a) * 40, 5, [0x5a4a3a, 0x8a7a5a, 0x3a3028]);
-      }
-      if (R.t <= 0) {
-        this.serpentRumble = null;
-        this.emergeSerpent(R.x, R.y);
-      }
-      return;
-    }
-    const sp = this.serpent!;
-    const head = this.serpentHead!;
-    const P = SERPENT;
-    // 破土后的整屏晃动：保持一阵再慢慢收
-    this.serpentEmergeT += dt;
-    this.feel.rumble(shakeFloor(this.serpentEmergeT, P.rumbleSec, BURROW.shake));
-    for (const ev of sp.update(dt, this.kx, this.ky, () => this.rng.next())) {
-      switch (ev.type) {
-        case 'phase2':
-          this.announce('THE SERPENT IS ENRAGED!', COLORS.danger, 40);
-          this.sfxOr('sfx_serpent_hiss', 'sfx_boss_summon');
-          break;
-        case 'final':
-          head.invuln = false;
-          this.announce('STRIKE THE HEAD!', COLORS.heat0, 40);
-          this.sfxOr('sfx_serpent_hiss', 'sfx_boss_summon');
-          break;
-        case 'aimLunge':
-        case 'coil':
-          this.sfxOr('sfx_serpent_hiss', 'sfx_boss_summon', { volume: 0.8 });
-          break;
-        case 'lunge':
-          this.sfxOr('sfx_serpent_lunge', 'sfx_upshift');
-          break;
-        case 'spit':
-          this.serpentMouthT = P.mouthHoldSec;
-          this.sfxOr('sfx_serpent_spit', 'sfx_mortar_fire');
-          for (const t of ev.targets) {
-            this.hazards.push({ kind: 'spit', x: t.x, y: t.y, r: P.spit.radius, t: P.spit.flightSec, life: P.spit.flightSec, damage: P.spit.damage, ox: ev.from.x, oy: ev.from.y });
-          }
-          break;
-        case 'pustuleWarn':
-          this.sfxOr('sfx_serpent_pustule', 'sfx_heat_warning', { volume: 0.6 });
-          break;
-        case 'pustuleBurst': {
-          const seg = this.serpentSegs[ev.seg];
-          if (!seg?.active) break;
-          if (Math.hypot(this.kx - ev.x, this.ky - ev.y) < P.pustule.radius + PLAYER.radius) this.damageKnight(P.pustule.damage);
-          // 有喷酸的图就播图（VENOM_POOL.sprayId），没有照旧一圈绿环；都冒一团毒气（往外推开）
-          // 喷酸的图锚点是落地那一圈的中心：鼓包那一节的球心往下一个 serpentLift 才是地面
-          const sprayed = this.playOnce(VENOM_POOL.sprayId, ev.x, ev.y + this.serpentLift);
-          if (!sprayed) this.addFx({ kind: 'ring', x: ev.x, y: ev.y, r: P.pustule.radius, life: 0.3, color: COLORS.toxic });
-          this.feel.burst(ev.x, ev.y, sprayed ? 6 : 14, [COLORS.toxic, 0xc8ff9a, 0x3a8a1a]);
-          const VG = VENOM_POOL.gas;
-          this.atmosphere.fluid?.gas(ev.x, ev.y + this.serpentLift, P.pustule.radius * VG.pustuleRMul, VG.pustule, VG.pustuleSpeed);
-          break;
-        }
-        default:
-          break;
-      }
-    }
-    // 蛇头：八个朝向（serpent_head 帧 = 朝向 × 2 + 张嘴；东起顺时针），扑咬、吐酸时张嘴；画在身体前面。冲出去时撞到伤害更高
-    this.serpentMouthT = Math.max(0, this.serpentMouthT - dt);
-    const open = sp.mode === 'aimLunge' || sp.mode === 'lunge' || sp.mode === 'aimSpit' || this.serpentMouthT > 0;
-    const dir8 = (a: number): number => ((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8;
-    head.x = sp.x;
-    head.y = sp.y;
-    head.entering = false;
-    head.contact = sp.mode === 'lunge' ? P.lunge.damage : P.contactHead;
-    head.sprite.setVisible(head.active).setFlipX(false);
-    if (head.sprite.texture.key === 'serpent_head') head.sprite.setFrame(dir8(sp.heading) * 2 + (open ? 1 : 0));
-    // 破土出场（2026-11-29 Jacky：蛇「完完全全从地里面硬生生一个一个闪现出来的，非常的假」）：蛇头、每一节都从洞沿后面升出来——
-    // 刚出洞时沉在洞里，贴地的那一点走到洞沿外一点点就升到地面（rules/burrow.ts 的 sinkAt / cutLine）；往哪个方向出洞都一样
-    const B = this.burrow;
-    const rising = B.rising;
-    const RS = BURROW.rise;
-    const hole = B.hole;
-    const lift = this.serpentLift;
-    const SK = this.serpentSink;
-    /** 这个部件现在还沉多深：按它贴地的那一点离洞心多远算，只减不增 */
-    const sinkOf = (x: number, y: number, prev: number, R: { depth: number; reach: number }): number =>
-      rising && hole ? Math.min(prev, sinkAt(holeDist(x, y + lift, hole), R)) : 0;
-    /** 贴地的那一点还在洞口里面（排在前洞沿下面）；翻过洞沿就站到洞沿的石头前面 */
-    const inPit = (x: number, y: number): boolean => !!hole && holeDist(x, y + lift, hole) < 1;
-    let stillSunk = false;
-    const headSink = (SK.head = sinkOf(head.x, head.y, SK.head, RS.head));
-    head.sunk = headSink;
-    if (headSink > 0) stillSunk = true;
-    const headRows = B.rise(head.sprite, head.x, head.y, headSink, ysort(head.y) + 0.004, inPit(head.x, head.y));
-    if (rising && !this.serpentHeadOut && headSink < RS.head.depth * 0.5) {
-      this.serpentHeadOut = true;
-      B.spray();
-    }
-    this.syncGlow(head);
-    B.cropGlow(head.glow, headRows);
-    // 身体、尾巴、空壳画在骑士下面（放大三倍后整条蛇老压在骑士身上，看不见自己在哪）；蛇头照常按前后排
-    const underKnight = ysort(this.ky) - 0.002;
-    // 出场（整条蛇从洞里游出来之前）全程无敌（2026-11-28 Jacky：「巨蛇Boss出现的动画应该是全程无敌的，玩家现在可以在巨蛇出现的地点攻击到它的全部体节」）
-    const emerging = sp.mode === 'emerge';
-    const ST = P.segStates;
-    sp.segs.forEach((s, i) => {
-      const wreck = this.serpentWrecks[i];
-      if (wreck) {
-        wreck.setVisible(!s.submerged).setPosition(snap(s.x), snap(s.y)).setDepth(Math.min(ysort(s.y), underKnight) - 0.0005);
-        return;
-      }
-      const e = this.serpentSegs[i];
-      if (!e || !e.active) return;
-      e.x = s.x;
-      e.y = s.y;
-      e.entering = s.submerged;
-      e.invuln = emerging;
-      e.sprite.setVisible(!s.submerged).setFlipX(false);
-      // 鼓包（快炸）> 半血 > 满血。有图换图；鼓包没图就一闪一闪发绿光、半血没图就压暗一点；挨打的白闪优先
-      const pustule = s.warnT > 0;
-      const half = e.hp <= e.maxHp * ST.half;
-      const want = pustule ? 'serpent_seg_pustule' : half ? 'serpent_seg_half' : 'serpent_seg';
-      const tex = this.textures.exists(want) ? want : 'serpent_seg';
-      if (e.sprite.texture.key !== tex && this.textures.exists(tex)) e.sprite.setTexture(tex);
-      if (e.flashT <= 0) {
-        if (pustule && tex !== 'serpent_seg_pustule') {
-          if (Math.floor(s.warnT * 12) % 2 === 0) e.sprite.setTintFill(0xc8ff9a);
-          else e.sprite.clearTint();
-        } else if (half && tex !== 'serpent_seg_half') e.sprite.setTint(ST.halfTint);
-        else e.sprite.clearTint();
-      }
-      // 升出洞口：还在洞里的（没显示）不用管；刚露头的那一下洞口喷一把土
-      const sink = rising && !s.submerged ? (SK.segs[i] = sinkOf(e.x, e.y, SK.segs[i] ?? RS.seg.depth, RS.seg)) : 0;
-      e.sunk = sink;
-      if (rising && (s.submerged || sink > 0)) stillSunk = true;
-      const rows = B.rise(e.sprite, e.x, e.y, sink, Math.min(ysort(e.y), underKnight), inPit(e.x, e.y));
-      if (rising && !s.submerged && !this.serpentOut[i]) {
-        this.serpentOut[i] = true;
-        B.spray();
-      }
-      this.syncGlow(e);
-      B.cropGlow(e.glow, rows);
-    });
-    // 尾巴尖：跟在最后一节后面，朝着蛇游的方向（从尾巴指向最后一节）
-    const tail = this.serpentTail;
-    if (tail) {
-      const d = sp.tailD();
-      const p = sp.pointAt((d > 0 ? d : P.headGap * 0.5) + P.tailGap);
-      const q = d > 0 ? sp.pointAt(d) : { x: sp.x, y: sp.y };
-      tail.setVisible(!p.over && head.active);
-      tail.setFrame(dir8(Math.atan2(q.y - p.y, q.x - p.x)));
-      const tailSink = rising && !p.over ? (SK.tail = sinkOf(p.x, p.y, SK.tail, RS.seg)) : 0;
-      if (rising && (p.over || tailSink > 0)) stillSunk = true;
-      B.rise(tail, p.x, p.y, tailSink, Math.min(ysort(p.y), underKnight) - 0.0005, inPit(p.x, p.y));
-    }
-    // 整条蛇（连尾巴尖）都升到地面了：前洞沿落回地面，洞留在场上
-    if (rising && !stillSunk) B.settle();
-  }
-
-  /**
-   * 整条蛇脚下的影子（SERPENT.bodyShadow）：蛇头、每一节、打废的空壳、尾巴各一个扁圆，压在球底下，全画进一层、整层压暗一次。
-   * 还沉在洞里的不画
-   */
-  private drawSerpentShadow(): void {
-    const sg = this.serpentShadowG;
-    sg.clear();
-    const head = this.serpentHead;
-    if (!this.serpent || !head) return;
-    const K = SERPENT.bodyShadow;
-    sg.fillStyle(0x000000, 1);
-    const one = (sp: Phaser.GameObjects.Sprite | Phaser.GameObjects.Image, x: number, y: number, r: number): void => {
-      const w = r * 2 * K.widthMul;
-      const h = w * K.hMul;
-      sg.fillEllipse(snap(x), snap(feetY(sp, y) - h / 2 + K.peek), snap(w), snap(h));
-    };
-    if (head.active && head.sprite.visible && !((head.sunk ?? 0) > 0)) one(head.sprite, head.x, head.y, head.r);
-    this.serpentSegs.forEach((e, i) => {
-      const wreck = this.serpentWrecks[i];
-      if (wreck) {
-        if (wreck.visible) one(wreck, wreck.x, wreck.y, SERPENT.segR);
-      } else if (e.active && e.sprite.visible && !((e.sunk ?? 0) > 0)) one(e.sprite, e.x, e.y, e.r);
-    });
-    const tail = this.serpentTail;
-    if (tail && tail.visible && !(this.burrow.rising && this.serpentSink.tail > 0)) one(tail, tail.x, tail.y, K.tailR);
-  }
-
-  /** 巨蛇的一个部件死了：一节身体 → 断开补位、掉零件，返回 true（不走普通 BOSS 的死法）；蛇头 → 收拾干净，返回 false（照 BOSS 死法通关） */
-  private serpentPartKilled(e: Enemy, dir: number): boolean {
-    const i = this.serpentSegs.indexOf(e);
-    if (i >= 0) {
-      this.serpent!.killSeg(i);
-      // 打废的空壳留在身上（有图用 serpent_seg_dead，没图把满血图压暗、半透明）
-      const dead = this.textures.exists('serpent_seg_dead');
-      const ST = SERPENT.segStates;
-      const w = this.add.image(snap(e.x), snap(e.y), dead ? 'serpent_seg_dead' : 'serpent_seg');
-      w.setOrigin(...originOf(w.texture.key)).setScale(dead ? this.serpentScale('serpent_seg_dead', SERPENT.drawPx.seg) : e.baseScale).setDepth(ysort(e.y));
-      if (!dead) w.setTint(ST.deadTint).setAlpha(ST.deadAlpha);
-      this.serpentWrecks[i] = w;
-      this.feel.burst(e.x, e.y, 24, [0xffffff, COLORS.toxic, 0x5a4a3a, 0x8a5a30]);
-      this.feel.death(e.x, e.y, dir, false);
-      this.feel.bigTrauma(FEEL.trauma.eliteKill * 0.6);
-      this.addFx({ kind: 'ring', x: e.x, y: e.y, r: e.r * 2.2, life: 0.25, color: COLORS.toxic });
-      this.sfxOr('sfx_serpent_seg_break', 'sfx_boss_down', { volume: 0.8 });
-      for (let k = 0; k < 3; k++) this.dropOrb(e.x + this.rng.range(-20, 20), e.y + this.rng.range(-20, 20), k === 0 ? ORB_SPRITE.bigValue : 1);
-      return true;
-    }
-    if (e === this.serpentHead) {
-      this.sfxOr('sfx_serpent_death', 'sfx_boss_down');
-      if (this.serpentTail) {
-        this.feel.burst(this.serpentTail.x, this.serpentTail.y, 10, [0x5a4a3a, COLORS.toxic]);
-        this.serpentTail.destroy();
-      }
-      // 空壳一个个崩掉
-      for (const w of this.serpentWrecks) {
-        if (!w) continue;
-        this.feel.burst(w.x, w.y, 8, [0x5a4a3a, 0x3a3028, COLORS.toxic]);
-        w.destroy();
-      }
-      this.serpentWrecks = [];
-      this.serpent = null;
-      this.serpentHead = null;
-      this.serpentSegs = [];
-      this.serpentTail = null;
-    }
-    return false;
-  }
-
-  /** 巨蛇部件的显示倍数：按 SERPENT.drawPx 画多大（美术像素）÷ 这张图一帧多宽，再乘像素倍数（3 倍重画的图到了 = 原尺寸） */
-  private serpentScale(tex: string, drawPx: number): number {
-    const tx = this.textures.get(tex);
-    const names = tx.getFrameNames();
-    const w = (names.length > 0 ? tx.get(names[0]) : tx.get()).width;
-    return displayScale(this, tex) * (w > 0 ? drawPx / w : 1);
   }
 
   get enemyCount(): number {

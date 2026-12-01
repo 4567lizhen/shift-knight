@@ -141,7 +141,13 @@ export class HudScene extends Phaser.Scene {
     // 新手教学关：屏幕上方画这一步的键帽和一两个词（null = 收起来）
     const onTutorial = (st: BoardStep | { done: true } | null) => this.setTutorialHint(st);
     ev.on('tutorial', onTutorial);
-    this.events.once('shutdown', () => ev.off('tutorial', onTutorial));
+    // 这一步又做完一件（木牌下面亮一颗宝石）
+    const onTutProgress = (done: number) => this.tutBoard?.progress(done);
+    ev.on('tutorial-progress', onTutProgress);
+    this.events.once('shutdown', () => {
+      ev.off('tutorial', onTutorial);
+      ev.off('tutorial-progress', onTutProgress);
+    });
     ev.on('strike', onStrike);
     this.events.once('shutdown', () => ev.off('strike', onStrike));
     // 零档冷却中想进 0 档：档位表猛抖一下、闪红

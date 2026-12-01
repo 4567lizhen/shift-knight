@@ -151,15 +151,19 @@ export class Village {
   }
 
   /** 把骑士关在栅栏里面；北门那一条（|dx| < 门半宽、在北边）可以出去 */
-  confine(x: number, y: number, r: number): { x: number; y: number } {
+  /**
+   * gateOpen = false：北门当栅栏，出不去（2026-12-01 Jacky：教学没做完之前关上北门——骑士开场朝北，
+   * 玩家不动鼠标的话几秒就从北门跑出地图，外面什么都没画、一片黑）
+   */
+  confine(x: number, y: number, r: number, gateOpen = true): { x: number; y: number } {
     const dx = x - this.cx;
     const dy = y - this.cy;
-    if (dy < 0 && Math.abs(dx) < this.gateHalf - r) return { x, y };
+    if (gateOpen && dy < 0 && Math.abs(dx) < this.gateHalf - r) return { x, y };
     const d = Math.hypot(dx, dy);
     const max = this.innerR - r;
     if (d <= max) return { x, y };
     // 在北门外面的路上：只能沿着门口那条往北走
-    if (dy < -max * 0.9 && Math.abs(dx) < this.gateHalf * 2) return { x: this.cx + Math.max(-(this.gateHalf - r), Math.min(this.gateHalf - r, dx)), y };
+    if (gateOpen && dy < -max * 0.9 && Math.abs(dx) < this.gateHalf * 2) return { x: this.cx + Math.max(-(this.gateHalf - r), Math.min(this.gateHalf - r, dx)), y };
     return { x: this.cx + (dx / d) * max, y: this.cy + (dy / d) * max };
   }
 

@@ -641,7 +641,8 @@ export class VillageMap implements Level {
       return;
     }
     // 后面的旗变成现在要去的：换红旗（接着飘，不从头）
-    if (m.flag.texture.key !== id && this.g.anims.exists(`${id}:loop`)) m.flag.play({ key: `${id}:loop`, startFrame: m.flag.anims.currentFrame?.index ?? 0 });
+    // 帧的 index 从 1 数，startFrame 从 0 数：减 1（原来直接传 index，暗旗正好停在最后一帧时越界，Phaser 报错、整个游戏停住）
+    if (m.flag.texture.key !== id && this.g.anims.exists(`${id}:loop`)) m.flag.play({ key: `${id}:loop`, startFrame: Math.max(0, (m.flag.anims.currentFrame?.index ?? 1) - 1) });
   }
   /**
    * 教学关的地上标记：目标用白灰画在泥地上的一圈（抖点断续，像手画的）；转向那几个圈各插一根小旗杆（三角旗按列一格格飘），

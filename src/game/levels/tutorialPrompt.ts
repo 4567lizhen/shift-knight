@@ -9,11 +9,12 @@ export type PromptKind = 'steer' | 'hold' | 'tap';
 
 const g2 = (v: number): number => Math.round(v / 2) * 2;
 
-/** 按教学步骤（或技能练习）的键位文字定头顶画什么：'HOLD SHIFT' → 长按，'TAP SHIFT' → 短按，鼠标 / 没写（自动攻击、出口）→ 转向 */
-export function promptKind(key: string | null): PromptKind {
+/** 按教学步骤定头顶画什么：转向那一步 → 鼠标 + WASD；键位写 'HOLD SHIFT' → 长按，'TAP SHIFT' → 短按；别的步骤（自动攻击、出口）不画 */
+export function promptKind(stepId: string, key: string | null): PromptKind | null {
+  if (stepId === 'steer') return 'steer';
   if (key?.startsWith('HOLD')) return 'hold';
   if (key?.startsWith('TAP')) return 'tap';
-  return 'steer';
+  return null;
 }
 
 const KEY_IDS = ['ui_tut_key_w', 'ui_tut_key_a', 'ui_tut_key_s', 'ui_tut_key_d'] as const;

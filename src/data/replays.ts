@@ -95,7 +95,7 @@ export const REPLAYS: Record<string, ReplayScript> = {
     checkEvery: 1,
     events: [...wander(0, 90, 270), ...climb(6, 5, 2), ...drop(30, 4, 0.8), ...tap(35), ...climb(50, 4, 2, 2), ...drop(75, 2, 1)],
   },
-  /** 新手村（教学关）：木桩、改装台、三个技能练习区 */
+  /** 新手村（教学关）：木桩、改装台（2026-12-01 起三个技能练习区拿掉了） */
   village: {
     name: 'village',
     params: 'level=0&seed=16&god',

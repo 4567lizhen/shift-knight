@@ -35,9 +35,11 @@ export const TUTORIAL = {
   dummies: [[-420, -60], [-250, -160], [-85, -200], [85, -200], [250, -160], [420, -60]] as readonly [number, number][],
   attackNeed: 4,
   respawnSec: 3,
-  /** ③ 升到第几档算会了；④ 降回第几档 */
-  upGear: 3,
-  downGear: 1,
+  /**
+   * ③ 升到第几档算会了（从 1 档升一次）；④ 降档：升档那一步做完以后降过一次就算会了（见 village.ts 的 downDone）。
+   * 2026-12-01 Jacky：「Shift Up 和 Shift Down 这两个操作只要完成一次就算完成，不要让玩家完成两次」（原来要升到 3 档、降回 1 档）
+   */
+  upGear: 2,
   /**
    * ⑤ 过热：一圈木头人围着 center，在这附近（near 以内）过热炸一次就算会了。这一步发热 × heatMul（不然要等十几秒）。
    * 一圈 ring 个、半径 ringR
@@ -49,25 +51,13 @@ export const TUTORIAL = {
    */
   practice: { max: 15, everySec: 0.4, awayFromKnight: 180, gap: 70, yardFrac: 0.85, tries: 12 },
   /**
-   * ⑦ 可选的技能练习（2026-11-30 Jacky：「新手教程添加额外可选内容，重点介绍 3 个技能的释放方式」）：
-   * 教到最后一步（Start your adventure）时，练武场里多出三个练习点：地上白粉圈 + 旗 + 上方飘着升级卡上的技能图标（iconLift 高）。
-   * 开进圈（半径 r）：临时给这个技能（改装台那套等级：mod 调到 lv，比现在低才调），圈外立一圈 ringN 个木头人（半径 ringR），
-   * 屏幕上的木牌换成这个技能的按法（key + label）；放出来一次（GameScene 通知关卡的 onSkill）过 doneDelay 秒算练会：
-   * 旗倒下、木牌回到出口那一步。练过的技能留着（不想要可以去改装台调回 0）。都可以不练，直接出北门。
-   * 火箭冲刺要热量到警戒线才放得出来：练它的时候发热 × heatMul（练完或换去别的点时还原）。位置相对场地中心，屏幕像素。数是假设
+   * ⑦ 教完以后（最后一步 Start your adventure）地上一个白粉画的箭头，从骑士脚边指向场地正中的改装台（2026-12-01 Jacky：「在玩家完成教学之后，
+   * 地面上再加一个引导箭头……指一下那个中间那个升级台，让玩家明白这游戏是可以升级的……是玩家可选的，玩家也可以直接选择离开竞技场，不要强迫玩家」）。
+   * 开进过一次改装台就不再画；离台子 hideR 以内不画（已经到了）。dist：箭头尾巴离骑士脚下多远；len：整支多长；headLen / headW：箭头头部多长、半宽；
+   * shaft：杆子半宽；squash：贴地压扁（和白粉圈一样）；alpha：一闪一闪的两档。屏幕像素，数是假设。
+   * （2026-11-30 加的三个机械改造练习点 2026-12-01 Jacky 拿掉了：「你那个教学没有任何意义」）
    */
-  skills: {
-    r: 80,
-    ringN: 6,
-    ringR: 110,
-    doneDelay: 1.2,
-    iconLift: 120,
-    list: [
-      { id: 'zero', mod: 'zero', lv: 1, x: -600, y: 220, key: 'TAP SHIFT', label: 'Zero Gear', icon: 'ui_mod_zero_1', heatMul: 1 },
-      { id: 'rocket', mod: 'rocket', lv: 1, x: 600, y: 220, key: 'HOLD SHIFT', label: 'Rocket Dash', icon: 'ui_mod_rocket_1', heatMul: 4 },
-      { id: 'chain', mod: 'slash', lv: 3, x: 0, y: 660, key: 'HOLD SHIFT', label: 'Chain Slash', icon: 'ui_mod_slash_3', heatMul: 1 },
-    ] as readonly { id: 'zero' | 'rocket' | 'chain'; mod: string; lv: number; x: number; y: number; key: string; label: string; icon: string; heatMul: number }[],
-  },
+  benchGuide: { dist: 72, len: 136, headLen: 46, headW: 36, shaft: 7, squash: 0.8, hideR: 200, alpha: [0.75, 1] as [number, number] },
   /** ⑥ 从练武场北门出去：目标点在圆心往北 exitY（屏幕像素） */
   exitY: -1200,
   exitR: 90,
@@ -75,7 +65,8 @@ export const TUTORIAL = {
   stepPause: 0.6,
   /**
    * 骑士头顶的按键提示（2026-12-01 Jacky：「教学关在每一步都在玩家的屏幕，人物头顶显示当前玩家应该按什么键，怎么按（长按，短按）」）：
-   * 转向（还有自动攻击、出口这两步，要做的也是开过去）画鼠标 + WASD；升档、降档、技能练习画 Shift 键帽，旁边写 HOLD / TAP：
+   * 转向那一步画鼠标 + WASD（做完就不画了，2026-12-01 Jacky：「第一步方向操作……完成之后，就应该从骑士的头上去掉」）；
+   * 升档、降档画 Shift 键帽，旁边写 HOLD / TAP；自动攻击、出口这两步头顶不画：
    * 长按 = 键帽按下去停住、下面的条灌满（玩家没在按时自己演示：按下 holdDemo[0] 秒、松开 holdDemo[1] 秒）；
    * 短按 = 键帽一下一下快点（每秒 tapHz 下，每下按住 tapDownSec 秒）。
    * gap：提示的底边离骑士贴图顶边多远（屏幕像素，负数 = 往下压，贴图上面有空白）；wordGap：键帽和字之间；barH：长按条多高；depth：世界里的层级。数是假设

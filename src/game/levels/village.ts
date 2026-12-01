@@ -31,7 +31,7 @@ export class VillageMap implements Level {
   /**
    * 新手教学关（村庄，TUTORIAL）：现在第几步、这一步过了多久、完成后还要停多久；转向穿过了几个圈；打倒了几个木头人；
    * 要重新立起来的木头人；降档那一步要先升过档才算；过热那一步临时加的发热倍数（结束时还原）；
-   * 木牌下面的宝石上次告诉 HUD 亮到第几颗（lastDone）；这一步开始时在几档（fromGear，降档那一步算要降几次）
+   * 木牌下面的宝石上次告诉 HUD 亮到第几颗（lastDone）；上一帧在几档（prevGear）；升档那一步做完以后降过档没有（downDone）
    */
   private tut: {
     step: number;
@@ -42,7 +42,8 @@ export class VillageMap implements Level {
     savedHeatMul: number | null;
     practiceT: number;
     lastDone: number;
-    fromGear: number;
+    prevGear: number;
+    downDone: boolean;
   } | null = null;
   /** 骑士头顶的按键提示（TUTORIAL.head，2026-12-01） */
   private prompt: TutorialPrompt | null = null;
@@ -56,13 +57,8 @@ export class VillageMap implements Level {
   /** 改装台（WORKBENCH）：地上的圈；开进圈弹过一次以后要先离开（armed = false），再开进来才会再弹 */
   private benchRing: Phaser.GameObjects.Graphics | null = null;
   private benchArmed = true;
-  /**
-   * 可选的技能练习（TUTORIAL.skills）：现在在练哪个（放出来的时刻、练这个之前的发热倍数）、练会了哪些、每个点上飘的技能图标
-   */
-  private trial: { id: 'zero' | 'rocket' | 'chain'; usedAt: number | null; savedHeat: number | null } | null = null;
-  private readonly skillsDone = new Set<string>();
-  private readonly skillIcons = new Map<string, Phaser.GameObjects.Image>();
-
+  /** 开进过改装台没有（开过就不再画指向它的地上箭头，TUTORIAL.benchGuide） */
+  private benchVisited = false;
   constructor(readonly g: GameScene) {}
 
   build(): void {
@@ -134,7 +130,7 @@ export class VillageMap implements Level {
   }
 
   /**
-   * 骑士头顶的按键提示：这一步（在练技能就是那个技能）该按什么、怎么按。两步之间停顿时、开场、走进出口圈以后收起来
+   * 骑士头顶的按键提示：这一步该按什么、怎么按（转向、升档、降档；自动攻击和出口不画）。两步之间停顿时、开场、走进出口圈以后收起来
    */
   private updatePrompt(dt: number): void {
     const P = this.prompt;
@@ -142,11 +138,7 @@ export class VillageMap implements Level {
     const T = this.tut;
     const g = this.g;
     let kind: PromptKind | null = null;
-    if (T && !g.intro && !g.parked && T.pause <= 0 && this.tutStep) {
-      const tr = this.trial;
-      const skill = tr ? TUTORIAL.skills.list.find((k) => k.id === tr.id) : undefined;
-      kind = promptKind(skill ? skill.key : this.tutStep.key);
-    }
+    if (T && !g.intro && !g.parked && T.pause <= 0 && this.tutStep) kind = promptKind(this.tutStep.id, this.tutStep.key);
     const k = g.knight;
     P.update(dt, k.x, k.y - k.displayHeight * k.originY, kind, g.controls?.shift.holding ?? false, g.shiftHold);
   }
@@ -180,6 +172,7 @@ export class VillageMap implements Level {
     }
     if (d > W.ringR) return;
     this.benchArmed = false;
+    this.benchVisited = true;
     g.openWorkbench(() => {
       g.heading = Math.atan2(g.ky - WORLD.cy, g.kx - WORLD.cx);
     });
@@ -256,11 +249,14 @@ export class VillageMap implements Level {
     return { x: WORLD.cx + ex * k, y: cy + ey * k };
   }
 
-  /** 木头人倒了：教学计数。教完以后自由练习刷的不掉零件（木头人刷不完，掉的话就能在村里刷等级）。返回 true = 不掉零件 */
+  /**
+   * 木头人倒了：教学计数。木头人一律不掉零件（经验）：2026-12-01 Jacky「新手教学的怪物不应该会掉落任何经验值」
+   * （原来只有教完以后自由练习刷的不掉）。返回 true = 不掉零件
+   */
   onEnemyKilled(e: Enemy): boolean {
     if (e.kind !== 'dummy') return false;
     this.tutorialDummyDown(e);
-    return this.tutStep?.id === 'exit';
+    return true;
   }
 
   /** 过热：教学关以前有「过热一次」那一步（2026-11-28 去掉了），步骤表里没有就什么都不做 */
@@ -308,7 +304,7 @@ export class VillageMap implements Level {
   }
   private startTutorial(): void {
     this.ensureDummyTexture();
-    this.tut = { step: 0, pause: 0, wp: 0, kills: 0, respawn: [], savedHeatMul: null, practiceT: 0, lastDone: 0, fromGear: this.g.drive.gear };
+    this.tut = { step: 0, pause: 0, wp: 0, kills: 0, respawn: [], savedHeatMul: null, practiceT: 0, lastDone: 0, prevGear: this.g.drive.gear, downDone: false };
     this.prompt ??= new TutorialPrompt(this.g);
     this.enterTutorialStep();
   }
@@ -333,7 +329,6 @@ export class VillageMap implements Level {
       T.savedHeatMul = this.g.stats.heatMul;
       this.g.stats.heatMul *= C.heatMul;
     }
-    T.fromGear = this.g.drive.gear;
     T.lastDone = this.tutProgress().count;
     // 晚一点发：第一步时 HUD 刚建，发早了收不到（宝石按发的那一刻的进度）
     this.g.time.delayedCall(300, () => {
@@ -342,28 +337,18 @@ export class VillageMap implements Level {
   }
 
   /**
-   * 这一步的进度（木牌下面那排宝石，2026-12-01）：要做几件事、做了几件。转向 = 穿过几面旗；攻击 = 打倒几个木头人；
-   * 升档 = 从 1 档升到 upGear 要升几次；降档 = 从这一步开始时的档位降到 downGear 要降几次。别的步骤只有一件事，total = 0 不画
+   * 这一步的进度（木牌下面那排宝石，2026-12-01）：要做几件事、做了几件。转向 = 穿过几面旗；攻击 = 打倒几个木头人。
+   * 别的步骤只有一件事（升档、降档各一次），total = 0 不画
    */
   private tutProgress(): { count: number; total: number } {
     const T = this.tut;
     const st = this.tutStep;
     if (!T || !st) return { count: 0, total: 0 };
-    const gear = this.g.drive.gear;
-    const clamp = (v: number, n: number): number => Math.max(0, Math.min(n, v));
     switch (st.id) {
       case 'steer':
         return { count: T.wp, total: TUTORIAL.waypoints.length };
       case 'attack':
         return { count: Math.min(T.kills, TUTORIAL.attackNeed), total: TUTORIAL.attackNeed };
-      case 'upshift': {
-        const n = TUTORIAL.upGear - 1;
-        return { count: clamp(gear - 1, n), total: n };
-      }
-      case 'downshift': {
-        const n = Math.max(1, T.fromGear - TUTORIAL.downGear);
-        return { count: clamp(T.fromGear - gear, n), total: n };
-      }
       default:
         return { count: 0, total: 0 };
     }
@@ -388,6 +373,11 @@ export class VillageMap implements Level {
   }
   private updateTutorial(dt: number): void {
     const T = this.tut!;
+    // 降过一次档：升档那一步做完以后（两步之间的停顿里按的也算）或降档那一步里
+    const gear = this.g.drive.gear;
+    const sid = this.tutStep?.id;
+    if (gear < T.prevGear && (sid === 'downshift' || (sid === 'upshift' && T.pause > 0))) T.downDone = true;
+    T.prevGear = gear;
     // 打倒的木头人过一会儿在原地重新立起来（只在「自动攻击」那一步）
     for (let i = T.respawn.length - 1; i >= 0; i--) {
       const r = T.respawn[i];
@@ -414,10 +404,7 @@ export class VillageMap implements Level {
     }
     const st = this.tutStep;
     if (!st) return;
-    if (st.id === 'exit') {
-      this.updatePractice(dt);
-      this.updateSkills();
-    }
+    if (st.id === 'exit') this.updatePractice(dt);
     let done = false;
     const tgt = this.tutorialTarget();
     const at = tgt ? Math.hypot(this.g.kx - tgt.x, this.g.ky - tgt.y) <= tgt.r : false;
@@ -428,7 +415,7 @@ export class VillageMap implements Level {
       done = T.wp >= TUTORIAL.waypoints.length;
     } else if (st.id === 'attack') done = T.kills >= TUTORIAL.attackNeed;
     else if (st.id === 'upshift') done = this.g.drive.gear >= TUTORIAL.upGear;
-    else if (st.id === 'downshift') done = this.g.drive.gear <= TUTORIAL.downGear;
+    else if (st.id === 'downshift') done = T.downDone;
     else if (st.id === 'exit' && at) {
       // 走进出口圈：人当场定住（不再往北门外跑），等这一步收尾后回关卡选择
       done = true;
@@ -442,76 +429,6 @@ export class VillageMap implements Level {
     }
     if (done) this.completeTutorialStep();
   }
-  /** 骑士放出了一个技能（GameScene 通知）：正在练的就是它，记下时刻，过 doneDelay 秒算练会 */
-  onSkill(kind: 'zero' | 'rocket' | 'chain' | 'spin'): void {
-    if (this.trial && this.trial.id === kind && this.trial.usedAt === null) this.trial.usedAt = this.g.elapsed;
-  }
-
-  /** 可选的技能练习：开进哪个点就练哪个；放出来一次、过一会儿算练会 */
-  private updateSkills(): void {
-    const K = TUTORIAL.skills;
-    const tr = this.trial;
-    if (tr && tr.usedAt !== null && this.g.elapsed - tr.usedAt >= K.doneDelay) {
-      this.finishTrial();
-      return;
-    }
-    if (this.tut!.pause > 0) return;
-    for (const s of K.list) {
-      if (this.skillsDone.has(s.id) || (tr && tr.id === s.id)) continue;
-      if (Math.hypot(this.g.kx - (WORLD.cx + s.x), this.g.ky - (WORLD.cy + s.y)) > K.r) continue;
-      this.startTrial(s);
-      return;
-    }
-  }
-
-  private startTrial(s: (typeof TUTORIAL.skills.list)[number]): void {
-    const K = TUTORIAL.skills;
-    this.endTrialHeat();
-    const cur = this.g.upgradeLevels()[s.mod] ?? 0;
-    if (cur < s.lv) this.g.setUpgradeLevel(s.mod, s.lv);
-    this.trial = { id: s.id, usedAt: null, savedHeat: null };
-    if (s.heatMul !== 1) {
-      this.trial.savedHeat = this.g.stats.heatMul;
-      this.g.stats.heatMul *= s.heatMul;
-    }
-    // 圈外一圈木头人（零档射击、连锁斩击要打的东西）
-    const cx = WORLD.cx + s.x;
-    const cy = WORLD.cy + s.y;
-    for (let i = 0; i < K.ringN; i++) {
-      const a = (i / K.ringN) * Math.PI * 2 + 0.3;
-      const x = cx + Math.cos(a) * K.ringR;
-      const y = cy + Math.sin(a) * K.ringR * 0.8;
-      this.g.deaths.clearNear(x, y, 40);
-      this.g.spawnEnemy('dummy', false, x, y);
-    }
-    this.g.sfxOr('sfx_tut_flag', 'sfx_ui_move', { volume: 0.8 });
-    this.g.events.emit('tutorial', { id: `skill_${s.id}`, key: s.key, label: s.label, count: 0, total: 0 });
-  }
-
-  /** 练会了：旗倒下、发热还原，木牌盖个勾，过一会儿回到出口那一步 */
-  private finishTrial(): void {
-    const tr = this.trial;
-    if (!tr) return;
-    this.skillsDone.add(tr.id);
-    this.endTrialHeat();
-    this.trial = null;
-    const c = this.g.corePos();
-    this.g.feel.sparkle(c.x, c.y, 16, [0xffffff, COLORS.heat0, 0xffe6a0]);
-    this.g.sfxOr('sfx_tut_step', 'sfx_ui_confirm');
-    this.g.events.emit('tutorial', { done: true });
-    const st = this.tutStep;
-    this.g.time.delayedCall(900, () => {
-      if (this.tut && this.tutStep === st && st && !this.trial) this.g.events.emit('tutorial', { ...st, ...this.tutProgress() });
-    });
-  }
-
-  private endTrialHeat(): void {
-    if (this.trial?.savedHeat != null) {
-      this.g.stats.heatMul = this.trial.savedHeat;
-      this.trial.savedHeat = null;
-    }
-  }
-
   /** 教完以后的自由练习：练武场里随机位置不停补木头人，场上最多 TUTORIAL.practice.max 个 */
   private updatePractice(dt: number): void {
     const T = this.tut!;
@@ -575,10 +492,6 @@ export class VillageMap implements Level {
   }
   /** 练完：记下来（下次 START 不再进教学关），人定在出口圈里，回关卡选择（2026-11-28 Jacky） */
   private finishTutorial(): void {
-    this.endTrialHeat();
-    this.trial = null;
-    for (const im of this.skillIcons.values()) im.destroy();
-    this.skillIcons.clear();
     this.tut = null;
     try {
       localStorage.setItem(TUTORIAL.storageKey, '1');
@@ -590,18 +503,6 @@ export class VillageMap implements Level {
     this.g.sfxOr('sfx_tut_done', 'sfx_stage_clear');
     this.g.time.delayedCall(1200, () => this.g.leaveToLevels());
   }
-  /** 练习点上方飘着的技能图标（升级卡上那张）：一上一下慢慢浮；练会的变淡 */
-  private skillIcon(id: string, tex: string, x: number, y: number, done: boolean): void {
-    if (!this.g.textures.exists(tex)) return;
-    let im = this.skillIcons.get(id);
-    if (!im) {
-      im = this.g.add.image(snap(x), snap(y), tex).setScale(PIXEL.scale * 1.5).setDepth(ysort(y + TUTORIAL.skills.iconLift) + 1);
-      this.skillIcons.set(id, im);
-    }
-    const bob = Math.round(Math.sin(this.g.elapsed * 2 + x * 0.01) * 3) * PIXEL.scale;
-    im.setVisible(true).setPosition(snap(x), snap(y) + bob).setAlpha(done ? 0.45 : 1);
-  }
-
   private clearTutMarks(): void {
     for (const m of this.tutMarks.values()) {
       m.ring.destroy();
@@ -645,6 +546,42 @@ export class VillageMap implements Level {
     if (m.flag.texture.key !== id && this.g.anims.exists(`${id}:loop`)) m.flag.play({ key: `${id}:loop`, startFrame: Math.max(0, (m.flag.anims.currentFrame?.index ?? 1) - 1) });
   }
   /**
+   * 教完以后地上一个白粉箭头，从骑士脚边指向场地正中的改装台（TUTORIAL.benchGuide）：杆子 + 三角头，贴地压扁，
+   * 一格格的白粉点（随机缺几个，像手画的），和地上的目标圈一样一闪一闪。离台子很近了就不画
+   */
+  private drawBenchGuide(gr: Phaser.GameObjects.Graphics): void {
+    const B = TUTORIAL.benchGuide;
+    const S = PIXEL.scale;
+    const kx = this.g.kx;
+    const ky = this.g.ky;
+    // 在「没压扁的地面」上算方向（地上的圈都是竖着压成 squash）
+    const dx = WORLD.cx - kx;
+    const dy = (WORLD.cy - ky) / B.squash;
+    if (Math.hypot(dx, dy) < B.hideR) return;
+    const a = Math.atan2(dy, dx);
+    const ux = Math.cos(a);
+    const uy = Math.sin(a);
+    const on = Math.floor(this.g.elapsed * TUTORIAL.marker.blinkHz) % 2 === 0;
+    gr.fillStyle(TUTORIAL.marker.chalk, on ? B.alpha[1] : B.alpha[0]);
+    const seen = new Set<string>();
+    const put = (along: number, across: number, i: number, j: number): void => {
+      if (hash(i, j, 11) < 0.12) return;
+      const x = snap(kx + ux * along - uy * across);
+      const y = snap(ky + (uy * along + ux * across) * B.squash);
+      const k = `${x},${y}`;
+      if (seen.has(k)) return;
+      seen.add(k);
+      gr.fillRect(x, y, S, S);
+    };
+    const neck = B.dist + B.len - B.headLen;
+    for (let al = B.dist, i = 0; al < neck; al += S, i++) for (let ac = -B.shaft, j = 0; ac <= B.shaft; ac += S, j++) put(al, ac, i, j);
+    for (let al = neck, i = 100; al <= B.dist + B.len; al += S, i++) {
+      const w = B.headW * (1 - (al - neck) / B.headLen);
+      for (let ac = -w, j = 0; ac <= w; ac += S, j++) put(al, ac, i, j);
+    }
+  }
+
+  /**
    * 教学关的地上标记：目标用白灰画在泥地上的一圈（抖点断续，像手画的）；转向那几个圈各插一根小旗杆（三角旗按列一格格飘），
    * 现在要去的那根亮、后面的暗；目标在屏幕外时，骑士身边一个指路的三角
    */
@@ -655,7 +592,6 @@ export class VillageMap implements Level {
     const fl = this.tutFlags;
     gr.clear();
     fl.clear();
-    for (const im of this.skillIcons.values()) im.setVisible(false);
     if (!this.tut || this.g.intro) {
       if (this.tutMarks.size) this.clearTutMarks();
       return;
@@ -705,16 +641,6 @@ export class VillageMap implements Level {
       });
     } else if (markArt && st?.id === 'exit' && tgt && this.tut.pause <= 0) {
       this.tutMark('exit', tgt.x, tgt.y, true, Math.floor(this.g.elapsed * M.blinkHz * 2) % 2 === 0 ? 0.95 : 0.6, 'lit');
-      // 三个可选的技能练习点：正在练的圈实、旗亮；没练的圈淡、旗暗；练会的旗倒在地上
-      for (const s of TUTORIAL.skills.list) {
-        const x = WORLD.cx + s.x;
-        const y = WORLD.cy + s.y;
-        const done = this.skillsDone.has(s.id);
-        const on = this.trial?.id === s.id;
-        if (done) this.tutMark(`skill_${s.id}`, x, y, false, 0.4, 'lit', true);
-        else this.tutMark(`skill_${s.id}`, x, y, false, on ? 0.95 : 0.55, on ? 'lit' : 'dim');
-        this.skillIcon(s.id, s.icon, x, y - TUTORIAL.skills.iconLift, done);
-      }
     } else if (st?.id === 'steer') {
       TUTORIAL.waypoints.forEach((w, i) => {
         if (i < this.tut!.wp) return;
@@ -727,6 +653,7 @@ export class VillageMap implements Level {
       chalk(tgt.x, tgt.y, tgt.r, Math.floor(this.g.elapsed * M.blinkHz * 2) % 2 === 0 ? 0.95 : 0.6);
       if (st?.id === 'exit') flag(tgt.x - 70, tgt.y, true);
     }
+    if (st?.id === 'exit' && this.tut.pause <= 0 && !this.benchVisited && !this.g.parked) this.drawBenchGuide(gr);
     if (!tgt || this.tut.pause > 0) return;
     const v = this.g.cameras.main.worldView;
     if (!v.contains(tgt.x, tgt.y)) {

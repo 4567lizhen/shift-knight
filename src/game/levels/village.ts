@@ -576,7 +576,7 @@ export class VillageMap implements Level {
       gr.fillRect(x, y, S, S);
     };
     const neck = B.dist + B.len - B.headLen;
-    // 箭杆中间断开一段放工作台图案：断口中心在箭尾到箭颈正中，长度 = 图案最长边 × gapMul
+    // 箭杆中间断开一段放工作台图案：断口中心在箭尾到箭颈正中，长度 = 图案在箭头方向上占多长 + 前后各 gapPad
     const C = B.chalk;
     if (!this.benchChalk && this.g.textures.exists(C.id)) {
       this.benchChalk = this.g.add.image(0, 0, C.id).setOrigin(0.5, 0.5).setScale(displayScale(this.g, C.id)).setDepth(-9.35);
@@ -585,7 +585,9 @@ export class VillageMap implements Level {
     const picW = pic ? pic.displayWidth : C.placeholder[0] * S;
     const picH = pic ? pic.displayHeight : C.placeholder[1] * S;
     const mid = (B.dist + neck) / 2;
-    const half = (Math.max(picW, picH) * C.gapMul) / 2;
+    // 箭杆在屏幕上的方向（地面压扁过）；图案（正着放的方框）沿这个方向的半长，换回箭杆的长度单位
+    const L = Math.hypot(ux, uy * B.squash);
+    const half = ((picW / 2) * Math.abs(ux) + (picH / 2) * Math.abs(uy * B.squash) + C.gapPad * L) / (L * L);
     for (let al = B.dist, i = 0; al < neck; al += S, i++) {
       if (Math.abs(al - mid) < half) continue;
       for (let ac = -B.shaft, j = 0; ac <= B.shaft; ac += S, j++) put(al, ac, i, j);

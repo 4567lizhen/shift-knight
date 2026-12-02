@@ -71,3 +71,20 @@ Jacky：「把 buttons 和 controls 融成一个系列……bosses 太空了，�
   - B（`raw/itch/tools/howto_film.mjs` 录 + `raw/itch/tools/controls_v2_b.py` 拼 → `raw/itch/deco/controls_v2/B.png`，988×470，3.6 秒一轮，30 帧，0.25 MB）：游戏主菜单 HOW TO PLAY 第一页四格原样录（升档 / 降档 / 转向 / 别过热，骑士演示），格子外面换纯黑，格子里的像素字藏掉、换成 Segoe UI Bold。录的时候临时把降档每下 0.7 → 0.72 秒、过热涨满 2.2 → 2.5 秒，四格都是 3.6 秒一轮，首尾接得上（游戏代码没动）。没有 Esc（下面正文那行写着 Esc to pause）。
   - 两版都逐帧查过一直在动（`gif_strip.py`）。对照 `docs/看图/itch操作图示_现在与两版.jpg`（`raw/itch/tools/controls_sheet.py`）。等 Jacky 挑。
   - **已上线（Jacky「换 B」）**：介绍编辑器传 B（Add image → Pick image，拦截文件框），把 One Button: SHIFT 下面的旧按键图 `lfTe8L.png` 换成 `wrIHdY.png`，其它图和字没动。itch 存的和本地逐字节相同；公开页上 988×470 原大小显示，Chrome 实拍隔 1 秒两张不一样（在动）：`docs/看图/itch操作图示_B上线实拍.jpg`。原件 `docs/itch页面素材/装饰/controls.png` 已换成 B，旧的那张还在 `raw/itch/deco/final/controls.png`。
+
+## 三段改造技能动图（2026-12-01，已上线）
+Jacky：「进游戏录制三个视频片段放到itch的页面上，分别是三个机械改造放技能的，零档射击在第一关的三级时停射击，连斩在第一关的在敌人间斩击，火箭按冲刺在第二关的双重爆炸。这几个场面要敌人数量多，种类丰富，场面精彩，吸引人。录制完成先给我看看」→ 看完样片「可以，做页面版」→「把原本的操作栏目简化成文字版，将三个视频交错放在原来操作视频的位置」→ 看完效果图「传上去」。
+- 录的是 main（玩家玩到的版本）：`builds/release` 单开开发服务器（`npx vite --port 5180 --strictPort --host 127.0.0.1`），无头 Edge 软件渲染、手动按 1/60 秒推进（`raw/itch/tools/skill_film.mjs`）。开无敌、停自然刷怪、录像时不弹升级 / 改造台，按时间点模拟按 Shift；不画界面（`?shot=world`）；第一关用老鼠动图那套浓雾压暗（`raw/itch/film/look_C.json`）。
+  - 零档射击 3 级：1 档冲进一圈 70 只混合怪（老鼠、蝙蝠、两种哥布林、野猪、甲虫，带精英），短按 Shift 进 0 档，滑行蓄力（子弹时间），扫射 100 发，扫完挂 2 档。
+  - 连锁斩击：2 档冲向前面两大片怪，按住 Shift 0.26 秒放连斩，冷却好了朝怪最多的方向转、再放一次。
+  - 火箭冲刺 3 级：第二关十字形场地中间往东跑，4 档、热量从 72 起，过提醒线（85）且前面有 12 只以上时按住 Shift 0.45 秒 = 导弹冲刺，引爆 + 冲击波收回。怪：齿轮滚子、焊工、钩爪无人机、锅炉炸弹、冲车、熔渣迫击炮、铁人。
+  - 坑：第二关开场比第一关长，操控放开前骑士不听转向（会顶着场地南边栏杆跑），要等 `controls.enabled` 再摆场面；同一个脚本、不同的截帧时刻会让过程略有不同（画帧会改状态），查问题要照原来的截帧顺序走。
+  - 画面里大块纯白的剪影是怪被砍中的白闪（`setTintFill` 白色），连斩时停 / 子弹时间把它也放慢，所以白得久；逐层关掉重画确认过，是游戏本身的样子。
+- 样片（960×540、30 帧，`raw/itch/tools/skill_cut.py`）和拼图 `docs/看图/itch技能录像_三段.jpg`（`raw/itch/tools/skill_sheet.py`）。三段逐帧比过都在动。
+- 页面版（`raw/itch/tools/skill_page.py`）：itch 正文上传框写「Supported formats: gif, jpeg, jpg, mp4, png. Max size: 3 MB」。mp4 在正文里能不能自动循环，社区说法不一，用已验证过的动态 PNG。游戏画面是 640×360 放大 2 倍画的，录像窗口取骑士周围 640×360 屏幕像素（320×180 美术像素，每格 2×2，不缩放），一边是录像、一边是「MECH MOD」+ 技能名 + 三行说明（Segoe UI Bold），1216×360，三张左右交替。按 30 帧整段做都超 3 MB（零档 6.7 MB），最后：零档 0.4–5.3 秒每秒 15 帧 2.86 MB；连斩一轮 0.1–2.3 秒 30 帧 2.65 MB；火箭 0.8–3.1 秒 30 帧 2.79 MB。效果图 `docs/看图/itch页面_技能动图_现在与改成.jpg`（`raw/itch/tools/section_shot.mjs` 截公开页和本地改过的副本）。
+- **已上线（Jacky「传上去」）**：One Button: SHIFT 下面的四格操作动图 `wrIHdY.png` 拿掉，原位放三张（`i93te8.png` 零档、`lT78+R.png` 连斩、`DVAwVF.png` 火箭；原件 `docs/itch页面素材/装饰/skill_*.png`），下面四行操作文字留着；别的图、字、页首的更新说明都没动。itch 存的三张和本地逐字节相同；公开页 1216 宽原大小显示，Chrome 实拍隔 1.2 秒两张三段都变了：`docs/看图/itch技能动图_上线实拍.jpg`。
+
+
+## 两关动态场景替换老鼠动图（2026-12-01，已上线）
+- Clockwork Hordes 下面的老鼠动图 `lSl0sB.png` 拿掉，原位上下放第一关月光柱场景 `cmTCrG.png`、第二关浇铁水场景 `dIbTpi.png`；下面的怪物阵容、文字和别的段都没动。itch 存的和本地逐字节相同，公开页 960 宽原大小显示，Chrome 实拍隔 1.5 秒两张都在动：`docs/看图/itch两关场景_上线实拍.jpg`。
+- 过程（候选机位 → 拉近减怪 → 每关一个镜头 → 怪改成走直道）和做法见 `docs/itch截图/说明.md`「02 / 03」。给 Jacky 看过的图：`docs/看图/itch两关场景_候选机位.jpg`、`itch两关场景_拉近后.jpg`、`itch页面_两关场景_现在与改成.jpg`。

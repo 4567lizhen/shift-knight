@@ -37,10 +37,13 @@ The knight never stops running. Shift is your only button: hold to shift up, tap
 
 （2026-11-30 晚：One Button: SHIFT 下面的按键图换成游戏 HOW TO PLAY 第一页四格的录像（动态 PNG，原件 `docs/itch页面素材/装饰/controls.png`）。）
 
+（2026-12-01：Jacky「把原本的操作栏目简化成文字版，将三个视频交错放在原来操作视频的位置」→ 四格操作动图拿掉，只留上面这几行文字；原位放三段改造技能动图（Zero Gear / Chain Slash / Rocket Dash，录像和说明左右交替，说明字画在图里），已上线。做法见 `docs/itch页面设计调研.md`「三段改造技能动图」。）
+
 （2026-11-30 加了装饰图，原件在 `docs/itch页面素材/装饰/`：One Button 上面燃烧的剑、Clockwork Hordes 上面齿轮挂链条、动图下面怪物阵容、Bosses 上面污泥巨蛇、Controls 上面钢蝙蝠 + 下面按键图、Levels 下面关卡图。）
 
 **Clockwork Hordes**
 *（动图：`docs/itch截图/01_第一关_老鼠横穿.png`，重录的动态 PNG；2026-11-30 晚 Jacky「换」，已替换旧的定格 GIF 上线）*
+*（2026-12-01 起换成两关的动态场景：`docs/itch截图/02_第一关_月光柱场景.png`、`03_第二关_浇铁水场景.png`，没有骑士、怪从画面一边走到另一边；老鼠那张拿掉了，已上线）*
 Carve your way through hordes of clockwork beasts rebuilt by Malvex, a mad machinist, in a medieval world gone wrong. Every gear changes how you fight.
 
 **Bosses**

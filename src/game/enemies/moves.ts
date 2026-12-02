@@ -106,6 +106,8 @@ const still: MoveFn = () => {};
 const hound: MoveFn = ({ e, dt, toK }, out) => {
   const v = houndStep(e, HOUND, dt, toK, Math.sin(e.phase));
   e.speed = v.speed;
+  // 跑累了腿也慢下来（有跑步动画的图才看得出来）
+  e.sprite.anims.timeScale = v.speed / HOUND.sprintSpeed;
   out.vx = v.vx;
   out.vy = v.vy;
 };

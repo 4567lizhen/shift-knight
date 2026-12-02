@@ -342,12 +342,35 @@ def _frames(seq):
     return out
 
 
-def _glow_split(im):
+# 2026-12-02 主线游戏实拍：出口离骑士 380、在灯照不到的暗处，泥身发黑几乎看不出来，只看得到亮绿的泡和泥浪 → Jacky「两种一起做，发光层和绿光都加」
+# （绿光主线在代码里加）。发光层除了亮绿的泡，再抠进：泥面上本来就亮一些的高光（原色，亮处看着不变），
+# 地上那张再加一圈「泥边往里第 RIM_IN 格」的边，换成暗一档的绿 RIM_COLOR——暗处也看得出一整滩的轮廓。
+SHEEN = ['#2b5e22', '#47502f', '#626d3c', '#7f8a5a']      # 泥面高光那几格（原色进发光层）
+SLIME_BODY = ['#0e120c', '#13240f', '#1f3d1a', '#2b5e22', '#47502f', '#626d3c', '#7f8a5a']
+RIM_IN = (2, 2)           # 泥边往里第几格到第几格算「边」（第 1 格是最外面那圈最暗的边，留着）
+RIM_COLOR = '#2b5e22'
+
+
+def _is(a, hexes):
+    m = np.zeros(a.shape[:2], bool)
+    for h in hexes:
+        m |= (a[..., 3] > 0) & np.all(a[..., :3] == _rgb(h), -1)
+    return m
+
+
+def _glow_split(im, kind='ground'):
+    import cv2
     a = np.asarray(im).copy()
     g = np.zeros_like(a)
-    for h in GLOW:
-        m = (a[..., 3] > 0) & np.all(a[..., :3] == _rgb(h), -1)
-        g[m] = a[m]
+    m = _is(a, GLOW + SHEEN)
+    g[m] = a[m]
+    if kind == 'ground':
+        slime = _is(a, SLIME_BODY + GLOW)
+        # 按离透明多远量（裂缝那几格是地板色、不算泥，但算在泥里头，不当边）
+        d = cv2.distanceTransform(np.pad(a[..., 3] > 0, 1).astype(np.uint8), cv2.DIST_L1, 3)[1:-1, 1:-1]
+        rim = slime & (d >= RIM_IN[0]) & (d <= RIM_IN[1]) & ~_is(a, GLOW)
+        g[rim, :3] = _rgb(RIM_COLOR)
+        g[rim, 3] = 255
     return Image.fromarray(g)
 
 
@@ -403,8 +426,8 @@ def export(dry_run=''):
     if dry_run:
         return
     dst = ASSETS / 'art' / 'fx' / 'px'
-    files = {'fx_px_hound_sludge': ground, 'fx_px_hound_sludge_glow': [_glow_split(f) for f in ground],
-             'fx_px_hound_gush': gush, 'fx_px_hound_gush_glow': [_glow_split(f) for f in gush]}
+    files = {'fx_px_hound_sludge': ground, 'fx_px_hound_sludge_glow': [_glow_split(f, 'ground') for f in ground],
+             'fx_px_hound_gush': gush, 'fx_px_hound_gush_glow': [_glow_split(f, 'gush') for f in gush]}
     for eid, fs in files.items():
         _sheet(fs).save(dst / f"{eid.replace('fx_px_', 'fx_')}.png", optimize=True)
     note_g = ('猛犬出场的毒泥，贴地那一层（2026-12-02 Jacky：地上突然裂开一道口子，里面喷出许多绿色的毒泥，一边喷一边在地上张开、摊开，然后咕噜咕噜冒泡，'
@@ -429,7 +452,9 @@ def export(dry_run=''):
             if flat:
                 e['flat'] = True
                 e['phases'] = {'open': list(OPEN), 'bubble': list(LOOP), 'dry': list(DRY)}
-            e['note'] = note if not suf else f'{eid} 的发光层（亮绿的泡），同帧同锚点，画在光照图上面'
+            glow_what = ('亮绿的泡 + 泥面高光（原色）+ 泥边往里一圈换成暗一档的绿 ' + RIM_COLOR) if flat else '亮绿的泡 + 泥浪上亮一些的高光（原色）'
+            e['note'] = note if not suf else (f'{eid} 的发光层（{glow_what}；2026-12-02 Jacky：暗处看不出泥 →「发光层和绿光都加」），'
+                                              '同帧同锚点，画在光照图上面')
             ents.append(e)
     K.set_entries(ents)
     print('→ 4 张', [e['id'] for e in ents])
@@ -568,6 +593,77 @@ def review():
     print('→', dst.relative_to(ROOT), out.size)
 
 
+# ───────── 暗处看不看得出：旧发光层 / 新发光层，照游戏里暗处的亮度合成 ─────────
+# 主线实拍（review/主线/猛犬出场毒泥_游戏实拍.png）里灯照不到的地板约 #0b0e14，原色约 #575250 → 暗处每个通道大约乘 DARK（偏蓝）。
+# 光照图只压在本体上，_glow 画在光照图上面、原色不变（src/game/rushExit.ts）。
+DARK = (0.13, 0.17, 0.25)
+
+
+def _old_glow(im):
+    a = np.asarray(im).copy()
+    g = np.zeros_like(a)
+    m = _is(a, GLOW)
+    g[m] = a[m]
+    return Image.fromarray(g)
+
+
+def _dim(im, k):
+    a = np.asarray(im.convert('RGBA')).astype(float)
+    a[..., :3] *= np.array(k)[None, None, :]
+    return Image.fromarray(a.clip(0, 255).astype(np.uint8))
+
+
+def dark_sheet():
+    F = TB._font
+    ground, gush, g_or, u_or = build()
+    moments = [(GUSH_START + GUSH_PEAK, GUSH_PEAK, '喷得最高'), (LOOP[0] + 3, None, '摊开冒泡'), (DRY[0] + 3, None, '渗回缝里')]
+    W, H = 220, 150
+    A = (110, 90)
+
+    def shot(gi, ui, glow_fn, dark):
+        fl = _floor(W, H)
+        base = fl.copy()
+        im, (ax, ay) = _layer(ground[gi], g_or)
+        base.alpha_composite(im, (A[0] - ax, A[1] - ay))
+        if ui is not None:
+            im, (ax, ay) = _layer(gush[ui], u_or)
+            base.alpha_composite(im, (A[0] - ax, A[1] - ay))
+        if dark:
+            base = _dim(base, DARK)
+        gl, (ax, ay) = _layer(glow_fn(ground[gi], 'ground'), g_or)
+        base.alpha_composite(gl, (A[0] - ax, A[1] - ay))
+        if ui is not None:
+            gl, (ax, ay) = _layer(glow_fn(gush[ui], 'gush'), u_or)
+            base.alpha_composite(gl, (A[0] - ax, A[1] - ay))
+        return base
+    rows = [('原来的发光层，灯照不到的暗处（只有亮绿的泡亮）', lambda f, k: _old_glow(f), True),
+            ('新的发光层，灯照不到的暗处（泥边一圈 + 泥面高光也亮）', _glow_split, True),
+            ('新的发光层，灯照得到的地方（和原来几乎一样，泥边多一圈亮一点的绿）', _glow_split, False)]
+    Z = 2
+    cw, chh = W * Z, H * Z
+    out = Image.new('RGB', (40 + len(moments) * (cw + 20), 170 + len(rows) * (chh + 70)), (22, 20, 26))
+    d = ImageDraw.Draw(out)
+    d.text((20, 16), '毒泥在暗处：发光层加了泥边和高光', font=F(40), fill=(245, 232, 200))
+    d.text((20, 74), '主线实拍里出口常在灯照不到的地方，泥身发黑看不出来。按实拍里暗处的亮度合成（地板原图，游戏大小再放大 2 倍）；', font=F(22), fill=(180, 176, 168))
+    d.text((20, 106), '绿光是主线在代码里加的，这张还没有。', font=F(22), fill=(180, 176, 168))
+    y = 150
+    for lab, fn, dark in rows:
+        d.text((20, y), lab, font=F(28), fill=(255, 200, 61))
+        y += 44
+        for i, (gi, ui, ml) in enumerate(moments):
+            x = 40 + i * (cw + 20)
+            out.paste(shot(gi, ui, fn, dark).resize((cw, chh), Image.NEAREST).convert('RGB'), (x, y))
+            if y < 260:
+                pass
+        for i, (gi, ui, ml) in enumerate(moments):
+            d.text((40 + i * (cw + 20) + 8, y + 6), ml, font=F(22), fill=(230, 226, 216))
+        y += chh + 26
+    out = out.crop((0, 0, out.width, y + 10))
+    dst = REVIEW / '毒泥_暗处发光层_前后.png'
+    out.save(dst, optimize=True)
+    print('→', dst.relative_to(ROOT), out.size)
+
+
 if __name__ == '__main__':
     sys.stdout.reconfigure(encoding='utf-8')
     cmd = sys.argv[1] if len(sys.argv) > 1 else ''
@@ -585,5 +681,7 @@ if __name__ == '__main__':
         export(*sys.argv[2:])
     elif cmd == 'review':
         review()
+    elif cmd == 'dark':
+        dark_sheet()
     else:
         print(__doc__)

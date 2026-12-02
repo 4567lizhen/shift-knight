@@ -79,6 +79,11 @@ export class RushRunner {
     this.exit?.update(dt);
   }
 
+  /** 出口上的灯（第一关：裂缝上一盏绿光） */
+  lights(add: (x: number, y: number, r: number, color: number, intensity: number) => void, elapsed: number): void {
+    this.exit?.lights(add, elapsed);
+  }
+
   /**
    * 第 index 群的出口：嚎的时候定的方向上、骑士 lead 秒后大约在的地方往后 dist，离墙不够就转个方向。
    * 有出口的图时还要让开场景物件（能打碎的、地上的腐蚀液、场景小件，clearPx）：压在物件上的点算离墙不够，接着转

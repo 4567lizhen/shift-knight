@@ -22,6 +22,8 @@ export interface RushExitLook {
   readonly depth: number;
   /** 裂缝中心离场景物件至少多远（px） */
   readonly clearPx: number;
+  /** 裂缝上的一盏灯：不给 = 不打灯 */
+  readonly light?: { readonly color: number; readonly radius: number; readonly intensity: number; readonly peakMul: number; readonly flicker: number; readonly flickerHz: number };
 }
 
 interface Exit {
@@ -145,6 +147,24 @@ export class RushExit {
           e.gushGlow?.setFrame(k);
         }
       }
+    }
+  }
+
+  /** 每个出口一盏灯：裂开时亮起来、喷得最高时最亮、冒泡时稳住慢慢闪、干的时候淡掉 */
+  lights(add: (x: number, y: number, r: number, color: number, intensity: number) => void, elapsed: number): void {
+    const L = this.L.light;
+    if (!L) return;
+    const gushEnd = this.gushAt + this.gushFrames / this.gushFps;
+    const dryLen = (this.dry[1] - this.dry[0] + 1) / this.fps;
+    for (const e of this.exits) {
+      let k: number;
+      if (e.t < this.lead) k = (e.t / this.lead) * L.peakMul;
+      else if (e.t < gushEnd) k = L.peakMul + (1 - L.peakMul) * ((e.t - this.lead) / Math.max(1e-6, gushEnd - this.lead));
+      else k = 1;
+      if (e.dryAt !== null && e.t >= e.dryAt) k *= Math.max(0, 1 - (e.t - e.dryAt) / dryLen);
+      if (k <= 0) continue;
+      const flick = 1 + L.flicker * Math.sin(elapsed * Math.PI * 2 * L.flickerHz + e.index * 1.7);
+      add(e.x, e.y, L.radius, L.color, L.intensity * k * flick);
     }
   }
 

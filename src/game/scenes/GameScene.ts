@@ -3627,6 +3627,7 @@ export class GameScene extends Phaser.Scene {
     for (const p of this.propLights) L.add(p.x, p.y, p.r, p.color);
     this.level.lights((x, y, r, c, k, o) => L.add(x, y, r, c, k, undefined, o));
     this.burrow.lights((x, y, r, c, k) => L.add(x, y, r, c, k));
+    this.rush?.lights((x, y, r, c, k) => L.add(x, y, r, c, k), this.elapsed);
     for (const p of this.breakProps.lights()) L.add(p.x, p.y, p.r, p.color);
     // 烧着的地自己发光，一跳一跳地闪
     const FL = FEEL.groundFire.light;

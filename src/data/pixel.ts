@@ -683,4 +683,10 @@ export const HOUND_EXIT = {
   depth: ACID_LOOK.depth + 0.03,
   /** 裂缝中心离能打碎的物件、地上的腐蚀液、场景小件至少多远（px，物件自己的半径另算）：不让狗像是从石灯、铁桶里钻出来（2026-12-02 实拍里裂开在一盏石灯上） */
   clearPx: 64,
+  /**
+   * 裂缝上的一盏绿光（2026-12-02 Jacky：「两种一起做，发光层和绿光都加」——实拍里裂缝在灯照不到的暗处，泥身看不出来）。
+   * 颜色是巨蛇毒液池那盏（COLORS.toxic）；半径和泥摊差不多大（泥摊约 140×76 屏幕像素），太大会把旁边的狗也照亮。
+   * 跟着出口走：裂开时亮起来，喷得最高时最亮（peakMul 倍），冒泡时稳住、慢慢一闪一闪（flicker / flickerHz，和毒液池一样），干的时候跟着淡掉。数是假设
+   */
+  light: { color: 0x7cff4f, radius: 80, intensity: 1, peakMul: 1.6, flicker: 0.15, flickerHz: 0.35 },
 } as const;

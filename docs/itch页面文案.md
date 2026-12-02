@@ -44,6 +44,7 @@ The knight never stops running. Shift is your only button: hold to shift up, tap
 **Clockwork Hordes**
 *（动图：`docs/itch截图/01_第一关_老鼠横穿.png`，重录的动态 PNG；2026-11-30 晚 Jacky「换」，已替换旧的定格 GIF 上线）*
 *（2026-12-01 起换成两关的动态场景：`docs/itch截图/02_第一关_月光柱场景.png`、`03_第二关_浇铁水场景.png`，没有骑士、怪从画面一边走到另一边；老鼠那张拿掉了，已上线）*
+*（2026-12-02：「Clockwork Hordes」小标题拿掉；两关场景改成交错式配关卡描述（`docs/itch截图/04`、`05`，描述见 `docs/itch截图/说明.md`）；下面的怪物阵容换成会动的，已上线）*
 Carve your way through hordes of clockwork beasts rebuilt by Malvex, a mad machinist, in a medieval world gone wrong. Every gear changes how you fight.
 
 **Bosses**

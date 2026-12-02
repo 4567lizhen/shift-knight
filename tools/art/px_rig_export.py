@@ -2,6 +2,7 @@
 
     python tools/art/px_rig_export.py goblins            三种哥布林：走路 + 5 种倒下（编号和老的一样，游戏代码不用改）
     python tools/art/px_rig_export.py goblins --dry      只算格子、质检，不写文件
+    python tools/art/px_rig_export.py hound [--dry]      猛犬：跑 + 5 种倒下（2026-12-02）
 
 挑哪段、哪几帧写在 PICKS 里（只能整帧挑，不改像素）。补过帧的段用 <段>_fixed 文件夹（px_rig_gen.py fixrig）。
 同一只怪的所有动作出自同一张 64 画布、同一个落脚点：走路和倒下用同一个裁切窗口，倒下时不会跳位置
@@ -103,6 +104,29 @@ GOBLINS = {
     'goblin_mod_elite': ('enemy_rivet_goblin_elite', '精英改造哥布林', 12),
 }
 
+# 猛犬（第一关，2026-12-02 主线派活；Jacky 看了两个候选：「用乙」）：跑 + 5 种倒下，不出精英（狗群不出精英）。
+# 跑：pixminimax 出了 20 多段，几乎每段都有腿交叉夹出来的 1–3 格小缝；12154 只要 4 帧、第 5 帧接回原图正好一圈，
+# 唯一的坏帧（第 2 帧，尾根和后胯之间 1 格缝）补帧补上了。_loop5 文件夹 = 原段第 0–4 帧 + 第 0 帧再放一份当第 5 帧（循环接回原图），导出用第 1–5 帧。
+_H = 'anim_hound_base_mm_{}_d0'
+PICKS['hound'] = {
+    'walk': ('anim_hound_run_12154_loop5_fixed', [1, 2, 3, 4, 5]),
+    1: (_H.format('hdeath1_12601'), [0, 2, 4, 6, 7]),
+    2: (_H.format('hdeath2b_12642'), [0, 2, 4, 6, 8]),
+    3: (_H.format('hdeath3_12613'), [0, 2, 3, 4, 7]),
+    4: (_H.format('hdeath4_12604'), [0, 2, 3, 4, 6, 7, 8]),
+    5: (_H.format('hdeath5_12605'), [0, 2, 3, 5, 6, 7, 8]),
+}
+OTHERS = {'hound': ('enemy_hound', '猛犬', 12)}
+DEATH_DESCS = {'hound': {
+    1: '绊一下、往前翻滚、侧躺',
+    2: '腿一软、收着腿趴下，下巴贴地',
+    3: '甩头哀嚎一声、往侧面倒下、蜷着腿躺',
+    4: '瘫倒侧躺',
+    5: '翻过去四脚朝天',
+}}
+WALK_NOTE = {'hound': ('猛犬（第一关，被下水道辐射变异的野狗，跟污泥巨蛇一路）：跑步循环，按骑士的俯角做（2026-12-02，机位草图 → 出图 → 直接出动作），'
+                       '3/4 朝右前，{n} 帧，身体 {h0}–{h1} 像素高；往左时代码翻转；跑累了代码把播放速度降到约 0.45 倍')}
+
 # 发光层（规矩照 px_enemy_death.py）：毒绿 #7CFF4F 抠成 <编号>_glow，叠在本体上、不受环境光压暗。
 # 走路一直亮；倒下：前两帧亮、第 3 帧灭、第 4 帧暗亮一下、之后灭，灭了以后本体上的毒绿也压暗（「熄火」）。
 GLOW = np.array(PAL.rgb('#7cff4f'), np.uint8)
@@ -155,7 +179,8 @@ def land_of(frames):
 
 
 def export(key, dry=False):
-    eid, label, fps = GOBLINS[key]
+    eid, label, fps = {**GOBLINS, **OTHERS}[key]
+    dd = DEATH_DESCS.get(key, DEATH_DESC)
     picks = PICKS[key]
     anims = {k: load(*v) for k, v in picks.items()}
     walk = anims['walk']
@@ -197,15 +222,16 @@ def export(key, dry=False):
             e = {'id': sid, 'type': 'spritesheet', 'path': f'art/enemies/px/{sid.replace("enemy_", "")}.png', 'frameWidth': cell,
                  'frameHeight': cell, 'frames': len(frames), 'fps': fps, 'displayHeight': cell * SCALE,
                  'origin': [0.5, round(base / cell, 4)], 'pixelArt': True, 'status': 'sample',
-                 'note': f'{label}：走路，按骑士的俯角重画（2026-11-29，机位草图 → 出图 → 直接出动作），3/4 朝右前，{len(frames)} 帧，'
-                         f'身体 {min(hs)}–{max(hs)} 像素高；往左时代码翻转'}
+                 'note': (WALK_NOTE[key].format(n=len(frames), h0=min(hs), h1=max(hs)) if key in WALK_NOTE else
+                          f'{label}：走路，按骑士的俯角重画（2026-11-29，机位草图 → 出图 → 直接出动作），3/4 朝右前，{len(frames)} 帧，'
+                          f'身体 {min(hs)}–{max(hs)} 像素高；往左时代码翻转')}
         else:
             land = land_of(frames)
             e = {'id': sid, 'type': 'spritesheet', 'path': f'art/enemies/px/{sid.replace("enemy_", "")}.png', 'frameWidth': cell,
                  'frameHeight': cell, 'frames': len(frames), 'fps': 14, 'hold': [2] + [1] * (len(frames) - 2) + [2], 'loop': False,
                  'displayHeight': cell * SCALE, 'origin': [0.5, round(base / cell, 4)], 'pixelArt': True, 'status': 'sample',
-                 'note': f'{eid} 的第 {k} 种死法：{DEATH_DESC[k]}（按骑士俯角重画；最后一帧是尸体）。{len(frames)} 帧，'
-                         f'高 {hs[0]}→{hs[-1]}（走路最高 {max(bbox(f)[3] - bbox(f)[1] for f in walk)}），第 {land} 帧砸地。'
+                 'note': f'{eid} 的第 {k} 种死法：{dd[k]}（按骑士俯角{"做" if key in OTHERS else "重画"}；最后一帧是尸体）。{len(frames)} 帧，'
+                         f'高 {hs[0]}→{hs[-1]}（{"跑" if key in OTHERS else "走路"}最高 {max(bbox(f)[3] - bbox(f)[1] for f in walk)}），第 {land} 帧砸地。'
                          f'帧大小、锚点和走路图一样。',
                  'land': land}
         out.append((e, strip))
@@ -353,6 +379,8 @@ if __name__ == '__main__':
     a = sys.argv[1:]
     if a and a[0] == 'iron':
         export_iron(dry='--dry' in a)
+    elif a and a[0] in OTHERS:
+        export(a[0], dry='--dry' in a)
     elif a and a[0] == 'goblins':
         for k in GOBLINS:
             if k in PICKS:

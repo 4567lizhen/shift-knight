@@ -91,6 +91,24 @@ _IRON = ('a hulking blocky humanoid golem enemy freshly cast from iron, walking 
 JOBS['ironman'] = dict(sketch=lambda: RIG.ironman_east(), design=None,
                        material=ROOT / 'raw/art/pixellab/production/socket_machines/gen_trap_9901_0.png', desc=_IRON)
 
+# 猛犬（2026-12-02 主线派活，Jacky 选 A：一眼是狗，变异放在细节上；跟污泥巨蛇一路，不带铁件）：没有老图，造型全靠描述。
+# 只写正面说法；口水、飞沫这种会离开身子的东西不写（散点过不了质检）
+_HOUND = ('a lean mutated wild sewer dog enemy running fast in a full gallop towards the front-right (three-quarter view, like the shape reference) and seen from '
+          'high above at the same camera angle as the shape reference: we see the top of its head, the top of its bony back and spine from '
+          'above, and its far legs are drawn higher than its near legs; long thin legs stretched far forward and far back, a long snout with '
+          'its jaws wide open showing sharp yellowed teeth, ears laid back, mangy patchy fur in clumps of muddy brown on its shoulders and hips, '
+          'large bald patches of sickly grey-green skin over its ribs and belly with the ribs showing, a row of small bone-white spikes along '
+          'its spine, four small glowing toxic green eyes in two rows on the side of its head, two small glowing toxic green boils on its '
+          'flank, a thin ragged tail, single color black outline')
+# 12001（56 画布、纯侧面草图）：像狗，但几乎纯侧面、看不到背，还比铁甲野猪长 → 草图改斜朝右前、画布 48
+JOBS['hound'] = dict(sketch=lambda: RIG.hound_east(), design=None, desc=_HOUND,
+                     sketch_use=('the exact camera angle, silhouette, proportions and galloping pose. The camera looks down at 45 degrees; the '
+                                 'lighter areas are surfaces that face up (the top of the head, the back, the spine, the tops of the paws) and '
+                                 'must stay visible'))
+
+# 12002（48 画布、斜朝右前）：俯角对了、四只绿眼和背刺都在，但嘴短、像鬣狗 → 12003 起另出一版狼一样的长嘴、竖起的尖耳朵，给 Jacky 对比
+JOBS['hound_wolf'] = dict(JOBS['hound'], desc=_HOUND.replace('a long snout with its jaws wide open', 'a long narrow wolf-like snout with its jaws wide open')
+                          .replace('ears laid back', 'tall pointed wolf ears'))
 
 def gen(name, seed='7701', size='64'):
     size = int(size)
@@ -99,8 +117,9 @@ def gen(name, seed='7701', size='64'):
     sketch.save(OUT / f'{name}_sketch_sent.png')
     refs = [
         {'image': b64(sketch), 'size': {'width': size, 'height': size},
-         'usage_description': 'the exact camera angle, silhouette, proportions and pose. The camera looks down at 45 degrees; the lighter areas '
-                              'are surfaces that face up (tops of the helmet, the boiler lid, the shoulders, the feet) and must stay visible'},
+         'usage_description': j.get('sketch_use') or ('the exact camera angle, silhouette, proportions and pose. The camera looks down at 45 '
+                              'degrees; the lighter areas are surfaces that face up (tops of the helmet, the boiler lid, the shoulders, the feet) '
+                              'and must stay visible')},
     ]
     if j.get('design'):
         refs.append({'image': b64(on_canvas(Image.open(j['design']).convert('RGBA'), size)), 'size': {'width': size, 'height': size},
@@ -205,6 +224,32 @@ MOTION.update({
               'crouching low on the impact, then slowly straightens up back to the starting pose'),
     'ideath': ('is defeated: its green eyes go dark, it cracks apart and collapses into a heap of big heavy cold iron chunks lying together '
                'on the ground, the dim red glow in its cracks fades out and it stays still'),
+})
+
+# 猛犬（Jacky 看了两个候选：「用乙」= hound_wolf_12003_17）：跑步循环 + 5 种倒下。斜朝右前（3/4），照哥布林的经验写实际朝向。
+# 倒下只写正面说法；写「is defeated」不写「is killed」（会喷血点）
+SUBJECT['hound'] = ('a lean mutated wild sewer dog with a long wolf-like snout, tall pointed ears, mangy muddy brown fur, sickly grey-green '
+                    'skin with ribs showing, small bone-white spikes along its spine and four small glowing toxic green eyes')
+FACING['hound'] = 'south-east'
+MOTION.update({
+    'hrun': ('running fast in a full gallop, always facing exactly the same three-quarter front-right direction as in the first frame: '
+             'its legs stretch far forward and far back, then gather under its body, its back flexes and stretches with each bound, '
+             'its head stays low with its jaws open, a smooth seamless gallop loop'),
+    # hrun 出了 14 段（pixminimax 11、v3 3），几乎每段都有腿交叉夹出的 1–3 格小缝 → 改成成对动的冲刺（前腿一起够、后腿一起蹬，像灵缇），腿少交叉
+    'hbound': ('sprinting fast in a bounding gallop like a greyhound, always facing exactly the same three-quarter front-right direction as in '
+               'the first frame: its two front legs reach forward together and its two hind legs push back together, then all four legs gather '
+               'under its body, its back stretches and arches with each bound, its head stays low with its jaws open, a smooth seamless loop'),
+    'hdeath1': 'is defeated: it stumbles mid-stride, tumbles forward and rolls over onto its side, and lies still on the ground',
+    # 12602：没趴平就停了 → 写明最后下巴贴地、整只趴平。12603：后仰那几帧整只竖起来（俯角掉了）→ 改成甩头、往侧面倒
+    'hdeath2': ('is defeated: its legs give way mid-stride and it slides forward flat on its belly with its legs splayed out, then lies '
+                'flat and still on the ground with its chin on the ground'),
+    # 12612 / 12622：趴平那几帧四条腿岔开，帧帧夹出小缝、补 8 次补不上 → 改成腿收在肚子底下趴倒（hdeath2b）
+    'hdeath2b': ('is defeated: its legs fold under it mid-stride and it slumps down onto its belly with its legs tucked under its body, '
+                 'its head drops forward onto the ground between its front paws, and it lies still'),
+    'hdeath3': ('is defeated: it jerks its head back with a yelp, staggers, then falls over onto its side with its legs curled up, '
+                'and lies still on the ground'),
+    'hdeath4': 'is defeated: it collapses onto its side, its legs twitch once, then it lies still on the ground',
+    'hdeath5': 'is defeated: it flips over onto its back with its legs up in the air, and lies still',
 })
 
 

@@ -216,7 +216,6 @@ def ironman_east(pitch=PITCH, size=64):
     return R.render()
 
 
-
 # MK II（第二关 BOSS）被一层层拆开（2026-11-29 锻造室提、Jacky「可以，按这个方向」）。颜色只是占位：锈红壳、亮面、黄铜、橄榄绿关节、毒绿窗
 _RUST, _RUST_TOP, _RUST_DK = (150, 52, 30, 255), (206, 104, 60, 255), (104, 34, 22, 255)
 _BRASS, _BRASS_TOP = (176, 128, 52, 255), (228, 186, 96, 255)
@@ -234,6 +233,63 @@ def _facing(yaw_deg):
     def w(f, s_, z):
         return (f * fx + s_ * lx, f * fy + s_ * ly, z)
     return w
+
+
+def hound_east(pitch=PITCH, size=48, yaw=-30):
+    """猛犬，朝右前狂奔（2026-12-02，Jacky 选 A：一眼是狗，变异放在细节上）：瘦长、腿长、头大嘴长；四条腿前后大步伸开（腾空前一刻）。
+    第一版（12001）纯侧面：只看得到一道背、比铁甲野猪还长 → 改成和齿轮鼠、野猪一样斜朝右前（yaw -30），背和头顶露出一大片，个子缩一圈。
+    从上往下看：背脊、头顶、耳朵、脚背是亮面；远侧的腿画得比近侧高、暗一档。
+    颜色只是占位：灰绿病皮、泥褐毛、骨白背刺、毒绿的眼睛和脓包。"""
+    R = Rig(size=size, ground=size - 11, cx=size // 2 - 2, pitch=pitch)
+    w = _facing(yaw)      # 狗自己的坐标：f 朝前、s 朝它的左手（远侧）、z 朝上
+    skin, skin_top = (118, 124, 92, 255), (178, 182, 140, 255)
+    skin_dk = (80, 84, 62, 255)
+    fur, fur_top = (104, 78, 52, 255), (162, 126, 86, 255)
+    bone = (226, 214, 180, 255)
+    green = (124, 255, 79, 255)
+    Z = 14          # 身子中线离地多高（腿长）
+    # 远侧两条腿（s 正）：前腿往前够、后腿往后蹬，暗一档
+    R.limb(w(5, 3, Z - 3), w(8, 3.5, Z - 8), 1.6, skin_dk)
+    R.limb(w(8, 3.5, Z - 8), w(12, 3.5, 1.5), 1.2, skin_dk)
+    R.limb(w(-7, 3, Z - 2), w(-10, 3.5, Z - 7), 1.8, skin_dk)
+    R.limb(w(-10, 3.5, Z - 7), w(-14, 3.5, 1.5), 1.2, skin_dk)
+    # 尾巴：细、往后上翘
+    R.limb(w(-10, 0, Z + 2), w(-15, 0, Z + 5), 0.9, fur)
+    # 身子：后胯小、腰细、胸口深；背上一大片亮面（胯和肩是泥褐毛，腰是秃的病皮）
+    R.ball(*w(-6, 0, Z + 1), 5, 4.5, 4, fur, fur_top)
+    R.ball(*w(0, 0, Z + 0.5), 4.5, 4, 3.4, skin, skin_top)
+    R.ball(*w(5, 0, Z), 5, 5, 5, fur, fur_top)
+    # 背脊一排骨白小刺
+    for f in (-5, -1, 3):
+        R.limb(w(f, 0, Z + 4), w(f - 1, 0, Z + 6.5), 0.6, bone, bias=2)
+    # 脖子 + 头：往前伸、和肩差不多高；头顶亮面
+    R.limb(w(8, 0, Z + 2), w(11, 0, Z + 4), 2.2, skin)
+    R.ball(*w(13, 0, Z + 4.5), 3.6, 3.4, 3.1, skin, skin_top)
+    # 耳朵往后贴
+    for sd in (2.2, -2.2):
+        R.limb(w(11.5, sd, Z + 7), w(9, sd * 1.4, Z + 9), 0.9, skin_dk if sd > 0 else skin)
+    # 长嘴张开：上颌、下颌
+    R.limb(w(15, 0, Z + 4.5), w(19.5, 0, Z + 3), 1.5, skin, bias=1)
+    R.limb(w(15, 0, Z + 2), w(18.5, 0, Z + 0.3), 1.0, skin_dk, bias=1)
+    # 头侧两排四只毒绿小眼（朝镜头那一侧，一格一只）
+    eyes = [w(13.5, -3, Z + 6), w(15, -2.6, Z + 5.8), w(13.5, -3, Z + 4.6), w(15, -2.6, Z + 4.4)]
+
+    def draw_eyes(d):
+        for x, y, z in eyes:
+            px, py = R.pt(x, y, z)
+            d.point((round(px), round(py)), fill=green)
+    R.items.append((-999, draw_eyes))
+    # 肋旁两个毒绿脓包
+    R.ball(*w(1, -3.6, Z - 1), 1.0, 1.0, 1.0, green, bias=3)
+    R.ball(*w(-5, -3.6, Z - 2), 0.9, 0.9, 0.9, green, bias=3)
+    # 近侧两条腿（s 负）
+    R.limb(w(6, -3, Z - 3), w(9, -3.5, Z - 8), 1.8, skin)
+    R.limb(w(9, -3.5, Z - 8), w(13, -3.5, 1.5), 1.3, skin)
+    R.ball(*w(13.5, -3.5, 1.2), 1.6, 1.3, 1, skin, skin_top)
+    R.limb(w(-6, -3, Z - 2), w(-9, -3.5, Z - 7), 1.9, fur)
+    R.limb(w(-9, -3.5, Z - 7), w(-13, -3.5, 1.5), 1.3, skin)
+    R.ball(*w(-13.5, -3.5, 1.2), 1.6, 1.3, 1, skin, skin_top)
+    return R.render()
 
 
 def mk2_torso_east(pitch=PITCH, size=176, yaw=-40):
@@ -344,6 +400,11 @@ if __name__ == '__main__':
         im.save(OUT / 'ironman_east.png')
         preview(im, OUT / 'ironman_east_preview.png')
         print(OUT / 'ironman_east.png', im.getbbox())
+    elif what == 'hound':
+        im = hound_east()
+        im.save(OUT / 'hound_east.png')
+        preview(im, OUT / 'hound_east_preview.png', scale=8)
+        print(OUT / 'hound_east.png', im.getbbox())
     elif what in ('mk2_torso', 'mk2_core'):
         im = {'mk2_torso': mk2_torso_east, 'mk2_core': mk2_core_east}[what]()
         im.save(OUT / f'{what}_east.png')

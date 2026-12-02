@@ -152,6 +152,25 @@ def glide(y: np.ndarray, r0: float, r1: float, start_ms: float = 0.0) -> np.ndar
     return np.concatenate([head, src[i] * (1 - f) + src[i + 1] * f])
 
 
+def limit(y: np.ndarray, db: float, look_ms: float = 2.0, release_ms: float = 60.0) -> tuple[np.ndarray, dict]:
+    """简单的峰值限制：阈值 = 峰值 − db。预读 look_ms（增益先降下来再碰到尖峰），之后按 release_ms 慢慢回到 1。"""
+    from scipy.ndimage import maximum_filter1d
+    a = np.abs(y).max(axis=1)
+    thr = float(a.max()) * 10 ** (-db / 20)
+    n = max(int(look_ms / 1000 * SR), 1)
+    env = maximum_filter1d(a, size=2 * n + 1)
+    want = np.minimum(1.0, thr / np.maximum(env, 1e-12))
+    rel = np.exp(-1.0 / (release_ms / 1000 * SR))
+    g = np.empty_like(want)
+    cur = 1.0
+    for i, w in enumerate(want):
+        cur = w if w < cur else w + (cur - w) * rel
+        g[i] = cur
+    out = y * g[:, None]
+    return out, {"limit_db": db, "min_gain_db": round(20 * np.log10(float(g.min())), 2),
+                 "samples_below_-1db": int((g < 10 ** (-1 / 20)).sum())}
+
+
 def shape(y: np.ndarray, max_ms: float, hold_ms: float | None) -> tuple[np.ndarray, dict]:
     """接口最短只能要 0.5 秒，要更短就自己收：hold_ms 之前原样，之后按 dB 线性压到 −40 dB，像被手按住一样。"""
     n = int(max_ms / 1000 * SR)
@@ -253,6 +272,10 @@ def proc_sfx(only: str = "") -> None:
                 g[a0 + r0:] = T["db"]
                 y = y * (10 ** (g / 20))[:, None]
                 extra["tail_lift"] = T
+            if s.get("limit_db"):
+                # 峰值太尖、拉不到同编号别的变体那么响时：把最尖的几下压掉 limit_db（2 ms 预读、60 ms 释放），
+                # 再按峰值归一，整条就能响上去（2026-12-02 狗嚎 hound_b_1）
+                y, extra["limit"] = limit(y, float(s["limit_db"]))
             if s.get("hp_hz"):
                 # 小而密的声音不占低频。用因果滤波，不会在起音前面多出预振铃
                 y = sosfilt(butter(2, float(s["hp_hz"]), "highpass", fs=SR, output="sos"), y, axis=0)

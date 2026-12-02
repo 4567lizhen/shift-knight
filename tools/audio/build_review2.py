@@ -765,6 +765,35 @@ TEMPLATE = r"""<!doctype html>
         shot('sfx_mk2_laser_charge', t0 + 3.6); shot('sfx_mk2_laser_burst', t0 + 4.4); shot('sfx_mk2_laser_burst', t0 + 5.4); });
       seq('内核脉冲（两次）', ['sfx_mk2_core_pulse'], t0 => { shot('sfx_mk2_core_pulse', t0); shot('sfx_mk2_core_pulse', t0 + 2.4); });
       seq('内核大爆炸（通关）', ['sfx_mk2_core_explode'], t0 => shot('sfx_mk2_core_explode', t0)); }
+    if (items.some(s => s.id === 'sfx_hound_howl')) {
+      // 第十八批（2026-12-02）：猛犬群袭的狗嚎。照代码（src/game/rush.ts）：狗窜出来前 1.5 秒在骑士身后那一边响，偏左 / 右 0.8。
+      // 候选都还没登记（备选），所以按文件放：第一关的曲子 3 档全开放着，第 1 秒狗嚎从左边来，1.5 秒后狗到、开始砍（假设的节奏）
+      async function shotFile(file, when, gain, pan) {
+        const buf = await sfxBuf(file); const s = ctx.createBufferSource(), g = ctx.createGain(), p = ctx.createStereoPanner();
+        s.buffer = buf; p.pan.value = pan; g.gain.value = vol() * gain * SFX_SETTING * MASTER * 1.6;
+        s.connect(g).connect(p).connect(ctx.destination); s.start(Math.max(when, ctx.currentTime)); oneShots.push(s);
+        s.onended = () => { const i = oneShots.indexOf(s); if (i >= 0) oneShots.splice(i, 1); live(); }; }
+      async function musicBed(t0, sec) {
+        if (!EMB.stems.main) return;
+        for (const k of ['drums', 'bass', 'other']) {
+          const buf = await decode('stems/main_' + k, EMB.stems.main[k]);
+          const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = buf;
+          const v = vol() * MUSIC_GAIN * MASTER * 1.6; g.gain.setValueAtTime(v, t0); g.gain.setValueAtTime(v, t0 + sec - 0.4);
+          g.gain.linearRampToValueAtTime(0, t0 + sec); s.connect(g).connect(ctx.destination);
+          s.start(t0, 3 * 4 * 60 / 140); s.stop(t0 + sec); oneShots.push(s);
+          s.onended = () => { const i = oneShots.indexOf(s); if (i >= 0) oneShots.splice(i, 1); live(); }; } }
+      const hv = SK.sfx_volume['sfx_hound_howl'] ?? 1.0;
+      const cands = items.filter(s => s.id === 'sfx_hound_howl' && !/_(solo|charge)_/.test(s.file));
+      const row = el('div', {class: 'row'}); row.append(el('span', {class: 'small'}, '叠在第一关音乐上（第 1 秒从左边嚎，1.5 秒后狗到、开始砍）：'));
+      for (const c of cands) { const b = el('button', {}, c.file.replace('hound_', '').replace('mix_', '').toUpperCase().replace('_', ' ') + (c.file.startsWith('hound_mix') ? '+' : ''));
+        b.title = c.what;
+        b.onclick = async () => { await audio(); await preload(['sfx_slash_2', 'sfx_hit_flesh', 'sfx_kill_small', 'sfx_kill_confirm']);
+          const t0 = ctx.currentTime + 0.1; await musicBed(t0, 6.5); await shotFile(c.file, t0 + 1.0, hv, -0.8);
+          for (let t = 2.5; t < 6; t += 0.5) { shot('sfx_slash_2', t0 + t); shot(groups['sfx_hit_flesh'] ? 'sfx_hit_flesh' : 'sfx_hit', t0 + t + 0.07, 0, 0.9);
+            if (Math.random() < 0.4) { shot('sfx_kill_confirm', t0 + t + 0.07, 0, 0.85); shot('sfx_kill_small', t0 + t + 0.1); } }
+          live(); };
+        row.append(b, ' '); }
+      card.append(row); }
     if (items.some(s => s.id === 'sfx_hit_flesh')) {
       // 第十六批（2026-11-29）：命中音分材质。照代码：一刀只响一声，音量 0.8 + 每多砍一只 0.05（最多 1.4）；砍死了叠击杀确认音
       const six = (t0, id, kill) => { for (let i = 0; i < 6; i++) { const t = t0 + i * 0.45; shot(id, t, 0, 0.85); if (kill && i % 2) shot('sfx_kill_confirm', t, 0, 0.85); } };
@@ -858,6 +887,7 @@ TEMPLATE = r"""<!doctype html>
     <li>音效和音乐的音量平衡没在游戏里听过。</li>
     <li>循环音（引擎、冷却）游戏代码还没接；过热警报代码现在是一次性播放，所以我做成了一次性的。</li>
     <li>档位表的嘎哒声要一直当背景响：连着听 15 秒烦不烦、叠在音乐上（先点上面的主战斗曲再点嘎哒的按钮）抢不抢戏，要你听。点火声很低调，和升档声叠在一起还听不听得出来，也要你听。</li>
+    <li>猛犬群袭的狗嚎（2026-12-02 第十八批）：你选了 B「一群一起嚎」，登记的是 B 1、B 2（B 3 开头 0.3 秒很小，当预警慢了，没登记）。游戏里静音验过：第一群狗来之前放的是它、偏到狗来的那一边。在游戏里听不听得清、音量够不够，要你试玩时听；音量是假设。</li>
     <li>第二关战斗曲（2026-11-30 第十七批）：都没人听过。我量了节拍、调、像不像噪音、接缝（见卡片最上面那张），第二关战斗曲你挑了 E2，已登记成 music_forge（档位试听台里能听分层）。起伏是我用分轨排的（落下来 4 小节、往回推 4 小节、冲上去 4 小节），排得顺不顺、落下来的时候会不会太空，要你听；分轨单听干不干净也要你听。挑定以后我再拆分轨、登记成 music_forge。</li>
     <li>命中音分材质（2026-11-29 第十六批）：砍肉、砍铁两组都没人听过。我量了长度（140–150 ms）、起音、频段、响度（两组都对齐旧命中声的平均），肉和铁的频谱差（9–14 dB），和击杀确认音叠上来以后在 2–5 kHz 多出来多少（2.7–11.5 dB）。像不像「砍进肉」「砍在铁上」、连砍听不听得烦，要你听。上面的「模拟打斗」也改成了现在的代码：一刀只响一声命中，砍死叠确认音。</li>
     <li>第二关 BOSS MK II（2026-11-28 第十五批）：三段战斗曲和 24 个音效都没人听过。曲子的节拍、接缝、分轨我量过（见卡片）；阶段一和阶段二、三是分开生成的（一次生成里模型不肯换鼓型），换阶段时的衔接要你听。音效「连起来听」的先后和间隔照 sk-forge 会话的 mk2.ts，那边的代码还在写，没由游戏触发过。</li>

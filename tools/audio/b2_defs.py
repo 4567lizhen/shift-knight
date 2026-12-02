@@ -2008,6 +2008,61 @@ SFX = [
     {"file": "hit_metal_14", "id": "sfx_hit_metal", "group": "命中音分材质", "what": "金属 · 砍满是铆钉的钢盾：「哐」+ 铆钉一抖，碎响多一点（第 2 个变体）",
      "seconds": 0.5, "batch": 16, "head_db": -30, "max_ms": 140, "hold_ms": 50, "hp_hz": 150, "lp_hz": 9000,
      "text": "A heavy blade striking iron armor plating: one thick, short, crunchy clang like a car crash in miniature, no ring, very short, starting instantly. Dry, one hit only, no voice, no scream, no music, no reverb."},
+    # ---- 2026-12-02 第十八批：第一关新怪「猛犬」群袭前的狗嚎（被下水道辐射变异的野狗，和污泥巨蛇一路，不是机械狗）。
+    # 代码 src/game/rush.ts：狗窜出来前 1.5 秒（RUSH.warnSec）在骑士身后那一边响一声，按方向偏左 / 右声道（最多 ±0.8），
+    # 是唯一的预警（没文字没箭头）。要求：1.5 秒内听出「一群狗要扑过来了」，变异（湿、哑、走调）但听得出是狗，下水道的空间感，
+    # 在战斗音乐和打击声里听得清，1.2–2 秒，单声道，2–3 个变体。三个取向都出：A 领头嚎 + 应和、B 一群一起嚎、C 嚎一声就冲。
+    {"file": "hound_a_1", "id": "sfx_hound_howl", "group": "猛犬群袭的狗嚎", "what": "备选，没进游戏 · A · 领头嚎、两三只应和：Jacky 选了 B",
+     "seconds": 2.0, "batch": 18, "gain_db": -3.2, "hold": True, "head_db": -40, "hp_hz": 120,
+     "text": "A single mutated sewer dog starts a short, rising, hoarse and wet howl; two or three other sick dogs immediately answer with off-key howls and yelps, overlapping. A feral pack about to attack, echoing down a long brick sewer tunnel. No music, no human voices, no speech."},
+    {"file": "hound_a_2", "id": "sfx_hound_howl", "group": "猛犬群袭的狗嚎", "what": "备选，没进游戏 · A · 领头颤嚎 + 乱嚎和吠：Jacky 选了 B；叠在音乐上最不清楚（中位 +6 dB）",
+     "seconds": 2.0, "batch": 18, "gain_db": -0.7, "hold": True, "head_db": -40, "hp_hz": 120,
+     "text": "A lead mongrel dog gives one wet, gurgling, warbling howl, then the rest of the pack joins in with ragged, hoarse howls and excited barks, echoing in a dripping sewer tunnel. Close and urgent. No music, no human voices, no speech."},
+    {"file": "hound_a_3", "id": "sfx_hound_howl", "group": "猛犬群袭的狗嚎", "what": "备选，没进游戏 · A · 破音的嚎 + 一群跟着嚎：Jacky 选了 B",
+     "seconds": 2.0, "batch": 18, "gain_db": -6.4, "hold": True, "head_db": -40, "hp_hz": 120,
+     "text": "One sick, mutated hound howls a short, cracked, off-key note, and the pack answers with a chorus of rising howls and snarls, reverberating in a concrete sewer. Feral, wet and menacing. No music, no human voices, no speech."},
+    {"file": "hound_b_1", "id": "sfx_hound_howl", "group": "猛犬群袭的狗嚎", "what": "B · 六只一起嚎，湿、哑、走调（第 1 个变体）",
+     "seconds": 2.0, "batch": 18, "limit_db": 3, "head_db": -40, "hp_hz": 120,
+     "text": "A pack of six mutated feral dogs howling together all at once, wet, hoarse and gurgling, off-key and dissonant, rising and urgent, echoing down a brick sewer tunnel. No music, no human voices, no speech."},
+    {"file": "hound_b_2", "id": "sfx_hound_howl", "group": "猛犬群袭的狗嚎", "what": "B · 一群病狗同时乱嚎，越来越凶（第 2 个变体）",
+     "seconds": 2.0, "batch": 18, "gain_db": -5.7, "head_db": -40, "hp_hz": 120,
+     "text": "A chaotic chorus of sick sewer dogs howling at the same time, ragged, croaking, slightly out of tune, building in intensity, in an echoing underground drain. No music, no human voices, no speech."},
+    {"file": "hound_b_3", "id": "sfx_hound_howl", "group": "猛犬群袭的狗嚎", "what": "备选，没进游戏 · B · 一群烂狗的颤嚎鼓起来：开头 0.3 秒很小（起音 383 ms），当预警慢了",
+     "seconds": 2.0, "batch": 18, "gain_db": -5.3, "hold": True, "head_db": -40, "hp_hz": 120,
+     "text": "Many diseased feral hounds howling and yowling together, a wet, warbling, dissonant pack howl that swells, reverberating in a large sewer pipe. No music, no human voices, no speech."},
+    {"file": "hound_c_1", "id": "sfx_hound_howl", "group": "猛犬群袭的狗嚎", "what": "备选，没进游戏 · C · 短嚎接狂吠：Jacky 选了 B；出来几乎只有一声 450 Hz 的嚎",
+     "seconds": 2.0, "batch": 18, "gain_db": -1.3, "hold": True, "head_db": -40, "hp_hz": 120,
+     "text": "One short wet mutated dog howl, then a pack of feral dogs bursts into snarling and frantic barking, rushing closer through an echoing sewer tunnel, getting louder. No music, no human voices, no speech."},
+    {"file": "hound_c_2", "id": "sfx_hound_howl", "group": "猛犬群袭的狗嚎", "what": "备选，没进游戏 · C · 嚎到一半断掉 + 踩水冲：Jacky 选了 B",
+     "seconds": 2.0, "batch": 18, "gain_db": -4.2, "hold": True, "head_db": -40, "hp_hz": 120,
+     "text": "A quick, hoarse howl cut short, followed by a stampede of feral dogs: paws splashing through shallow sewer water, growls and vicious barks coming closer fast, echoing. No music, no human voices, no speech."},
+    {"file": "hound_c_3", "id": "sfx_hound_howl", "group": "猛犬群袭的狗嚎", "what": "备选，没进游戏 · C · 往上挑的嚎 + 扑出来：Jacky 选了 B",
+     "seconds": 2.0, "batch": 18, "hold": True, "head_db": -40, "hp_hz": 120,
+     "text": "A sick dog yelps a short rising howl, and the whole pack answers with savage barking and snarling as they charge out of a drain pipe toward you, wet and echoing. No music, no human voices, no speech."},
+    {"file": "hound_solo_1", "id": "sfx_hound_howl", "group": "猛犬群袭的狗嚎", "what": "素材 · 一只变异狗的嚎（拼用）",
+     "seconds": 1.5, "batch": 18, "hold": True, "head_db": -40, "hp_hz": 120,
+     "text": "A single sick, mutated dog howling: wet, gurgling, hoarse and slightly off-key, a short rising howl, in a sewer tunnel with echo. No music, no human voices, no speech."},
+    {"file": "hound_solo_2", "id": "sfx_hound_howl", "group": "猛犬群袭的狗嚎", "what": "素材 · 一只变异狗的嚎，更哑（拼用）",
+     "seconds": 1.5, "batch": 18, "hold": True, "head_db": -40, "hp_hz": 120,
+     "text": "A single diseased stray dog lets out a strained, raspy, wavering howl that cracks at the top, wet throat, sewer echo. No music, no human voices, no speech."},
+    {"file": "hound_charge_1", "id": "sfx_hound_howl", "group": "猛犬群袭的狗嚎", "what": "素材 · 一群狗低吼狂吠冲过来（拼用）",
+     "seconds": 1.5, "batch": 18, "hold": True, "head_db": -40, "hp_hz": 120,
+     "text": "A pack of feral dogs snarling, growling and barking as they charge, paws splashing in shallow sewer water, close and aggressive, echoing tunnel. No music, no human voices, no speech."},
+    {"file": "hound_charge_2", "id": "sfx_hound_howl", "group": "猛犬群袭的狗嚎", "what": "素材 · 一群狗喘着粗气、踩水狂奔（拼用）",
+     "seconds": 1.5, "batch": 18, "hold": True, "head_db": -40, "hp_hz": 120,
+     "text": "Several feral dogs running fast toward you through shallow water: panting, splashing paws, snapping jaws and short vicious barks, in a sewer tunnel. No music, no human voices, no speech."},
+    # 拼的两条（A+、C+）：生成的 C 三条量下来几乎全是有音高的嚎（每 100 ms 的最强峰都很突出，噪音感 0.000–0.055），
+    # 「冲过来的吠叫」没出来；A 也不一定是「先一只、后一群」。照取向自己拼，主体和垫层都是这一批的素材。
+    {"file": "hound_mix_a", "id": "sfx_hound_howl", "group": "猛犬群袭的狗嚎", "what": "备选，没进游戏 · A+ · 拼的领头嚎 + 一群跟着嚎：Jacky 选了 B",
+     "seconds": 1.5, "batch": 18, "hold": True, "head_db": -40, "hp_hz": 120, "gain_db": -2.0, "max_ms": 1950, "hold_ms": 1500,
+     "from": {"raw": "hound_solo_1", "at_ms": 0, "len_ms": 1600, "pre_ms": 0},
+     "layers": [{"raw": "hound_b_2", "head_db": -30, "take_ms": 1550, "gain_db": -3, "delay_ms": 400, "hp_hz": 120}],
+     "text": "（拼的，见上）"},
+    {"file": "hound_mix_c", "id": "sfx_hound_howl", "group": "猛犬群袭的狗嚎", "what": "备选，没进游戏 · C+ · 拼的短嚎 + 低吼狂吠：Jacky 选了 B",
+     "seconds": 1.5, "batch": 18, "hold": True, "head_db": -40, "hp_hz": 120, "gain_db": -1.0, "max_ms": 1950, "hold_ms": 1500,
+     "from": {"raw": "hound_solo_1", "at_ms": 0, "len_ms": 800, "pre_ms": 0},
+     "layers": [{"raw": "hound_charge_1", "head_db": -30, "take_ms": 1450, "gain_db": 0, "delay_ms": 450, "hp_hz": 120}],
+     "text": "（拼的，见上）"},
     # ---- BOSS
     {"file": "boss_intro", "id": "sfx_boss_intro", "group": "BOSS", "what": "登场", "seconds": 3.5,
      "text": "A giant war machine powering up and stepping into an arena: a massive boiler igniting, a deep metallic groan, a heavy footstep slam and a menacing blast from a steam horn. Epic, ominous, cinematic game boss entrance sound, no voice."},
@@ -2152,6 +2207,7 @@ SFX_VOLUME = {
     # 击杀确认音（重心 3.3 kHz）叠上来时，2–5 kHz 最响的 5 ms 在六条上都多出 2.7–11.5 dB，听得出来。
     "sfx_hit_flesh": 0.82,  # 三条拉平到 −21.8 → × 0.82 = −23.5
     "sfx_hit_metal": 0.54,  # 三条拉平到 −18.1 → × 0.54 = −23.5
+    "sfx_hound_howl": 1.0,  # 第十八批：候选都拉到 −20 LUFS 左右 × 0.9 ≈ −21，和巨蛇嘶（预警）一样响。假设：它是群袭唯一的预警，试玩嫌小再加
     "sfx_gear_clank": 0.6,  # 贴脸时峰值和横扫挥砍相当、整体响度低约 6 dB，比 1 档引擎声高约 1 dB；代码还会按距离乘 0.2–1
     "sfx_acid_sizzle": 0.5,  # 按响度算：成品 −18.2 LUFS，冷却声 −11.5 LUFS；0.5 时在游戏里比冷却声（0.4）低约 5 dB
     "sfx_ui_move": 0.4, "sfx_ui_confirm": 0.5,

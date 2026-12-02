@@ -122,7 +122,7 @@ export const BESTIARY: Record<string, { name: string; blurb: string }> = {
   iron_boar: { name: 'Iron Boar', blurb: 'Stops, aims, then charges in a straight line. Step aside.' },
   mortar_beetle: { name: 'Mortar Beetle', blurb: 'Keeps its distance and lobs shells. Watch the ground for the warning ring.' },
   // 猛犬（2026-12-02 加的；名字和介绍是占位，造型定了再改）
-  hound: { name: 'Sewer Hound', blurb: 'Hunts in packs. When you hear the howl, shift up and outrun the sprint.' },
+  hound: { name: 'Sludge Hound', blurb: 'Hunts in packs. When you hear the howl, shift up and outrun the sprint.' },
   boss: { name: 'Malvex', blurb: 'The mad tinkerer who rebuilt the beasts. Flame cones, summons, and a brutal charge.' },
   serpent: { name: 'Sludge Serpent', blurb: 'A sewer snake mutated by radiation. Break its body ring by ring, then strike the head.' },
   mk2: { name: 'MK II', blurb: "Malvex's walking war machine. Three phases: guns and missiles on legs, a dashing cockpit, then a spinning laser core." },

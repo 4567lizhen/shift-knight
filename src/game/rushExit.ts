@@ -1,4 +1,5 @@
 import type Phaser from 'phaser';
+import type { Extent } from '../rules/rush';
 import { ENEMY_GLOW, LIGHTING } from '../data/pixel';
 import { ART, displayScale, originOf } from './assets';
 import { snap, ysort } from './lighting';
@@ -80,6 +81,17 @@ export class RushExit {
     this.dry = ph?.dry ?? [last, last];
     this.gushAt = L.gushAtFrame / this.fps;
     this.lead = this.gushAt + L.peakFrame / this.gushFps;
+  }
+
+  /** 贴地那张图从锚点往四边伸出多少（px）：出口尽量整个落在画面里用 */
+  extent(): Extent {
+    const id = this.L.groundId;
+    const f = this.scene.textures.getFrame(id, 0);
+    const s = displayScale(this.scene, id);
+    const [ox, oy] = originOf(id);
+    const w = f.width * s;
+    const h = f.height * s;
+    return { l: ox * w, r: (1 - ox) * w, t: oy * h, b: (1 - oy) * h };
   }
 
   /** 第 index 群的出口在 (x, y) 裂开 */

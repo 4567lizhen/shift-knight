@@ -27,6 +27,7 @@ import { HudPulse, type PulseKind } from '../hudPulse';
 import { LEVELS } from '../../data/levels';
 import { comicReady } from './ComicScene';
 import { LiquidFill } from '../liquidFill';
+import type { ViewRect } from '../../rules/rush';
 
 /** 回放对照（src/game/replay.ts）：回放自己选升级卡、关改装台，HUD 不弹；浏览器面板在后台一直失焦，不能自动暂停 */
 const REPLAY = import.meta.env.DEV && new URLSearchParams(window.location.search).has('replay');
@@ -82,6 +83,33 @@ export class HudScene extends Phaser.Scene {
 
   constructor() {
     super('hud');
+  }
+
+  /** 四个角的界面（左下档位表、左上血条、右上连击、右下经验罐）各占屏幕哪一块：每个角的主框（pulseTargets）合起来的外框，看不见的不算 */
+  private cornerRects(): ViewRect[] {
+    const groups = [
+      'pulseTargets' in this.gauge ? this.gauge.pulseTargets : [],
+      this.hpBar?.pulseTargets ?? [],
+      this.comboMeter.pulseTargets,
+      this.xpTube?.pulseTargets ?? [],
+    ];
+    const out: ViewRect[] = [];
+    for (const parts of groups) {
+      let x0 = Infinity;
+      let y0 = Infinity;
+      let x1 = -Infinity;
+      let y1 = -Infinity;
+      for (const o of parts) {
+        if (!o.visible) continue;
+        const b = o.getBounds();
+        x0 = Math.min(x0, b.x);
+        y0 = Math.min(y0, b.y);
+        x1 = Math.max(x1, b.right);
+        y1 = Math.max(y1, b.bottom);
+      }
+      if (x1 > x0 && y1 > y0) out.push({ x: x0, y: y0, width: x1 - x0, height: y1 - y0 });
+    }
+    return out;
   }
 
   create(): void {
@@ -177,6 +205,11 @@ export class HudScene extends Phaser.Scene {
       this.comboMeter.pulseTargets,
       this.xpTube?.pulseTargets ?? [],
     ]);
+    // 群袭的出口尽量别压在四个角的界面底下：GameScene 要用时现量
+    this.game_.hudCovers = () => this.cornerRects();
+    this.events.once('shutdown', () => {
+      this.game_.hudCovers = () => [];
+    });
     const onPulse = (kind: PulseKind, gear: number) => this.hudPulse?.pulse(kind, gear);
     ev.on('hudpulse', onPulse);
     this.events.once('shutdown', () => {

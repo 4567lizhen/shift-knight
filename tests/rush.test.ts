@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ENEMIES, GEARS, HOUND, HOUND_RUSH } from '../src/data/balance';
 import { levelEnemies } from '../src/rules/levels';
-import { houndStep, RushClock, rushAhead, rushAngle, rushOrigin, rushSize, rushTime, type HoundState, type RushEvent } from '../src/rules/rush';
+import { houndStep, insideBy, RushClock, rushAhead, rushAngle, rushOrigin, rushOriginInView, rushSize, rushTime, type HoundState, type RushEvent } from '../src/rules/rush';
 import { wrapAngle } from '../src/rules/geometry';
 
 /** 按 dt 一步步推钟，收集所有事件和发生的时间 */
@@ -86,6 +86,87 @@ describe('群袭从哪来', () => {
     // 场地中间：照原方向
     const m = rushOrigin(0, 0, 1, HOUND_RUSH, clearance);
     expect(m.angle).toBeCloseTo(1, 9);
+  });
+});
+
+describe('出口尽量出在画面里', () => {
+  const R = HOUND_RUSH;
+  const open = () => 1e9;
+  // 出口图：左右各 80、上下各 48（和第一关裂缝差不多大）
+  const ext = { l: 80, r: 80, t: 48, b: 48 };
+
+  it('insideBy：整张图在画面里是正的，伸出去多少就负多少', () => {
+    const view = { x: 0, y: 0, width: 1280, height: 720 };
+    expect(insideBy(view, 640, 360, ext)).toBe(312);
+    expect(insideBy(view, 640, 700, ext)).toBe(-28);
+    expect(insideBy(view, 40, 360, ext)).toBe(-40);
+  });
+
+  it('横着跑（画面里放得下）：照嚎的时候定的方向', () => {
+    // 骑士往东跑，在画面中间偏左；狗从西边偏一点来
+    const view = { x: -500, y: -360, width: 1280, height: 720 };
+    const inView = (x: number, y: number) => insideBy(view, x, y, ext);
+    const a = Math.PI + 0.3;
+    const o = rushOriginInView(0, 0, a, Math.PI, R, open, inView);
+    expect(o.angle).toBeCloseTo(wrapAngle(a), 9);
+  });
+
+  it('竖着跑（正后方在画面外）：扇形里挑一个整个在画面里的，同一边、离原方向最近，离骑士还是 dist', () => {
+    // 骑士往北跑（heading = -π/2，正后方 = +π/2 朝南），镜头往前探，骑士离画面下边 300
+    const view = { x: -640, y: -420, width: 1280, height: 720 };
+    const inView = (x: number, y: number) => insideBy(view, x, y, ext);
+    const center = Math.PI / 2;
+    const a = center + 0.1; // 偏西南一点：画面外
+    expect(inView(Math.cos(a) * R.dist, Math.sin(a) * R.dist)).toBeLessThan(0);
+    const o = rushOriginInView(0, 0, a, center, R, open, inView);
+    expect(inView(o.x, o.y)).toBeGreaterThanOrEqual(0);
+    expect(Math.hypot(o.x, o.y)).toBeCloseTo(R.dist, 6);
+    expect(Math.abs(wrapAngle(o.angle - center))).toBeLessThanOrEqual(R.behindSpread + 1e-9);
+    expect(wrapAngle(o.angle - center)).toBeGreaterThan(0); // 同一边
+    // 再往原方向靠一格就出画面了
+    const back = o.angle - Math.PI / 36;
+    expect(inView(Math.cos(back) * R.dist, Math.sin(back) * R.dist)).toBeLessThan(0);
+  });
+
+  it('insideBy：压在界面（四个角的血条、档位表）底下也算看不见，负的是要挪多远', () => {
+    const view = { x: 100, y: 100, width: 1280, height: 720 };
+    const gauge = { x: 0, y: 560, width: 400, height: 160 }; // 左下角，屏幕坐标
+    expect(insideBy(view, 100 + 640, 100 + 360, ext, [gauge])).toBe(312);
+    // 出口图占 x 250–410、y 602–698：和档位表重叠宽 150、高 96，取小的
+    expect(insideBy(view, 100 + 330, 100 + 650, ext, [gauge])).toBe(-96);
+  });
+
+  it('竖着跑：同一边能放下的地方被左下角的档位表挡住，就换到另一边', () => {
+    const view = { x: -640, y: -420, width: 1280, height: 720 };
+    const gauge = { x: 0, y: 560, width: 400, height: 160 };
+    const inView = (x: number, y: number) => insideBy(view, x, y, ext, [gauge]);
+    const center = Math.PI / 2;
+    const a = center + 0.3; // 偏西（画面左边）
+    const o = rushOriginInView(0, 0, a, center, R, open, inView);
+    expect(inView(o.x, o.y)).toBeGreaterThanOrEqual(0);
+    expect(o.x).toBeGreaterThan(0); // 换到了东边
+    expect(Math.hypot(o.x, o.y)).toBeCloseTo(R.dist, 6);
+  });
+
+  it('扇形里怎么都放不进画面：用扇形边上露出来最多的那个，不出扇形', () => {
+    // 骑士离画面下边只剩 150（高档）
+    const view = { x: -640, y: -570, width: 1280, height: 720 };
+    const inView = (x: number, y: number) => insideBy(view, x, y, ext);
+    const center = Math.PI / 2;
+    const o = rushOriginInView(0, 0, center - 0.2, center, R, open, inView);
+    expect(inView(o.x, o.y)).toBeLessThan(0);
+    expect(wrapAngle(o.angle - center)).toBeCloseTo(-R.behindSpread, 9);
+    expect(Math.hypot(o.x, o.y)).toBeCloseTo(R.dist, 6);
+  });
+
+  it('扇形里离墙都不够（贴墙）：照旧往外转，离墙够', () => {
+    const clearance = (x: number, y: number) => 1000 - Math.hypot(x, y);
+    const view = { x: 260, y: -360, width: 1280, height: 720 };
+    const inView = (x: number, y: number) => insideBy(view, x, y, ext);
+    // 骑士贴着东墙往西跑，正后方（东）是墙
+    const o = rushOriginInView(900, 0, 0, 0, R, clearance, inView);
+    expect(clearance(o.x, o.y)).toBeGreaterThanOrEqual(R.wallMargin);
+    expect(o).toEqual(rushOrigin(900, 0, 0, R, clearance));
   });
 });
 

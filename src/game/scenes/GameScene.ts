@@ -22,6 +22,7 @@ import { slashFrameAt, slashRuns, slashTotalFrames, type SlashRun, type SlashSpe
 import { SpatialGrid } from '../../rules/spatialGrid';
 import { SpawnDirector, type SpawnCurve } from '../../rules/spawn';
 import { RushRunner } from '../rush';
+import type { ViewRect } from '../../rules/rush';
 import { baseStats, type PlayerStats } from '../../rules/stats';
 import { UpgradeBook, picksForLevel, statsFor, upgradePool, type UpgradeChoice } from '../../rules/upgrades';
 import { DEFAULT_BACKPACK, backpackById, equippedPack, type BackpackDef } from '../../rules/backpack';
@@ -280,6 +281,8 @@ export class GameScene extends Phaser.Scene {
   private director!: SpawnDirector;
   /** 这一关的群袭（第一关的猛犬，Level.rush）；没有就是 null */
   private rush: RushRunner | null = null;
+  /** 界面四个角（档位表、血条、连击、经验罐）占着屏幕哪几块（屏幕坐标）；HUD 场景建好时填。群袭的出口尽量别压在它们底下 */
+  hudCovers: () => readonly ViewRect[] = () => [];
   grid!: SpatialGrid<Enemy>;
 
   // —— 骑士 ——

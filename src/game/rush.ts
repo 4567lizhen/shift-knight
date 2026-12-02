@@ -1,5 +1,5 @@
 import { SPAWN } from '../data/balance';
-import { RushClock, rushAhead, rushAngle, rushOrigin, rushSize, type RushRules } from '../rules/rush';
+import { insideBy, RushClock, rushAhead, rushAngle, rushOriginInView, rushSize, type Extent, type RushRules } from '../rules/rush';
 import { RushExit, type RushExitLook } from './rushExit';
 import type { GameScene } from './scenes/GameScene';
 
@@ -19,8 +19,8 @@ const HOWL_PAN = 0.8;
 export class RushRunner {
   private readonly clock: RushClock;
   private readonly exit: RushExit | null;
-  /** 嚎的时候定下的方向（按群的编号） */
-  private readonly angles = new Map<number, number>();
+  /** 嚎的时候定下的方向和那一刻的正后方（按群的编号） */
+  private readonly angles = new Map<number, { a: number; center: number }>();
   /** 裂开的时候定下的出口（按群的编号） */
   private readonly origins = new Map<number, { x: number; y: number }>();
   /** 正在往外窜的：第几群、出口、还剩几只、下一只的倒计时 */
@@ -32,10 +32,13 @@ export class RushRunner {
 
   /** 出口离场景物件至少多远（px）；没有出口的图 = 0，不管物件 */
   private readonly clearPx: number;
+  /** 出口图从锚点往四边伸出多少（尽量整个落在画面里）；没有出口的图 = 0（窜出来那一点在画面里就行） */
+  private readonly ext: Extent;
 
   constructor(private readonly g: GameScene, private readonly R: RushRules, look?: RushExitLook) {
     this.exit = RushExit.create(g, look);
     this.clearPx = this.exit ? (look?.clearPx ?? 0) : 0;
+    this.ext = this.exit?.extent() ?? { l: 0, r: 0, t: 0, b: 0 };
     this.clock = new RushClock(R, this.exit?.lead ?? 0);
   }
 
@@ -50,7 +53,7 @@ export class RushRunner {
     for (const ev of this.clock.update(t, endless)) {
       if (ev.kind === 'warn') {
         const a = rushAngle(g.heading, g.rng.next(), this.R.behindSpread);
-        this.angles.set(ev.index, a);
+        this.angles.set(ev.index, { a, center: g.heading + Math.PI });
         g.audio.sfx(g.audio.has(HOWL_SFX) ? HOWL_SFX : HOWL_FALLBACK, { pan: Math.cos(a) * HOWL_PAN });
       } else if (ev.kind === 'open') {
         this.origins.set(ev.index, this.originFor(ev.index, this.exit?.lead ?? 0));
@@ -85,19 +88,27 @@ export class RushRunner {
   }
 
   /**
-   * 第 index 群的出口：嚎的时候定的方向上、骑士 lead 秒后大约在的地方往后 dist，离墙不够就转个方向。
-   * 有出口的图时还要让开场景物件（能打碎的、地上的腐蚀液、场景小件，clearPx）：压在物件上的点算离墙不够，接着转
+   * 第 index 群的出口：骑士 lead 秒后大约在的地方往后 dist，在嚎那一刻的正后方左右 behindSpread 以内。
+   * 先照嚎的时候定的方向；那一点不在画面里（骑士竖着跑、镜头往前探）或者压在四个角的界面底下，就在扇形里换个整个看得见的方向，
+   * 放不进就挑露出来最多的（2026-12-02 Jacky：「尽量出在屏幕里」，src/rules/rush.ts 的 rushOriginInView）。
+   * 画面 = 现在镜头看到的范围跟着骑士挪到 lead 秒后（狗窜出来那一刻，出口离骑士最远、最容易出画面）。
+   * 离墙不够就转个方向；有出口的图时还要让开场景物件（能打碎的、地上的腐蚀液、场景小件，clearPx）：压在物件上的点算离墙不够
    */
   private originFor(index: number, lead: number): { x: number; y: number } {
     const g = this.g;
-    const a = this.angles.get(index) ?? rushAngle(g.heading, g.rng.next(), this.R.behindSpread);
+    const got = this.angles.get(index);
     this.angles.delete(index);
+    const center = got?.center ?? g.heading + Math.PI;
+    const a = got?.a ?? rushAngle(g.heading, g.rng.next(), this.R.behindSpread);
     const p = rushAhead(g.kx, g.ky, this.vx, this.vy, lead);
     const k = g.arena.clamp(p.x, p.y, 16);
     const pad = this.clearPx;
     const clearance = (x: number, y: number): number =>
       pad > 0 && (g.level.blocked(x, y, pad) || g.breakProps.inCircle(x, y, pad).length > 0) ? -1 : g.arena.clearance(x, y);
-    return rushOrigin(k.x, k.y, a, this.R, clearance);
+    const v = g.cameras.main.worldView;
+    const view = { x: v.x + k.x - g.kx, y: v.y + k.y - g.ky, width: v.width, height: v.height };
+    const covers = g.hudCovers();
+    return rushOriginInView(k.x, k.y, a, center, this.R, clearance, (x, y) => insideBy(view, x, y, this.ext, covers));
   }
 
   private spawnOne(ox: number, oy: number): void {

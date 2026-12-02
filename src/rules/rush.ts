@@ -113,6 +113,59 @@ export function rushOrigin(
   return { x: best.x, y: best.y, angle: wrapAngle(best.angle) };
 }
 
+/** 一块矩形（镜头看到的范围）和出口图的四边伸出多少（px，从锚点算） */
+export interface ViewRect { x: number; y: number; width: number; height: number }
+export interface Extent { l: number; r: number; t: number; b: number }
+
+/**
+ * 出口图放在 (x, y) 时离画面最近那条边还有多远（整张图都在画面里 = ≥ 0；伸出去了 = 负的，伸出去多少）。
+ * view = 狗窜出来那一刻镜头大约看到的范围；covers = 画面上被界面挡住的几块（屏幕坐标，从画面左上角算：四个角的血条、档位表……），
+ * 压在它们底下也算看不见：负的、被挡住多少（和那一块重叠的宽、高取小的）
+ */
+export function insideBy(view: ViewRect, x: number, y: number, ext: Extent, covers: readonly ViewRect[] = []): number {
+  let v = Math.min(x - ext.l - view.x, view.x + view.width - (x + ext.r), y - ext.t - view.y, view.y + view.height - (y + ext.b));
+  const x0 = x - ext.l - view.x;
+  const x1 = x + ext.r - view.x;
+  const y0 = y - ext.t - view.y;
+  const y1 = y + ext.b - view.y;
+  for (const c of covers) {
+    const ox = Math.min(x1, c.x + c.width) - Math.max(x0, c.x);
+    const oy = Math.min(y1, c.y + c.height) - Math.max(y0, c.y);
+    if (ox > 0 && oy > 0) v = Math.min(v, -Math.min(ox, oy));
+  }
+  return v;
+}
+
+/**
+ * 出口尽量出在画面里（2026-12-02 Jacky：骑士竖着跑时镜头往前探，正后方 dist 的出口落在画面外，「尽量出在屏幕里」）：
+ * 只在骑士身后那片扇形里挑（center = 嚎那一刻的正后方，左右 behindSpread），离 dist 不变。
+ * 从嚎的时候定的 angle 开始，按离它近远一个个试（同一边先试，左右声道不会反）：离墙够、整张出口图在画面里、没被界面挡住（inView ≥ 0）的第一个就用；
+ * 扇形里没有能整个放进画面的，就用扇形里离墙够、露出来最多的那个；扇形里一个离墙够的都没有（贴墙），照 rushOrigin 往外转。
+ * inView(x, y) = 出口放在这里时离画面边还有多远（insideBy）
+ */
+export function rushOriginInView(
+  kx: number, ky: number, angle: number, center: number,
+  R: Pick<RushRules, 'dist' | 'wallMargin' | 'behindSpread'>,
+  clearance: (x: number, y: number) => number, inView: (x: number, y: number) => number,
+  step = Math.PI / 36,
+): { x: number; y: number; angle: number } {
+  const n = Math.floor(R.behindSpread / step + 1e-9);
+  const cand: number[] = [angle, center - R.behindSpread, center + R.behindSpread];
+  for (let j = -n; j <= n; j++) cand.push(center + j * step);
+  cand.sort((a, b) => Math.abs(wrapAngle(a - angle)) - Math.abs(wrapAngle(b - angle)));
+  let best: { x: number; y: number; angle: number; v: number } | null = null;
+  for (const a of cand) {
+    const x = kx + Math.cos(a) * R.dist;
+    const y = ky + Math.sin(a) * R.dist;
+    if (clearance(x, y) < R.wallMargin) continue;
+    const v = inView(x, y);
+    if (v >= 0) return { x, y, angle: wrapAngle(a) };
+    if (!best || v > best.v) best = { x, y, angle: a, v };
+  }
+  if (best) return { x: best.x, y: best.y, angle: wrapAngle(best.angle) };
+  return rushOrigin(kx, ky, angle, R, clearance);
+}
+
 /** 猛犬的跑法：冲刺几秒、冲刺速度和转弯（转得比骑士慢，急拐弯会冲过头），跑累以后的速度和转弯；每只速度上下浮动 speedJitter（拉成一串） */
 export interface HoundRules {
   sprintSec: number;

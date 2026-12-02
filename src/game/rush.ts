@@ -1,5 +1,6 @@
 import { SPAWN } from '../data/balance';
-import { RushClock, rushAngle, rushOrigin, rushSize, type RushRules } from '../rules/rush';
+import { RushClock, rushAhead, rushAngle, rushOrigin, rushSize, type RushRules } from '../rules/rush';
+import { RushExit, type RushExitLook } from './rushExit';
 import type { GameScene } from './scenes/GameScene';
 
 /** 狗嚎的声音（音频会话出）；还没有时先借野猪冲锋那一声占位 */
@@ -9,34 +10,52 @@ const HOWL_FALLBACK = 'sfx_boar_charge';
 const HOWL_PAN = 0.8;
 
 /**
- * 群袭在场景里的那一半（规则在 src/rules/rush.ts，这一关有没有群袭看 Level.rush）：
+ * 群袭在场景里的那一半（规则在 src/rules/rush.ts，这一关有没有群袭看 Level.rush，出口长什么样看 Level.rushExit）：
  * 到点先在骑士身后那一边嚎一声，嚎完过一会儿，从骑士身后 dist px 的地方一只接一只窜出来扑向骑士。
+ * 有出口的图（第一关：地上裂开喷毒泥，src/game/rushExit.ts）就提前 lead 秒定出口、开始裂开，喷得最高时第一只窜出来；
+ * 窜出来的时刻和离骑士多远都不变（出口按骑士 lead 秒后大约在的地方往后定）。
  * 窜出来那一下和平时从场地边上冒出来一样一格格显形（SPAWN.appear 的档数），只是快得多（RushRules.appearSec）。
  */
 export class RushRunner {
   private readonly clock: RushClock;
+  private readonly exit: RushExit | null;
   /** 嚎的时候定下的方向（按群的编号） */
   private readonly angles = new Map<number, number>();
-  /** 正在往外窜的：出口、还剩几只、下一只的倒计时 */
-  private streams: { x: number; y: number; left: number; t: number }[] = [];
+  /** 裂开的时候定下的出口（按群的编号） */
+  private readonly origins = new Map<number, { x: number; y: number }>();
+  /** 正在往外窜的：第几群、出口、还剩几只、下一只的倒计时 */
+  private streams: { index: number; x: number; y: number; left: number; t: number }[] = [];
+  /** 上一帧骑士在哪（算骑士现在的速度） */
+  private last: { x: number; y: number } | null = null;
+  private vx = 0;
+  private vy = 0;
 
-  constructor(private readonly g: GameScene, private readonly R: RushRules) {
-    this.clock = new RushClock(R);
+  constructor(private readonly g: GameScene, private readonly R: RushRules, look?: RushExitLook) {
+    this.exit = RushExit.create(g, look);
+    this.clock = new RushClock(R, this.exit?.lead ?? 0);
   }
 
-  /** t = 这一局的秒数；endless = 无尽模式（at 用完以后接着来、越来越大） */
+  /** t = 这一局的秒数；endless = 无尽模式（at 用完以后接着来、越来越大）。和平时的刷怪一起开停 */
   update(dt: number, t: number, endless: boolean): void {
     const g = this.g;
+    if (this.last && dt > 0) {
+      this.vx = (g.kx - this.last.x) / dt;
+      this.vy = (g.ky - this.last.y) / dt;
+    }
+    this.last = { x: g.kx, y: g.ky };
     for (const ev of this.clock.update(t, endless)) {
       if (ev.kind === 'warn') {
         const a = rushAngle(g.heading, g.rng.next(), this.R.behindSpread);
         this.angles.set(ev.index, a);
         g.audio.sfx(g.audio.has(HOWL_SFX) ? HOWL_SFX : HOWL_FALLBACK, { pan: Math.cos(a) * HOWL_PAN });
+      } else if (ev.kind === 'open') {
+        this.origins.set(ev.index, this.originFor(ev.index, this.exit?.lead ?? 0));
+        const o = this.origins.get(ev.index)!;
+        this.exit?.start(ev.index, o.x, o.y);
       } else {
-        const a = this.angles.get(ev.index) ?? rushAngle(g.heading, g.rng.next(), this.R.behindSpread);
-        this.angles.delete(ev.index);
-        const o = rushOrigin(g.kx, g.ky, a, this.R, (x, y) => g.arena.clearance(x, y));
-        this.streams.push({ x: o.x, y: o.y, left: rushSize(this.R, ev.index), t: 0 });
+        const o = this.origins.get(ev.index) ?? this.originFor(ev.index, 0);
+        this.origins.delete(ev.index);
+        this.streams.push({ index: ev.index, x: o.x, y: o.y, left: rushSize(this.R, ev.index), t: 0 });
       }
     }
     for (const s of this.streams) {
@@ -46,8 +65,24 @@ export class RushRunner {
         s.left--;
         s.t += this.R.gapSec;
       }
+      if (s.left === 0) this.exit?.release(s.index);
     }
     this.streams = this.streams.filter((s) => s.left > 0);
+  }
+
+  /** 出口的画面：每帧都推（BOSS 出来、清场时刷怪停了，正在冒泡的泥照样干掉） */
+  animate(dt: number): void {
+    this.exit?.update(dt);
+  }
+
+  /** 第 index 群的出口：嚎的时候定的方向上、骑士 lead 秒后大约在的地方往后 dist，离墙不够就转个方向 */
+  private originFor(index: number, lead: number): { x: number; y: number } {
+    const g = this.g;
+    const a = this.angles.get(index) ?? rushAngle(g.heading, g.rng.next(), this.R.behindSpread);
+    this.angles.delete(index);
+    const p = rushAhead(g.kx, g.ky, this.vx, this.vy, lead);
+    const k = g.arena.clamp(p.x, p.y, 16);
+    return rushOrigin(k.x, k.y, a, this.R, (x, y) => g.arena.clearance(x, y));
   }
 
   private spawnOne(ox: number, oy: number): void {

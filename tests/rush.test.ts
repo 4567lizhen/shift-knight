@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ENEMIES, GEARS, HOUND, HOUND_RUSH } from '../src/data/balance';
 import { levelEnemies } from '../src/rules/levels';
-import { houndStep, RushClock, rushAngle, rushOrigin, rushSize, rushTime, type HoundState, type RushEvent } from '../src/rules/rush';
+import { houndStep, RushClock, rushAhead, rushAngle, rushOrigin, rushSize, rushTime, type HoundState, type RushEvent } from '../src/rules/rush';
 import { wrapAngle } from '../src/rules/geometry';
 
 /** 按 dt 一步步推钟，收集所有事件和发生的时间 */
@@ -36,11 +36,33 @@ describe('群袭的钟（第一关猛犬）', () => {
   it('跳时间（调试 ?t=、打完 BOSS 接无尽）：过了好一阵的群不补', () => {
     const clock = new RushClock(HOUND_RUSH);
     expect(clock.update(200, false)).toEqual([]);
-    // 下一群是 225
-    expect(run(clock, 200, 230, false).map((e) => e.kind)).toEqual(['warn', 'burst']);
+    // 下一群是 225（出口不提前裂开时，裂开和窜出来同一帧、裂开在前）
+    expect(run(clock, 200, 230, false).map((e) => e.kind)).toEqual(['warn', 'open', 'burst']);
     // 普通模式打完 BOSS 在第 320 秒接无尽：285 那群已经过了，不补；下一群 345
     const evs = run(clock, 320, 350, true);
     expect(evs.filter((e) => e.kind === 'warn').map((e) => Math.round(e.t))).toEqual([345]);
+  });
+
+  it('出口提前 openLead 秒裂开，窜出来的时刻不变；提前量超过 warnSec 按 warnSec 算', () => {
+    const evs = run(new RushClock(HOUND_RUSH, 0.43), 0, 60, false);
+    const at = (k: string) => evs.find((e) => e.kind === k)!.t;
+    expect(evs.map((e) => e.kind)).toEqual(['warn', 'open', 'burst']);
+    expect(at('burst') - at('warn')).toBeCloseTo(HOUND_RUSH.warnSec, 1);
+    expect(at('burst') - at('open')).toBeCloseTo(0.43, 1);
+    // 提前量比嚎到窜出来还长：嚎的同一帧就裂开
+    const late = run(new RushClock(HOUND_RUSH, 99), 0, 60, false);
+    expect(late.find((e) => e.kind === 'open')!.t).toBeCloseTo(late.find((e) => e.kind === 'warn')!.t, 6);
+  });
+});
+
+describe('出口定在哪（提前裂开时）', () => {
+  it('按骑士 lead 秒后的位置往后 dist 定：直线跑的骑士在狗窜出来时离出口还是 dist', () => {
+    const v = GEARS[1].speed;
+    const lead = 0.43;
+    const ahead = rushAhead(0, 0, v, 0, lead);
+    const o = rushOrigin(ahead.x, ahead.y, Math.PI, HOUND_RUSH, () => 1e9);
+    // lead 秒后骑士到了 (v·lead, 0)
+    expect(Math.hypot(o.x - v * lead, o.y)).toBeCloseTo(HOUND_RUSH.dist, 6);
   });
 });
 

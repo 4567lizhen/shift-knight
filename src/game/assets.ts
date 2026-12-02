@@ -24,6 +24,8 @@ export interface ArtEntry {
   light?: { x: number; y: number; radius: number; color: string; intensity?: number };
   /** 平贴在地上的（炉栅、蒸汽口、月光斑……）：不按脚底排前后 */
   flat?: boolean;
+  /** 一张精灵条里分几段播（段名 → 首尾帧，含首尾），比如群袭出口的 open / bubble / dry；代码按段名取 */
+  phases?: Record<string, [number, number]>;
   /**
    * 每帧停几拍（长度 = 帧数，1 拍 = 1 / fps 秒）。不写就是每帧 1 拍。
    * 给节奏不均匀的循环用：比如滑轮「蹬一下、滑一段」，蹬的那帧 1 拍、滑的那帧 3 拍（调研：匀速播放显得机械）

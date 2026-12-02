@@ -8,6 +8,7 @@ import type { EnemyTable } from '../../rules/spawn';
 import type { Caster } from '../castShadows';
 import type { FogWader } from '../fluidFog';
 import type { Lighting } from '../lighting';
+import type { RushExitLook } from '../rushExit';
 import type { Enemy } from '../scenes/GameScene';
 
 /** 加一盏灯：位置、半径（屏幕像素）、颜色、亮度（不写 = 1）；noShadow = 不按它投会动的影子（月光） */
@@ -94,6 +95,8 @@ export interface Level {
    * 刷怪由 GameScene 的 RushRunner 管（和平时的刷怪一起开停：开场、BOSS 出来以后、教学关都不来）。不给 = 这一关没有
    */
   readonly rush?: RushRules;
+  /** 群袭的出口长什么样（第一关：地上裂开喷毒泥，src/game/rushExit.ts）；不给或图没到 = 原地显形窜出来 */
+  readonly rushExit?: RushExitLook;
   /** 一只怪刚刷出来（怪的对象会被重复用：这一关自己给怪记的状态在这里清掉） */
   onEnemySpawned?(e: Enemy): void;
   /**

@@ -31,7 +31,8 @@ export interface RushRules {
   appearSec: number;
 }
 
-export type RushEvent = { kind: 'warn' | 'burst'; index: number };
+/** warn = 嚎；open = 出口定下来、开始裂开（窜出来前 openLead 秒，见 RushClock）；burst = 第一只窜出来 */
+export type RushEvent = { kind: 'warn' | 'open' | 'burst'; index: number };
 
 /** 第 i 群（从 0 数）几秒嚎；null = 没有这一群（普通模式 at 用完了） */
 export function rushTime(R: RushRules, i: number, endless: boolean): number | null {
@@ -47,14 +48,19 @@ export function rushSize(R: RushRules, i: number): number {
 }
 
 /**
- * 群袭的钟：每帧给这一局的秒数（t）和现在是不是无尽模式，返回这一帧发生的事——嚎（warn）、窜出来（burst）。
- * 已经过了好一阵还没嚎的（调试跳时间、打完 BOSS 接无尽）直接跳过，不一下子补好几群
+ * 群袭的钟：每帧给这一局的秒数（t）和现在是不是无尽模式，返回这一帧发生的事——嚎（warn）、出口裂开（open）、窜出来（burst）。
+ * 已经过了好一阵还没嚎的（调试跳时间、打完 BOSS 接无尽）直接跳过，不一下子补好几群。
+ * openLead = 出口提前几秒裂开（2026-12-02 第一关：地上先裂开喷毒泥，喷得最高时第一只窜出来；按出口的图算，夹在 0..warnSec）。
+ * 窜出来的时刻不跟着变，还是嚎完 warnSec 秒；0 = 和窜出来同一帧（open 排在 burst 前面）
  */
 export class RushClock {
   private next = 0;
-  private bursts: { index: number; at: number }[] = [];
+  private pending: { kind: 'open' | 'burst'; index: number; at: number }[] = [];
+  private readonly lead: number;
 
-  constructor(private readonly R: RushRules) {}
+  constructor(private readonly R: RushRules, openLead = 0) {
+    this.lead = Math.min(R.warnSec, Math.max(0, openLead));
+  }
 
   update(t: number, endless: boolean): RushEvent[] {
     const out: RushEvent[] = [];
@@ -63,15 +69,22 @@ export class RushClock {
       if (at === null || t < at) break;
       if (t - at <= this.R.warnSec) {
         out.push({ kind: 'warn', index: this.next });
-        this.bursts.push({ index: this.next, at: at + this.R.warnSec });
+        const burst = at + this.R.warnSec;
+        this.pending.push({ kind: 'open', index: this.next, at: burst - this.lead }, { kind: 'burst', index: this.next, at: burst });
       }
       this.next++;
     }
-    while (this.bursts.length > 0 && t >= this.bursts[0].at) {
-      out.push({ kind: 'burst', index: this.bursts.shift()!.index });
+    while (this.pending.length > 0 && t >= this.pending[0].at) {
+      const p = this.pending.shift()!;
+      out.push({ kind: p.kind, index: p.index });
     }
     return out;
   }
+}
+
+/** 出口裂开那一刻，骑士 lead 秒后大约在哪（照这一刻的速度直线跑）：出口按这一点往后 dist 定，狗窜出来时离骑士还是 dist 左右 */
+export function rushAhead(kx: number, ky: number, vx: number, vy: number, lead: number): { x: number; y: number } {
+  return { x: kx + vx * lead, y: ky + vy * lead };
 }
 
 /** 这一群从哪个方向来：骑士跑的方向的正后方，左右偏 behindSpread 以内（u = 0..1 的随机数） */

@@ -663,3 +663,22 @@ export const VENOM_POOL = {
   /** 巨蛇身上鼓包爆开（SERPENT.pustule）：一股酸喷起来四散落下的图；没到之前照旧一圈绿环 */
   sprayId: 'fx_px_acid_spray',
 } as const;
+
+/**
+ * 第一关猛犬群袭的出口（2026-12-02 Jacky：「地上突然裂开了一个口子，里面突然喷出了许多绿色的毒泥，这些毒泥一边被喷发，一边在地上慢慢张开，
+ * 然后摊开，然后咕噜咕噜冒着泡，这样的话就是大家就知道狗是从这个裂缝里面出来的」）。画面在 src/game/rushExit.ts，图由美术会话出。
+ * 地上那张（ground）按 manifest 的 phases 播：open 裂开摊开 → bubble 冒泡循环 → dry 渗回缝里干掉；喷发那张（gush）从裂缝里喷起来、塌回去。
+ * 不伤人。图没到就不画，狗照旧原地显形窜出来
+ */
+export const HOUND_EXIT = {
+  groundId: 'fx_px_hound_sludge',
+  gushId: 'fx_px_hound_gush',
+  /** 地上那张播到第几帧开始喷（裂缝先亮一下） */
+  gushAtFrame: 3,
+  /** 喷发第几帧炸得最高：第一只狗这时窜出来（群袭的出口按这个提前裂开） */
+  peakFrame: 3,
+  /** 最后一只窜出来以后再冒几秒泡，冒完这一圈就渗回去干掉 */
+  bubbleAfterSec: 1,
+  /** 贴地：巨蛇吐的毒液池（ACID_LOOK.depth + 0.02）上面一点，所有怪下面 */
+  depth: ACID_LOOK.depth + 0.03,
+} as const;

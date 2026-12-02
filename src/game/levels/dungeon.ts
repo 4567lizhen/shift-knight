@@ -22,7 +22,7 @@ import { ART, displayScale, originOf } from '../assets';
 import { DEBUG, type GameScene } from '../scenes/GameScene';
 import { CircleShape } from '../../rules/arenaShape';
 import { layoutAcid } from '../../rules/acid';
-import { PROPS } from '../../data/pixel';
+import { HOUND_EXIT, PROPS } from '../../data/pixel';
 import type { AddLight, Level } from './level';
 
 /** 整张液体图的不透明度，按贴图编号缓存（读一次要几十毫秒） */
@@ -41,6 +41,8 @@ export class DungeonLevel implements Level {
   readonly propCount = PROPS.count;
   /** 猛犬群袭（2026-12-02 Jacky：第一关加一只逼玩家升档的快怪，「一群猛犬」） */
   readonly rush = HOUND_RUSH;
+  /** 狗从地上裂开的缝里窜出来，喷一摊毒泥（2026-12-02 Jacky 要的） */
+  readonly rushExit = HOUND_EXIT;
   /** 地上的腐蚀液（固定布局）、冒的泡、每摊下一个泡的倒计时 */
   private acid: AcidPool[] = [];
   private corrosion!: Corrosion;

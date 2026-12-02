@@ -551,7 +551,7 @@ export class GameScene extends Phaser.Scene {
     }
     this.rng = new Rng(DEBUG.seed);
     this.director = new SpawnDirector(0, this.level.enemies, this.normalCurve(0, 1));
-    this.rush = this.level.rush ? new RushRunner(this, this.level.rush) : null;
+    this.rush = this.level.rush ? new RushRunner(this, this.level.rush, this.level.rushExit) : null;
     this.floorDiff = null;
     this.grid = new SpatialGrid<Enemy>(WORLD.width, WORLD.height, WORLD.gridCell, MAX_ENEMY_R);
     this.enemies = [];
@@ -763,6 +763,7 @@ export class GameScene extends Phaser.Scene {
     if (!this.dying) this.updateOrbs(dt);
     if (!this.dying) this.updatePotions(dt);
     this.updateSpawning(dt);
+    this.rush?.animate(dt);
     this.combo.update(dt);
     this.maxCombo = Math.max(this.maxCombo, this.combo.count);
     this.draw(dt);
@@ -1390,7 +1391,7 @@ export class GameScene extends Phaser.Scene {
       this.level.enemies,
       this.mode === 'endless' ? undefined : this.normalCurve(this.floorDiff.timeOffset, this.floorDiff.rateMul),
     );
-    this.rush = this.level.rush ? new RushRunner(this, this.level.rush) : null;
+    this.rush = this.level.rush ? new RushRunner(this, this.level.rush, this.level.rushExit) : null;
     // 这一关开场时要做的（教学关从这里开始教）
     this.level.begin?.();
     // 开场：骑士躺着 → 站起来 → 起跑。这段时间不刷怪、不能操作

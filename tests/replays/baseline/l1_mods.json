@@ -1071,16 +1071,16 @@
    "locked": 0,
    "hp": 200,
    "lv": 6,
-   "kills": 20,
-   "score": 211,
-   "combo": 20,
-   "n": 86,
-   "orbs": 3,
+   "kills": 19,
+   "score": 199,
+   "combo": 19,
+   "n": 87,
+   "orbs": 2,
    "kx": 4039.7,
    "ky": 2560.4,
    "heading": -0.175,
-   "eh": 862,
-   "ep": 1299643,
+   "eh": 876,
+   "ep": 1311564,
    "up": "atkspeed5,blast3,cooler3,damage5,gearbox2,maxhp5,pickup3,range5,regen3,rocket3,slash3,zero3"
   },
   {
@@ -1095,12 +1095,12 @@
    "score": 333,
    "combo": 30,
    "n": 78,
-   "orbs": 7,
+   "orbs": 8,
    "kx": 4324.3,
    "ky": 2645,
    "heading": 0.314,
    "eh": 770,
-   "ep": 1188832,
+   "ep": 1188831,
    "up": "atkspeed5,blast3,cooler3,damage5,gearbox2,maxhp5,pickup3,range5,regen3,rocket3,slash3,zero3"
   },
   {
@@ -1116,7 +1116,7 @@
    "combo": 32,
    "n": 79,
    "orbs": 1,
-   "kx": 4599.8,
+   "kx": 4599.9,
    "ky": 2800.9,
    "heading": 0.803,
    "eh": 788,
@@ -1196,7 +1196,7 @@
    "combo": 42,
    "n": 79,
    "orbs": 3,
-   "kx": 4866.5,
+   "kx": 4866.6,
    "ky": 4104.6,
    "heading": 1.78,
    "eh": 802,
@@ -1220,7 +1220,7 @@
    "ky": 4453.6,
    "heading": 2.269,
    "eh": 828,
-   "ep": 1300814,
+   "ep": 1300815,
    "up": "atkspeed5,blast3,cooler3,damage5,gearbox2,maxhp5,pickup3,range5,regen3,rocket3,slash3,zero3"
   },
   {
@@ -1316,7 +1316,7 @@
    "combo": 44,
    "n": 94,
    "orbs": 0,
-   "kx": 3604.9,
+   "kx": 3605,
    "ky": 4461.1,
    "heading": -2.548,
    "eh": 982,
@@ -1337,7 +1337,7 @@
    "n": 97,
    "orbs": 0,
    "kx": 3532.5,
-   "ky": 4330.1,
+   "ky": 4330.2,
    "heading": -2.059,
    "eh": 1016,
    "ep": 1546912,
@@ -1396,7 +1396,7 @@
    "combo": 46,
    "n": 105,
    "orbs": 0,
-   "kx": 3559.4,
+   "kx": 3559.5,
    "ky": 3919.9,
    "heading": -1.082,
    "eh": 1157,
@@ -1417,7 +1417,7 @@
    "n": 108,
    "orbs": 0,
    "kx": 3655.2,
-   "ky": 3809.8,
+   "ky": 3809.9,
    "heading": -0.593,
    "eh": 1191,
    "ep": 1763092,
@@ -1460,7 +1460,7 @@
    "ky": 3720.9,
    "heading": -0.105,
    "eh": 1175,
-   "ep": 1722439,
+   "ep": 1722440,
    "up": "atkspeed5,blast3,cooler3,damage5,gearbox2,maxhp5,pickup3,range5,regen3,rocket3,slash3,zero3"
   },
   {
@@ -1556,7 +1556,7 @@
    "combo": 62,
    "n": 105,
    "orbs": 1,
-   "kx": 4111.7,
+   "kx": 4111.8,
    "ky": 3957.1,
    "heading": 1.361,
    "eh": 1198,
@@ -1600,7 +1600,7 @@
    "ky": 4216.8,
    "heading": 2.339,
    "eh": 1314,
-   "ep": 1826309,
+   "ep": 1826310,
    "up": "atkspeed5,blast3,cooler3,damage5,gearbox3,maxhp5,pickup3,range5,regen3,rocket3,slash3,zero3"
   },
   {
@@ -1620,7 +1620,7 @@
    "ky": 4319.4,
    "heading": 2.339,
    "eh": 1330,
-   "ep": 1853602,
+   "ep": 1853603,
    "up": "atkspeed5,blast3,cooler3,damage5,gearbox3,maxhp5,pickup3,range5,regen3,rocket3,slash3,zero3"
   },
   {
@@ -1640,7 +1640,7 @@
    "ky": 4368,
    "heading": 2.827,
    "eh": 1372,
-   "ep": 1920427,
+   "ep": 1920428,
    "up": "atkspeed5,blast3,cooler3,damage5,gearbox3,maxhp5,pickup3,range5,regen3,rocket3,slash3,zero3"
   },
   {
@@ -1680,7 +1680,7 @@
    "ky": 4356,
    "heading": -2.967,
    "eh": 1446,
-   "ep": 2027518,
+   "ep": 2027517,
    "up": "atkspeed5,blast3,cooler3,damage5,gearbox3,maxhp5,pickup3,range5,regen3,rocket3,slash3,zero3"
   },
   {
@@ -1720,7 +1720,7 @@
    "ky": 4144.6,
    "heading": -1.99,
    "eh": 1462,
-   "ep": 2011888,
+   "ep": 2011889,
    "up": "atkspeed5,blast3,cooler3,damage5,gearbox3,maxhp5,pickup3,range5,regen3,rocket3,slash3,zero3"
   },
   {
@@ -1740,7 +1740,7 @@
    "ky": 4014.3,
    "heading": -1.99,
    "eh": 1488,
-   "ep": 1995713,
+   "ep": 1995714,
    "up": "atkspeed5,blast3,cooler3,damage5,gearbox3,maxhp5,pickup3,range5,regen3,rocket3,slash3,zero3"
   },
   {
@@ -1756,11 +1756,11 @@
    "combo": 80,
    "n": 120,
    "orbs": 1,
-   "kx": 3524,
+   "kx": 3524.1,
    "ky": 3872.2,
    "heading": -1.501,
    "eh": 1506,
-   "ep": 2041028,
+   "ep": 2041029,
    "up": "atkspeed5,blast3,cooler3,damage5,gearbox3,maxhp5,pickup3,range5,regen3,rocket3,slash3,zero3"
   },
   {
@@ -1780,7 +1780,7 @@
    "ky": 3732.8,
    "heading": -1.012,
    "eh": 1555,
-   "ep": 2066111,
+   "ep": 2066112,
    "up": "atkspeed5,blast3,cooler3,damage5,gearbox3,maxhp5,pickup3,range5,regen3,rocket3,slash3,zero3"
   },
   {
@@ -1800,7 +1800,7 @@
    "ky": 3605.6,
    "heading": -1.012,
    "eh": 1587,
-   "ep": 2123165,
+   "ep": 2123167,
    "up": "atkspeed5,blast3,cooler3,damage5,gearbox3,maxhp5,pickup3,range5,regen3,rocket3,slash3,zero3"
   },
   {
@@ -1820,7 +1820,7 @@
    "ky": 3605.6,
    "heading": -1.012,
    "eh": 1587,
-   "ep": 2123165,
+   "ep": 2123167,
    "up": "atkspeed5,blast3,cooler3,damage5,gearbox3,maxhp5,pickup3,range5,regen3,rocket3,slash3,zero3"
   }
  ]

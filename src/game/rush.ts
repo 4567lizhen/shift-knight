@@ -30,8 +30,12 @@ export class RushRunner {
   private vx = 0;
   private vy = 0;
 
+  /** 出口离场景物件至少多远（px）；没有出口的图 = 0，不管物件 */
+  private readonly clearPx: number;
+
   constructor(private readonly g: GameScene, private readonly R: RushRules, look?: RushExitLook) {
     this.exit = RushExit.create(g, look);
+    this.clearPx = this.exit ? (look?.clearPx ?? 0) : 0;
     this.clock = new RushClock(R, this.exit?.lead ?? 0);
   }
 
@@ -75,14 +79,20 @@ export class RushRunner {
     this.exit?.update(dt);
   }
 
-  /** 第 index 群的出口：嚎的时候定的方向上、骑士 lead 秒后大约在的地方往后 dist，离墙不够就转个方向 */
+  /**
+   * 第 index 群的出口：嚎的时候定的方向上、骑士 lead 秒后大约在的地方往后 dist，离墙不够就转个方向。
+   * 有出口的图时还要让开场景物件（能打碎的、地上的腐蚀液、场景小件，clearPx）：压在物件上的点算离墙不够，接着转
+   */
   private originFor(index: number, lead: number): { x: number; y: number } {
     const g = this.g;
     const a = this.angles.get(index) ?? rushAngle(g.heading, g.rng.next(), this.R.behindSpread);
     this.angles.delete(index);
     const p = rushAhead(g.kx, g.ky, this.vx, this.vy, lead);
     const k = g.arena.clamp(p.x, p.y, 16);
-    return rushOrigin(k.x, k.y, a, this.R, (x, y) => g.arena.clearance(x, y));
+    const pad = this.clearPx;
+    const clearance = (x: number, y: number): number =>
+      pad > 0 && (g.level.blocked(x, y, pad) || g.breakProps.inCircle(x, y, pad).length > 0) ? -1 : g.arena.clearance(x, y);
+    return rushOrigin(k.x, k.y, a, this.R, clearance);
   }
 
   private spawnOne(ox: number, oy: number): void {

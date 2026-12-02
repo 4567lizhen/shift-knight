@@ -681,4 +681,6 @@ export const HOUND_EXIT = {
   bubbleAfterSec: 1,
   /** 贴地：巨蛇吐的毒液池（ACID_LOOK.depth + 0.02）上面一点，所有怪下面 */
   depth: ACID_LOOK.depth + 0.03,
+  /** 裂缝中心离能打碎的物件、地上的腐蚀液、场景小件至少多远（px，物件自己的半径另算）：不让狗像是从石灯、铁桶里钻出来（2026-12-02 实拍里裂开在一盏石灯上） */
+  clearPx: 64,
 } as const;

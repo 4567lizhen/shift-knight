@@ -20,6 +20,8 @@ export interface RushExitLook {
   readonly bubbleAfterSec: number;
   /** 贴地那一层的 depth */
   readonly depth: number;
+  /** 裂缝中心离场景物件至少多远（px） */
+  readonly clearPx: number;
 }
 
 interface Exit {

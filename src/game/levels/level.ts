@@ -3,6 +3,7 @@ import type { BloodKind } from '../../data/feel';
 import type { ArenaShape } from '../../rules/arenaShape';
 import type { FixedLight } from '../../rules/groundMarks';
 import type { Rng } from '../../rules/rng';
+import type { RushRules } from '../../rules/rush';
 import type { EnemyTable } from '../../rules/spawn';
 import type { Caster } from '../castShadows';
 import type { FogWader } from '../fluidFog';
@@ -88,6 +89,11 @@ export interface Level {
   // ---- 这一关自己的怪（2026-11-28 各关独立：锻造室的六种机器；第一关、村庄不实现这些，行为和原来一样）
   /** 这一关刷哪些怪（编号 → 数值、出场时间）；不给 = 第一关那批 ENEMIES */
   readonly enemies?: EnemyTable;
+  /**
+   * 这一关的群袭（2026-12-02 第一关的猛犬，src/rules/rush.ts、src/game/rush.ts）：隔一阵一群怪先嚎一声、再从骑士身后一起扑过来。
+   * 刷怪由 GameScene 的 RushRunner 管（和平时的刷怪一起开停：开场、BOSS 出来以后、教学关都不来）。不给 = 这一关没有
+   */
+  readonly rush?: RushRules;
   /** 一只怪刚刷出来（怪的对象会被重复用：这一关自己给怪记的状态在这里清掉） */
   onEnemySpawned?(e: Enemy): void;
   /**

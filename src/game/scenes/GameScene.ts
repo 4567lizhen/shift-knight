@@ -21,6 +21,7 @@ import { Rng } from '../../rules/rng';
 import { slashFrameAt, slashRuns, slashTotalFrames, type SlashRun, type SlashSpec } from '../../rules/slashRaster';
 import { SpatialGrid } from '../../rules/spatialGrid';
 import { SpawnDirector, type SpawnCurve } from '../../rules/spawn';
+import { RushRunner } from '../rush';
 import { baseStats, type PlayerStats } from '../../rules/stats';
 import { UpgradeBook, picksForLevel, statsFor, upgradePool, type UpgradeChoice } from '../../rules/upgrades';
 import { DEFAULT_BACKPACK, backpackById, equippedPack, type BackpackDef } from '../../rules/backpack';
@@ -70,7 +71,8 @@ import { settings } from '../settings';
 import { MusicEngine } from '../music';
 import { ENGINE, MUSIC_FADE, SFX_LIMIT, SLASH_SFX, VO, VO_PRIORITY, VO_RULES } from '../../data/audio';
 
-type MoveState = 'walk' | 'aim' | 'charge' | 'recover';
+/** sprint / tired：猛犬冲刺中、跑累了（src/rules/rush.ts） */
+type MoveState = 'walk' | 'aim' | 'charge' | 'recover' | 'sprint' | 'tired';
 
 export interface Enemy {
   x: number;
@@ -276,6 +278,8 @@ export class GameScene extends Phaser.Scene {
   book!: UpgradeBook;
   rng!: Rng;
   private director!: SpawnDirector;
+  /** 这一关的群袭（第一关的猛犬，Level.rush）；没有就是 null */
+  private rush: RushRunner | null = null;
   grid!: SpatialGrid<Enemy>;
 
   // —— 骑士 ——
@@ -547,6 +551,7 @@ export class GameScene extends Phaser.Scene {
     }
     this.rng = new Rng(DEBUG.seed);
     this.director = new SpawnDirector(0, this.level.enemies, this.normalCurve(0, 1));
+    this.rush = this.level.rush ? new RushRunner(this, this.level.rush) : null;
     this.floorDiff = null;
     this.grid = new SpatialGrid<Enemy>(WORLD.width, WORLD.height, WORLD.gridCell, MAX_ENEMY_R);
     this.enemies = [];
@@ -1385,6 +1390,7 @@ export class GameScene extends Phaser.Scene {
       this.level.enemies,
       this.mode === 'endless' ? undefined : this.normalCurve(this.floorDiff.timeOffset, this.floorDiff.rateMul),
     );
+    this.rush = this.level.rush ? new RushRunner(this, this.level.rush) : null;
     // 这一关开场时要做的（教学关从这里开始教）
     this.level.begin?.();
     // 开场：骑士躺着 → 站起来 → 起跑。这段时间不刷怪、不能操作
@@ -2777,6 +2783,7 @@ export class GameScene extends Phaser.Scene {
       this.endlessHpMul = k.hpMul;
       const orders = this.director.update(this.elapsed + (this.floorDiff?.timeOffset ?? 0) + this.timelineShift, dt, this.active.length, this.rng);
       for (const o of orders) this.spawnAtEdge(o.id, o.elite);
+      this.rush?.update(dt, this.elapsed, true);
       return;
     }
     if (!this.bossSpawned && this.elapsed >= this.floorLen()) {
@@ -2805,6 +2812,8 @@ export class GameScene extends Phaser.Scene {
         if (this.stage?.kind === 'elite' && this.rng.next() < MAP.elite.eliteRate) o.elite = true;
         this.spawnAtEdge(o.id, o.elite);
       }
+      // 群袭（第一关的猛犬）：和平时的刷怪一起开停
+      this.rush?.update(dt, this.elapsed, false);
     }
   }
 

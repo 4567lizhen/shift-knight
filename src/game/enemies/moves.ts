@@ -1,8 +1,9 @@
 import Phaser from 'phaser';
-import { CHARGER, ELITE, MORTAR_SHELL, ORBIT_WALL, RANGED, SHELL_FLIGHT, type EnemyMove } from '../../data/balance';
+import { CHARGER, ELITE, HOUND, MORTAR_SHELL, ORBIT_WALL, RANGED, SHELL_FLIGHT, type EnemyMove } from '../../data/balance';
 import { FEEL } from '../../data/feel';
 import { ENEMY_ACTIONS } from '../../data/sprites';
 import { inwardNormal } from '../../rules/arenaShape';
+import { houndStep } from '../../rules/rush';
 import { keepOffWall, shouldFlipOrbit, wallAllowance } from '../../rules/wallKeep';
 import type { Enemy, GameScene } from '../scenes/GameScene';
 
@@ -101,6 +102,14 @@ const charger: MoveFn = ({ g, e, dt, toK, d, sees }, out) => {
 
 const still: MoveFn = () => {};
 
+/** 猛犬（群袭，src/rules/rush.ts houndStep）：冲刺几秒、转弯慢，跑累了变慢变成普通追兵。每只的速度浮动按 phase 定（刷出来时随机） */
+const hound: MoveFn = ({ e, dt, toK }, out) => {
+  const v = houndStep(e, HOUND, dt, toK, Math.sin(e.phase));
+  e.speed = v.speed;
+  out.vx = v.vx;
+  out.vy = v.vy;
+};
+
 /** 这一关自己的动法（锻造室的滚轮、焊工、无人机、锅炉） */
 const level: MoveFn = ({ g, e, dt, toK, d, sees }, out) => {
   const v = g.level.moveEnemy?.(e, dt, toK, d, sees) ?? { vx: 0, vy: 0 };
@@ -132,4 +141,4 @@ const ranged: MoveFn = ({ g, e, dt, toK, d }, out) => {
 };
 
 /** 动法注册表 */
-export const ENEMY_MOVES: Record<EnemyMove, MoveFn> = { chase, wobble, orbit, charger, still, level, ranged };
+export const ENEMY_MOVES: Record<EnemyMove, MoveFn> = { chase, wobble, orbit, charger, still, level, ranged, hound };

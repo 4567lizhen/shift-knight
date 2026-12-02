@@ -1,6 +1,7 @@
 // 全部数值的唯一来源。标「假设」的都还没试玩过（见 docs/规范/设计规范.md）。
 
 import type { BreakableSpec } from '../rules/breakables';
+import type { HoundRules, RushRules } from '../rules/rush';
 import { FORGE_HALF_EXTENT } from './forge';
 
 export type AttackKind = 'slash' | 'sweep' | 'combo' | 'thrust';
@@ -345,9 +346,9 @@ export const WORLD = {
   gridCell: 128,
 };
 
-export type EnemyId = 'cog_rat' | 'goblin_wild' | 'rivet_goblin' | 'steel_bat' | 'iron_boar' | 'mortar_beetle' | 'dummy';
-/** level：这一关的模块自己管怎么走（Level.moveEnemy；锻造室的滚轮、焊工、无人机、锅炉，2026-11-28） */
-export type EnemyMove = 'chase' | 'wobble' | 'orbit' | 'charger' | 'ranged' | 'still' | 'level';
+export type EnemyId = 'cog_rat' | 'goblin_wild' | 'rivet_goblin' | 'steel_bat' | 'iron_boar' | 'mortar_beetle' | 'hound' | 'dummy';
+/** level：这一关的模块自己管怎么走（Level.moveEnemy；锻造室的滚轮、焊工、无人机、锅炉，2026-11-28）；hound：成群冲刺、跑累了变慢（HOUND） */
+export type EnemyMove = 'chase' | 'wobble' | 'orbit' | 'charger' | 'ranged' | 'still' | 'level' | 'hound';
 
 export interface EnemySpec {
   hp: number;
@@ -370,6 +371,8 @@ export interface EnemySpec {
   knockMul?: number;
   /** 命中音是肉还是铁（FEEL.target.hitSfx）；不写看血：黑油 = 铁，其余 = 肉 */
   hitSound?: 'flesh' | 'metal';
+  /** 只成群来（群袭，Level.rush）：平时的刷怪不刷它（weight 0），关卡选择照样列出来；appearAt 是第一群在 10 分钟时间线上的位置（排序用） */
+  rushOnly?: boolean;
 }
 
 export const ENEMIES: Record<EnemyId, EnemySpec> = {
@@ -386,6 +389,37 @@ export const ENEMIES: Record<EnemyId, EnemySpec> = {
   steel_bat: { hp: 10, speed: 150, radius: 14, contactDamage: 6, move: 'orbit', energy: 1, appearAt: 0, weight: 5, knockMul: 1, hitSound: 'metal' },
   iron_boar: { hp: 70, speed: 80, radius: 32, contactDamage: 15, move: 'charger', energy: 5, appearAt: 300, weight: 1, maxAlive: 4, knockMul: 0.35, hitSound: 'metal' },
   mortar_beetle: { hp: 90, speed: 50, radius: 32, contactDamage: 6, move: 'ranged', energy: 6, appearAt: 420, weight: 0.8, maxAlive: 3, knockMul: 0.35, hitSound: 'metal' },
+  // 猛犬（2026-12-02 Jacky 定：第一关加一只逼玩家升档的快怪，做成「一群猛犬」）：只成群来（HOUND_RUSH），平时不刷。
+  // 14 血：2 档两刀、3 档一轮连斩、4 档一下突刺；咬一口 8（第一关 × 1.4 ≈ 11）；每只 1 点能量。速度在 HOUND 里（speed 只是冲刺的标称值）。造型没定，先画占位。数是假设
+  hound: { hp: 14, speed: 270, radius: 14, contactDamage: 8, move: 'hound', energy: 1, appearAt: 90, weight: 0, rushOnly: true, knockMul: 0.9, hitSound: 'flesh' },
+};
+
+/**
+ * 猛犬怎么跑（src/rules/rush.ts houndStep）：冲刺 sprintSec 秒、每秒 sprintSpeed px（2 档 210 和 3 档 280 之间：挂 2 档甩不掉，3 档慢慢拉开，4 档很快甩掉），
+ * 冲刺时每秒最多转 sprintTurn 弧度（比骑士 2 档的 280°/s 慢：骑士急拐弯会有几只冲过头）；跑累了每秒 tiredSpeed、转弯不受限，变成普通追兵。
+ * 每只速度上下浮动 speedJitter（拉成一串）。数是假设，没试玩
+ */
+export const HOUND: HoundRules = { sprintSec: 7, sprintSpeed: 270, sprintTurn: (150 * Math.PI) / 180, tiredSpeed: 120, tiredTurn: Math.PI * 4, speedJitter: 0.06 };
+
+/**
+ * 第一关的群袭（src/rules/rush.ts、src/game/rush.ts；2026-12-02 Jacky 点头「照这个做」）：
+ * 普通模式 0:45、1:45、2:45、3:45 各一群（错开整点的精英和新怪登场），无尽模式之后每 60 秒一群、每群多 2 只、最多 16 只。
+ * 先在骑士身后那一边嚎一声（左右声道偏过去），warnSec 秒后从骑士身后 dist px 的地方一只接一只窜出来。不加文字、不加箭头。数是假设，没试玩
+ */
+export const HOUND_RUSH: RushRules = {
+  enemy: 'hound',
+  at: [45, 105, 165, 225],
+  endlessEvery: 60,
+  size: 8,
+  endlessGrow: 2,
+  endlessMax: 16,
+  warnSec: 1.5,
+  dist: 380,
+  behindSpread: (50 * Math.PI) / 180,
+  wallMargin: 120,
+  gapSec: 0.06,
+  scatter: 26,
+  appearSec: 0.3,
 };
 
 /**

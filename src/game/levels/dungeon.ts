@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { ACID, ARENA, WORLD } from '../../data/balance';
+import { ACID, ARENA, HOUND_RUSH, WORLD } from '../../data/balance';
 import { COLORS } from '../../data/placeholders';
 import { Corrosion, acidAt, acidSpans, maskAt, maskInset, maskSpans, poolsFromMask, type AcidPool, type AlphaMask } from '../../rules/acid';
 import { DEG, TAU, wrapAngle } from '../../rules/geometry';
@@ -39,6 +39,8 @@ export class DungeonLevel implements Level {
   readonly startX = WORLD.cx;
   readonly startY = WORLD.cy;
   readonly propCount = PROPS.count;
+  /** 猛犬群袭（2026-12-02 Jacky：第一关加一只逼玩家升档的快怪，「一群猛犬」） */
+  readonly rush = HOUND_RUSH;
   /** 地上的腐蚀液（固定布局）、冒的泡、每摊下一个泡的倒计时 */
   private acid: AcidPool[] = [];
   private corrosion!: Corrosion;

@@ -131,16 +131,18 @@ export interface EnemyWindow {
   appearAt: number;
   weight: number;
   fadeTo?: number;
+  /** 只成群来（群袭）：权重是 0 也算这一关会出的怪 */
+  rushOnly?: boolean;
 }
 
 /**
  * 一关里会刷哪些怪：这一关的刷怪时间线从 timeOffset 起、打 floorSec 秒（到点 BOSS 进场），
- * 出场时间早于结束、而且没在开始前就退场的都算；权重 0 的（木头人）不算
+ * 出场时间早于结束、而且没在开始前就退场的都算；权重 0 的（木头人）不算，只成群来的（猛犬）算
  */
 export function levelEnemies(timeOffset: number, floorSec: number, enemies: Readonly<Record<string, EnemyWindow>>): string[] {
   const end = timeOffset + floorSec;
   return Object.entries(enemies)
-    .filter(([, e]) => e.weight > 0 && e.appearAt < end && (e.fadeTo === undefined || e.fadeTo > timeOffset))
+    .filter(([, e]) => (e.weight > 0 || !!e.rushOnly) && e.appearAt < end && (e.fadeTo === undefined || e.fadeTo > timeOffset))
     .sort((a, b) => a[1].appearAt - b[1].appearAt)
     .map(([k]) => k);
 }

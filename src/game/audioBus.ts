@@ -52,7 +52,8 @@ export class AudioBus {
     return (AUDIO.get(id)?.keys.length ?? 0) > 0;
   }
 
-  sfx(id: string, opts: { detune?: number; volume?: number } = {}): void {
+  /** pan：左右声道（-1 全左 … 1 全右；不写 = 正中。群袭的狗嚎从狗来的那一边响） */
+  sfx(id: string, opts: { detune?: number; volume?: number; pan?: number } = {}): void {
     const entry = this.entry(id);
     if (!entry) return;
     const now = this.scene.game.loop.time;
@@ -66,6 +67,7 @@ export class AudioBus {
     const detune = (opts.detune ?? 0) + (SFX_EXACT.has(id) ? 0 : (Math.random() * 2 - 1) * 85); // ≈ ±5%；SFX_EXACT 里的不加
     const snd = this.scene.sound.add(key, { volume: (entry.volume ?? 1) * (opts.volume ?? 1) * settings().sfx, detune });
     this.route(snd);
+    if (opts.pan) (snd as Phaser.Sound.WebAudioSound).setPan?.(Math.max(-1, Math.min(1, opts.pan)));
     this.lastAt.set(id, now);
     const mine = this.playing.get(id) ?? [];
     mine.push(snd);

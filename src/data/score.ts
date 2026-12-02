@@ -7,7 +7,7 @@ import type { EndlessRules, ScoreRules } from '../rules/score';
  */
 export const SCORE: ScoreRules = {
   kill: {
-    cog_rat: 10, goblin_wild: 15, rivet_goblin: 25, steel_bat: 15, iron_boar: 60, mortar_beetle: 80, dummy: 0, serpent_seg: 150, serpent: 5000,
+    cog_rat: 10, goblin_wild: 15, rivet_goblin: 25, steel_bat: 15, iron_boar: 60, mortar_beetle: 80, hound: 12, dummy: 0, serpent_seg: 150, serpent: 5000,
     // 第二关锻造室的机器（原来漏了，打死都是 0 分）和 MK II 的部位（脚、驾驶舱；内核按整只 BOSS 算 boss）
     cog_roller: 10, welder: 25, hook_drone: 15, ram_cart: 60, boiler_bomb: 20, slag_mortar: 80, mk2_foot: 400, mk2_cockpit: 1000, mk2_body: 0,
   },

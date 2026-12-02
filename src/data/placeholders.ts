@@ -15,6 +15,8 @@ export const PLACEHOLDERS: Record<string, PlaceholderSpec> = {
   enemy_steel_bat: { shape: 'diamond', color: 0xb8c0cc, size: 30 },
   enemy_iron_boar: { shape: 'rect', color: 0x5a6170, size: 64 },
   enemy_mortar_beetle: { shape: 'circle', color: 0x4d5562, size: 66 },
+  /** 猛犬（2026-12-02 加的，造型没定）：尖头朝右的三角 */
+  enemy_hound: { shape: 'tri', color: 0x8a6446, size: 32 },
   boss_malvex: { shape: 'circle', color: 0x3a3f4a, size: 180 },
   serpent_head: { shape: 'diamond', color: 0x5a6a2a, size: 76 },
   serpent_seg: { shape: 'circle', color: 0x4a5426, size: 52 },
@@ -30,6 +32,7 @@ export const ENEMY_TEXTURE: Record<string, string | readonly string[]> = {
   steel_bat: 'enemy_steel_bat',
   iron_boar: 'enemy_iron_boar',
   mortar_beetle: 'enemy_mortar_beetle',
+  hound: 'enemy_hound',
   /** 木头人：美术的图到了用 enemy_px_dummy；没到前代码画一个（GameScene.ensureDummyTexture） */
   dummy: 'enemy_px_dummy',
 };

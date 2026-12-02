@@ -239,7 +239,8 @@ export class VillageMap implements Level {
 
   /** 练武场的栅栏（北门那条路能出去） */
   confine(x: number, y: number, r: number): { x: number; y: number } {
-    const p = this.village ? this.village.confine(x, y, r) : { x, y };
+    // 北门：教学走到最后一步（Start your adventure）才打开，之前当栅栏（和改装台同一个时机，见 benchOpen）
+    const p = this.village ? this.village.confine(x, y, r, this.benchOpen()) : { x, y };
     // 改装台本身挡路：脚底一个椭圆，推到椭圆边上
     const S = WORKBENCH.solid;
     const cy = WORLD.cy + S.dy;
